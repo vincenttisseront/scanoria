@@ -13,8 +13,8 @@ import { createHash } from 'node:crypto'
 import type { Queryable } from '../utils/db'
 import type { ActiveEndpoint, AiEndpoint } from './config'
 import { loadAiSettings } from './config'
-import { contextFor, modelInfo, RELAY_KEY, selectModels, type ModelInfo, type Selection } from './models'
-import { EMBED_MAX_INPUTS, OllamaError, type ChatRequest, type ChatResult, type EmbedResult } from './ollama'
+import { contextFor, modelInfo, RELAY_KEY, selectModels, thinkOff, type ModelInfo, type Selection } from './models'
+import { EMBED_MAX_INPUTS, OllamaError, type ChatRequest, type ChatResult, type EmbedResult, type IdleTimeouts } from './ollama'
 import { buildMessages, promptChars, type Locale } from './prompt'
 import { COMPLETION_KINDS, EMBED_KINDS, PROMPT_VERSION, TASKS, TASK_KINDS, type TaskDefinition } from './tasks'
 import { EMBED_SUITE, SUITES, scoreCase, summarize, type CaseResult } from './testbed'
@@ -25,7 +25,7 @@ export interface OllamaLike {
   version: (timeoutMs?: number) => Promise<string>
   tags: (timeoutMs?: number) => Promise<{ name: string, digest: string, size: number }[]>
   show: (model: string, timeoutMs?: number) => Promise<Record<string, unknown>>
-  chat: (req: ChatRequest, timeoutMs: number) => Promise<ChatResult>
+  chat: (req: ChatRequest, timeoutMs: number, idle?: IdleTimeouts) => Promise<ChatResult>
   /** Embeddings (I7) ; absent d'un double de test ancien : la tâche échoue proprement. */
   embed?: (model: string, input: string[], timeoutMs: number) => Promise<EmbedResult>
   /** Réponse en flux (I21) ; absente d'un double de test ancien : la tâche échoue proprement. */
@@ -285,12 +285,12 @@ export class AiService {
   }
 
   /** Appel du modèle, validation zod, échappement ; journalise chaque appel. */
-  private async generate<I, O>(task: AiTaskRow | null, def: TaskDefinition<I, O>, client: OllamaLike, model: { model: string, context: number | null }, locale: Locale, input: I): Promise<O> {
+  private async generate<I, O>(task: AiTaskRow | null, def: TaskDefinition<I, O>, client: OllamaLike, model: { model: string, context: number | null, thinking?: boolean }, locale: Locale, input: I): Promise<O> {
     const messages = buildMessages(locale, def.instruction(locale), input)
     const numCtx = contextFor(promptChars(messages), model.context)
     let result: ChatResult
     try {
-      result = await client.chat({ model: model.model, messages, format: def.jsonSchema, numCtx }, def.timeoutMs)
+      result = await client.chat({ model: model.model, messages, format: def.jsonSchema, numCtx, ...thinkOff(model) }, def.timeoutMs)
     }
     catch (err) {
       const outcome = err instanceof OllamaError && err.kind === 'timeout' ? 'timeout' : 'error'
@@ -449,7 +449,7 @@ export class AiService {
   }
 
   /** Appel en flux journalisé, sous le disjoncteur ; publish : texte partiel écrit dans la tâche. */
-  private async generateStream(task: AiTaskRow, def: TaskDefinition, client: OllamaLike, model: { model: string, context: number | null }, locale: Locale, input: unknown, publish: boolean): Promise<unknown> {
+  private async generateStream(task: AiTaskRow, def: TaskDefinition, client: OllamaLike, model: { model: string, context: number | null, thinking?: boolean }, locale: Locale, input: unknown, publish: boolean): Promise<unknown> {
     const spec = def.stream!
     if (!client.chatStream) throw new OllamaError('protocol', 'stream not supported')
     const messages = spec.messages(locale, input)
@@ -470,7 +470,7 @@ export class AiService {
     if (publish) await this.deps.db.query(`UPDATE ai_tasks SET output = NULL WHERE id = $1 AND status = 'running'`, [task.id])
     let result: ChatResult
     try {
-      result = await client.chatStream({ model: model.model, messages, format: null, numCtx, maxTokens: Math.ceil(spec.maxChars / 2) }, def.timeoutMs, onText)
+      result = await client.chatStream({ model: model.model, messages, format: null, numCtx, maxTokens: Math.ceil(spec.maxChars / 2), ...thinkOff(model) }, def.timeoutMs, onText)
     }
     catch (err) {
       const cancelled = err instanceof OllamaError && err.kind === 'cancelled'

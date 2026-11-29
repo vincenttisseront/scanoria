@@ -33,6 +33,8 @@ export interface ModelChoice {
   digest: string
   context: number | null
   reason: SelectionReason
+  /** Le modèle déclare la capacité « thinking » : le raisonnement peut être coupé (think: false). */
+  thinking?: boolean
 }
 
 export interface Selection {
@@ -84,7 +86,7 @@ export function completionScore(m: ModelInfo): number {
 }
 
 function choice(m: ModelInfo, reason: SelectionReason): ModelChoice {
-  return { model: m.name, digest: m.digest, context: m.context, reason }
+  return { model: m.name, digest: m.digest, context: m.context, reason, ...(m.capabilities.includes('thinking') ? { thinking: true } : {}) }
 }
 
 export function selectModels(models: ModelInfo[], taskKinds: readonly string[], overrides: Record<string, string>): Selection {
@@ -116,6 +118,11 @@ export function contextFor(promptChars: number, modelContext: number | null, out
   const need = Math.ceil(promptChars / 3) + outputTokens
   const rounded = Math.max(4096, Math.ceil(need / 1024) * 1024)
   return modelContext ? Math.min(rounded, modelContext) : rounded
+}
+
+/** Champ « think » d'une demande : coupé seulement pour un modèle qui sait raisonner à part. */
+export function thinkOff(m: { thinking?: boolean }): { think?: false } {
+  return m.thinking ? { think: false } : {}
 }
 
 /** Modèle et début de son empreinte, tels que journalisés et affichés sur un résultat IA. */

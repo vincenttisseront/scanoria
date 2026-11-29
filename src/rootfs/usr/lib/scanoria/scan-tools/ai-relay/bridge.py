@@ -32,7 +32,7 @@ COMMAND = "/run/scanoria-relay/command.json"
 MAX_ARGS = 256
 MAX_CONNECTIONS = 32
 # Connexion sans aucun octet échangé pendant ce délai : refermée (emplacement rendu).
-IDLE_TIMEOUT_S = 600
+IDLE_TIMEOUT_S = 960
 EX_SOFTWARE = 70
 
 
