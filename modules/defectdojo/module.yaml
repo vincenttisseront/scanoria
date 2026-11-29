@@ -92,8 +92,9 @@ service:
     DD_DATABASE_NAME: "{db_name}"
     DD_DATABASE_USER: "{db_user}"
     DD_DATABASE_READINESS_TIMEOUT: "120"
-    DD_CELERY_BROKER_SCHEME: sqla+sqlite
-    DD_CELERY_BROKER_PATH: /broker/dojo.celerydb.sqlite
+    # Chemin absolu (quatre barres) : l'URL composée par l'amont à partir du schéma
+    # et du chemin est relative au répertoire de travail, où rien n'est écrivable.
+    DD_CELERY_BROKER_URL: sqla+sqlite:////broker/dojo.celerydb.sqlite
     DD_BROKER_READINESS_TIMEOUT: "60"
     DD_ADMIN_USER: admin
     DD_ADMIN_MAIL: admin@exemple.test

@@ -60,7 +60,7 @@ jq -e '[.image, .service.sidecars[].image] | all(test("@sha256:[0-9a-f]{64}$"))'
 	&& ok "defectdojo : trois conteneurs, images épinglées par empreinte" || ko "defectdojo : image non épinglée"
 expect "defectdojo : conteneurs annexes uwsgi et celery" "$(jq -r '[.service.sidecars[].name] | join(",")' "$TMP/dd.json")" "uwsgi,celery"
 expect "defectdojo : aucun Redis ni Valkey (courtier SQLite partagé)" \
-	"$(jq -r '[.service.env.DD_CELERY_BROKER_SCHEME, ([.image, .service.sidecars[].image] | map(test("redis|valkey")) | any)] | map(tostring) | join(" ")' "$TMP/dd.json")" "sqla+sqlite false"
+	"$(jq -r '[(.service.env.DD_CELERY_BROKER_URL | split(":")[0]), ([.image, .service.sidecars[].image] | map(test("redis|valkey")) | any)] | map(tostring) | join(" ")' "$TMP/dd.json")" "sqla+sqlite false"
 expect "defectdojo : aucune sortie Internet" "$(jq -r '(.service.egress // []) | length' "$TMP/dd.json")" 0
 jq -e '.resources.min_ram_mb >= 3072 and .resources.min_cpu >= 2' "$TMP/dd.json" > /dev/null && ok "defectdojo : ressources déclarées" || ko "defectdojo : ressources sous-estimées"
 expect "defectdojo : export actif par défaut" "$(jq -r .options.properties.export.default "$TMP/dd.json")" true

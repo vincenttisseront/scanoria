@@ -206,6 +206,11 @@ describe('registry-stage', () => {
     expect(index.manifests[0].annotations[SOURCE_DIGEST_ANNOTATION]).toBe(digest)
     expect(JSON.parse(files.get('oci-layout')!.toString())).toEqual({ imageLayoutVersion: '1.0.0' })
     expect([...files.keys()].filter(k => k.startsWith('blobs/'))).toHaveLength(3)
+    // Lisible aussi au format « docker save » : configuration et couches désignent les mêmes blobs.
+    const docker = JSON.parse(files.get('manifest.json')!.toString()) as { Config: string, Layers: string[] }[]
+    expect(docker).toHaveLength(1)
+    for (const p of [docker[0]!.Config, ...docker[0]!.Layers]) expect(files.has(p), p).toBe(true)
+    expect(docker[0]!.Layers).toHaveLength(1)
     expect(await readdir(join(dir, STAGE_ID))).toEqual(['image.tar'])
     await unstageImage(dir, STAGE_ID)
     expect(await readdir(dir)).toEqual([])
