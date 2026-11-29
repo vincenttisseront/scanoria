@@ -6,6 +6,8 @@
 // à partir du code de résultat. Pendant une mise à jour la console redémarre :
 // les erreurs réseau sont alors attendues et le suivi continue.
 
+import type { ModuleOperation } from '~/composables/useCatalog'
+
 const FINAL = new Set(['ok', 'error', 'rejected', 'lost'])
 
 export interface HelperRequestStatus {
@@ -16,6 +18,8 @@ export interface HelperRequestStatus {
   message: string | null
   output: Record<string, unknown> | null
   step: string | null
+  /** Opération du moteur de modules liée à la demande (état par module, journal). */
+  operation?: ModuleOperation | null
 }
 
 export function useHelperRequest() {
@@ -28,6 +32,7 @@ export function useHelperRequest() {
   const step = ref<string | null>(null)
   const restarting = ref(false)
   const result = ref<HelperRequestStatus | null>(null)
+  const operation = ref<ModuleOperation | null>(null)
 
   const label = computed(() => {
     if (restarting.value) return t('request.restarting')
@@ -46,6 +51,7 @@ export function useHelperRequest() {
     step.value = null
     restarting.value = false
     result.value = null
+    operation.value = null
     try {
       const submitted = await api<{ request_id: string }>(url, { method: 'POST', body })
       toast.add({ title: t('request.submitted'), color: 'info', icon: 'i-lucide-send' })
@@ -58,6 +64,7 @@ export function useHelperRequest() {
           restarting.value = false
           status.value = r.status
           step.value = r.step
+          operation.value = r.operation ?? null
           if (FINAL.has(r.status)) {
             result.value = r
             break
@@ -97,5 +104,5 @@ export function useHelperRequest() {
     }
   }
 
-  return { run, running, status, step, restarting, result, label, codeMessage }
+  return { run, running, status, step, restarting, result, operation, label, codeMessage }
 }

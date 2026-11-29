@@ -187,6 +187,21 @@ describe('mise en page principale', () => {
     expect(w.find('nav[aria-label="Menu principal"]').exists()).toBe(true)
   })
 
+  it('installation de modules en cours : avancement n/N sur l’entrée Catalogue', async () => {
+    setUser('admin')
+    route('GET', '/api/catalog', () => ({
+      modules: [],
+      operations: [{
+        id: 'op1', kind: 'install', module: 'trivy', step: 'pull', started_at: '2026-11-29T10:00:00Z', finished_at: null,
+        items: [{ id: 'gitleaks', state: 'ok' }, { id: 'trivy', state: 'running' }, { id: 'checkov', state: 'pending' }],
+      }],
+    }))
+    const w = await mountSuspended(DefaultLayout)
+    await settle()
+    const lists = w.findComponent({ name: 'UNavigationMenu' }).props('items') as { label: string, badge?: string }[][]
+    expect(lists[2]!.find(i => i.label === 'Catalogue')!.badge).toBe('1/3')
+  })
+
   it('entrée active selon la page, sous-pages comprises', async () => {
     setUser('admin')
     const active = async (path: string) => {

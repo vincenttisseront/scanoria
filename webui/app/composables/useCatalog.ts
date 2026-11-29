@@ -126,6 +126,31 @@ export interface ModuleOperation {
   finished_at?: string | null
   result?: unknown
   message?: string | null
+  step_started_at?: string | null
+  items?: OperationItem[]
+  log?: OperationLogEntry[]
+}
+
+export type OperationItemState = 'pending' | 'running' | 'ok' | 'failed' | 'set_aside' | 'rolled_back' | 'cancelled'
+
+/** Un module d'une installation groupée, suivi par le helper. */
+export interface OperationItem {
+  id: string
+  state: OperationItemState
+  step?: string | null
+  started_at?: string | null
+  finished_at?: string | null
+  code?: string | null
+  message?: string | null
+}
+
+/** Entrée du journal structuré d'une opération (event : étape ou fin de module). */
+export interface OperationLogEntry {
+  at: string
+  module?: string | null
+  event: string
+  code?: string | null
+  message?: string | null
 }
 
 export interface DnsRecord { name: string, type: 'A' | 'AAAA', expected: string, resolved: string[], ok: boolean }

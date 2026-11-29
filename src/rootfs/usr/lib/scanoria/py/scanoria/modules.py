@@ -35,6 +35,10 @@ MODULES_DIR = common.VARLIB + "/modules"
 REGISTRY = MODULES_DIR + "/installed.json"
 STATE = MODULES_DIR + "/state.json"
 MAX_OPERATIONS = 20
+# Journal d'une opération (visibilité des installations) : nombre d'entrées
+# gardées, et seules les dernières opérations le conservent dans state.json.
+MAX_OP_LOG = 400
+OPS_WITH_LOG = 5
 HOST_PORTS = range(18000, 19000)
 # Mémoire laissée au système, à PostgreSQL et à la console (plancher D6 : 4 Go).
 RESERVED_RAM_MB = 3072
@@ -137,28 +141,69 @@ def publish(reg):
 
 
 class Op:
-    """Opération suivie dans state.json (indicateur d'attente de la console)."""
+    """Opération suivie dans state.json (indicateur d'attente de la console).
 
-    def __init__(self, reg, kind, module, request_id):
+    Une installation groupée suit aussi chaque module (items : en attente, en
+    cours, installé, échec, mis de côté, annulé par le retour arrière, non
+    tenté), la date de début de l'étape courante (durée affichée) et un journal
+    structuré (log : étapes, fins de module, erreurs avec leur code), traduit
+    par la console. Rien n'y est secret : identifiants, étapes, codes et
+    messages d'erreur du helper seulement."""
+
+    def __init__(self, reg, kind, module, request_id, modules=()):
         self.reg = reg
+        at = common.iso(common.now())
         self.rec = {"id": str(uuid.uuid4()), "request_id": request_id, "kind": kind, "module": module,
-                    "step": "resolve", "progress": 0, "started_at": common.iso(common.now()),
-                    "finished_at": None, "result": None, "message": None}
+                    "step": "resolve", "progress": 0, "started_at": at,
+                    "finished_at": None, "result": None, "message": None,
+                    "step_started_at": at,
+                    "items": [{"id": mid, "state": "pending", "step": None, "started_at": None,
+                               "finished_at": None, "code": None, "message": None} for mid in modules],
+                    "log": [{"at": at, "module": None, "event": "resolve", "code": None, "message": None}]}
         reg["operations"].append(self.rec)
         del reg["operations"][:-MAX_OPERATIONS]
+        for old in reg["operations"][:-OPS_WITH_LOG]:
+            old.pop("log", None)
         save_registry(reg)
 
+    def item(self, mid):
+        return next((i for i in self.rec.get("items", []) if i["id"] == mid), None)
+
+    def log(self, event, module=None, code=None, message=None):
+        self.rec.setdefault("log", []).append({
+            "at": common.iso(common.now()), "module": module, "event": event, "code": code,
+            "message": str(message)[:300] if message else None})
+        del self.rec["log"][:-MAX_OP_LOG]
+
     def step(self, step, progress, module=None):
-        self.rec.update(step=step, progress=max(0, min(99, int(progress))))
+        self.rec.update(step=step, progress=max(0, min(99, int(progress))),
+                        step_started_at=common.iso(common.now()))
         if module:
             self.rec["module"] = module
+            it = self.item(module)
+            if it is not None and it["state"] in ("pending", "running"):
+                if it["state"] == "pending":
+                    it.update(state="running", started_at=self.rec["step_started_at"])
+                it["step"] = step
+        self.log(step, module)
         save_registry(self.reg)
         common.set_step(step)
 
-    def finish(self, ok, message):
+    def item_end(self, mid, state, code=None, message=None):
+        """Fin d'un module de l'opération : ok, failed, set_aside, rolled_back, cancelled."""
+        it = self.item(mid)
+        if it is None:
+            return
+        it.update(state=state, finished_at=common.iso(common.now()), code=code,
+                  message=str(message)[:300] if message else None)
+        self.log(state, mid, code, message)
+        save_registry(self.reg)
+
+    def finish(self, ok, message, code=None):
         self.rec.update(finished_at=common.iso(common.now()), result="ok" if ok else "failed",
                         progress=100 if ok else self.rec["progress"], step="done" if ok else self.rec["step"],
                         message=str(message)[:500])
+        self.log("done" if ok else "failed", None, code, message)
         save_registry(self.reg)
 
 
@@ -753,7 +798,7 @@ def act_install_modules(c):
     planned, options, skipped = plan_install(reg, mods, wanted, accepted)
     if not planned:
         return {"installed": [], "skipped": skipped}
-    op = Op(reg, "install", planned[0]["id"], c.req["id"])
+    op = Op(reg, "install", planned[0]["id"], c.req["id"], [m["id"] for m in planned])
     done, set_aside = [], []
     try:
         for i, m in enumerate(planned):
@@ -763,9 +808,13 @@ def act_install_modules(c):
                 install_one(c, reg, op, m, options[m["id"]], lambda f, i=i: 100.0 * (i + f) / n)
             except Fail as f:
                 if not ai_module_set_aside(reg, planned, m, f):
+                    op.item_end(m["id"], "failed", f.code, f.message)
                     raise
                 done.remove(m["id"])
                 set_aside.append({"id": m["id"], "code": f.code, "message": f.message[:500]})
+                op.item_end(m["id"], "set_aside", f.code, f.message)
+                continue
+            op.item_end(m["id"], "ok")
         if any(m["type"] == "service" for m in planned):
             op.step("route", 95)
             route(reg)
@@ -773,9 +822,17 @@ def act_install_modules(c):
         err = e if isinstance(e, Fail) else Fail("E_INTERNAL", "internal error")
         if not isinstance(e, Fail):
             common.log("install-modules: %r" % e)
+        for it in op.rec["items"]:
+            if it["state"] == "running":
+                op.item_end(it["id"], "failed", err.code, err.message)
         op.step("rollback", op.rec["progress"])
         rb_ok = rollback_installs(reg, done)
-        op.finish(False, err.message)
+        for it in op.rec["items"]:
+            if it["state"] == "ok":
+                op.item_end(it["id"], "rolled_back")
+            elif it["state"] == "pending":
+                op.item_end(it["id"], "cancelled")
+        op.finish(False, err.message, err.code)
         if not rb_ok:
             raise Fail("E_ROLLBACK_FAILED", "%s; rollback incomplete" % err.message)
         raise err
@@ -883,7 +940,7 @@ def act_uninstall_module(c):
         err = as_fail(exc, "uninstall-module")
         if mid in reg["modules"]:
             reg["modules"][mid].update(status="failed", enabled=False, last_error=err.message)
-        op.finish(False, err.message)
+        op.finish(False, err.message, err.code)
         raise err
     op.finish(True, "removed")
     return {"id": mid, "version": m["version"], "data_kept": keep}
@@ -941,7 +998,7 @@ def act_set_module_state(c):
                 stop_service(mid)
             quadlet.restore(mid, snap)
             systemctl("daemon-reload", check=False)
-        op.finish(False, err.message)
+        op.finish(False, err.message, err.code)
         raise err
     op.finish(True, "enabled" if enabled else "disabled")
     return {"id": mid, "enabled": enabled, "changed": True}
@@ -986,7 +1043,7 @@ def act_backup_module(c):
         err = as_fail(exc, "backup-module")
         if err.code == "E_INTERNAL":
             err = Fail("E_BACKUP_FAILED", "backup of %s failed" % mid)
-        op.finish(False, err.message)
+        op.finish(False, err.message, err.code)
         raise err
     op.finish(True, "backup %s" % stamp)
     return {"id": mid, "backup": stamp}
@@ -1022,7 +1079,7 @@ def act_restore_module(c):
     except Exception as exc:  # noqa: BLE001
         err = as_fail(exc, "restore-module")
         e.update(status="failed", last_error=("restore of %s failed: %s" % (stamp, err.message))[:2000])
-        op.finish(False, err.message)
+        op.finish(False, err.message, err.code)
         raise err
     op.finish(True, "restored %s" % stamp)
     return {"id": mid, "backup": stamp, "version": m["version"]}
@@ -1160,11 +1217,11 @@ def act_update_module(c):
             common.log("update rollback of %s failed: %r" % (mid, rb))
             e.update(status="failed", enabled=False,
                      last_error=("update failed and rollback failed: " + err.message)[:2000])
-            op.finish(False, err.message)
+            op.finish(False, err.message, err.code)
             raise Fail("E_ROLLBACK_FAILED", "update failed (%s) and rollback failed" % err.message,
                        {"backup": stamp, "log": log})
         e["last_error"] = ("update to %s failed: %s" % (version, err.message))[:2000]
-        op.finish(False, err.message)
+        op.finish(False, err.message, err.code)
         save_registry(reg)
         # Le code d'origine est gardé ; une erreur interne devient « retour arrière fait ».
         code = "E_HEALTH_ROLLED_BACK" if err.code == "E_INTERNAL" else err.code

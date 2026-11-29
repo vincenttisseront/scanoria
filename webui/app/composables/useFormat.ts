@@ -26,5 +26,23 @@ export function useFormat() {
     return hex ? (hex.match(/.{2}/g) ?? []).join(':').toUpperCase() : '—'
   }
 
-  return { date, gb, fingerprint }
+  /** Durée lisible : « 45 s », « 3 min 05 s », « 1 h 02 min ». */
+  function duration(ms: number | null | undefined): string {
+    if (typeof ms !== 'number' || !Number.isFinite(ms) || ms < 0) return '—'
+    const s = Math.floor(ms / 1000)
+    const pad = (n: number) => String(n).padStart(2, '0')
+    if (s < 60) return `${s} s`
+    if (s < 3600) return `${Math.floor(s / 60)} min ${pad(s % 60)} s`
+    return `${Math.floor(s / 3600)} h ${pad(Math.floor((s % 3600) / 60))} min`
+  }
+
+  /** Heure seule (journal d'une opération). */
+  function time(iso: string | null | undefined): string {
+    if (!iso) return ''
+    const d = new Date(iso)
+    if (Number.isNaN(d.getTime())) return iso
+    return new Intl.DateTimeFormat(locale.value === 'en' ? 'en-GB' : 'fr-FR', { timeStyle: 'medium' }).format(d)
+  }
+
+  return { date, gb, fingerprint, duration, time }
 }

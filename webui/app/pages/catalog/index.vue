@@ -85,6 +85,17 @@ const installedIds = computed(() => (data.value?.modules ?? []).filter(m => m.in
 // suivie pendant la visite échoue.
 const toast = useToast()
 const runningOperations = computed(() => (data.value?.operations ?? []).filter(isRunningOperation))
+// Dernière installation groupée terminée depuis moins d'un jour : son bilan par
+// module reste visible (une installation suivie depuis la boîte, puis fermée).
+const LAST_INSTALL_MS = 86_400_000
+const lastInstall = computed(() => {
+  if (runningOperations.value.some(o => o.items?.length)) return null
+  const done = (data.value?.operations ?? [])
+    .filter(o => !isRunningOperation(o) && o.kind === 'install' && o.items?.length && Date.now() - Date.parse(o.finished_at!) < LAST_INSTALL_MS)
+    .sort((a, b) => (b.finished_at ?? '').localeCompare(a.finished_at ?? ''))
+  return done[0] ?? null
+})
+const moduleNames = computed(() => Object.fromEntries((data.value?.modules ?? []).map(m => [m.id, m.name])))
 const FAILURE_RECENT_MS = 3_600_000
 let seenOperations: Set<string> | null = null
 function notifyFailure(op: ModuleOperation) {
@@ -275,8 +286,23 @@ const packResourcesOk = (p: CatalogPack) => !p.plan || p.plan.checks.every(c => 
       <ModuleOperations
         v-if="runningOperations.length"
         :operations="runningOperations"
+        :names="moduleNames"
         data-running-operations
       />
+      <UCard
+        v-else-if="lastInstall"
+        data-last-install
+      >
+        <template #header>
+          <h2 class="font-semibold">
+            {{ t('catalog.progress.lastInstall', { date: fmt.date(lastInstall.finished_at) }) }}
+          </h2>
+        </template>
+        <OperationProgress
+          :operation="lastInstall"
+          :names="moduleNames"
+        />
+      </UCard>
 
       <div
         v-if="data.packs.length"

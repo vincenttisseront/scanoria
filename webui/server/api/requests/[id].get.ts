@@ -24,16 +24,18 @@ export default defineEventHandler(async (event) => {
   if (auth.user.role === 'viewer' && row.requested_by !== String(auth.user.id)) throw apiError(403, 'E_FORBIDDEN')
   let step: string | null = null
   let progress: number | null = null
-  if (row.status === 'pending' || row.status === 'running') {
+  const active = row.status === 'pending' || row.status === 'running'
+  if (active) {
     const published = await readPublishedState(getConfig().stateFile)
     const current = (published.state?.helper as { current?: { id?: string, step?: string } | null } | undefined)?.current
     if (current?.id === id && typeof current.step === 'string') step = current.step
-    // Opérations sur les modules : étape et avancement publiés dans modules/state.json.
-    const op = (await readModulesState(getConfig().modulesStateFile)).operations.find(o => o.request_id === id && !o.finished_at)
-    if (op) {
-      step = op.step ?? step
-      progress = op.progress ?? null
-    }
   }
-  return { ...row, step, progress }
+  // Opérations sur les modules : étape, avancement, état par module et journal
+  // publiés dans modules/state.json, gardés après la fin pour le bilan.
+  const operation = (await readModulesState(getConfig().modulesStateFile)).operations.find(o => o.request_id === id) ?? null
+  if (active && operation && !operation.finished_at) {
+    step = operation.step ?? step
+    progress = operation.progress ?? null
+  }
+  return { ...row, step, progress, operation }
 })

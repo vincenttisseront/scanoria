@@ -6,6 +6,9 @@ Modale d'installation (un module, une sélection ou un pack) : le plan calculé
 par la console est affiché avant toute demande — modules ajoutés
 automatiquement et pourquoi, ressources, réglages noyau, DNS, licences à
 accepter explicitement — puis installation en une confirmation.
+Pendant et après l'installation, la boîte montre le suivi détaillé
+(OperationProgress) ; elle peut être fermée sans interrompre l'installation,
+qui reste suivie dans le Catalogue.
 -->
 
 <script setup lang="ts">
@@ -27,9 +30,15 @@ const plan = ref<InstallPlan | null>(null)
 const loading = ref(false)
 const loadError = ref('')
 const accepted = ref<string[]>([])
+/** Installation lancée depuis cette boîte : suivi affiché à la place du plan. */
+const started = ref(false)
+const installStarted = useState<number>('scanoria.installStarted', () => 0)
 
 watch(open, async (value) => {
   if (!value || !props.request) return
+  // Réouverture pendant l'installation, ou pour relire son bilan : suivi conservé.
+  if (req.running.value || (started.value && req.result.value)) return
+  started.value = false
   plan.value = null
   loadError.value = ''
   accepted.value = []
@@ -56,11 +65,28 @@ function toggle(id: string, value: boolean | 'indeterminate') {
   accepted.value = value === true ? [...new Set([...accepted.value, id])] : accepted.value.filter(x => x !== id)
 }
 
+const names = computed(() => Object.fromEntries((plan.value?.items ?? []).map(i => [i.id, i.name])))
+const finalError = computed(() => {
+  const r = req.result.value
+  return r && r.status !== 'ok' && !req.operation.value ? `${t(`request.${r.status}`)} · ${req.codeMessage(r.code)}` : ''
+})
+
 async function install() {
   if (!props.request || !canInstall.value || req.running.value) return
-  const r = await req.run('/api/catalog/install', { ...props.request, accept_licenses: accepted.value }, { timeoutMs: 60 * 60_000 })
+  started.value = true
+  const r = req.run('/api/catalog/install', { ...props.request, accept_licenses: accepted.value }, { timeoutMs: 60 * 60_000 })
+  // Le menu (badge du Catalogue) suit l'installation dès qu'elle est déposée.
+  setTimeout(() => installStarted.value++, 3000)
+  // La boîte reste ouverte sur le bilan (par module) ; fermée, rien ne change.
+  const final = await r
+  if (!final) started.value = false
+  emit('done', final?.status ?? null)
+}
+
+function close() {
   open.value = false
-  emit('done', r?.status ?? null)
+  // Bilan lu et boîte fermée : la prochaine ouverture recalcule un plan.
+  if (!req.running.value) started.value = false
 }
 </script>
 
@@ -68,12 +94,47 @@ async function install() {
   <UModal
     v-model:open="open"
     :title="title"
-    :dismissible="!req.running.value"
+    :dismissible="true"
     :ui="{ content: 'max-w-2xl' }"
   >
     <template #body>
       <div
-        v-if="loading"
+        v-if="started"
+        class="space-y-3"
+        data-install-progress
+      >
+        <OperationProgress
+          v-if="req.operation.value"
+          :operation="req.operation.value"
+          :names="names"
+          :log-open="req.operation.value.result === 'failed'"
+        />
+        <RequestProgress
+          v-else
+          :active="req.running.value"
+          :label="req.label.value"
+        />
+        <UAlert
+          v-if="finalError"
+          color="error"
+          variant="subtle"
+          icon="i-lucide-circle-x"
+          :title="finalError"
+        />
+        <p
+          v-if="req.running.value"
+          class="text-sm text-muted"
+        >
+          {{ t('catalog.progress.background') }}
+          <NuxtLink
+            to="/catalog"
+            class="text-primary underline"
+            @click="open = false"
+          >{{ t('catalog.progress.followInCatalog') }}</NuxtLink>
+        </p>
+      </div>
+      <div
+        v-else-if="loading"
         class="flex items-center gap-2 text-sm text-muted"
         role="status"
       >
@@ -202,19 +263,27 @@ async function install() {
             />
           </div>
         </div>
-
-        <RequestProgress
-          :active="req.running.value"
-          :label="req.label.value"
-        />
       </div>
     </template>
     <template #footer>
-      <div class="flex w-full justify-end gap-2">
+      <div
+        v-if="started"
+        class="flex w-full justify-end gap-2"
+      >
+        <UButton
+          color="neutral"
+          :variant="req.running.value ? 'ghost' : 'solid'"
+          :label="req.running.value ? t('catalog.progress.closeRunning') : t('common.close')"
+          @click="close"
+        />
+      </div>
+      <div
+        v-else
+        class="flex w-full justify-end gap-2"
+      >
         <UButton
           color="neutral"
           variant="ghost"
-          :disabled="req.running.value"
           :label="t('common.cancel')"
           @click="open = false"
         />

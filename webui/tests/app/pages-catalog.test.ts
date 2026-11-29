@@ -296,6 +296,83 @@ describe('catalogue', () => {
     expect(callsTo('POST', '/api/catalog/install')[0]!.body).toEqual({ modules: [{ id: 'trivy' }, { id: 'osv-scanner' }], accept_licenses: ['osv-scanner'] })
   })
 
+  it('installation suivie : avancement n/N, étape et durée, état par module, erreur lisible, journal ; boîte refermable', async () => {
+    setUser('admin')
+    route('GET', '/api/catalog', () => view())
+    route('POST', '/api/catalog/plan', () => plan({ items: [item('trivy'), item('osv-scanner'), item('checkov')] }))
+    const t0 = new Date(Date.now() - 90_000).toISOString()
+    const t1 = new Date(Date.now() - 30_000).toISOString()
+    const base = { id: 'op1', request_id: 'i2', kind: 'install', module: 'osv-scanner', started_at: t0 }
+    let status: Record<string, unknown> = {
+      status: 'running', code: null, operation: {
+        ...base, step: 'testbed', progress: 50, step_started_at: t1, finished_at: null, result: null, message: null,
+        items: [
+          { id: 'trivy', state: 'ok', step: 'testbed', started_at: t0, finished_at: t1 },
+          { id: 'osv-scanner', state: 'running', step: 'testbed', started_at: t1, finished_at: null },
+          { id: 'checkov', state: 'pending', step: null, started_at: null, finished_at: null },
+        ],
+        log: [{ at: t0, module: 'trivy', event: 'pull' }, { at: t1, module: 'trivy', event: 'ok' }, { at: t1, module: 'osv-scanner', event: 'testbed' }],
+      },
+    }
+    route('POST', '/api/catalog/install', () => ({ request_id: 'i2' }))
+    route('GET', '/api/requests/i2', () => ({ id: 'i2', type: 'install-modules', step: null, message: null, output: null, ...status }))
+    await mountIn(CatalogPage)
+    await settle()
+    fakeClock()
+    await click(button('Installer la sélection conseillée'))
+    await settle()
+    button('Installer (3)').dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await drive(1)
+    let text = bodyText()
+    expect(text).toContain('1/3 modules traités')
+    expect(text).toContain('Étape : banc d’essai — OSV-SCANNER, depuis')
+    expect(document.body.querySelector('[data-progress-item="trivy"]')!.textContent).toContain('installé')
+    expect(document.body.querySelector('[data-progress-item="checkov"]')!.getAttribute('data-state')).toBe('pending')
+    expect(text).toContain('l’installation continue sur l’appliance')
+    expect(button('Fermer (l’installation continue)').disabled).toBe(false)
+    status = {
+      status: 'error', code: 'E_TESTBED', operation: {
+        ...(status.operation as object), step: 'rollback', finished_at: t1, result: 'failed', message: 'testbed: 0 result',
+        items: [
+          { id: 'trivy', state: 'rolled_back', step: 'testbed', started_at: t0, finished_at: t1 },
+          { id: 'osv-scanner', state: 'failed', step: 'testbed', started_at: t1, finished_at: t1, code: 'E_TESTBED', message: 'expected finding not found' },
+          { id: 'checkov', state: 'cancelled', step: null, started_at: null, finished_at: t1 },
+        ],
+        log: [{ at: t1, module: 'osv-scanner', event: 'failed', code: 'E_TESTBED', message: 'expected finding not found' }],
+      },
+    }
+    await drive(1)
+    text = bodyText()
+    expect(text).toContain('Installation en échec')
+    expect(document.body.querySelector('[data-progress-error="osv-scanner"]')!.textContent).toContain('expected finding not found')
+    expect(document.body.querySelector('[data-progress-item="checkov"]')!.textContent).toContain('non tenté')
+    // Journal déplié d'emblée après un échec.
+    expect(document.body.querySelector('[data-progress-log]')!.textContent).toContain('OSV-SCANNER · échec')
+    await click(button('Fermer'))
+    expect(document.body.querySelector('[data-install-progress]')).toBeNull()
+  })
+
+  it('catalogue : bilan de la dernière installation groupée, par module', async () => {
+    setUser('admin')
+    const at = new Date(Date.now() - 60_000).toISOString()
+    route('GET', '/api/catalog', () => view({
+      operations: [{
+        id: 'op2', kind: 'install', module: 'trivy', step: 'done', progress: 100, started_at: at, finished_at: at, result: 'ok', message: 'installed: trivy',
+        items: [{ id: 'trivy', state: 'ok', step: 'testbed', started_at: at, finished_at: at }, { id: 'fraim', state: 'set_aside', code: 'E_TESTBED', message: 'below threshold' }],
+        log: [{ at, module: 'trivy', event: 'ok' }],
+      }],
+    }))
+    await mountIn(CatalogPage)
+    await settle()
+    const card = document.body.querySelector('[data-last-install]')!
+    expect(card.textContent).toContain('Dernière installation')
+    expect(card.textContent).toContain('2/2 modules traités')
+    expect(card.textContent).toContain('mis de côté (banc d’essai IA)')
+    expect(card.textContent).toContain('below threshold')
+    await click(button('Afficher le journal (1)'))
+    expect(card.querySelector('[data-progress-log]')!.textContent).toContain('TRIVY · installé')
+  })
+
   it('pack : plan bloqué affiché, installation impossible ; plan en erreur', async () => {
     setUser('admin')
     route('GET', '/api/catalog', () => view())

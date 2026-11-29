@@ -140,6 +140,24 @@ const operationSchema = z.object({
   finished_at: nullableTimestamp,
   result: z.unknown().optional(),
   message: text(500).nullable().optional(),
+  // Visibilité des installations : état par module, début de l'étape courante, journal.
+  step_started_at: nullableTimestamp,
+  items: z.array(z.object({
+    id,
+    state: z.enum(['pending', 'running', 'ok', 'failed', 'set_aside', 'rolled_back', 'cancelled']),
+    step: text(32).nullable().optional(),
+    started_at: nullableTimestamp,
+    finished_at: nullableTimestamp,
+    code: text(64).nullable().optional(),
+    message: text(300).nullable().optional(),
+  })).max(100).optional(),
+  log: z.array(z.object({
+    at: z.string().regex(TIMESTAMP_RE),
+    module: id.nullable().optional(),
+    event: text(32),
+    code: text(64).nullable().optional(),
+    message: text(300).nullable().optional(),
+  })).max(400).optional(),
 })
 export type ModuleOperation = z.infer<typeof operationSchema>
 

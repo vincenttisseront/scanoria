@@ -399,6 +399,9 @@ expect "install gitleaks : image tirée par empreinte" "$(called "\"pull\",\"--q
 expect "state.json conforme à son schéma" "$(state_valid)" ok
 expect "state.json : droits 0640" "$(stat -c %a "$STATE")" 640
 expect "state.json : opération terminée" "$(jq -r '.operations[-1] | .kind + "/" + .result + "/" + (.progress|tostring)' "$STATE")" install/ok/100
+expect "state.json : suivi par module" "$(jq -r '.operations[-1].items | map(.id + "/" + .state + "/" + (.finished_at != null | tostring)) | join(",")' "$STATE")" gitleaks/ok/true
+expect "state.json : journal des étapes" "$(jq -r '[.operations[-1].log[] | select(.module == "gitleaks") | .event] | join(",")' "$STATE")" pull,health,testbed,ok
+expect "state.json : début de l'étape courante" "$(jq -r '.operations[-1].step_started_at | test("Z$")' "$STATE")" true
 RUNLINE=$(grep -F '"podman","run"' "$CALLS" | grep -F /out:rw | tail -1)
 for flag in '"--network=none"' '"--read-only"' '"--cap-drop=ALL"' '"--security-opt=no-new-privileges"' \
 	'"--user","65534:65534"' '"--pids-limit","512"' '"--pull=never"' ':/src:ro"' '"--entrypoint","[\"gitleaks\"]"'; do
@@ -432,6 +435,8 @@ expect "banc d'essai : attendu non atteint → échec" "$(code)" E_TESTBED
 expect "banc d'essai : module retiré (retour arrière)" "$(mstate wopt)" absent
 expect "banc d'essai : image retirée" "$(called "\"rmi\",\"--ignore\",\"$(img wopt)\"")" 1
 expect "banc d'essai : opération en échec" "$(jq -r '.operations[-1].result' "$STATE")" failed
+expect "banc d'essai : module en échec avec son code" "$(jq -r '.operations[-1].items[0] | .state + "/" + .code' "$STATE")" failed/E_TESTBED
+expect "banc d'essai : journal de l'échec" "$(jq -r '.operations[-1].log[-1] | .event + "/" + .code' "$STATE")" failed/E_TESTBED
 echo 'pas du json' > "$FIX/scan-output"
 hx install-modules "$(inst wopt 1.0.0)"
 expect "banc d'essai : sortie non JSON → échec" "$(code)" E_TESTBED
@@ -607,6 +612,7 @@ hx uninstall-module '{"id": "absent", "keep_data": false}'
 expect "uninstall d'un module absent" "$(code)" E_NOT_FOUND
 expect "state.json conforme en fin de batterie" "$(state_valid)" ok
 expect "20 opérations au plus" "$(jq '.operations | length <= 20' "$STATE")" true
+expect "journal gardé pour les 5 dernières opérations" "$(jq '[.operations[:-5][] | select(has("log"))] | length' "$STATE")" 0
 
 # === 7. Fichiers livrés ======================================================
 for f in refresh-catalog install-modules uninstall-module set-module-state update-module; do
