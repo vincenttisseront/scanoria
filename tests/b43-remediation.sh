@@ -51,7 +51,7 @@ report() {
 	done
 }
 js() { node --experimental-strip-types --no-warnings --input-type=module - "$ROOT" "$@" || echo "ko bloc JavaScript interrompu (code $?)"; }
-py() { python3 -I -B - "$PYLIB" "$ROOT" "$@" || echo "ko bloc Python interrompu (code $?)"; }
+py() { python3 -I -B - "$PYLIB" "$ROOT" || echo "ko bloc Python interrompu (code $?)"; }
 
 # --- 1. Diffs hostiles : runner et console d'accord ------------------------------------------
 py > "$TMP/py.json" << 'EOF'
