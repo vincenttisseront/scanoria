@@ -38,14 +38,15 @@ const NOTES_ATTEMPTS = 3
 
 /**
  * 0.10 (E, J14) : recette encore ouverte pour l'analyse s. Un projet qui a une
- * politique de recette sur une CD de release active : le rapport n'est
+ * politique de recette sur une CD de release (même désactivée : sa CD refusée
+ * rend la recette défavorable) : le rapport n'est
  * construit qu'après l'issue de la recette (deploy.recette.outcome), pour
  * porter sa section DAST signée ; au plus 9 h (la recette échoue à 8 h).
  */
 const RECETTE_OPEN_SQL = `s.verdict = 'passed' AND s.finished_at > now() - interval '9 hours'
   AND EXISTS (SELECT 1 FROM deploy_targets t JOIN projects p ON p.id = t.project_id
-               WHERE t.project_id = s.project_id AND t.kind = 'cd-trigger' AND t.on_trigger = 'release' AND t.enabled
-                 AND t.config ? 'recette' AND s.queued_at >= t.created_at AND p.suspended_at IS NULL AND p.archived_at IS NULL)
+               WHERE t.project_id = s.project_id AND t.kind = 'cd-trigger' AND t.on_trigger = 'release'
+                 AND t.config ? 'recette' AND s.queued_at >= t.created_at)
   AND NOT EXISTS (SELECT 1 FROM audit_log a WHERE a.action = '${RECETTE_OUTCOME_ACTION}' AND a.target_type = 'scan' AND a.target_id = s.id::text)`
 
 /** Analyses de release terminées, avec un tag, sans rapport (ni recette ouverte). */

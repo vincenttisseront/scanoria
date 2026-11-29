@@ -9,6 +9,7 @@
 
 import { z } from 'zod'
 import { artifactPath } from '../ai/reach'
+import { maskSecrets } from '../findings/redact'
 import { HTTP_METHODS } from './methods'
 
 export const SURFACE_MODULE = 'surface-index'
@@ -30,7 +31,9 @@ const FIELD_RE = /^[A-Za-z0-9_.[\]-]{1,100}$/
 const OPERATION_RE = /^[A-Za-z0-9_.-]{1,100}$/
 
 const clean = (s: string, max: number) => s.replace(CTRL_RE, ' ').trim().slice(0, max)
-const routePath = z.string().max(300).transform(s => clean(s, 300)).refine(s => ROUTE_PATH_RE.test(s))
+/** Un secret littéral dans un chemin (jeton dans l'URL) n'est ni gardé ni renvoyé : seule sa forme reste. */
+const maskPath = (s: string) => maskSecrets(s, { format: type => `{secret:${type.replace(/[^a-z0-9-]/gi, '')}}` }).text
+const routePath = z.string().max(300).transform(s => clean(maskPath(clean(s, 300)), 300)).refine(s => ROUTE_PATH_RE.test(s))
 const method = z.enum(HTTP_METHODS)
 const smallName = z.string().max(60).refine(s => NAME_RE.test(s))
 const language = z.enum(['python', 'javascript', 'typescript', 'go', 'java']).nullable().optional().transform(v => v ?? null)

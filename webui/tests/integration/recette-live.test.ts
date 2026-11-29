@@ -159,7 +159,7 @@ describe.skipIf(!FORGEJO)('b50-live : recette éphémère contre un vrai Forgejo
     if (rec.external_id) expect(await fj(tokens.admin, 'GET', `/repos/equipe/app/actions/runs/${rec.external_id}`)).not.toBeNull()
 
     const system = { type: 'system' as const, username: 'system' }
-    await expect(createEphemeralTarget(db.pool, rec.id, { url: 'https://pr-1.recette.exemple.test.attaquant.exemple' }, system)).rejects.toMatchObject({ data: { code: 'E_RECETTE_URL' } })
+    await expect(createEphemeralTarget(db.pool, rec.id, { url: 'https://pr-1.recette.exemple.test.attaquant.test' }, system)).rejects.toMatchObject({ data: { code: 'E_RECETTE_URL' } })
     const t = await createEphemeralTarget(db.pool, rec.id, { url: 'https://pr-1.recette.exemple.test' }, system)
     const row = (await db.pool.query<{ created_via: string, kind: string, mode: string, attested_by: string }>('SELECT created_via, kind, mode, attested_by FROM dast_targets WHERE id = $1', [t.target_id])).rows[0]!
     expect(row).toMatchObject({ created_via: 'recette', kind: 'ephemeral', mode: 'passive', attested_by: String(adminId) })

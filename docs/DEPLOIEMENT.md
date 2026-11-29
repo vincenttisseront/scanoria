@@ -107,9 +107,9 @@ Sur verdict favorable de la release :
 3. l'appliance crée une cible DAST **éphémère** (`created_via = 'recette'`, expiration obligatoire) au nom de l'administrateur qui a déclaré la politique ; le helper en épingle les adresses (section 6.5) ;
 4. l'analyse DAST passive part ; son verdict ferme la recette (audit `deploy.recette.outcome`, écrit une seule fois) ;
 5. le rapport de release est construit avec sa section `recette` (état, raison, URL, analyse DAST), puis signé ;
-6. la production (registre, GitOps, CD de production) ne part que si la recette est **favorable** ; sinon elle échoue avec `E_DEPLOY_RECETTE <raison>` et la chaîne J16 s'arrête.
+6. la production (registre, GitOps, CD de production) ne part que si la recette est **favorable** ; sinon elle échoue avec `E_DEPLOY_RECETTE <raison>` et la chaîne J16 s'arrête. Une recette défavorable, ou jamais conclue, rend aussi la **release** défavorable : verdict `failed` dans le rapport signé et statut `scanoria/release-gate` en échec.
 
-Toute recette se termine : CD en échec (`cd-failed`), URL non rapportée 30 min après la fin de la CD (`url-missing`), adresses non épinglées en 10 min (`target-unresolved`), cible suspendue, expirée ou retirée, DAST indisponible, en échec, non concluant ou en erreur, ou 8 h dépassées (`timeout`) : chacun de ces cas rend la recette **défavorable** (G13). La CD détruit l'environnement et peut le signaler (`{scan_id, state: "destroyed"}`) ; l'appliance marque alors la cible `expired`. Elle ne crée ni ne détruit jamais l'environnement elle-même.
+Toute recette se termine : CD en échec (`cd-failed`) ou refusée parce que la cible de recette est désactivée ou le projet suspendu (`cd-refused` : désactiver la cible ne retire pas la porte, seul le retrait de la politique le fait), URL non rapportée 30 min après la fin de la CD (`url-missing`), adresses non épinglées en 10 min (`target-unresolved`), cible suspendue, expirée ou retirée, DAST indisponible, en échec, non concluant ou en erreur, ou 8 h dépassées, y compris pour un DAST favorable terminé après ce délai (`timeout`) : chacun de ces cas rend la recette **défavorable** (G13). La CD détruit l'environnement et peut le signaler (`{scan_id, state: "destroyed"}`) ; l'appliance marque alors la cible `expired`. Elle ne crée ni ne détruit jamais l'environnement elle-même.
 
 ## API
 

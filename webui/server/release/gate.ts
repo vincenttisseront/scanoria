@@ -21,6 +21,7 @@ import { statusFor } from '../forges/summary'
 import { missingAssetPermission, releaseForge, type AssetOutcome } from '../forges/release'
 import { readArtifact } from './artifacts'
 import { signedEnvelope } from './sign'
+import { RECETTE_OUTCOME_ACTION } from '../deploy/recette'
 
 export const GATE_CONTEXT = 'scanoria/release-gate'
 
@@ -33,12 +34,20 @@ interface GateRow {
   verdict_details: unknown
   scan_status: string
   report_status: string | null
+  /** 0.10 (E, J14) : issue de la recette (deploy.recette.outcome), null sans recette. */
+  recette_state?: string | null
+  /** Une politique de recette s'applique à cette release. */
+  recette_expected?: boolean
 }
 
 async function gateRow(db: Queryable, scanId: string): Promise<GateRow | null> {
   const r = await db.query<GateRow>(
     `SELECT s.id::text AS scan_id, s.project_id::text, rc.tag, COALESCE(s.commit_sha, rc.commit_sha) AS commit_sha,
-            s.verdict, s.verdict_details, s.status AS scan_status, rr.status AS report_status
+            s.verdict, s.verdict_details, s.status AS scan_status, rr.status AS report_status,
+            (SELECT a.details ->> 'state' FROM audit_log a
+              WHERE a.action = '${RECETTE_OUTCOME_ACTION}' AND a.target_type = 'scan' AND a.target_id = s.id::text ORDER BY a.id LIMIT 1) AS recette_state,
+            EXISTS (SELECT 1 FROM deploy_targets t WHERE t.project_id = s.project_id AND t.kind = 'cd-trigger' AND t.on_trigger = 'release'
+                     AND t.config ? 'recette' AND s.queued_at >= t.created_at) AS recette_expected
        FROM scans s JOIN release_candidates rc ON rc.scan_id = s.id
        LEFT JOIN release_reports rr ON rr.scan_id = s.id
       WHERE s.id = $1 LIMIT 1`, [scanId])
@@ -46,18 +55,23 @@ async function gateRow(db: Queryable, scanId: string): Promise<GateRow | null> {
 }
 
 const T = {
-  fr: { pending: 'analyse de release en cours', unsigned: 'rapport non signé : bloquant', signing: 'signature du rapport en cours' },
-  en: { pending: 'release scan in progress', unsigned: 'report not signed: blocking', signing: 'signing the report' },
+  fr: { pending: 'analyse de release en cours', unsigned: 'rapport non signé : bloquant', signing: 'signature du rapport en cours', recette: 'recette (DAST) défavorable : bloquant' },
+  en: { pending: 'release scan in progress', unsigned: 'report not signed: blocking', signing: 'signing the report', recette: 'staging (DAST) unfavourable: blocking' },
 }
 
 /** État et texte du statut, d'après l'analyse et son rapport. */
-export function gateState(row: Pick<GateRow, 'tag' | 'verdict' | 'verdict_details' | 'scan_status' | 'report_status'>, locale: 'fr' | 'en') {
+export function gateState(row: Pick<GateRow, 'tag' | 'verdict' | 'verdict_details' | 'scan_status' | 'report_status' | 'recette_state' | 'recette_expected'>, locale: 'fr' | 'en') {
   const t = T[locale]
   if (!row.verdict || ['queued', 'dispatched', 'running', 'ingesting'].includes(row.scan_status)) {
     return { state: 'pending' as const, description: `${row.tag} : ${t.pending}` }
   }
   const details = VerdictDetails.safeParse(row.verdict_details)
   const st = statusFor('final', row.verdict as 'passed' | 'failed' | 'inconclusive', details.success ? details.data : null, [], locale)
+  // 0.10 (E, J14) : une recette défavorable bloque la release, comme le verdict (G13).
+  const recetteMissing = row.recette_expected === true && row.recette_state == null && ['signed', 'error'].includes(row.report_status ?? '')
+  if (row.verdict === 'passed' && ((row.recette_state != null && row.recette_state !== 'passed') || recetteMissing)) {
+    return { state: 'failure' as const, description: `${row.tag} : ${t.recette}` }
+  }
   if (row.verdict === 'passed' && row.report_status !== 'signed') {
     return row.report_status === 'error'
       ? { state: 'failure' as const, description: `${row.tag} : ${t.unsigned}` }

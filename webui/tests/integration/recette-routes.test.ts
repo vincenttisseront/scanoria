@@ -153,7 +153,7 @@ describe.skipIf(!DATABASE_URL)('routes recette et surface (PostgreSQL réel)', (
     const path = `/api/projects/${project}/recette`
     expect((await call(path, { token: project, scopes: ['scan:read'] }, { method: 'POST', json: { scan_id: scan, url: 'https://pr-1.recette.exemple.test' } })).status).toBe(403)
     expect((await call(`/api/projects/${other}/recette`, { token: other }, { method: 'POST', json: { scan_id: scan, url: 'https://pr-1.recette.exemple.test' } })).status).toBe(404)
-    const bad = await call(path, { token: project }, { method: 'POST', json: { scan_id: scan, url: 'https://pr-1.recette.exemple.test.attaquant.exemple' } })
+    const bad = await call(path, { token: project }, { method: 'POST', json: { scan_id: scan, url: 'https://pr-1.recette.exemple.test.attaquant.test' } })
     expect(bad).toMatchObject({ status: 422, data: { data: { code: 'E_RECETTE_URL' } } })
     expect((await call(path, { token: project }, { method: 'POST', json: { scan_id: scan, url: 'https://pr-1.recette.exemple.test', extra: 1 } })).status).toBe(400)
     const ok = await call(path, { token: project }, { method: 'POST', json: { scan_id: scan, url: 'https://pr-1.recette.exemple.test' } })

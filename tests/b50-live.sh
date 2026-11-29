@@ -103,8 +103,9 @@ chmod 600 "$TMP/tokens.json"
 # --- 3. Console contre le vrai Forgejo -------------------------------------------------------
 if [[ -z "${DATABASE_URL:-}" ]]; then
 	systemctl start postgresql.service
-	runuser -u postgres -- psql -X -q -c "ALTER USER postgres PASSWORD 'b50-live-postgres'" > /dev/null
-	DATABASE_URL="postgres://postgres:b50-live-postgres@127.0.0.1:5432/postgres"
+	PGPW=$(openssl rand -hex 16)
+	runuser -u postgres -- psql -X -q -c "ALTER USER postgres PASSWORD '$PGPW'" > /dev/null
+	DATABASE_URL="postgres://postgres:$PGPW@127.0.0.1:5432/postgres"
 fi
 if (cd "$ROOT/webui" && DATABASE_URL="$DATABASE_URL" \
 	SCANORIA_RECETTE_FORGEJO_URL="https://forge.exemple.test:$PORT" SCANORIA_RECETTE_CA="$TMP/ca.pem" SCANORIA_RECETTE_TOKENS="$TMP/tokens.json" \

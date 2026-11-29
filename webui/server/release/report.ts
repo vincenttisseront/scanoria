@@ -183,7 +183,8 @@ export async function buildReleaseReport(db: Queryable, scanId: string, opts: Bu
     profile: scan.profile_slug,
     finished_at: scan.finished_at,
     verdict: {
-      value: scan.verdict,
+      // 0.10 (E, J14) : une recette défavorable rend la release défavorable (détail dans « recette »).
+      value: scan.verdict === 'passed' && recette && recette.state !== 'passed' ? 'failed' : scan.verdict,
       gate_id: details.success ? details.data.gate_id : null,
       rules: details.success ? details.data.rules : null,
       evaluated_at: details.success ? details.data.evaluated_at : null,

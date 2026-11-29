@@ -7,6 +7,7 @@
 // chemins encodés, sortie du préfixe, label supplémentaire.
 
 import { describe, expect, it } from 'vitest'
+import { gateState } from '../../server/release/gate'
 import { attestationSha256, hasRecette, isRecetteRun, matchRecetteUrl, parsePattern, policyOf, recetteDeclareSchema, recetteReportSchema } from '../../server/deploy/recette'
 
 // Schéma en clair assemblé : aucune URL non chiffrée littérale dans le code.
@@ -27,7 +28,7 @@ describe('parsePattern', () => {
     ['localhost', 'https://localhost:8443'],
     ['nom .localhost', 'https://app.localhost'],
     ['nom .local', 'https://app.recette.local'],
-    ['joker seul', 'https://*.exemple'],
+    ['joker seul', 'https://*.test'],
     ['joker partiel', 'https://app*.recette.exemple.test'],
     ['joker au milieu', 'https://app.*.exemple.test'],
     ['double joker', 'https://*.*.exemple.test'],
@@ -54,6 +55,21 @@ describe('parsePattern', () => {
 })
 
 describe('matchRecetteUrl', () => {
+  it('port par défaut du schéma : équivalent à son absence', () => {
+    expect(parsePattern('https://*.recette.exemple.test:443')?.port).toBe('')
+    expect(matchRecetteUrl('https://*.recette.exemple.test:443', 'https://pr-1.recette.exemple.test/')).toBe('https://pr-1.recette.exemple.test/')
+    expect(matchRecetteUrl('https://*.recette.exemple.test', 'https://pr-1.recette.exemple.test:443/')).toBe('https://pr-1.recette.exemple.test/')
+    expect(matchRecetteUrl('https://*.recette.exemple.test:8443', 'https://pr-1.recette.exemple.test/')).toBeNull()
+  })
+
+  it('statut de release : recette défavorable ou jamais conclue = bloquant', () => {
+    const base = { tag: 'v1', verdict: 'passed', verdict_details: null, scan_status: 'done', report_status: 'signed' }
+    expect(gateState({ ...base, recette_state: 'failed' }, 'fr')).toMatchObject({ state: 'failure', description: 'v1 : recette (DAST) défavorable : bloquant' })
+    expect(gateState({ ...base, recette_state: null, recette_expected: true }, 'en').state).toBe('failure')
+    expect(gateState({ ...base, report_status: null, recette_state: null, recette_expected: true }, 'fr').state).toBe('pending')
+    expect(gateState({ ...base, verdict: 'failed', recette_state: 'passed' }, 'fr').state).toBe('failure')
+  })
+
   it('accepte exactement un label de plus sous le joker', () => {
     expect(matchRecetteUrl(P, 'https://pr-12.recette.exemple.test')).toBe('https://pr-12.recette.exemple.test/')
     expect(matchRecetteUrl(P, 'https://PR-12.recette.exemple.test/login')).toBe('https://pr-12.recette.exemple.test/login')
@@ -62,7 +78,7 @@ describe('matchRecetteUrl', () => {
   it.each([
     ['deux labels de plus', 'https://a.b.recette.exemple.test'],
     ['le suffixe seul', 'https://recette.exemple.test'],
-    ['un autre domaine', 'https://pr-12.recette.exemple.test.attaquant.exemple'],
+    ['un autre domaine', 'https://pr-12.recette.exemple.test.attaquant.test'],
     ['suffixe collé', 'https://pr-12recette.exemple.test'],
     ['schéma différent', `${PLAIN}://pr-12.recette.exemple.test`],
     ['port différent', 'https://pr-12.recette.exemple.test:8443'],

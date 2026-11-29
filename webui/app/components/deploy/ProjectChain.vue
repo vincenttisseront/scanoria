@@ -91,7 +91,8 @@ onMounted(() => {
   void load()
   // Rafraîchi sans recharger la page tant qu'une exécution est en cours.
   timer = setInterval(() => {
-    if (chain.value?.releases.some(r => r.deployments.some(d => d.status === 'pending' || d.status === 'running'))) void load(false)
+    // 0.10 (E) : aussi tant que la recette attend son DAST, même quand sa CD est terminée.
+    if (chain.value?.releases.some(r => r.recette?.state === 'pending' || r.deployments.some(d => d.status === 'pending' || d.status === 'running'))) void load(false)
   }, 15_000)
 })
 onBeforeUnmount(() => {

@@ -42,7 +42,7 @@ describe('recette éphémère avant production', () => {
     route('GET', `${base}/proposals`, () => ({ items: [] }))
     route('PUT', '/api/deploy/targets/t1/recette', (_e, body) => {
       items = [cd({ config: { provider: 'forge', workflow: 'recette.yml', recette: { ...policy, ...(body as object) } } })]
-      return { recette: items[0]!.config.recette }
+      return { recette: (items[0]!.config as { recette?: unknown }).recette }
     })
     const w = await mountIn(ProjectChain, { props: { projectId: 'p1', isAdmin: true } })
     await settle()

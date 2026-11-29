@@ -28,7 +28,8 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { isIP } from 'node:net'
 import { z } from 'zod'
-import type { Queryable } from '../utils/db'
+import type pg from 'pg'
+import { withTransaction, type Queryable } from '../utils/db'
 import { writeAudit, type AuditActor } from '../utils/audit'
 import { apiError } from '../utils/http'
 import { EnqueueScanError } from '../scans/enqueue'
@@ -81,7 +82,8 @@ export function parsePattern(raw: string): ParsedPattern | null {
   if (pm) {
     const n = Number(pm[1])
     if (n < 1 || n > 65535) return null
-    port = String(n)
+    // Port par défaut du schéma : comme l'URL rapportée (u.port vide), il ne s'écrit pas.
+    port = n === (scheme === 'https' ? 443 : 80) ? '' : String(n)
     authority = authority.slice(0, -pm[0].length)
   }
   const host = authority.toLowerCase()
@@ -312,6 +314,17 @@ export async function createEphemeralTarget(db: Queryable, deploymentId: string,
     await writeAudit(db, { actor, action: 'deploy.recette.url', outcome: 'failure', targetType: 'deployment', targetId: deploymentId, details: { project_id: run.project_id, scan_id: run.scan_id, reason: 'pattern' } })
     throw apiError(422, 'E_RECETTE_URL')
   }
+  // Deux rapports concurrents de la même CD ne créent qu'une cible : vérification et création sous verrou.
+  const isPool = (q: Queryable): q is pg.Pool => typeof (q as pg.Pool).connect === 'function' && 'totalCount' in q
+  return isPool(db)
+    ? withTransaction(db, async (c) => {
+        await c.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`recette:${deploymentId}`])
+        return createLocked(c, deploymentId, run, policy, url, actor)
+      })
+    : createLocked(db, deploymentId, run, policy, url, actor)
+}
+
+async function createLocked(db: Queryable, deploymentId: string, run: RecetteRun, policy: RecettePolicy, url: string, actor: AuditActor): Promise<EphemeralResult> {
   const existing = await db.query<{ id: string, url: string, state: string, expires_at: string }>(
     `SELECT id::text, url, state, to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS expires_at
        FROM dast_targets WHERE deployment_id = $1 AND created_via = 'recette' ORDER BY created_at LIMIT 1`, [deploymentId])
@@ -360,7 +373,7 @@ export async function recetteRunFor(db: Queryable, projectId: string, scanId: st
 // --- Issue de la recette -------------------------------------------------------------------
 
 export type RecetteReason
-  = | 'cd-failed' | 'url-missing' | 'target-unresolved' | 'target-suspended' | 'target-expired' | 'target-removed'
+  = | 'cd-failed' | 'cd-refused' | 'url-missing' | 'target-unresolved' | 'target-suspended' | 'target-expired' | 'target-removed'
     | 'dast-unavailable' | 'dast-failed' | 'dast-inconclusive' | 'dast-error' | 'timeout' | 'policy-invalid'
 
 export interface RecetteOutcome {
@@ -379,6 +392,7 @@ interface OutcomeRow {
   run_created_at: Date
   run_finished_at: Date | null
   scan_finished_at: Date | null
+  dast_finished_at: Date | null
   project_id: string
   commit_sha: string
   ref: string
@@ -427,11 +441,11 @@ export async function advanceRecette(db: Queryable, scanId: string, now = Date.n
     `SELECT d.id::text AS deployment_id, d.status, d.error, t.config, d.created_at AS run_created_at, d.finished_at AS run_finished_at,
             s.finished_at AS scan_finished_at, s.project_id::text, s.commit_sha, s.ref,
             dt.id::text AS target_id, dt.state AS target_state, dt.created_at AS target_created_at, cardinality(dt.addresses) AS addresses,
-            ds.id::text AS dast_scan_id, ds.status AS dast_status, ds.verdict AS dast_verdict
+            ds.id::text AS dast_scan_id, ds.status AS dast_status, ds.verdict AS dast_verdict, ds.finished_at AS dast_finished_at
        FROM deployments d JOIN deploy_targets t ON t.id = d.target_id JOIN scans s ON s.id = d.scan_id
        LEFT JOIN LATERAL (SELECT * FROM dast_targets x WHERE x.deployment_id = d.id AND x.created_via = 'recette' ORDER BY x.created_at LIMIT 1) dt ON true
        LEFT JOIN LATERAL (SELECT * FROM scans y WHERE y.dast_target_id = dt.id AND y.trigger = 'dast' ORDER BY y.queued_at DESC LIMIT 1) ds ON true
-      WHERE d.scan_id = $1 AND t.kind = 'cd-trigger' AND t.config ? 'recette' AND d.status <> 'refused'
+      WHERE d.scan_id = $1 AND t.kind = 'cd-trigger' AND t.config ? 'recette'
       ORDER BY t.environment LIMIT 1`, [scanId])
   const x = r.rows[0]
   if (!x) return { state: 'none', reason: null, deployment_id: null, target_id: null, dast_scan_id: null }
@@ -444,8 +458,12 @@ export async function advanceRecette(db: Queryable, scanId: string, now = Date.n
   const started = (x.scan_finished_at ?? x.run_created_at).getTime()
   const timedOut = now - started > RECETTE_TIMEOUT_MS
   if (!policyOf(x.config)) return fail('policy-invalid')
-  // Analyse DAST terminée : son verdict décide, quoi qu'il soit advenu de la CD depuis.
+  // CD de recette refusée (cible désactivée, projet suspendu) : la porte ne disparaît pas, elle est fermée.
+  if (x.status === 'refused') return fail('cd-refused')
+  // Analyse DAST terminée : son verdict décide, quoi qu'il soit advenu de la CD depuis,
+  // pourvu qu'elle se soit terminée dans le délai de la recette.
   if (x.dast_scan_id && ['done', 'error', 'cancelled'].includes(x.dast_status ?? '')) {
+    if (x.dast_finished_at && x.dast_finished_at.getTime() - started > RECETTE_TIMEOUT_MS) return fail('timeout')
     if (x.dast_status === 'done' && x.dast_verdict === 'passed') {
       const o: RecetteOutcome = { state: 'passed', reason: null, ...base }
       await recordOutcome(db, scanId, o)

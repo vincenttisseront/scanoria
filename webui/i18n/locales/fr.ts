@@ -3318,6 +3318,7 @@ export default {
       state: { passed: 'favorable', failed: 'défavorable', pending: 'en cours' },
       reason: {
         'cd-failed': 'déploiement de recette en échec',
+        'cd-refused': 'déploiement de recette refusé (cible désactivée ou projet suspendu)',
         'url-missing': 'URL de recette non transmise par la CD',
         'target-unresolved': 'nom de la recette non résolu',
         'target-suspended': 'cible suspendue',

@@ -82,13 +82,15 @@ export async function createDeployments(db: Queryable, scanId?: string): Promise
             rr.status AS report_status,
             -- 0.10 (E) : avec une recette, le rapport n'est construit qu'après son issue ; le délai part de là.
             extract(epoch FROM now() - GREATEST(s.finished_at, COALESCE(ro.at, s.finished_at)))::int AS report_age_s,
-            (rc_run.id IS NOT NULL AND ro.at IS NULL) AS recette_open
+            (rc_pol.id IS NOT NULL AND ro.at IS NULL) AS recette_open
        FROM deploy_targets t
        JOIN projects p ON p.id = t.project_id
        JOIN scans s ON ${SCAN_MATCH}
        LEFT JOIN release_reports rr ON rr.scan_id = s.id
-       LEFT JOIN LATERAL (SELECT d2.id FROM deployments d2 JOIN deploy_targets t2 ON t2.id = d2.target_id
-                           WHERE d2.scan_id = s.id AND t2.kind = 'cd-trigger' AND t2.config ? 'recette' AND d2.status <> 'refused' LIMIT 1) rc_run ON true
+       -- La recette est attendue dès qu'une politique existe (même avant que sa CD soit créée, même désactivée).
+       LEFT JOIN LATERAL (SELECT t2.id FROM deploy_targets t2
+                           WHERE t2.project_id = s.project_id AND t2.kind = 'cd-trigger' AND t2.on_trigger = 'release'
+                             AND t2.config ? 'recette' AND s.queued_at >= t2.created_at AND s.verdict = 'passed' LIMIT 1) rc_pol ON true
        LEFT JOIN LATERAL (SELECT min(a.occurred_at) AS at FROM audit_log a
                            WHERE a.action = '${RECETTE_OUTCOME_ACTION}' AND a.target_type = 'scan' AND a.target_id = s.id::text) ro ON true
       WHERE ($1::uuid IS NULL OR s.id = $1::uuid)

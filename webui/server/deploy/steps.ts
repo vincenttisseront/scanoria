@@ -84,7 +84,9 @@ async function loadRuns(db: Queryable, scanId: string): Promise<Run[]> {
     `SELECT d.id::text, d.target_id::text, t.kind, t.environment, d.status, t.config, t.credential_id::text, t.auto_merge,
             d.external_id, d.error, d.created_at
        FROM deployments d JOIN deploy_targets t ON t.id = d.target_id
-      WHERE d.scan_id = $1 AND d.status <> 'refused'
+      WHERE d.scan_id = $1
+        -- 0.10 (E) : une recette refusée reste visible, pour fermer la porte (cd-refused).
+        AND (d.status <> 'refused' OR (t.kind = 'cd-trigger' AND t.config ? 'recette'))
       ORDER BY t.environment, t.kind`, [scanId])
   return r.rows
 }

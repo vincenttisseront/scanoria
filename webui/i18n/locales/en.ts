@@ -3318,6 +3318,7 @@ export default {
       state: { passed: 'passed', failed: 'failed', pending: 'in progress' },
       reason: {
         'cd-failed': 'test deployment failed',
+        'cd-refused': 'test deployment refused (target disabled or project suspended)',
         'url-missing': 'test environment URL not reported by the CD',
         'target-unresolved': 'test environment name did not resolve',
         'target-suspended': 'target suspended',

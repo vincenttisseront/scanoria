@@ -120,7 +120,7 @@ export function knownPath(input: SurfaceInput, method: string, path: string): { 
 
 function basePath(input: SurfaceInput, p: string): string {
   const clean = p.trim()
-  if (clean === '/') return '/'
+  if (!clean || clean === '/') return '/'
   const known = [...input.routes.map(r => r.path), ...input.openapi.map(o => o.path), ...input.forms.map(f => f.action ?? '')]
   return known.some(k => k === clean || k.startsWith(clean.endsWith('/') ? clean : `${clean}/`)) ? clean : '/'
 }

@@ -30,6 +30,7 @@ import {
 } from '../../server/deploy/recette'
 import { recetteSection } from '../../server/deploy/recette-report'
 import { EnqueueScanError } from '../../server/scans/enqueue'
+import { gateState } from '../../server/release/gate'
 
 const FORGE = 'forge.exemple.test'
 const CONSOLE = 'https://analyse.exemple.test'
@@ -214,7 +215,7 @@ describe.skipIf(!DATABASE_URL)('recette éphémère et DAST avant production (J1
     // URL rapportée par la CD : hors modèle refusée et tracée, conforme acceptée, idempotente.
     const dep = (await recetteRun(s)).id
     const ci = { type: 'system' as const, username: 'token:ci' }
-    await expect(createEphemeralTarget(db.pool, dep, { url: 'https://pr-1.recette.exemple.test.attaquant.exemple' }, ci)).rejects.toMatchObject({ data: { code: 'E_RECETTE_URL' } })
+    await expect(createEphemeralTarget(db.pool, dep, { url: 'https://pr-1.recette.exemple.test.attaquant.test' }, ci)).rejects.toMatchObject({ data: { code: 'E_RECETTE_URL' } })
     expect(await auditCount('deploy.recette.url', 'failure')).toBe(1)
     const t = await createEphemeralTarget(db.pool, dep, { url: 'https://pr-1.recette.exemple.test/' }, ci)
     expect(t).toMatchObject({ created: true, url: 'https://pr-1.recette.exemple.test/' })
@@ -335,6 +336,58 @@ describe.skipIf(!DATABASE_URL)('recette éphémère et DAST avant production (J1
     await deployPass(db.pool)
     expect((await advanceRecette(db.pool, s, Date.now() + RECETTE_TIMEOUT_MS + 60_000)).reason).toBe('timeout')
     expect((await advanceRecette(db.pool, s)).reason).toBe('timeout')
+    finishCd('success')
+    await deployPass(db.pool)
+  })
+
+  it('cible de recette désactivée : la porte reste fermée (cd-refused), la production échoue', async () => {
+    await db.pool.query('UPDATE deploy_targets SET enabled = false WHERE id = $1', [recetteTargetId])
+    try {
+      const s = await releaseScan()
+      await deployPass(db.pool)
+      expect(await recetteRun(s)).toMatchObject({ status: 'refused' })
+      expect(await advanceRecette(db.pool, s)).toMatchObject({ state: 'failed', reason: 'cd-refused' })
+      await signReport(s)
+      await deployPass(db.pool)
+      expect(await prodRun(s)).toMatchObject({ status: 'failed', error: 'E_DEPLOY_RECETTE cd-refused' })
+      expect(gateState({ tag: 'v1', verdict: 'passed', verdict_details: null, scan_status: 'done', report_status: 'signed', recette_state: 'failed' }, 'fr').state).toBe('failure')
+    }
+    finally {
+      await db.pool.query('UPDATE deploy_targets SET enabled = true WHERE id = $1', [recetteTargetId])
+    }
+  })
+
+  it('production attendue même si la recette n\'a pas encore d\'exécution (worker arrêté)', async () => {
+    const s = await releaseScan()
+    await db.pool.query(`UPDATE scans SET finished_at = now() - interval '90 minutes' WHERE id = $1`, [s])
+    await deployPass(db.pool)
+    expect(await prodRun(s)).toBeUndefined()
+    finishCd('success')
+    await deployPass(db.pool)
+  })
+
+  it('DAST favorable mais terminé après le délai : défavorable (timeout)', async () => {
+    const s = await releaseScan()
+    await deployPass(db.pool)
+    finishCd('success')
+    await deployPass(db.pool)
+    const t = await createEphemeralTarget(db.pool, (await recetteRun(s)).id, { url: 'https://pr-9.recette.exemple.test/' }, { type: 'system', username: 'system' })
+    await pin(t.target_id)
+    const dast = (await advanceRecette(db.pool, s)).dast_scan_id!
+    await db.pool.query(`UPDATE scans SET finished_at = now() - interval '9 hours' WHERE id = $1`, [s])
+    await finishDast(dast, 'passed')
+    expect(await advanceRecette(db.pool, s)).toMatchObject({ state: 'failed', reason: 'timeout' })
+  })
+
+  it('rapports concurrents de la même URL : une seule cible', async () => {
+    const s = await releaseScan()
+    await deployPass(db.pool)
+    const dep = (await recetteRun(s)).id
+    const url = 'https://pr-10.recette.exemple.test/'
+    const sys = { type: 'system' as const, username: 'system' }
+    const out = await Promise.all([1, 2, 3].map(() => createEphemeralTarget(db.pool, dep, { url }, sys)))
+    expect(new Set(out.map(o => o.target_id)).size).toBe(1)
+    expect(out.filter(o => o.created)).toHaveLength(1)
     finishCd('success')
     await deployPass(db.pool)
   })

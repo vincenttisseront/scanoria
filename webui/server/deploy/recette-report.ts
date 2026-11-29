@@ -37,7 +37,7 @@ export interface RecetteSection {
 export async function recetteSection(db: Queryable, scanId: string): Promise<RecetteSection | null> {
   const run = await db.query<{ deployment_id: string, environment: string, config: unknown }>(
     `SELECT d.id::text AS deployment_id, t.environment, t.config FROM deployments d JOIN deploy_targets t ON t.id = d.target_id
-      WHERE d.scan_id = $1 AND t.kind = 'cd-trigger' AND t.config ? 'recette' AND d.status <> 'refused'
+      WHERE d.scan_id = $1 AND t.kind = 'cd-trigger' AND t.config ? 'recette'
       ORDER BY t.environment LIMIT 1`, [scanId])
   const r = run.rows[0]
   if (!r) return null
