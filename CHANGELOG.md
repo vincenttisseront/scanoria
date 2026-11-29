@@ -10,7 +10,21 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
-## 0.9.0 — non publiée
+## 0.9.1 — non publiée
+
+Correctifs : suivi des installations de modules et modules d'analyse IA sur un serveur lent.
+
+### Ajouté
+- **Suivi d'une installation groupée** : la boîte « Installer les modules proposés » montre l'avancement n/N, le module et l'étape en cours avec leur durée, l'état de chaque module (en attente, en cours, installé, échec, mis de côté, annulé par le retour arrière, non tenté), les erreurs lisibles et un journal horodaté, dépliable et téléchargeable. La boîte peut être fermée sans interrompre l'installation. Le Catalogue affiche le suivi en cours puis le bilan de la dernière installation groupée (moins de 24 h), et le menu un badge « n/N ». Le helper journalise chaque étape (250 entrées au plus, gardées pour les 3 dernières opérations), signale un retour arrière incomplet et clôt au démarrage une opération laissée ouverte par un arrêt brutal. Aucune migration.
+
+### Corrigé
+- **Relais IA** : la réponse du modèle est lue en flux, et un appel continue tant que le serveur Ollama écrit (5 min pour le premier morceau, 2 min entre deux, 15 min au total, contre 5 min en tout auparavant). Les modules d'analyse IA aboutissent sur un serveur lent. Le raisonnement est coupé (`think: false`) pour les seuls modèles qui déclarent la capacité `thinking`, relais et tâches de la console.
+
+### Limites connues
+- Le téléchargement d'une image n'a pas de pourcentage propre : on voit l'étape et sa durée, pas les octets.
+- Le relais ne coupe pas l'appel amont quand l'outil ferme sa connexion, et `timeout_s` de `pr-agent` (900 s) est inférieur à la durée maximale d'un appel (suivi pour une version suivante, car il touche le catalogue).
+
+## 0.9.0 — 2026-11-29
 
 Notifications et rapport mensuel, tickets synchronisés, remédiation
 automatique et correctifs vérifiés, runners CI on-prem, kit développeur et
