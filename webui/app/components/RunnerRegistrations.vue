@@ -70,7 +70,10 @@ watch(pending, (p) => {
     timer = null
   }
 })
-onMounted(load)
+// Liste réservée aux administrateurs (API admin) : rien n'est chargé sinon.
+onMounted(() => {
+  if (props.admin) void load()
+})
 onBeforeUnmount(() => {
   if (timer) clearInterval(timer)
 })
@@ -191,6 +194,7 @@ function statusColor(s: RunnerRegistration['status']): 'success' | 'warning' | '
         {{ t('runners.title') }}
       </h3>
       <UButton
+        v-if="admin"
         icon="i-lucide-refresh-cw"
         size="sm"
         color="neutral"
@@ -202,6 +206,13 @@ function statusColor(s: RunnerRegistration['status']): 'success' | 'warning' | '
     </div>
     <p class="text-xs text-muted">
       {{ forge === 'github' ? t('runners.helpGithub') : t('runners.helpForgejo') }}
+    </p>
+    <p
+      v-if="!admin"
+      class="mt-2 text-xs text-muted"
+      data-runners-admin-only
+    >
+      {{ t('runners.adminOnly') }}
     </p>
     <UAlert
       v-if="loadError"
@@ -235,7 +246,7 @@ function statusColor(s: RunnerRegistration['status']): 'success' | 'warning' | '
     </UAlert>
 
     <p
-      v-if="!regs.length && !loading"
+      v-if="admin && !regs.length && !loading"
       class="mt-2 text-sm text-muted"
     >
       {{ t('runners.none') }}

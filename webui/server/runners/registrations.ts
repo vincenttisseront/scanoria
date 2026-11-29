@@ -18,7 +18,7 @@
 import { dirname, join } from 'node:path'
 import { readFile } from 'node:fs/promises'
 import { z } from 'zod'
-import type { Queryable } from '../utils/db'
+import { getPool, type Queryable } from '../utils/db'
 import { writeAudit, type AuditActor } from '../utils/audit'
 import { deleteSecret, encryptSecret } from '../utils/secrets'
 import { submitRequest, type Requester } from '../utils/requests'
@@ -210,9 +210,15 @@ async function upsert(db: Queryable, input: RegistrationInput, ctx: RunnerContex
      ON CONFLICT (module_id, forge_id, scope) DO UPDATE
         SET labels = EXCLUDED.labels, credential_id = EXCLUDED.credential_id, status = EXCLUDED.status,
             refused_reason = EXCLUDED.refused_reason, error = NULL, registered_at = NULL
+      -- Deux demandes simultanées : seule la première reprend la ligne.
+      WHERE runner_registrations.status NOT IN ('pending', 'registered')
      RETURNING id::text`,
     [input.module_id, input.forge_id, input.scope, input.labels, set.credential_id, set.status, set.refused_reason, ctx.actor.userId ?? null])
-  return rows[0]!.id
+  if (!rows[0]) {
+    if (set.credential_id) await deleteSecret(db, set.credential_id)
+    throw new RunnerError('E_EXISTS')
+  }
+  return rows[0].id
 }
 
 /**
@@ -312,44 +318,56 @@ export async function applyRunnerResults(db: Queryable): Promise<number> {
       WHERE type IN ('register-runner', 'unregister-runner') AND status IN ('ok', 'error', 'rejected', 'lost')
         AND NOT (params ? 'applied') ORDER BY created_at LIMIT 50`)
   for (const r of rows) {
+    // Marqué appliqué après le traitement : une erreur en cours le fait reprendre
+    // au passage suivant (mises à jour idempotentes).
+    if (uuidSchema.safeParse(r.registration_id).success) await applyOne(db, r)
     await db.query(`UPDATE helper_requests SET params = params || '{"applied": true}'::jsonb WHERE id = $1`, [r.id])
-    if (!uuidSchema.safeParse(r.registration_id).success) continue
-    const ok = r.status === 'ok'
-    const failure = `${r.code ?? 'E_INTERNAL'}${r.message ? `: ${r.message}` : ''}`.slice(0, 1000)
-    if (r.type === 'register-runner') {
-      if (ok) {
-        await db.query(`UPDATE runner_registrations SET status = 'registered', registered_at = now(), error = NULL
-                         WHERE id = $1 AND status = 'pending'`, [r.registration_id])
-      }
-      else if (r.code === 'E_RUNNER_BILLING') {
-        await db.query(`UPDATE runner_registrations SET status = 'refused', refused_reason = 'billing-unverified', error = $2
-                         WHERE id = $1 AND status = 'pending'`, [r.registration_id, failure])
-      }
-      else if (r.code === 'E_RUNNER_FORGE') {
-        await db.query(`UPDATE runner_registrations SET status = 'refused', refused_reason = 'forge-unreachable', error = $2
-                         WHERE id = $1 AND status = 'pending'`, [r.registration_id, failure])
-      }
-      else {
-        await db.query(`UPDATE runner_registrations SET status = 'error', error = $2 WHERE id = $1 AND status = 'pending'`, [r.registration_id, failure])
-      }
-    }
-    else if (ok) {
-      const cur = await db.query<{ credential_id: string | null }>('SELECT credential_id::text FROM runner_registrations WHERE id = $1', [r.registration_id])
-      // Un refus (portée devenue publique) reste affiché avec sa raison ; sinon : retiré.
-      await db.query(
-        `UPDATE runner_registrations
-            SET status = CASE WHEN status = 'refused' THEN 'refused' ELSE 'removed' END,
-                refused_reason = CASE WHEN status = 'refused' THEN refused_reason ELSE NULL END,
-                registered_at = NULL, credential_id = NULL, error = NULL
-          WHERE id = $1`, [r.registration_id])
-      const c = cur.rows[0]?.credential_id
-      if (c) await deleteSecret(db, c)
-    }
-    else {
-      await db.query(`UPDATE runner_registrations SET error = $2 WHERE id = $1`, [r.registration_id, failure])
-    }
   }
   return rows.length
+}
+
+async function applyOne(db: Queryable, r: HelperResult): Promise<void> {
+  const ok = r.status === 'ok'
+  const failure = `${r.code ?? 'E_INTERNAL'}${r.message ? `: ${r.message}` : ''}`.slice(0, 1000)
+  if (r.type === 'register-runner') {
+    if (ok) {
+      await db.query(`UPDATE runner_registrations SET status = 'registered', registered_at = now(), error = NULL
+                       WHERE id = $1 AND status = 'pending'`, [r.registration_id])
+    }
+    else if (r.code === 'E_RUNNER_BILLING') {
+      await db.query(`UPDATE runner_registrations SET status = 'refused', refused_reason = 'billing-unverified', error = $2
+                       WHERE id = $1 AND status = 'pending'`, [r.registration_id, failure])
+    }
+    else if (r.code === 'E_RUNNER_FORGE') {
+      await db.query(`UPDATE runner_registrations SET status = 'refused', refused_reason = 'forge-unreachable', error = $2
+                       WHERE id = $1 AND status = 'pending'`, [r.registration_id, failure])
+    }
+    else {
+      await db.query(`UPDATE runner_registrations SET status = 'error', error = $2 WHERE id = $1 AND status = 'pending'`, [r.registration_id, failure])
+    }
+  }
+  else if (ok) {
+    const cur = await db.query<{ credential_id: string | null }>('SELECT credential_id::text FROM runner_registrations WHERE id = $1', [r.registration_id])
+    // Un refus (portée devenue publique) reste affiché avec sa raison ; sinon : retiré.
+    await db.query(
+      `UPDATE runner_registrations
+          SET status = CASE WHEN status = 'refused' THEN 'refused' ELSE 'removed' END,
+              refused_reason = CASE WHEN status = 'refused' THEN refused_reason ELSE NULL END,
+              registered_at = NULL, credential_id = NULL, error = NULL
+        WHERE id = $1`, [r.registration_id])
+    const c = cur.rows[0]?.credential_id
+    if (c) await deleteSecret(db, c)
+  }
+  else {
+    await db.query(`UPDATE runner_registrations SET error = $2 WHERE id = $1`, [r.registration_id, failure])
+  }
+}
+
+/** Enregistrements encore actifs d'un module runner (désinstallation refusée tant qu'il y en a). */
+export async function activeRunnerRegistrations(moduleId: string, db: Queryable = getPool()): Promise<number> {
+  const { rows } = await db.query<{ n: number }>(
+    `SELECT count(*)::int AS n FROM runner_registrations WHERE module_id = $1 AND status IN ('pending', 'registered', 'error')`, [moduleId])
+  return rows[0]?.n ?? 0
 }
 
 /**

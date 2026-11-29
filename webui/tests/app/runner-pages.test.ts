@@ -133,17 +133,24 @@ describe('enregistrements d’un runner', () => {
     expect(bodyText()).toContain('Aucun enregistrement')
   })
 
-  it('lecteur : aucune action ; erreurs de chargement et de jobs affichées', async () => {
-    route('GET', '/api/runners', () => ({ registrations: [reg({ status: 'error', error: 'E_RUNNER_REGISTER: détail' }), reg({ id: 'r9', status: 'registered' })], github_billing: billing(false) }))
-    route('GET', '/api/forges', () => ({ items: [] }))
-    route('GET', '/api/runners/r9/jobs', () => ({ jobs: [], error: 'E_FORGE_AUTH' }))
+  it('lecteur : rien n’est chargé (liste réservée aux administrateurs), aucune action', async () => {
     await mountIn(RunnerRegistrations, { props: { moduleId: 'github-runner', forge: 'github', admin: false } })
     await settle()
-    expect(bodyText()).toContain('E_RUNNER_REGISTER: détail')
+    expect(callsTo('GET', '/api/runners')).toHaveLength(0)
+    expect(bodyText()).toContain('gérés par un administrateur')
     expect(document.body.querySelector('[data-runner-form]')).toBeNull()
     expect(document.body.querySelector('[data-runner-billing-review]')).toBeNull()
     expect(document.body.querySelector('[data-runner-remove]')).toBeNull()
-    await click(button('Jobs récents'))
+  })
+
+  it('erreurs affichées : enregistrement en erreur, jobs illisibles', async () => {
+    route('GET', '/api/runners', () => ({ registrations: [reg({ status: 'error', error: 'E_RUNNER_REGISTER: détail' }), reg({ id: 'r9', status: 'registered' })], github_billing: billing(true) }))
+    route('GET', '/api/forges', () => ({ items: [] }))
+    route('GET', '/api/runners/r9/jobs', () => ({ jobs: [], error: 'E_FORGE_AUTH' }))
+    await mountIn(RunnerRegistrations, { props: { moduleId: 'github-runner', forge: 'github', admin: true } })
+    await settle()
+    expect(bodyText()).toContain('E_RUNNER_REGISTER: détail')
+    await click(document.body.querySelectorAll<HTMLButtonElement>('button')[[...document.body.querySelectorAll('button')].findLastIndex(b => b.textContent?.trim() === 'Jobs récents')]!)
     expect(bodyText()).toContain('Jobs récents illisibles')
   })
 
@@ -159,16 +166,49 @@ describe('enregistrements d’un runner', () => {
 })
 
 describe('kit développeur', () => {
-  it('modale : lien de téléchargement, trois commandes, aucun secret', async () => {
+  it('modale : téléchargement réel avec indicateur d’attente, trois commandes, aucun secret', async () => {
+    let release: (v: string) => void = () => {}
+    route('GET', '/api/projects/p1/devkit', () => new Promise<string>((resolve) => {
+      release = resolve
+    }))
+    const created: string[] = []
+    const origCreate = URL.createObjectURL
+    URL.createObjectURL = (b: Blob) => {
+      created.push(b.type)
+      return 'blob:kit'
+    }
+    const origRevoke = URL.revokeObjectURL
+    URL.revokeObjectURL = () => {}
+    // Le clic du lien de téléchargement naviguerait le document de test.
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
     await mountIn(DevkitModal, { props: { projectId: 'p1', open: true } })
     await settle()
     expect(dialog().textContent).toContain('Kit développeur du projet')
-    const link = dialog().querySelector('a[href="/api/projects/p1/devkit"]')
-    expect(link).not.toBeNull()
     expect(dialog().querySelectorAll('pre')).toHaveLength(3)
     expect(dialog().textContent).toContain('git config core.hooksPath .scanoria/hooks')
     expect(dialog().textContent).toContain('aucun secret')
-    await click(link!)
+    const btn = dialog().querySelector<HTMLButtonElement>('[data-devkit-download]')!
+    btn.click()
+    await settle()
+    expect(callsTo('GET', '/api/projects/p1/devkit')).toHaveLength(1)
+    expect(dialog().querySelector('[data-devkit-download] .animate-spin, [data-devkit-download][disabled]')).not.toBeNull()
+    release('#!/bin/sh\n')
+    await settle()
+    expect(created).toHaveLength(1)
+    expect(clickSpy).toHaveBeenCalledTimes(1)
+    clickSpy.mockRestore()
+    URL.revokeObjectURL = origRevoke
+    expect(dialog().querySelector('[data-devkit-download][disabled]')).toBeNull()
+    URL.createObjectURL = origCreate
+  })
+
+  it('téléchargement en échec : message affiché', async () => {
+    route('GET', '/api/projects/p1/devkit', () => apiFail(403, 'E_FORBIDDEN'))
+    await mountIn(DevkitModal, { props: { projectId: 'p1', open: true } })
+    await settle()
+    await click(dialog().querySelector<HTMLButtonElement>('[data-devkit-download]')!)
+    await settle()
+    expect(dialog().querySelector('[role="alert"]')).not.toBeNull()
   })
 
   it('anglais', async () => {

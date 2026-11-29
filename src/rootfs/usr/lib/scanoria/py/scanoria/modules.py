@@ -964,6 +964,8 @@ def take_backup(c, e, reason):
     mid = m["id"]
     if not is_permanent(m):
         raise Fail("E_PRECONDITION", "only permanent modules have backups")
+    if m["type"] == "runner":
+        raise Fail("E_PRECONDITION", "runner modules have no data to back up: registrations are kept on the appliance")
     return backup.create(m, e, reason, lambda: _stop_for_backup(mid),
                          lambda: start_service(m, e, max(60, c.left())), timeout=max(60, c.left()))
 
@@ -1100,7 +1102,9 @@ def act_update_module(c):
     stamp = None
     log = []
     try:
-        if is_svc:
+        # Un runner n'a pas de données de module : ses enregistrements (utilisateur,
+        # identité .runner) restent en place pendant la mise à jour (runners.py).
+        if is_svc and new["type"] != "runner":
             # Sauvegarde toujours faite avant tout changement (contrat 10).
             op.step("backup", 10)
             stamp = take_backup(c, e, "update")

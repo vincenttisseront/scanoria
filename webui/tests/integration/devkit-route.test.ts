@@ -62,6 +62,11 @@ describe.skipIf(!DATABASE_URL)('kit développeur (PostgreSQL réel)', () => {
     await ins('path', { glob: 'revoque/**' }, '2099-01-01', true)
     await ins('rule', { rule_id: 'generic-api-key', tool: 'gitleaks' }, '2099-01-01')
     await ins('vuln', { id: 'CVE-2026-0001' }, '2099-01-01')
+    // Demande en attente et exception refusée (F5, J15) : jamais dans le kit.
+    await db.pool.query(
+      `INSERT INTO exceptions (project_id, kind, target, reason, expires_on, status, decided_at) VALUES
+         ($1, 'path', '{"glob": "zz-demande/**"}', 'motif de test', '2099-01-01', 'requested', NULL),
+         ($1, 'path', '{"glob": "zz-refusee/**"}', 'motif de test', '2099-01-01', 'refused', now())`, [project])
     // Un jeton d'API du projet existe : il n'entre jamais dans le kit.
     await db.pool.query(`INSERT INTO api_tokens (project_id, name, token_hash, prefix) VALUES ($1, 'ci', $2, $3)`, [project, 'e'.repeat(64), token.slice(0, 8)])
 
@@ -103,7 +108,7 @@ describe.skipIf(!DATABASE_URL)('kit développeur (PostgreSQL réel)', () => {
     const file = (p: string) => body.files.find(f => f.path === p)!.content
     expect(file('.scanoria/gitleaks.toml')).toContain('^fixtures/.*$')
     expect(file('.scanoria/gitleaks.toml')).toContain('disabledRules = ["generic-api-key"]')
-    expect(file('.scanoria/gitleaks.toml')).not.toMatch(/expire|revoque|CVE/)
+    expect(file('.scanoria/gitleaks.toml')).not.toMatch(/expire|revoque|zz-demande|zz-refusee|CVE/)
     expect(file('.scanoria/hooks/pre-commit')).toContain(`IMAGE="${IMAGE}"`)
     expect(file('.scanoria/scanoria.env')).toContain('SCANORIA_URL=https://analyse.exemple.test')
     expect(file('.scanoria/bin/scanoria-scan')).toBe('#!/bin/sh\necho client\n')

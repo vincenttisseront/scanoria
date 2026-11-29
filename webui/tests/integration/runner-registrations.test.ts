@@ -22,7 +22,7 @@ import { setForgeTransport } from '../../server/forges/http'
 import type { Role } from '#shared/schemas'
 import { GITHUB_BILLING_VERSION } from '#shared/runners'
 import {
-  acceptBilling, applyRunnerResults, createRegistration, getBillingAck, listRegistrations, recheckVisibility,
+  acceptBilling, activeRunnerRegistrations, applyRunnerResults, createRegistration, getBillingAck, listRegistrations, recheckVisibility,
   removeRegistration, RunnerError, runnerModuleForge, type RunnerContext,
 } from '../../server/runners/registrations'
 import { runnersPass } from '../../server/runners/pass'
@@ -233,6 +233,34 @@ describe.skipIf(!DATABASE_URL)('runners CI (PostgreSQL réel)', () => {
     expect(by(b.registration.id)).toMatchObject({ status: 'refused', refused_reason: 'forge-unreachable' })
     expect(by(c.registration.id)).toMatchObject({ status: 'error', refused_reason: null })
     expect(by(c.registration.id).error).toMatch(/^E_RUNNER_REGISTER/)
+    // Désinstallation du module refusée tant qu'un enregistrement reste actif (ici en erreur).
+    expect(await activeRunnerRegistrations('forgejo-runner', db.pool)).toBeGreaterThan(0)
+    expect(await activeRunnerRegistrations('absent-runner', db.pool)).toBe(0)
+  })
+
+  it('créations simultanées : une seule demande au helper, aucun jeton orphelin', async () => {
+    const orphans = () => db.pool.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM credentials c WHERE c.kind = 'runner-token'
+          AND NOT EXISTS (SELECT 1 FROM runner_registrations r WHERE r.credential_id = c.id)`)
+    const before = (await orphans()).rows[0]!.n
+    const input = { module_id: 'forgejo-runner', forge_id: forgejo, scope: 'course', labels: ['scanoria'] }
+    const out = await Promise.allSettled([createRegistration(db.pool, input, ctx()), createRegistration(db.pool, input, ctx())])
+    expect(out.filter(o => o.status === 'fulfilled')).toHaveLength(1)
+    expect(out.filter(o => o.status === 'rejected').map(o => (o as PromiseRejectedResult).reason.code)).toEqual(['E_EXISTS'])
+    expect((await orphans()).rows[0]!.n).toBe(before)
+  })
+
+  it('résultat du helper repris si son traitement échoue', async () => {
+    const { requestId } = await createRegistration(db.pool, { module_id: 'forgejo-runner', forge_id: forgejo, scope: 'reprise', labels: ['scanoria'] }, ctx())
+    await finish(requestId!, 'ok')
+    const failing = { query: async (sql: string, params?: unknown[]) => {
+      if (sql.startsWith('UPDATE runner_registrations')) throw new Error('panne')
+      return db.pool.query(sql, params as unknown[])
+    } } as unknown as typeof db.pool
+    await expect(applyRunnerResults(failing)).rejects.toThrow('panne')
+    expect(await applyRunnerResults(db.pool)).toBe(1)
+    const [r] = (await listRegistrations(db.pool, cfg, 'forgejo-runner')).filter(x => x.scope === 'reprise')
+    expect(r!.status).toBe('registered')
   })
 
   it('GitHub : facturation à accepter, dépôt public refusé, jeton obligatoire, visibilité relue', async () => {

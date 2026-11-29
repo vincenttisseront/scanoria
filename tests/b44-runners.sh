@@ -323,7 +323,7 @@ grep -q -- '--cap-drop=ALL' "$CFG" && grep -q -- '--memory=4096m' "$CFG" && grep
 grep -q 'scanoria:docker://localhost/scanoria-job/forgejo-runner:' "$CFG" && ok "image des jobs préchargée" || ko "étiquette des jobs attendue"
 [[ ! -e "$T/var/lib/scanoria/runners/$REG/etc/registration-token" ]] && ok "jeton d'enregistrement supprimé après usage" || ko "jeton d'enregistrement laissé"
 expect "aucune fuite du jeton (Forgejo)" "$(leaks)" ""
-grep -q 'cat /scanoria/registration-token' "$CALLS" && ok "jeton lu dans un fichier, jamais en argv" || ko "lecture du jeton attendue"
+grep -q 'cat /scanoria/registration-token' "$CALLS" && ok "jeton lu dans un fichier (ni demande, ni journal ; argv du conteneur d'enregistrement : limite connue)" || ko "lecture du jeton attendue"
 grep -qF "meta skuid 64991 ip daddr { 198.51.100.10 } tcp dport 443 accept" "$NFT" && ok "nftables : sortie vers la forge seulement" || ko "règle d'accès à la forge attendue"
 grep -qF "meta skuid 64991 counter reject" "$NFT" && ok "nftables : tout le reste refusé pour l'utilisateur" || ko "rejet attendu"
 [[ "$(stat -c %a "$CONF")" == 600 ]] && ok "configuration root 0600" || ko "droits de runners.json"
@@ -331,6 +331,30 @@ jq -e --arg r "$REG" '.registrations[$r].active == true and (.registrations[$r] 
 	&& ok "état publié sans détail interne" || ko "état publié inattendu"
 grep -qF 'ExecStartPre=+/usr/sbin/nft list table inet scanoria_runners' "$T/etc/systemd/system/user@64991.service.d/scanoria-runner.conf" \
 	&& ok "échec fermé : gestionnaire de l'utilisateur sans la table" || ko "dépôt systemd attendu"
+
+# Réenregistrement en échec : l'entrée retirée ne revient pas du disque (UID supprimé).
+echo 1 > "$TMP/user-rc"
+reg
+rm -f "$TMP/user-rc"
+[[ "$(code)" != OK ]] && ok "réenregistrement en échec signalé" || ko "échec attendu"
+jq -e --arg r "$REG" '.registrations | has($r) | not' "$CONF" > /dev/null && ok "échec : configuration sur disque sans l'entrée" || ko "entrée restée dans runners.json"
+grep -q skuid "$NFT" && ko "échec : règle nftables d'un UID supprimé" || ok "échec : aucune règle pour l'UID supprimé"
+row
+reg
+expect "réenregistrement après l'échec" "$(code)" OK
+
+# Mise à jour du module : nouvelle image des jobs transférée et config.yml réécrit.
+JOB2=sha256:$(printf 'image jobs 2' | sha256sum | cut -d' ' -f1)
+: > "$CALLS"
+PYTHONPATH="$ROOT/src/rootfs/usr/lib/scanoria/py" python3 -c '
+import sys
+from scanoria import runners
+runners.reload_module({"id": "forgejo-runner", "version": "13.1.0", "image": sys.argv[1],
+    "runner": {"forge": "forgejo", "job_image": "docker.io/library/node@" + sys.argv[2]}}, 300)
+' "data.forgejo.org/forgejo/runner@$DIGEST" "$JOB2" 2> "$TMP/reload.err" && ok "mise à jour du module runner" || { ko "reload_module"; sed 's/^/     /' "$TMP/reload.err"; }
+grep -q "localhost/scanoria-job/forgejo-runner:$(cut -c8-19 <<< "$JOB2")" "$CFG" && ok "mise à jour : config.yml vers la nouvelle image des jobs" || ko "config.yml non réécrit"
+grep -qF "node@$JOB2" "$CALLS" && ok "mise à jour : nouvelle image des jobs transférée" || ko "image des jobs non transférée"
+jq -e --arg r "$REG" --arg j "docker.io/library/node@$JOB2" '.registrations[$r].job_image == $j' "$CONF" > /dev/null && ok "mise à jour : empreinte des jobs retenue" || ko "job_image non enregistré"
 
 # === 9. Désenregistrement ==============================================================
 unreg github-runner
@@ -354,6 +378,13 @@ grep -qxF 'Environment=SCANORIA_SCOPE=entreprise/prive' "$UNIT" && grep -qxF 'En
 	&& ok "unité GitHub : portée et API" || ko "unité GitHub inattendue"
 grep -q 'docker.sock' "$UNIT" && ko "socket monté pour GitHub" || ok "GitHub : aucun socket de moteur"
 grep -qxF 'AddHost=pipelines.actions.githubusercontent.com:203.0.113.21' "$UNIT" && ok "noms GitHub épinglés" || ko "AddHost GitHub attendus"
+grep -qxF "Volume=$T/var/lib/scanoria/runners/$REG/etc/github:/scanoria:ro" "$UNIT" && ! grep -qxF "Volume=$T/var/lib/scanoria/runners/$REG/etc:/scanoria:ro" "$UNIT" \
+	&& ok "GitHub : jeton du runner jamais monté dans le conteneur" || ko "montage GitHub inattendu"
+grep -q '^ExecStartPre=/bin/bash .*github-prestart.sh$' "$UNIT" && grep -q '^EnvironmentFile=.*/home/run/registration.env$' "$UNIT" \
+	&& grep -q '^ExecStartPost=/bin/rm -f .*/registration.env$' "$UNIT" && ok "GitHub : visibilité et jeton éphémère sur l'hôte" || ko "ExecStartPre / EnvironmentFile attendus"
+grep -q '^Environment="SCANORIA_RESOLVE=.*api.github.com:443:203.0.113.21' "$UNIT" && ok "GitHub : adresses épinglées pour l'hôte" || ko "SCANORIA_RESOLVE attendu"
+[[ -x "$T/var/lib/scanoria/runners/$REG/etc/github/entrypoint.sh" && -x "$T/var/lib/scanoria/runners/$REG/etc/github/job-started.sh" && ! -e "$T/var/lib/scanoria/runners/$REG/etc/github/token" ]] \
+	&& ok "GitHub : scripts du conteneur seuls dans le montage" || ko "contenu du montage GitHub"
 TOKF="$T/var/lib/scanoria/runners/$REG/etc/token"
 [[ -f "$TOKF" && "$(stat -c %a "$TOKF")" == 600 && "$(cat "$TOKF")" == "$TOKEN" ]] && ok "jeton dans son fichier 0600" || ko "fichier du jeton"
 expect "aucune fuite du jeton (GitHub)" "$(leaks)" ""
@@ -362,41 +393,72 @@ unreg github-runner
 expect "désenregistrement GitHub" "$(code)" OK
 [[ ! -e "$TOKF" ]] && ok "jeton supprimé" || ko "jeton laissé"
 
-# === 11. Point d'entrée GitHub : visibilité relue à chaque démarrage ====================
+# === 11. GitHub : visibilité relue sur l'hôte, puis à chaque job ======================
+PRE="$ROOT/src/rootfs/usr/lib/scanoria/runners/github-prestart.sh"
+HOOK="$ROOT/src/rootfs/usr/lib/scanoria/runners/github-job-started.sh"
 cat > "$STUBS/curl" <<-EOF
 	#!/bin/bash
 	echo "\$*" >> "$TMP/curl.log"
 	url=\${!#}
 	case "\$url" in
 		*/repos/*/registration-token|*/orgs/*/registration-token) echo '{"token":"AAAABBBBCCCCDDDD","expires_at":"x"}';;
-		*/repos/*) cat "$TMP/repo.json";;
+		*/repos/*) if [[ "\$*" == *http_code* ]]; then printf '%s' "\$(cat "$TMP/anon.code")"; else cat "$TMP/repo.json"; fi;;
 		*/orgs/*/repos*) cat "$TMP/org.json";;
 	esac
 EOF
 chmod 0755 "$STUBS/curl"
-mkdir -p "$TMP/scanoria" "$TMP/runner"
-printf '%s' "$TOKEN" > "$TMP/scanoria/token"
-printf '#!/bin/bash\necho "config $*" >> %q\n' "$TMP/runner.log" > "$TMP/runner/config.sh"
-printf '#!/bin/bash\necho run >> %q\n' "$TMP/runner.log" > "$TMP/runner/run.sh"
+mkdir -p "$TMP/host" "$TMP/runner"
+printf '%s' "$TOKEN" > "$TMP/host/token"
+printf '#!/bin/bash\necho "config $*" >> %q\nenv >> %q\n' "$TMP/runner.log" "$TMP/runner.env" > "$TMP/runner/config.sh"
+printf '#!/bin/bash\necho run >> %q\nenv >> %q\n' "$TMP/runner.log" "$TMP/runner.env" > "$TMP/runner/run.sh"
 chmod 0755 "$TMP/runner"/*.sh
-entry() { # PORTÉE : code de sortie du point d'entrée (chemins /scanoria et runner simulés)
-	: > "$TMP/runner.log"
-	( cd "$TMP/runner" && sed -e "s|/scanoria/token|$TMP/scanoria/token|g" -e 's|^cd /home/runner.*$|true|' "$ENTRY" > "$TMP/entry.sh"
-	  PATH="$STUBS:$PATH" SCANORIA_API=https://api.github.com SCANORIA_WEB=https://github.com SCANORIA_SCOPE="$1" \
-		SCANORIA_LABELS=scanoria SCANORIA_NAME=scanoria-test bash "$TMP/entry.sh" > /dev/null 2>&1 ); echo $?
+pre() { # PORTÉE : code de sortie du script lancé sur l'hôte avant le conteneur
+	rm -rf "$TMP/run"
+	PATH="$STUBS:$PATH" SCANORIA_API=https://api.github.com SCANORIA_SCOPE="$1" SCANORIA_TOKEN_FILE="$TMP/host/token" \
+		SCANORIA_RUN_DIR="$TMP/run" SCANORIA_RESOLVE="api.github.com:443:203.0.113.21" bash "$PRE" > /dev/null 2>&1; echo $?
 }
+entry() { # code de sortie du point d'entrée du conteneur (jeton éphémère dans l'environnement)
+	: > "$TMP/runner.log"; : > "$TMP/runner.env"
+	( cd "$TMP/runner" && sed -e 's|^cd /home/runner.*$|true|' "$ENTRY" > "$TMP/entry.sh"
+	  SCANORIA_WEB=https://github.com SCANORIA_SCOPE="$1" SCANORIA_LABELS=scanoria SCANORIA_NAME=scanoria-test \
+		SCANORIA_REG_TOKEN="${2-AAAABBBBCCCCDDDD}" bash "$TMP/entry.sh" > /dev/null 2>&1 ); echo $?
+}
+: > "$TMP/curl.log"
 echo '{"id": 1, "private": false, "visibility": "public"}' > "$TMP/repo.json"
-expect "dépôt public : runner arrêté" "$(entry entreprise/public)" 3
-[[ ! -s "$TMP/runner.log" ]] && ok "dépôt public : rien d'enregistré" || ko "config.sh lancé sur un dépôt public"
+expect "dépôt public : runner arrêté avant le conteneur" "$(pre entreprise/public)" 3
+[[ ! -e "$TMP/run/registration.env" ]] && ok "dépôt public : aucun jeton d'enregistrement" || ko "jeton demandé pour un dépôt public"
 echo '{"id": 1, "private": true, "visibility": "private"}' > "$TMP/repo.json"
-expect "dépôt privé : runner éphémère lancé" "$(entry entreprise/prive)" 0
-grep -q -- '--ephemeral' "$TMP/runner.log" && grep -qx run "$TMP/runner.log" && ok "config.sh --ephemeral puis run.sh" || ko "séquence du runner"
+expect "dépôt privé : jeton d'enregistrement obtenu" "$(pre entreprise/prive)" 0
+[[ "$(cat "$TMP/run/registration.env")" == "SCANORIA_REG_TOKEN=AAAABBBBCCCCDDDD" && "$(stat -c %a "$TMP/run/registration.env")" == 600 ]] \
+	&& ok "jeton éphémère dans un fichier 0600" || ko "fichier d'environnement du conteneur"
+grep -qF -- "--resolve api.github.com:443:203.0.113.21" "$TMP/curl.log" && ok "noms résolus vers les adresses épinglées" || ko "--resolve attendu"
 grep -qF -- "$TOKEN" "$TMP/curl.log" && ko "jeton en argv de curl" || ok "jeton jamais en argv de curl"
 echo '[{"id": 2, "private": false}]' > "$TMP/org.json"
-expect "organisation avec un dépôt public : refusée" "$(entry entreprise)" 3
+expect "organisation avec un dépôt public : refusée" "$(pre entreprise)" 3
 echo '[]' > "$TMP/org.json"
-expect "organisation sans dépôt public : acceptée" "$(entry entreprise)" 0
-expect "portée piégée refusée par le point d'entrée" "$(entry 'a/b/../c')" 2
+expect "organisation sans dépôt public : acceptée" "$(pre entreprise)" 0
+expect "portée piégée refusée sur l'hôte" "$(pre 'a/b/../c')" 2
+expect "adresse épinglée piégée refusée" "$(rm -rf "$TMP/run"; PATH="$STUBS:$PATH" SCANORIA_API=https://api.github.com SCANORIA_SCOPE=a/b \
+	SCANORIA_TOKEN_FILE="$TMP/host/token" SCANORIA_RUN_DIR="$TMP/run" SCANORIA_RESOLVE='x:443:1.2.3.4;id' bash "$PRE" > /dev/null 2>&1; echo $?)" 2
+
+expect "conteneur : runner éphémère lancé" "$(entry entreprise/prive)" 0
+grep -q -- '--ephemeral' "$TMP/runner.log" && grep -qx run "$TMP/runner.log" && ok "config.sh --ephemeral puis run.sh" || ko "séquence du runner"
+grep -q 'SCANORIA_REG_TOKEN' "$TMP/runner.env" && ko "jeton d'enregistrement visible des jobs" || ok "jeton d'enregistrement retiré avant run.sh"
+grep -qx 'ACTIONS_RUNNER_HOOK_JOB_STARTED=/scanoria/job-started.sh' "$TMP/runner.env" && ok "crochet de début de job déclaré" || ko "crochet de job attendu"
+expect "conteneur sans jeton d'enregistrement : arrêt" "$(entry entreprise/prive '')" 4
+expect "portée piégée refusée par le conteneur" "$(entry 'a/b/../c')" 2
+
+hook() { # ÉVÉNEMENT CODE_API : code de sortie du crochet de début de job
+	printf '%s' "$1" > "$TMP/event.json"; printf '%s' "$2" > "$TMP/anon.code"
+	PATH="$STUBS:$PATH" SCANORIA_API=https://api.github.com GITHUB_REPOSITORY=entreprise/prive GITHUB_EVENT_PATH="$TMP/event.json" \
+		bash "$HOOK" > /dev/null 2>&1; echo $?
+}
+expect "job d'un dépôt privé accepté" "$(hook '{"repository": {"private": true}}' 404)" 0
+expect "job : dépôt public d'après l'API" "$(hook '{"repository": {"private": true}}' 200)" 1
+expect "job : événement d'un dépôt public" "$(hook '{"repository": {"private": false}}' 404)" 1
+expect "job : fourche publique dans l'événement" "$(hook '{"repository": {"private": true}, "pull_request": {"head": {"repo": {"private": false}}}}' 404)" 1
+expect "job : visibilité illisible, refusé" "$(hook '{"repository": {"private": true}}' 000)" 1
+expect "job : dépôt inconnu refusé" "$(printf '{}' > "$TMP/event.json"; PATH="$STUBS:$PATH" GITHUB_REPOSITORY='../x' GITHUB_EVENT_PATH="$TMP/event.json" bash "$HOOK" > /dev/null 2>&1; echo $?)" 1
 
 echo
 echo "b44-runners : $PASS réussis, $FAIL échoués"

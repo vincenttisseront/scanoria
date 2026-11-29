@@ -690,13 +690,26 @@ la console (`/api/runners`), relie le runner à un dépôt ou une organisation.
   `scanoria-firewall` ; le gestionnaire systemd de l'utilisateur ne démarre pas
   sans elle.
 - **GitHub** : visibilité relue à l'enregistrement, tous les quarts d'heure
-  par la console et à chaque démarrage du conteneur ; une portée publique est
-  refusée (`public-repository`) et retirée. La note de facturation
+  par la console, avant chaque démarrage du conteneur (`github-prestart.sh`,
+  sur l'hôte) et au début de chaque job (crochet `job-started.sh` : événement
+  du job et API sans authentification) ; une portée publique est refusée
+  (`public-repository`) et retirée, un job d'un dépôt public échoue. Le jeton
+  du runner reste sur l'hôte (`etc/token`, jamais monté) : le conteneur ne
+  reçoit qu'un jeton d'enregistrement éphémère, retiré de l'environnement
+  avant le premier job. La note de facturation
   (`modules/github-runner/README.md`, version datée) doit être acceptée par un
   administrateur, sinon `billing-unverified`.
 - **Modèles CI (J3)** : quand un runner est enregistré pour le dépôt d'un
   projet, les workflows GitHub et Forgejo proposés portent ses étiquettes dans
   `runs-on`.
+- **Cycle de vie** : la désinstallation d'un module runner est refusée
+  (`E_RUNNER_IN_USE`) tant qu'il a des enregistrements ; une mise à jour garde
+  les enregistrements (nouvelle image du runner et des jobs transférées,
+  `config.yml` réécrit) et ne prend pas de sauvegarde, faute de données de
+  module.
+- **Limite connue** : Forgejo Runner ne lit le jeton d'enregistrement que par
+  son option `--token` ; il figure donc dans l'argv du conteneur jetable
+  d'enregistrement, le temps de cette commande et avant tout job.
 
 Tests : `tests/b44-runners.sh` (sans root, demandes hostiles) et
 `tests/b44-live.sh` (vrai Forgejo, vrai helper hors mode test, job exécuté,

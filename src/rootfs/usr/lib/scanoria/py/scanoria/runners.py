@@ -11,7 +11,13 @@ runner_registrations (psql en tant que postgres, identifiant UUID validé),
 vérifie qu'elle désigne bien ce module installé, actif et de la bonne forge,
 puis déchiffre lui-même le jeton (credentials, AES-256-GCM, clé secret.key de
 la console, données associées = identifiant de la ligne) par unseal.mjs. Le
-jeton n'apparaît jamais dans une demande, un résultat, un journal ni un argv.
+jeton n'apparaît jamais dans une demande, un résultat ni un journal. Le jeton
+d'un runner GitHub reste sur l'hôte (etc/token, jamais monté dans le
+conteneur) : seul un jeton d'enregistrement éphémère entre dans le conteneur,
+retiré de l'environnement avant le premier job. Limite connue : Forgejo Runner
+ne lit le jeton d'enregistrement que par son option --token ; il figure donc
+dans l'argv du conteneur jetable d'enregistrement, le temps de cette commande,
+avant tout job (docs/MODULES.md § 10).
 
 Isolation d'un enregistrement (§ 8) :
   - un utilisateur système dédié par enregistrement (scnr-<12 hex>), sans
@@ -51,6 +57,8 @@ NFT_FILE = common.ETC + "/nftables/runners.nft"
 TABLE = "scanoria_runners"
 UNSEAL = os.path.join(common.LIB_DIR, "runners", "unseal.mjs")
 GITHUB_ENTRYPOINT = os.path.join(common.LIB_DIR, "runners", "github-entrypoint.sh")
+GITHUB_JOB_HOOK = os.path.join(common.LIB_DIR, "runners", "github-job-started.sh")
+GITHUB_PRESTART = os.path.join(common.LIB_DIR, "runners", "github-prestart.sh")
 SECRET_KEY = common.VARLIB + "/console/secret.key"
 USER_UNITS = common.p("/etc/containers/systemd/users")
 SYSTEM_UNITS = common.p("/etc/systemd/system")
@@ -496,8 +504,12 @@ def unit_text(r, image, uid):
         "DropCapability=ALL",
         "NoNewPrivileges=true",
         "Volume=%s:%s:ro" % (CA_BUNDLE, CA_BUNDLE),
-        "Volume=%s:/scanoria:ro" % os.path.join(base, "etc"),
     ]
+    if r["forge"] == "forgejo":
+        lines.append("Volume=%s:/scanoria:ro" % os.path.join(base, "etc"))
+    else:
+        # Scripts seulement : le jeton du runner (etc/token) n'est jamais monté.
+        lines.append("Volume=%s:/scanoria:ro" % os.path.join(base, "etc", "github"))
     for e in host_entries(r["pins"]):
         lines.append("AddHost=%s" % e)
     if r["forge"] == "forgejo":
@@ -514,6 +526,7 @@ def unit_text(r, image, uid):
                   "Environment=SCANORIA_SCOPE=%s" % r["scope"],
                   "Environment=SCANORIA_LABELS=%s" % ",".join(r["labels"] or ["scanoria"]),
                   "Environment=SCANORIA_NAME=scanoria-%s" % r["id"][:8],
+                  "EnvironmentFile=%s" % os.path.join(run_dir(r["id"]), "registration.env"),
                   "Entrypoint=/bin/bash",
                   "Exec=/scanoria/entrypoint.sh"]
     lines += [
@@ -524,12 +537,56 @@ def unit_text(r, image, uid):
         "Restart=always",
         "RestartSec=15",
         "TimeoutStartSec=300",
+    ]
+    if r["forge"] == "github":
+        env = os.path.join(run_dir(r["id"]), "registration.env")
+        lines += [
+            # Visibilité et jeton d'enregistrement sur l'hôte, hors du conteneur.
+            "Environment=SCANORIA_API=%s" % r["api"],
+            "Environment=SCANORIA_SCOPE=%s" % r["scope"],
+            "Environment=SCANORIA_TOKEN_FILE=%s" % os.path.join(base, "etc", "token"),
+            "Environment=SCANORIA_RUN_DIR=%s" % run_dir(r["id"]),
+            "Environment=\"SCANORIA_RESOLVE=%s\"" % " ".join(resolve_entries(r)),
+            "ExecStartPre=/bin/bash %s" % GITHUB_PRESTART,
+            "ExecStartPost=/bin/rm -f %s" % env,
+            "ExecStopPost=/bin/rm -f %s" % env,
+            # Dépôt devenu public : arrêt, sans relance en boucle.
+            "RestartPreventExitStatus=3",
+        ]
+    lines += [
         "",
         "[Install]",
         "WantedBy=default.target",
         "",
     ]
     return "\n".join(lines)
+
+
+def run_dir(reg_id):
+    return os.path.join(reg_dir(reg_id), "home", "run")
+
+
+def resolve_entries(r):
+    """Options --resolve de curl (github-prestart.sh) : noms vers adresses épinglées."""
+    from . import netutil
+    out = []
+    for h, addrs in sorted(r["pins"].items()):
+        if netutil.parse_address(h) is not None:
+            continue
+        port = r["port"] if h == r["host"] else 443
+        out.append("%s:%d:%s" % (h, port, ",".join("[%s]" % a if ":" in a else a for a in addrs)))
+    return out
+
+
+def install_github_scripts(etc_dir):
+    """Scripts du conteneur (lecture seule), dans un répertoire sans le jeton."""
+    d = os.path.join(etc_dir, "github")
+    ensure_dir(d, 0o755)
+    for src, dst in ((GITHUB_ENTRYPOINT, "entrypoint.sh"), (GITHUB_JOB_HOOK, "job-started.sh")):
+        tmp = os.path.join(d, "." + dst + ".tmp")
+        shutil.copyfile(src, tmp)
+        os.chmod(tmp, 0o755)
+        os.replace(tmp, os.path.join(d, dst))
 
 
 def unit_dir(uid):
@@ -656,7 +713,7 @@ def act_register_runner(c):
              "labels": row["labels"], "host": host, "port": port, "pins": pins, "api": api,
              "web": row["base_url"].rstrip("/"),
              "addresses": sorted({a for v in pins.values() for a in v}),
-             "version": m["version"], "registered_at": None}
+             "version": m["version"], "image": m["image"], "registered_at": None}
     conf["registrations"][rid] = entry
     try:
         common.set_step("runner-user")
@@ -673,8 +730,8 @@ def act_register_runner(c):
             register_forgejo(entry, m, image, token, name, uid, gid, etc_dir, c.left())
         else:
             write_private(os.path.join(etc_dir, "token"), token, uid, gid)
-            shutil.copyfile(GITHUB_ENTRYPOINT, os.path.join(etc_dir, "entrypoint.sh"))
-            os.chmod(os.path.join(etc_dir, "entrypoint.sh"), 0o644)
+            install_github_scripts(etc_dir)
+            ensure_dir(run_dir(rid), 0o700, uid, gid)
         common.set_step("runner-start")
         write_unit(entry, image, uid)
         user_systemctl(name, ["daemon-reload"], c.left())
@@ -685,6 +742,8 @@ def act_register_runner(c):
             cleanup(entry, conf, max(60, c.left()))
         except Exception as e:  # noqa: BLE001
             common.log("runner cleanup after a failed registration: %r" % e)
+        # L'entrée retirée (utilisateur supprimé) ne doit pas revenir du disque.
+        save_conf(conf)
         raise
     entry["registered_at"] = common.iso(common.now())
     save_conf(conf)
@@ -696,13 +755,7 @@ def register_forgejo(entry, m, image, token, name, uid, gid, etc_dir, timeout):
     """Enregistrement auprès de Forgejo dans un conteneur jetable de l'utilisateur ;
     le jeton d'enregistrement est lu dans un fichier 0600 puis supprimé, il ne
     reste que le fichier .runner (identité du runner) dans ses données."""
-    from . import modules
-    job = m["runner"]["job_image"]
-    modules.pull({"id": m["id"], "image": job}, timeout)
-    job_local = local_image(m["id"], job.split("@sha256:")[1][:12], "job")
-    transfer_image(name, uid, gid, job, job_local, etc_dir, timeout)
-    cfg, labels = forgejo_config(entry, job_local)
-    write_private(os.path.join(etc_dir, "config.yml"), cfg, uid, gid, 0o640)
+    job_local, labels = forgejo_jobs(entry, m, name, uid, gid, etc_dir, timeout)
     tok = os.path.join(etc_dir, "registration-token")
     write_private(tok, token, uid, gid)
     data = os.path.join(reg_dir(entry["id"]), "home", "data")
@@ -724,6 +777,20 @@ def register_forgejo(entry, m, image, token, name, uid, gid, etc_dir, timeout):
             os.unlink(tok)
     if r.returncode != 0 or (not common.TEST_ROOT and not os.path.isfile(runner_file)):
         raise Fail("E_RUNNER_REGISTER", "the forge refused the runner registration")
+
+
+def forgejo_jobs(entry, m, name, uid, gid, etc_dir, timeout, force=True):
+    """Image des jobs transférée (si elle a changé) et config.yml réécrit."""
+    from . import modules
+    job = m["runner"]["job_image"]
+    job_local = local_image(m["id"], job.split("@sha256:")[1][:12], "job")
+    if force or entry.get("job_image") != job:
+        modules.pull({"id": m["id"], "image": job}, timeout)
+        transfer_image(name, uid, gid, job, job_local, etc_dir, timeout)
+        entry["job_image"] = job
+    cfg, labels = forgejo_config(entry, job_local)
+    write_private(os.path.join(etc_dir, "config.yml"), cfg, uid, gid, 0o640)
+    return job_local, labels
 
 
 def wait_active(entry, timeout):
@@ -804,14 +871,20 @@ def reload_module(m, timeout):
     for r in [x for x in conf["registrations"].values() if x.get("module_id") == m["id"]]:
         image = local_image(m["id"], m["version"])
         etc_dir = os.path.join(reg_dir(r["id"]), "etc")
-        if r.get("version") != m["version"]:
+        if r.get("version") != m["version"] or r.get("image") != m["image"]:
             _HOMES[r["user"]] = os.path.join(reg_dir(r["id"]), "home")
             transfer_image(r["user"], r["uid"], group_of(r), m["image"], image, etc_dir, timeout)
-            r["version"] = m["version"]
+            r["version"], r["image"] = m["version"], m["image"]
             changed = True
+        if r["forge"] == "forgejo":
+            # Nouvelle image des jobs (empreinte du manifeste) : transférée, config réécrite.
+            before = r.get("job_image")
+            _HOMES[r["user"]] = os.path.join(reg_dir(r["id"]), "home")
+            forgejo_jobs(r, m, r["user"], r["uid"], group_of(r), etc_dir, timeout, force=False)
+            changed = changed or before != r.get("job_image")
         if r["forge"] == "github":
-            shutil.copyfile(GITHUB_ENTRYPOINT, os.path.join(etc_dir, "entrypoint.sh"))
-            os.chmod(os.path.join(etc_dir, "entrypoint.sh"), 0o644)
+            install_github_scripts(etc_dir)
+            ensure_dir(run_dir(r["id"]), 0o700, r["uid"], group_of(r))
         write_unit(r, image, r["uid"])
         user_systemctl(r["user"], ["daemon-reload"], timeout, check=False)
     if changed:

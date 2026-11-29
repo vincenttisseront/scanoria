@@ -11,6 +11,7 @@ l'installation en trois commandes. Le kit ne contient aucun secret.
 const props = defineProps<{ projectId: string }>()
 const open = defineModel<boolean>('open', { default: false })
 const { t } = useI18n()
+const { errorMessage } = useApi()
 
 const href = computed(() => `/api/projects/${encodeURIComponent(props.projectId)}/devkit`)
 const commands = [
@@ -19,11 +20,26 @@ const commands = [
   'SCANORIA_TOKEN=scn_… .scanoria/scan --ref "$(git rev-parse --abbrev-ref HEAD)" --wait',
 ]
 const downloading = ref(false)
-function started() {
+const failed = ref('')
+/** Téléchargement réel (indicateur d'attente jusqu'à la réception du fichier). */
+async function download() {
   downloading.value = true
-  setTimeout(() => {
+  failed.value = ''
+  try {
+    const blob = await $fetch<Blob>(href.value, { responseType: 'blob' })
+    const url = URL.createObjectURL(blob instanceof Blob ? blob : new Blob([String(blob)], { type: 'text/x-shellscript' }))
+    const a = document.createElement('a')
+    a.href = url
+    a.download = 'scanoria-devkit.sh'
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
+  catch (e) {
+    failed.value = errorMessage(e)
+  }
+  finally {
     downloading.value = false
-  }, 2000)
+  }
 }
 </script>
 
@@ -46,15 +62,19 @@ function started() {
           <li>{{ t('devkit.contents.editor') }}</li>
         </ul>
         <UButton
-          :to="href"
-          external
-          download="scanoria-devkit.sh"
           icon="i-lucide-download"
           :loading="downloading"
           :label="t('devkit.download')"
           data-devkit-download
-          @click="started"
+          @click="download"
         />
+        <p
+          v-if="failed"
+          class="text-xs text-error"
+          role="alert"
+        >
+          {{ failed }}
+        </p>
         <ol class="list-decimal space-y-2 pl-5">
           <li
             v-for="(c, i) in commands"

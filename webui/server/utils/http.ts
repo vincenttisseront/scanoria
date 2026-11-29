@@ -41,6 +41,8 @@ export type ApiErrorCode
     | 'E_TRIAGE_NOT_ALLOWED'
     // 0.8 (C) : intégration CI (émetteur déjà déclaré, demande déjà décidée).
     | 'E_EXISTS' | 'E_INTEGRATION_STATE'
+    // 0.9 (D) : module runner encore enregistré auprès d'une forge.
+    | 'E_RUNNER_IN_USE'
 
 export function apiError(statusCode: number, code: ApiErrorCode, extra: Record<string, unknown> = {}) {
   return createError({ statusCode, statusMessage: code, data: { code, ...extra } })

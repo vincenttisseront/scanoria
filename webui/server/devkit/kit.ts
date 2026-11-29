@@ -57,7 +57,8 @@ const APP_VERSION_RE = /^[0-9A-Za-z.+-]{1,40}$/
 export async function devkitExceptions(db: Queryable, projectId: string): Promise<DevkitException[]> {
   const { rows } = await db.query<DevkitException>(
     `SELECT kind, target, expires_on::text AS expires_on FROM exceptions
-      WHERE project_id = $1 AND revoked_at IS NULL AND expires_on >= current_date AND kind IN ('path', 'rule')
+      WHERE project_id = $1 AND status = 'approved' AND decided_at IS NOT NULL
+        AND revoked_at IS NULL AND expires_on >= current_date AND kind IN ('path', 'rule')
       ORDER BY kind, expires_on, id`, [projectId])
   return rows
 }
