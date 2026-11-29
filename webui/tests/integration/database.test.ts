@@ -378,8 +378,18 @@ describe.skipIf(!DATABASE_URL)('base de la console (PostgreSQL réel)', () => {
       await expect(q.query(`INSERT INTO remediations (project_id, source, finding_id, state, pr_external_id) VALUES ($1, 'ai-fix', $2, 'open', '7')`, [project, finding])).rejects.toThrow(/remediation_ai_verified/)
       await q.query(`INSERT INTO remediations (project_id, source, finding_id, state) VALUES ($1, 'ai-fix', $2, 'verifying')`, [project, finding])
       await expect(q.query(`INSERT INTO remediations (project_id, source, finding_id, state) VALUES ($1, 'ai-fix', $2, 'proposed')`, [project, finding])).rejects.toThrow(/remediations_ai_active/)
-      await q.query(`INSERT INTO remediations (project_id, source, state, pr_external_id, pr_url) VALUES ($1, 'renovate', 'open', '12', 'https://forge.exemple.test/pr/12')`, [project])
-      await expect(q.query(`INSERT INTO remediations (project_id, source, state, pr_external_id) VALUES ($1, 'renovate', 'open', '12')`, [project])).rejects.toThrow(/remediations_pr/)
+      // 021 : une dépendance par PR Renovate ouverte, diff gardé avec son empreinte, analyse de vérification rattachée.
+      await expect(q.query(`INSERT INTO remediations (project_id, source, state) VALUES ($1, 'renovate', 'proposed')`, [project])).rejects.toThrow(/remediation_renovate_package/)
+      const pkg = '{"ecosystem":"npm","name":"exemple","from":"1.0.0","to":"1.0.1"}'
+      await q.query(`INSERT INTO remediations (project_id, source, state, pr_external_id, pr_url, package) VALUES ($1, 'renovate', 'open', '12', 'https://forge.exemple.test/pr/12', $2)`, [project, pkg])
+      await expect(q.query(`INSERT INTO remediations (project_id, source, state, pr_external_id, package) VALUES ($1, 'renovate', 'open', '12', '{"ecosystem":"npm","name":"autre"}')`, [project])).rejects.toThrow(/remediations_pr/)
+      await expect(q.query(`INSERT INTO remediations (project_id, source, state, package) VALUES ($1, 'renovate', 'proposed', $2)`, [project, pkg])).rejects.toThrow(/remediations_renovate_open/)
+      await expect(q.query(`UPDATE remediations SET diff = 'x' WHERE source = 'ai-fix' AND project_id = $1`, [project])).rejects.toThrow(/remediation_diff_sha/)
+      const p = (await q.query<{ id: string }>(`SELECT id FROM profiles WHERE slug = 'release'`)).rows[0]!.id
+      const g = (await q.query<{ id: string }>(`SELECT id FROM gates WHERE slug = 'defaut'`)).rows[0]!.id
+      await expect(q.query(`INSERT INTO scans (project_id, number, trigger, priority, ref, profile_id, gate_id) VALUES ($1, 1, 'verify', 1, 'main', $2, $3)`, [project, p, g])).rejects.toThrow(/scans_remediation_id/)
+      const rem = (await q.query<{ id: string }>(`SELECT id FROM remediations WHERE source = 'ai-fix' AND project_id = $1`, [project])).rows[0]!.id
+      await q.query(`INSERT INTO scans (project_id, number, trigger, priority, ref, profile_id, gate_id, remediation_id) VALUES ($1, 1, 'verify', 1, 'main', $2, $3, $4)`, [project, p, g, rem])
       await q.query('DELETE FROM projects WHERE id = $1', [project])
     })
 
@@ -415,7 +425,7 @@ describe.skipIf(!DATABASE_URL)('base de la console (PostgreSQL réel)', () => {
       ])
       const mig = await db.pool.query('SELECT version, name, checksum FROM schema_migrations ORDER BY version')
       const files = loadMigrationsFromDir(MIGRATIONS_DIR)
-      expect(files.map(f => f.name)).toEqual(['001_initial.sql', '002_modules.sql', '003_analyses.sql', '004_complements.sql', '005_upload_unique.sql', '006_modules_ia.sql', '007_reset_service_admin.sql', '008_refresh_feeds.sql', '009_sbom.sql', '010_ai_license.sql', '011_recorrelate_cascade.sql', '012_offline.sql', '013_triage_forges.sql', '014_profiles.sql', '015_forges.sql', '016_agent_inventories.sql', '017_validate_ruleset.sql', '018_release.sql', '019_oidc_repository_id.sql', '020_socle_09.sql', '021_notifications_tickets.sql'])
+      expect(files.map(f => f.name)).toEqual(['001_initial.sql', '002_modules.sql', '003_analyses.sql', '004_complements.sql', '005_upload_unique.sql', '006_modules_ia.sql', '007_reset_service_admin.sql', '008_refresh_feeds.sql', '009_sbom.sql', '010_ai_license.sql', '011_recorrelate_cascade.sql', '012_offline.sql', '013_triage_forges.sql', '014_profiles.sql', '015_forges.sql', '016_agent_inventories.sql', '017_validate_ruleset.sql', '018_release.sql', '019_oidc_repository_id.sql', '020_socle_09.sql', '021_notifications_tickets_remediation.sql'])
       expect(mig.rows).toEqual(files.map((f, i) => ({ version: i + 1, name: f.name, checksum: f.checksum })))
     })
 
