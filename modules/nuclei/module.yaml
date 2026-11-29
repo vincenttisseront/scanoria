@@ -6,9 +6,10 @@
 # seulement, réseau « target » (contrat 50). Les modèles viennent de la base
 # nuclei-templates, épinglée par empreinte Git et montée en lecture seule :
 # Nuclei ne télécharge rien (-duc, aucun réseau hors de la cible), n'utilise
-# pas Interactsh (-ni). Mode passif par défaut : modèles HTTP et TLS sans les
-# étiquettes intrusive, dos, fuzz, bruteforce, oast ; actif sur confirmation :
-# tout sauf dos. L'enveloppe de l'appliance (scan-tools/dast) convertit le
+# pas Interactsh (-ni). Mode passif par défaut : modèles HTTP et TLS dont
+# toutes les requêtes sont en GET ou HEAD, sans script ni socket brute, sans
+# les étiquettes intrusive, dos, fuzz, bruteforce, oast, default-login ;
+# actif sur confirmation : tout sauf dos. L'enveloppe de l'appliance (scan-tools/dast) convertit le
 # JSONL de Nuclei en SARIF, sans requête, réponse ni commande curl.
 #
 # Amont relevé le 2026-11-29 : Nuclei v3.11.1 (dernière étiquette du dépôt

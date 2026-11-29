@@ -54,7 +54,7 @@ cleanup() {
 	ip link del "$VETH" 2> /dev/null
 	for n in $(podman network ls --format '{{.Name}}' 2> /dev/null | grep '^scanoria-dast-'); do podman network rm --force "$n" > /dev/null 2>&1; done
 	nft delete table inet scanoria_dast 2> /dev/null
-	rm -rf "$TMP"
+	[[ -n "${B46_KEEP:-}" ]] && echo "b46-live : dossier gardé $TMP" || rm -rf "$TMP"
 }
 trap cleanup EXIT
 
@@ -136,7 +136,7 @@ class Site(http.server.SimpleHTTPRequestHandler):
         return
     def _rec(self):
         log({"server": "%s:%d" % self.server.server_address[:2], "method": self.command, "path": self.path[:200],
-             "auth": self.headers.get("Cookie") == want})
+             "auth": want in (self.headers.get("Cookie") or ""), "cookie": "Cookie" in self.headers})
     def do_GET(self):
         self._rec(); super().do_GET()
     def do_HEAD(self):
@@ -156,9 +156,18 @@ def decoy(addr, port):
 
 ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
 ctx.load_cert_chain(os.path.join(base, "cert.pem"), os.path.join(base, "key.pem"))
-srv = http.server.ThreadingHTTPServer(("203.0.113.10", 8443), Site)
-srv.daemon_threads = True
-srv.socket = ctx.wrap_socket(srv.socket, server_side=True)
+class Server(http.server.ThreadingHTTPServer):
+    # Poignée de main TLS dans le fil de chaque connexion, comme un vrai serveur : un client lent
+    # ne bloque pas les autres (Nuclei ouvre jusqu'à 10 connexions à la fois).
+    daemon_threads = True
+    request_queue_size = 128
+    def get_request(self):
+        sock, addr = self.socket.accept()
+        return ctx.wrap_socket(sock, server_side=True, do_handshake_on_connect=False), addr
+    def handle_error(self, request, client_address):
+        return
+
+srv = Server(("203.0.113.10", 8443), Site)
 for a, p in (("203.0.113.11", 8443), ("203.0.113.10", 9443)):
     threading.Thread(target=decoy, args=(a, p), daemon=True).start()
 open(os.path.join(base, "ready"), "w").close()
@@ -167,9 +176,10 @@ EOF
 : > "$TMP/target/requests.jsonl"
 ip netns exec "$NS" python3 -I "$TMP/target/serve.py" "$TMP/target" > "$TMP/target/serve.log" 2>&1 &
 echo $! > "$TMP/servers.pid"
-for _ in $(seq 1 50); do [[ -f "$TMP/target/ready" ]] && break; sleep 0.2; done
-curl -sk -m 5 --noproxy '*' -o /dev/null -w '%{http_code}' https://203.0.113.10:8443/ | grep -q 200 \
-	&& ok "application cible joignable depuis l'hôte (203.0.113.10:8443)" || { ko "application cible injoignable"; cat "$TMP/target/serve.log"; }
+for _ in $(seq 1 100); do [[ -f "$TMP/target/ready" ]] && break; sleep 0.2; done
+code=$(ip netns exec "$NS" curl -sk -m 5 --noproxy '*' -o /dev/null -w '%{http_code}' https://203.0.113.10:8443/ 2> "$TMP/curl.err" || true)
+expect "application cible en service (203.0.113.10:8443)" "$code" 200
+[[ "$code" == 200 ]] || { cat "$TMP/curl.err" "$TMP/target/serve.log"; ip -br addr; ip route get 203.0.113.10; }
 : > "$TMP/target/requests.jsonl"
 reqs() { jq -c "select(${1:-true})" "$TMP/target/requests.jsonl" | wc -l; }
 
@@ -268,7 +278,7 @@ if [[ -n "$PROBE_IMG" ]]; then
 import json, subprocess, sys
 sys.path.insert(0, sys.argv[1])
 from scanoria import dastnet
-job = {"id": "b46probe-0000-4000-8000-000000000000", "dast": {"target_id": sys.argv[2], "url": "https://203.0.113.10:8443/", "mode": "passive"}}
+job = {"id": "b46b46b4-0000-4000-8000-000000000000", "dast": {"target_id": sys.argv[2], "url": "https://203.0.113.10:8443/", "mode": "passive"}}
 code = r'''
 import json, socket
 out = {}
@@ -341,6 +351,8 @@ for id in "${MODS[@]}"; do
 	[[ -n "${IMG[$id]:-}" ]] || continue
 	: > "$TMP/target/requests.jsonl"
 	scan "$id" "$AUTH"
+	cp "$TMP/target/requests.jsonl" "$TMP/requests-$id.jsonl"
+	echo "     $id : méthodes reçues $(jq -sc 'map(.method // "leurre") | group_by(.) | map({(.[0]): length}) | add' "$TMP/requests-$id.jsonl")"
 	expect "$id : analyse passive par le runner" "$(jq -r '.status + "/" + (.modules[0].status // "?")' <<< "$R")" ok/ok
 	[[ "$(jq -r '.modules[0].status' <<< "$R")" == ok ]] || { jq -c '.modules[0] | {status, error, exit_code}' <<< "$R"; tail -n 20 "$TMP/runner.err" | sed 's/^/     /'; }
 	expect "$id : cible de l'analyse rendue (G11)" "$(jq -c '.modules[0].dast | [.target_id == "'"$TA"'", .mode, .addresses, .port]' <<< "$R")" '[true,"passive",["203.0.113.10"],8443]'

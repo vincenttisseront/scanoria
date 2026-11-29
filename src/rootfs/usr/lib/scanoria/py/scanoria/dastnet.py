@@ -346,18 +346,29 @@ class TestbedLease:
             self.gateway, self.ip = str(net.network_address + 1), str(net.network_address + 2)
             cert, key = _self_signed(self.work, self.gateway)
 
+            ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+            ctx.load_cert_chain(cert, key)
+
             class Server(http.server.ThreadingHTTPServer):
+                # Poignée de main TLS dans le fil de chaque connexion : un module qui ouvre
+                # plusieurs connexions à la fois (Nuclei) n'attend pas les autres, et un
+                # client lent ou interrompu ne bloque pas la boucle d'acceptation.
                 daemon_threads = True
+                request_queue_size = 128
 
                 def server_bind(inner):
                     inner.socket.setsockopt(socket.SOL_IP, IP_FREEBIND, 1)
                     super().server_bind()
 
+                def get_request(inner):
+                    sock, addr = inner.socket.accept()
+                    return ctx.wrap_socket(sock, server_side=True, do_handshake_on_connect=False), addr
+
+                def handle_error(inner, request, client_address):
+                    return
+
             self.server = Server((self.gateway, 0), self.handler or _testbed_handler(self.site))
-            ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-            ctx.minimum_version = ssl.TLSVersion.TLSv1_2
-            ctx.load_cert_chain(cert, key)
-            self.server.socket = ctx.wrap_socket(self.server.socket, server_side=True)
             self.port = self.server.server_address[1]
             self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
             self.thread.start()

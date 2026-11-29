@@ -58,6 +58,15 @@ ZAP_RISKS = {"3": "high", "2": "medium", "1": "low", "0": "info"}
 # Étiquettes Nuclei écartées en mode passif : tout ce qui envoie une charge ou force.
 PASSIVE_EXCLUDED_TAGS = "intrusive,dos,fuzz,fuzzing,bruteforce,brute-force,oast,default-login"
 ACTIVE_EXCLUDED_TAGS = "dos"
+# Mode passif : seuls les modèles dont toutes les requêtes sont en GET ou HEAD (champ « method »
+# et lignes de requête brutes « raw ») ; un modèle à méthode variable (« {{…}} ») est écarté.
+PASSIVE_METHODS = ("GET", "HEAD")
+METHOD_FIELD_RE = re.compile(r"^\s*(?:-\s*)?method:\s*[\"']?([^\s\"'#]+)", re.M)
+RAW_LINE_RE = re.compile(r"^\s*([A-Z][A-Z-]{1,15}|\{\{[^}]*\}\})[ \t]+(?:(?=/|\*|\{\{|\u00a7|[a-z]+://)|.*\bHTTP/[0-9])", re.M)
+# Mode passif : aucun modèle à script (JavaScript, code, flow, headless) ni à socket brute
+# (network, tcp, websocket) : ils envoient ce qu'ils veulent, méthode comprise.
+SCRIPTED_BLOCK_RE = re.compile(r"^(?:javascript|code|flow|headless|network|tcp|websocket|multi|dns|whois|file)\s*:", re.M)
+MAX_TEMPLATE = 1 << 20
 
 
 class ConfigError(Exception):
@@ -323,15 +332,49 @@ def nuclei_version():
         return ""
 
 
-def nuclei_secret_file(host, auth):
-    """Fichier de secrets Nuclei (authentification statique par en-tête), 0600, dans /tmp."""
+def nuclei_secret_file(host, port, auth):
+    """Fichier de secrets Nuclei (authentification statique par en-tête), 0600, dans /tmp.
+
+    Nuclei compare « domains » à l'hôte de la requête, port compris quand il n'est pas
+    le port par défaut : les deux formes sont déclarées (vérifié par b46-live)."""
     path = os.path.join(TMP, "nuclei-secrets.yaml")
-    doc = {"static": [{"type": "header", "domains": [host],
+    domains = [host] + (["%s:%d" % (host, port)] if port not in (80, 443) else [])
+    doc = {"static": [{"type": "header", "domains": domains,
                        "headers": [{"key": auth[0], "value": auth[1]}]}]}
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         json.dump(doc, f)   # JSON : YAML valide
     return path
+
+
+def passive_template(path):
+    """Vrai si le modèle Nuclei n'envoie que des requêtes HTTP GET ou HEAD (aucune qui modifie)."""
+    try:
+        with open(path, "rb") as f:
+            text = f.read(MAX_TEMPLATE + 1)
+    except OSError:
+        return False
+    if len(text) > MAX_TEMPLATE:
+        return False
+    text = text.decode("utf-8", "replace")
+    if SCRIPTED_BLOCK_RE.search(text):
+        return False
+    methods = METHOD_FIELD_RE.findall(text) + RAW_LINE_RE.findall(text)
+    return all(m.upper() in PASSIVE_METHODS for m in methods)
+
+
+def passive_templates(templates, dirs=("http", "ssl")):
+    """Fichier listant les modèles du mode passif (option -t de Nuclei), dans /tmp."""
+    keep = []
+    for d in dirs:
+        for base, subdirs, files in os.walk(os.path.join(templates, d)):
+            subdirs[:] = sorted(x for x in subdirs if not x.startswith("."))
+            keep += [os.path.join(base, n) for n in sorted(files)
+                     if n.endswith((".yaml", ".yml")) and passive_template(os.path.join(base, n))]
+    path = os.path.join(TMP, "nuclei-passive.txt")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("".join(k + "\n" for k in keep))
+    return path, len(keep)
 
 
 def run_nuclei(out):
@@ -341,13 +384,21 @@ def run_nuclei(out):
         sys.stderr.write("dast_run: Nuclei templates missing in %s\n" % templates)
         return RC_CONFIG
     native = os.path.join(TMP, "nuclei.jsonl")
-    cmd = ["nuclei", "-u", url, "-t", os.path.join(templates, "http") + "/", "-t", os.path.join(templates, "ssl") + "/",
+    if mode == "passive":
+        selected, count = passive_templates(templates)
+        if not count:
+            sys.stderr.write("dast_run: no passive Nuclei template in %s\n" % templates)
+            return RC_CONFIG
+        tsel = ["-t", selected]
+    else:
+        tsel = ["-t", os.path.join(templates, "http") + "/", "-t", os.path.join(templates, "ssl") + "/"]
+    cmd = ["nuclei", "-u", url] + tsel + [
            "-etags", PASSIVE_EXCLUDED_TAGS if mode == "passive" else ACTIVE_EXCLUDED_TAGS,
            "-duc", "-ni", "-silent", "-nc", "-omit-raw", "-no-stdin",
            "-rate-limit", "50", "-concurrency", "10", "-timeout", "10", "-retries", "1",
            "-max-host-error", "30", "-jsonl-export", native]
     if auth:
-        cmd += ["-secret-file", nuclei_secret_file(host, auth)]
+        cmd += ["-secret-file", nuclei_secret_file(host, port, auth)]
     env = dict(os.environ)
     env.pop("SCANORIA_DAST_AUTH_HEADER", None)
     env["DISABLE_NUCLEI_TEMPLATES_PUBLIC_DOWNLOAD"] = "true"
