@@ -432,7 +432,15 @@ def podman(*args, timeout=900):
 
 
 def pull(m, timeout):
-    """Image du module, épinglée par empreinte : registre, sinon image déjà chargée
+    """Images du module, épinglées par empreinte : la sienne, puis celles de ses
+    conteneurs annexes (0.10, service.sidecars)."""
+    _pull_one(m, timeout)
+    for img in catalogverify.module_images(m)[1:]:
+        _pull_one(dict(m, image=img), timeout)
+
+
+def _pull_one(m, timeout):
+    """Image épinglée par empreinte : registre, sinon image déjà chargée
     (lot hors ligne importé), sinon miroir déclaré (F17)."""
     if podman("pull", "--quiet", m["image"], timeout=timeout) == 0:
         return
@@ -448,10 +456,16 @@ def pull(m, timeout):
     raise Fail("E_NETWORK", "cannot pull the image of %s (import an offline bundle that contains it)" % m["id"])
 
 
+def remove_images(reg, m):
+    """Images d'un module retiré ou remplacé (0.10 : conteneurs annexes compris)."""
+    for img in catalogverify.module_images(m or {}):
+        remove_image(reg, img)
+
+
 def remove_image(reg, image):
     if not image:
         return
-    if any(e["manifest"].get("image") == image for e in reg["modules"].values()):
+    if any(image in catalogverify.module_images(e["manifest"]) for e in reg["modules"].values()):
         return
     # 0.6 (G6, F13) : image d'une version figée par un projet ou d'un essai en cours.
     if vigilance.image_retained(image):
@@ -635,6 +649,17 @@ def provision(m, entry, phase, timeout):
         return
     prov.run(m, {"host_port": entry.get("host_port"), "secrets_dir": services.secrets_dir(m["id"]),
                  "network": quadlet.PREFIX + m["id"], "timeout": max(1, int(timeout)), "phase": phase})
+
+
+def forget_provisioned(m):
+    """Retire ce que la mise en service a rangé hors du module (jeton DefectDojo de la console)."""
+    try:
+        from . import provision as prov
+    except ImportError:
+        return
+    forget = getattr(prov, "forget", None)
+    if forget:
+        forget(m)
 
 
 def dtmirror_unregister(m):
@@ -855,7 +880,7 @@ def undo_install(reg, mid):
     del reg["modules"][mid]
     if uses_db(m) and isinstance(e.get("subnet"), int):
         pgadmin.apply_access(reg)
-    remove_image(reg, m.get("image"))
+    remove_images(reg, m)
     apply_sysctl(reg)
 
 
@@ -1049,13 +1074,14 @@ def act_uninstall_module(c):
         if not keep:
             op.step("data", 50)
             remove_data(m)
+            forget_provisioned(m)
         elif os.path.exists(os.path.join(quadlet.MODULE_ETC, mid, "env")):
             os.unlink(os.path.join(quadlet.MODULE_ETC, mid, "env"))
         del reg["modules"][mid]
         if uses_db(m):
             pgadmin.apply_access(reg)
         op.step("image", 70)
-        remove_image(reg, m.get("image"))
+        remove_images(reg, m)
         apply_sysctl(reg)
         if m["type"] == "service":
             op.step("route", 90)
@@ -1336,7 +1362,7 @@ def act_update_module(c):
                 if e["enabled"]:
                     start_service(old, e, max(60, c.left()))
                 log.append("previous version %s running" % old["version"])
-            remove_image(reg, new.get("image"))
+            remove_images(reg, new)
         except Exception as rb:  # noqa: BLE001
             common.log("update rollback of %s failed: %r" % (mid, rb))
             e.update(status="failed", enabled=False,
@@ -1359,7 +1385,7 @@ def act_update_module(c):
     # et l'ancienne image est gardée (le ménage nocturne la libère).
     try:
         if not vigilance.keep_pinned(old):
-            remove_image(reg, old.get("image"))
+            remove_images(reg, old)
         # Essai adopté (F13) : la candidate est désormais la version installée.
         trial = vigilance.retained_for(mid, new["version"])
         if trial and trial["kind"] == "trial":

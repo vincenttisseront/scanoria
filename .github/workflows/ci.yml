@@ -865,10 +865,41 @@ jobs:
       - name: tests/b44-live.sh
         run: sudo env "PATH=$PATH" PYTHONDONTWRITEBYTECODE=1 bash tests/b44-live.sh
 
+  registry-live:
+    # Registres surveillés et DefectDojo de la 0.10 (chantier B, H10) : vrai
+    # registre OCI en TLS avec une image piégée (découverte, analyse par
+    # empreinte sans lancer l'image, re-corrélation) ; vrai DefectDojo
+    # (installation, mise en service, export relu, retrait) (tests/b47-live.sh).
+    name: registry-live (registre OCI et DefectDojo réels, b47-live)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: webui/package-lock.json
+      - name: Dépendances (podman, PostgreSQL 16, jq, zstd, console)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends jq podman netavark aardvark-dns postgresql-16 \
+            python3-yaml python3-jsonschema curl openssl zstd
+          sudo podman --version
+          free -m
+          cd webui && npm ci --ignore-scripts && npm run postinstall
+      # Machine jetable : helper et runner en root avec le vrai podman, Quadlet et PostgreSQL.
+      - name: tests/b47-live.sh
+        run: sudo env "PATH=$PATH" PYTHONDONTWRITEBYTECODE=1 bash tests/b47-live.sh
+
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [lint, gitleaks, osv-scanner, dependency-review, console, batteries, iso-build, sonarqube, modules-live, runner-live, feeds-live, services-live, sonarqube-live, sbom-live, reach-live, modelscan-live, execution-live, vigilance-live, bundle-live, forges-live, relay-live, sast-live, ia-modules-live, release-live, deploy-live, ci-live, notify-live, tickets-live, remediation-live, ci-runners-live]
+    needs: [lint, gitleaks, osv-scanner, dependency-review, console, batteries, iso-build, sonarqube, modules-live, runner-live, feeds-live, services-live, sonarqube-live, sbom-live, reach-live, modelscan-live, execution-live, vigilance-live, bundle-live, forges-live, relay-live, sast-live, ia-modules-live, release-live, deploy-live, ci-live, notify-live, tickets-live, remediation-live, ci-runners-live, registry-live]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}

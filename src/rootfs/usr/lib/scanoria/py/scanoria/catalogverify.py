@@ -208,6 +208,57 @@ def _check_command(cmd, what):
             raise Fail("E_CHECKSUM", "%s: invalid command argument" % what)
 
 
+SIDECAR_ARG_RE = re.compile(r"[A-Za-z0-9._/:=@,+-]{1,256}\Z")
+SIDECAR_NAME_RE = re.compile(r"[a-z][a-z0-9]{0,15}\Z")
+MAX_SIDECARS = 4
+
+
+def sidecars(m):
+    """0.10 (B) : conteneurs annexes d'un service (service.sidecars), déjà validés par check_module."""
+    svc = m.get("service") if isinstance(m, dict) else None
+    sc = svc.get("sidecars") if isinstance(svc, dict) else None
+    return sc if isinstance(sc, list) else []
+
+
+def module_images(m):
+    """Images d'un module : la sienne, puis celles de ses conteneurs annexes (toutes par empreinte)."""
+    out = [m["image"]] if isinstance(m.get("image"), str) else []
+    out += [s["image"] for s in sidecars(m) if isinstance(s, dict) and isinstance(s.get("image"), str)]
+    return out
+
+
+def _check_sidecars(m, what):
+    svc = m.get("service")
+    raw = svc.get("sidecars") if isinstance(svc, dict) else None
+    if raw is None:
+        return
+    if m["type"] != "service" or not isinstance(raw, list) or not 1 <= len(raw) <= MAX_SIDECARS:
+        raise Fail("E_CHECKSUM", "%s: invalid service.sidecars" % what)
+    names = set()
+    vols = {v.get("name") for v in (svc.get("volumes") or []) if isinstance(v, dict)}
+    for s in raw:
+        if not isinstance(s, dict) or not isinstance(s.get("name"), str) or not SIDECAR_NAME_RE.match(s["name"]) \
+                or s["name"] in names:
+            raise Fail("E_CHECKSUM", "%s: invalid sidecar name" % what)
+        names.add(s["name"])
+        if not isinstance(s.get("image"), str) or not IMAGE_RE.match(s["image"]):
+            raise Fail("E_CHECKSUM", "%s: sidecar image must be pinned by digest" % what)
+        if s.get("command") is not None:
+            _check_command(s["command"], what)
+            # Argument écrit dans Exec= d'une unité Quadlet : ni guillemet, ni espace, ni saut de ligne.
+            if not all(isinstance(a, str) and SIDECAR_ARG_RE.match(a) for a in s["command"]):
+                raise Fail("E_CHECKSUM", "%s: invalid sidecar command" % what)
+        ep = s.get("entrypoint")
+        if ep is not None and (not isinstance(ep, str) or not re.fullmatch(r"/[A-Za-z0-9._/-]{1,200}", ep) or ".." in ep):
+            raise Fail("E_CHECKSUM", "%s: invalid sidecar entrypoint" % what)
+        mem = s.get("memory_mb", 512)
+        if not isinstance(mem, int) or isinstance(mem, bool) or not 64 <= mem <= 16384:
+            raise Fail("E_CHECKSUM", "%s: invalid sidecar memory" % what)
+        sv = s.get("volumes", [])
+        if not isinstance(sv, list) or any(v not in vols for v in sv):
+            raise Fail("E_CHECKSUM", "%s: sidecar volume not declared by the service" % what)
+
+
 def check_module(m):
     """Contrôles propres au moteur, indépendants du schéma (défense en profondeur)."""
     if not isinstance(m, dict):
@@ -224,6 +275,7 @@ def check_module(m):
     if (m["type"] != "feed" or m.get("image") is not None) and \
             (not isinstance(m.get("image"), str) or not IMAGE_RE.match(m["image"])):
         raise Fail("E_CHECKSUM", "%s: image must be pinned by digest" % what)
+    _check_sidecars(m, what)
     lic = m.get("license")
     if not isinstance(lic, dict) or lic.get("restrictions") not in RESTRICTIONS:
         raise Fail("E_CHECKSUM", "%s: invalid license" % what)

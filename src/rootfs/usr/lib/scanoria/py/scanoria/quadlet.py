@@ -9,7 +9,11 @@ Un module <id> produit, dans /etc/containers/systemd/ :
                                      où le runner rattache les scanners reliés
                                      au service (contrat 12) ;
   scanoria-mod-<id>-<nom>.volume     un par volume déclaré (service.volumes) ;
-  scanoria-mod-<id>.container        le conteneur, publié sur 127.0.0.1 seulement.
+  scanoria-mod-<id>.container        le conteneur, publié sur 127.0.0.1 seulement ;
+  scanoria-mod-<id>_<nom>.container  (0.10) un par conteneur annexe (service.sidecars) :
+                                     même réseau, même environnement et mêmes secrets,
+                                     jamais publié ; démarré avant le conteneur principal,
+                                     arrêté avec lui (PartOf).
 Les secrets générés par le helper (services.py) sont passés par des secrets
 Podman, jamais écrits dans une unité. Le générateur Quadlet de systemd en tire
 scanoria-mod-<id>.service. Un module
@@ -37,6 +41,8 @@ ENV_KEY_RE = re.compile(r"(?!LD_|PATH\Z|HOME\Z)[A-Z][A-Z0-9_]{0,63}\Z")
 ENV_VALUE_RE = re.compile(r"[A-Za-z0-9._:/@%+=,~-]{0,1024}\Z")
 SECRET_RE = re.compile(r"scanoria-mod-[a-z0-9][a-z0-9-]{1,40}-[a-z][a-z0-9-]{0,40}\Z")
 SECRET_SHORT_RE = re.compile(r"[a-z][a-z0-9-]{0,40}\Z")
+# Argument d'un conteneur annexe (Exec=) : jeu fermé, ni espace, ni guillemet, ni « % » ou « $ ».
+SIDECAR_ARG_RE = re.compile(r"[A-Za-z0-9._/:=@,+-]{1,256}\Z")
 PLACEHOLDER_RE = re.compile(r"\{([a-z_]{1,32}|opt\.[a-z0-9_]{1,40})\}")
 
 
@@ -177,8 +183,77 @@ def render(manifest, host_port, enabled, has_env, subnet=None, secrets=(), ulimi
     lines += ["", "[Service]", "Restart=on-failure", "TimeoutStartSec=900"]
     if enabled:
         lines += ["", "[Install]", "WantedBy=multi-user.target"]
+    side = render_sidecars(manifest, base, lines, secrets, has_env, enabled)
     files[base + ".container"] = "\n".join(lines) + "\n"
+    files.update(side)
     return files
+
+
+def sidecar_base(mid, name):
+    return "%s%s_%s" % (PREFIX, mid, name)
+
+
+def render_sidecars(manifest, base, main_lines, secrets, has_env, enabled):
+    """0.10 (B) : conteneurs annexes (DefectDojo : application Django et Celery derrière
+    le nginx de l'amont). Le conteneur principal les exige (Requires, After) ; eux
+    s'arrêtent avec lui (PartOf). Valeurs revalidées par des motifs fermés."""
+    from .catalogverify import IMAGE_RE, SIDECAR_NAME_RE, _check_command
+    out = {}
+    names = []
+    vols = dict(volumes(manifest))
+    for s in (manifest.get("service") or {}).get("sidecars") or []:
+        name = _need(SIDECAR_NAME_RE, s.get("name"), "sidecar name")
+        image = _need(IMAGE_RE, s.get("image"), "sidecar image")
+        sb = sidecar_base(manifest["id"], name)
+        mem = s.get("memory_mb", 512)
+        if not isinstance(mem, int) or isinstance(mem, bool) or not 64 <= mem <= 16384:
+            raise Fail("E_INVALID_PARAM", "invalid sidecar memory")
+        lines = [
+            "# Généré par scanoria-helper : ne pas modifier.",
+            "[Unit]",
+            "Description=Scanoria module %s (%s)" % (manifest["id"], name),
+            "Wants=network-online.target",
+            "After=network-online.target" + (" postgresql.service" if (manifest.get("needs") or {}).get("postgres") else ""),
+            "PartOf=%s.service" % base,
+            "",
+            "[Container]",
+            "ContainerName=%s" % sb,
+            "Image=%s" % image,
+            "Pull=never",
+            "Network=%s.network" % base,
+            "NoNewPrivileges=true",
+            "DropCapability=ALL",
+            "PodmanArgs=--memory=%dm --pids-limit=4096" % mem,
+        ]
+        if s.get("entrypoint") is not None:
+            lines.append("PodmanArgs=--entrypoint=%s" % _need(PATH_RE, s["entrypoint"], "sidecar entrypoint"))
+        if s.get("command") is not None:
+            _check_command(s["command"], "sidecar %s" % name)
+            # Exec= : arguments entre guillemets doubles, limités à un jeu sûr (SIDECAR_ARG_RE).
+            for a in s["command"]:
+                _need(SIDECAR_ARG_RE, a, "sidecar argument")
+            lines.append("Exec=%s" % " ".join('"%s"' % a for a in s["command"]))
+        for vname in s.get("volumes") or []:
+            if vname not in vols:
+                raise Fail("E_INVALID_PARAM", "sidecar volume not declared")
+            # « U » : volume rendu à l'utilisateur du conteneur annexe (image sans privilège).
+            lines.append("Volume=%s.volume:%s:U" % (volume_name(manifest["id"], vname), vols[vname]))
+        for pname, short, env in secrets:
+            if env is None:
+                lines.append("Secret=%s,type=mount,target=%s" % (pname, short))
+            else:
+                lines.append("Secret=%s,type=env,target=%s" % (pname, env))
+        if has_env:
+            lines.append("EnvironmentFile=%s/%s/env" % (MODULE_ETC, manifest["id"]))
+        lines += ["", "[Service]", "Restart=on-failure", "TimeoutStartSec=900"]
+        if enabled:
+            lines += ["", "[Install]", "WantedBy=multi-user.target"]
+        out[sb + ".container"] = "\n".join(lines) + "\n"
+        names.append(sb + ".service")
+    if names:
+        i = main_lines.index("[Container]")
+        main_lines[i - 1:i - 1] = ["Requires=%s" % " ".join(names), "After=%s" % " ".join(names)]
+    return out
 
 
 def existing_files(mid):
@@ -190,7 +265,7 @@ def existing_files(mid):
     # « _ » ne peut figurer ni dans un id ni dans un nom de volume : aucun
     # fichier d'un autre module (« dt » et « dt-api ») ne correspond.
     return sorted(n for n in names if n in (base + ".container", base + ".network", base + "_scan.network")
-                  or (n.startswith(base + "_") and n.endswith(".volume")))
+                  or (n.startswith(base + "_") and (n.endswith(".volume") or n.endswith(".container"))))
 
 
 ENV_KEY = "env"  # clé du fichier d'environnement dans un instantané

@@ -18,6 +18,7 @@ import { RUNNER_OPS, runnerSchemas } from '../runners/openapi'
 import { REMEDIATION_OPS, remediationSchemas } from '../remediation/openapi'
 import { NOTIFY_OPS } from '../notify/openapi'
 import { TICKET_OPS, ticketSchemas } from '../tickets/openapi'
+import { REGISTRY_OPS } from '../registries/openapi'
 
 type Role = 'public' | 'viewer' | 'operator' | 'admin'
 
@@ -161,6 +162,7 @@ const OPS: Record<string, Record<string, Op>> = {
   ...REMEDIATION_OPS,
   ...NOTIFY_OPS,
   ...TICKET_OPS,
+  ...REGISTRY_OPS,
   '/api/scans': {
     get: { summary: 'Scan queue (status=active, in worker order) or history (filters: project, status, verdict, trigger; paginated)', role: 'viewer' },
     post: { summary: 'Queue a manual scan {project_id, ref?, profile?}; 200 when merged into an identical queued scan', role: 'operator', body: 'ScanCreate', status: 202 },

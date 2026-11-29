@@ -46,6 +46,7 @@ import { mergeCoverageGaps } from '../findings/coverage'
 import { VERIFY_TRIGGER, concludeVerify, isVerifyScan, recordVerifyModule, verifyPatchFor } from '../remediation/verify'
 import { REMEDIATION_TRIGGER, concludeRemediation, isRemediationScan, recordRenovateModule, remediationJobFor } from '../remediation/renovate'
 import { notifyScan } from '../notify/scan'
+import { enqueueDojoExport } from '../dojo/export'
 
 export interface WorkerPaths {
   modulesStateFile: string
@@ -868,6 +869,8 @@ export class ScanWorker {
     await reportRecorrelation(this.pool, scanId).catch((e: unknown) => this.log(`scan ${scanId}: recorrelation report: ${(e as Error).message}`))
     // 0.9 (A, contrat 43) : notifications de fin d'analyse (échec, gate, résumé, secrets, KEV, MAL-) ; ne lève jamais.
     await notifyScan(this.pool, scanId)
+    // 0.10 (B) : export vers DefectDojo mis en file (envoi par le plugin dojo) ; ne lève jamais.
+    await enqueueDojoExport(this.pool, scanId).catch((e: unknown) => this.log(`scan ${scanId}: DefectDojo export: ${(e as Error).message}`))
   }
 
   /**
