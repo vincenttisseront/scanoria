@@ -440,6 +440,24 @@ describe.skipIf(!DATABASE_URL)('base de la console (PostgreSQL réel)', () => {
     })
   })
 
+  describe('registres, analyses d\'images (023)', () => {
+    it('un projet image exige un registre, une image est visée par empreinte', async () => {
+      const q = db.pool
+      const p = (await q.query<{ id: string }>(`SELECT id FROM profiles WHERE slug = 'conteneur'`)).rows[0]!.id
+      const g = (await q.query<{ id: string }>(`SELECT id FROM gates WHERE slug = 'defaut'`)).rows[0]!.id
+      const reg = (await q.query<{ id: string }>(`INSERT INTO registries (name, kind, base_url) VALUES ('reg-img', 'oci', 'https://reg.exemple.test') RETURNING id`)).rows[0]!.id
+      await expect(q.query(`INSERT INTO projects (slug, name, source_kind, profile_id, gate_id) VALUES ('img-sans', 'img', 'image', $1, $2)`, [p, g])).rejects.toThrow(/projects_registry_image/)
+      await expect(q.query(`INSERT INTO projects (slug, name, source_kind, profile_id, gate_id, registry_id) VALUES ('git-reg', 'g', 'archive', $1, $2, $3)`, [p, g, reg])).rejects.toThrow(/projects_registry_image/)
+      const project = (await q.query<{ id: string }>(
+        `INSERT INTO projects (slug, name, source_kind, profile_id, gate_id, registry_id) VALUES ('img-reg', 'img', 'image', $1, $2, $3) RETURNING id`, [p, g, reg])).rows[0]!.id
+      await expect(q.query(`INSERT INTO projects (slug, name, source_kind, profile_id, gate_id, registry_id) VALUES ('img-reg2', 'img', 'image', $1, $2, $3)`, [p, g, reg])).rejects.toThrow(/projects_registry_id_key/)
+      await expect(q.query(`INSERT INTO projects (slug, name, source_kind, profile_id, gate_id) VALUES ('git-sans-url', 'g', 'git', $1, $2)`, [p, g])).rejects.toThrow(/projects_repo_required/)
+      expect((await q.query<{ categories: string[] }>(`SELECT categories FROM profiles WHERE slug = 'conteneur' AND builtin`)).rows[0]!.categories.sort((a, b) => a.localeCompare(b))).toEqual(['container', 'sbom', 'sca'])
+      await q.query('DELETE FROM registries WHERE id = $1', [reg])
+      expect((await q.query('SELECT 1 FROM projects WHERE id = $1', [project])).rowCount).toBe(0)
+    })
+  })
+
   describe('migrations', () => {
     it('crée toutes les tables et enregistre chaque migration avec son empreinte', async () => {
       const { rows } = await db.pool.query<{ table_name: string }>(
@@ -452,7 +470,7 @@ describe.skipIf(!DATABASE_URL)('base de la console (PostgreSQL réel)', () => {
       ])
       const mig = await db.pool.query('SELECT version, name, checksum FROM schema_migrations ORDER BY version')
       const files = loadMigrationsFromDir(MIGRATIONS_DIR)
-      expect(files.map(f => f.name)).toEqual(['001_initial.sql', '002_modules.sql', '003_analyses.sql', '004_complements.sql', '005_upload_unique.sql', '006_modules_ia.sql', '007_reset_service_admin.sql', '008_refresh_feeds.sql', '009_sbom.sql', '010_ai_license.sql', '011_recorrelate_cascade.sql', '012_offline.sql', '013_triage_forges.sql', '014_profiles.sql', '015_forges.sql', '016_agent_inventories.sql', '017_validate_ruleset.sql', '018_release.sql', '019_oidc_repository_id.sql', '020_socle_09.sql', '021_notifications_tickets_remediation.sql', '022_socle_010.sql'])
+      expect(files.map(f => f.name)).toEqual(['001_initial.sql', '002_modules.sql', '003_analyses.sql', '004_complements.sql', '005_upload_unique.sql', '006_modules_ia.sql', '007_reset_service_admin.sql', '008_refresh_feeds.sql', '009_sbom.sql', '010_ai_license.sql', '011_recorrelate_cascade.sql', '012_offline.sql', '013_triage_forges.sql', '014_profiles.sql', '015_forges.sql', '016_agent_inventories.sql', '017_validate_ruleset.sql', '018_release.sql', '019_oidc_repository_id.sql', '020_socle_09.sql', '021_notifications_tickets_remediation.sql', '022_socle_010.sql', '023_registry_images.sql'])
       expect(mig.rows).toEqual(files.map((f, i) => ({ version: i + 1, name: f.name, checksum: f.checksum })))
     })
 
