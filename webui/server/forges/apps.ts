@@ -40,8 +40,10 @@ export const GITHUB_APP_PERMISSIONS = {
   statuses: 'write',
   checks: 'write',
   pull_requests: 'write',
+  // 0.9 (B, H9) : tickets synchronisés (création, commentaires ; jamais de fermeture).
+  issues: 'write',
 } as const
-export const GITHUB_APP_EVENTS = ['push', 'pull_request', 'issue_comment', 'repository'] as const
+export const GITHUB_APP_EVENTS = ['push', 'pull_request', 'issue_comment', 'repository', 'issues'] as const
 
 /** Portées exactes du jeton de service, affichées dans la console (J1). */
 export const SERVICE_TOKEN_SCOPES: Record<'forgejo' | 'gitlab', string[]> = {

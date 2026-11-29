@@ -400,6 +400,7 @@ async function remove() {
       />
 
       <VexProjectPanel :project-id="project.id" />
+      <TicketsProjectTickets :project-id="project.id" />
 
       <UCard v-if="session.can('operator')">
         <div class="flex flex-wrap items-center justify-between gap-3">

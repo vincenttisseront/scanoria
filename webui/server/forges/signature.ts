@@ -64,7 +64,7 @@ export function deliveryId(kind: ForgeKind, headers: HeaderBag): string | null {
 }
 
 /** Évènements utiles, normalisés ; tout le reste est ignoré. */
-export type WebhookEvent = 'push' | 'pull_request' | 'comment' | 'installation' | 'repository' | 'ping'
+export type WebhookEvent = 'push' | 'pull_request' | 'comment' | 'installation' | 'repository' | 'ping' | 'issues'
 
 export function webhookEvent(kind: ForgeKind, headers: HeaderBag): { raw: string, event: WebhookEvent | null } {
   const raw = (kind === 'github'
@@ -77,12 +77,15 @@ export function webhookEvent(kind: ForgeKind, headers: HeaderBag): { raw: string
     github: {
       push: 'push', pull_request: 'pull_request', issue_comment: 'comment', ping: 'ping',
       installation: 'installation', installation_repositories: 'installation', repository: 'repository',
+      // 0.9 (B, H9) : tickets fermés ou rouverts.
+      issues: 'issues',
     },
     forgejo: {
       push: 'push', pull_request: 'pull_request', pull_request_sync: 'pull_request',
       issue_comment: 'comment', pull_request_comment: 'comment', repository: 'repository',
+      issues: 'issues',
     },
-    gitlab: { 'Push Hook': 'push', 'Merge Request Hook': 'pull_request', 'Note Hook': 'comment' },
+    gitlab: { 'Push Hook': 'push', 'Merge Request Hook': 'pull_request', 'Note Hook': 'comment', 'Issue Hook': 'issues' },
   }
   return { raw: name, event: Object.hasOwn(map[kind], name) ? map[kind][name]! : null }
 }
