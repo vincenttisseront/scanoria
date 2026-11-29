@@ -185,6 +185,7 @@ if (cd "$ROOT/webui" && SCANORIA_B47_DB="$DBURL" SCANORIA_B47_DOJO_PORT="$PORT" 
 	ok "console : export d'une analyse relu dans DefectDojo (produit, engagement, résultats, aucun secret)"
 else
 	ko "console : export vers DefectDojo"
+	for s in _uwsgi _celery; do echo "== $UNIT$s"; podman logs --tail 80 "$UNIT$s" 2>&1 | grep -viE 'password|token|secret' || true; done
 fi
 OLDPW=$(cat "$SEC/admin-password")
 hx reset-service-admin '{"id": "defectdojo"}'

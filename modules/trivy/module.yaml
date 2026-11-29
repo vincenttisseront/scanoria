@@ -65,7 +65,8 @@ scan:
                  "--scanners", "vuln", "--exit-code", "0", "--quiet",
                  "--format", "sarif", "--output", "/out/result.sarif", "/src/sbom.cdx.json"]
   # 0.10 (H10) : image d'un registre, archive OCI vérifiée par empreinte, jamais exécutée.
-  image_command: ["trivy", "image", "--input", "/src/image.tar", "--cache-dir", "/feeds/trivy-db",
+  # Cache des couches en mémoire : /feeds/trivy-db est monté en lecture seule (V7).
+  image_command: ["trivy", "image", "--input", "/src/image.tar", "--cache-dir", "/feeds/trivy-db", "--cache-backend", "memory",
                   "--skip-db-update", "--skip-java-db-update", "--skip-check-update", "--offline-scan",
                   "--scanners", "vuln,secret", "--exit-code", "0", "--quiet",
                   "--format", "sarif", "--output", "/out/result.sarif"]

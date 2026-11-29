@@ -493,8 +493,19 @@ def remove_data(m):
     mid = m["id"]
     if uses_db(m):
         pgadmin.drop_database(mid)
-    for name, _ in quadlet.volumes(m):
-        podman("volume", "rm", "--force", quadlet.volume_name(mid, name), timeout=300)
+    vols = [quadlet.volume_name(mid, name) for name, _ in quadlet.volumes(m)]
+    if vols and is_permanent(m):
+        # Conteneurs du module (principal et annexes) retirés d'abord : un volume
+        # partagé par les annexes ne reste jamais accroché à un conteneur arrêté.
+        names = [quadlet.PREFIX + mid] + [quadlet.sidecar_base(mid, s["name"])
+                                         for s in (m.get("service") or {}).get("sidecars") or []
+                                         if isinstance(s, dict) and isinstance(s.get("name"), str)]
+        podman("rm", "--force", "--ignore", *names, timeout=300)
+    for vol in vols:
+        for _ in range(3):
+            if podman("volume", "rm", "--force", vol, timeout=300) == 0 or podman("volume", "exists", vol, timeout=60) != 0:
+                break
+            time.sleep(2)
     shutil.rmtree(os.path.join(quadlet.MODULE_ETC, mid), ignore_errors=True)
     if is_permanent(m):
         services.remove_module_dir(mid)
