@@ -683,7 +683,9 @@ def unit_dir(uid):
 def write_unit(r, image, uid):
     """Unité lue par le générateur Quadlet de l'utilisateur, non modifiable par lui."""
     gid = group_of(r)
-    shared_dir(USER_UNITS)
+    # 0750 : le générateur Quadlet de l'utilisateur parcourt aussi ce répertoire.
+    os.makedirs(os.path.dirname(USER_UNITS), exist_ok=True)
+    ensure_dir(USER_UNITS, 0o750, 0, runners_gid())
     d = unit_dir(uid)
     ensure_dir(d, 0o750, 0, gid)
     path = os.path.join(d, UNIT + ".container")
@@ -830,7 +832,11 @@ def act_register_runner(c):
         common.set_step("runner-start")
         write_unit(entry, image, uid)
         user_systemctl(name, ["daemon-reload"], c.left())
-        user_systemctl(name, ["restart", UNIT + ".service"], c.left())
+        try:
+            user_systemctl(name, ["restart", UNIT + ".service"], c.left())
+        except Fail:
+            quadlet_diagnostic(name, uid)
+            raise
         wait_active(entry, c.left())
     except Exception:  # noqa: BLE001 — retrait complet quoi qu'il arrive, puis l'erreur remonte
         try:
@@ -886,6 +892,14 @@ def forgejo_jobs(entry, m, name, uid, gid, etc_dir, timeout, force=True):
     cfg, labels = forgejo_config(entry, job_local)
     write_private(os.path.join(etc_dir, "config.yml"), cfg, uid, gid, 0o640)
     return job_local, labels
+
+
+def quadlet_diagnostic(name, uid):
+    """Unité non générée : sortie du générateur Quadlet de l'utilisateur au journal."""
+    if common.TEST_ROOT:
+        return
+    r = as_user(name, uid, "quadlet", ["-user", "-dryrun"], 60)
+    common.log("quadlet -user -dryrun (%s): rc=%s %s" % (name, r.returncode, (r.text or "")[-2000:].replace("\n", " | ")))
 
 
 def wait_active(entry, timeout):

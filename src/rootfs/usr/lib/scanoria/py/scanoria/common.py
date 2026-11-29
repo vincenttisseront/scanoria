@@ -394,6 +394,7 @@ SYSTEM_CMDS = {
     "usermod": "/usr/sbin/usermod",
     "userdel": "/usr/sbin/userdel",
     "loginctl": "/usr/bin/loginctl",
+    "quadlet": "/usr/libexec/podman/quadlet",
 }
 # Commandes sans effet sur le système, exécutées réellement en mode test.
 TEST_PASSTHROUGH = ("openssl", "zstd")

@@ -229,7 +229,7 @@ grep -q "meta skuid $RUID counter reject" nft.txt && ok "nftables : tout le rest
 [[ "$(stat -c '%a %G' /var/lib/scanoria/runners 2> /dev/null)" == "710 scanoria-runners" ]] && ok "racine des runners traversable par eux seuls" || ko "droits de la racine des runners : $(stat -c '%a %G' /var/lib/scanoria/runners 2> /dev/null)"
 [[ "$(stat -c %a "/var/lib/scanoria/runners/$REG/etc" 2> /dev/null)" == 750 ]] && ok "configuration du runner en lecture seule pour lui" || ko "droits de la configuration"
 [[ ! -e "/var/lib/scanoria/runners/$REG/etc/registration-token" ]] && ok "jeton d'enregistrement supprimé après usage" || ko "jeton d'enregistrement resté sur disque"
-pgrep -a -u "$RUID" 2> /dev/null | grep -qF "$reg_token" && ko "jeton dans un argv" || ok "jeton jamais dans un argv"
+pgrep -a -u "$RUID" 2> /dev/null | grep -qF -- "$reg_token" && ko "jeton dans un argv" || ok "jeton jamais dans un argv"
 api "$API/repos/scanoria-admin/app/actions/runners" > runners.json || true
 echo "info : API des runners du dépôt : $(head -c 200 runners.json)"
 
