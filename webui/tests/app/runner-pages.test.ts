@@ -25,6 +25,8 @@ afterEach(() => {
   clearBody()
 })
 
+// Jeton de test tiré à l'exécution (aucun motif de secret dans le dépôt).
+const TOKEN = `scn_${(crypto.randomUUID() + crypto.randomUUID()).replaceAll('-', '').slice(0, 40)}`
 const dialog = () => document.body.querySelector('[role="dialog"]')!
 const inDialog = (label: string) => [...dialog().querySelectorAll('button')].find(b => b.textContent?.trim() === label)!
 
@@ -73,11 +75,11 @@ describe('enregistrements d’un runner', () => {
     const vm = w.vm as unknown as { form: Record<string, string> }
     vm.form.scope = ' equipe/app '
     vm.form.labels = 'scanoria, linux'
-    vm.form.token = 'jeton-de-test-assez-long-0123456789'
+    vm.form.token = TOKEN
     await settle()
     await click(button('Enregistrer le runner'))
     expect(callsTo('POST', '/api/runners')[0]!.body).toEqual({
-      module_id: 'github-runner', forge_id: 'f1', scope: 'equipe/app', labels: ['scanoria', 'linux'], token: 'jeton-de-test-assez-long-0123456789',
+      module_id: 'github-runner', forge_id: 'f1', scope: 'equipe/app', labels: ['scanoria', 'linux'], token: TOKEN,
     })
     expect(vm.form.token).toBe('')
     expect(bodyText()).toContain('Adresses autorisées : 192.0.2.10')
