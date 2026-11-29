@@ -1,7 +1,8 @@
 -- SPDX-License-Identifier: AGPL-3.0-or-later
 -- Copyright (C) 2026 Vincent Tisseront
 --
--- 0.9, chantier A (F10, contrat 43) : envois de notifications rejouables et par destinataire.
+-- 0.9, chantiers A (F10, contrat 43) et B (H9, I26) : envois de notifications
+-- rejouables et par destinataire ; tickets automatiques réglables par projet.
 -- 1. data : données structurées de l'événement (contrat 43, jamais de secret,
 --    jamais de texte libre non nettoyé), nécessaires pour rendre à nouveau le
 --    message à chaque relance. Effacées (NULL) dès que l'envoi est « sent » ou
@@ -22,3 +23,23 @@ CREATE UNIQUE INDEX notification_deliveries_unique ON notification_deliveries
 -- envoi d'un même groupe.
 CREATE INDEX notification_deliveries_group ON notification_deliveries
     (channel_id, event, project_id, user_id, created_at DESC);
+
+-- 1. Gravité minimale de création automatique d'un ticket, réglable par projet
+--    (brief B, H9 point 2 : défaut « high ») ; « off » : aucun ticket
+--    automatique pour ce projet (création à la main toujours possible).
+-- 2. Commentaires envoyés une seule fois, même après un redémarrage :
+--    - ticket_findings.fixed_notified_at : « corrigé par l'analyse n » posé ;
+--    - tickets.verify_notified_at : issue de l'analyse de vérification
+--      lancée à la fermeture traitée (commentaire « toujours présent » posé,
+--      ou rien à dire). Remis à NULL si le ticket est rouvert.
+
+ALTER TABLE projects
+    ADD COLUMN ticket_min_severity text NOT NULL DEFAULT 'high'
+        CHECK (ticket_min_severity IN ('critical', 'high', 'medium', 'low', 'info', 'off'));
+
+ALTER TABLE ticket_findings ADD COLUMN fixed_notified_at timestamptz;
+
+ALTER TABLE tickets ADD COLUMN verify_notified_at timestamptz;
+
+-- Passe de synchronisation : tickets ouverts les moins récemment relus d'abord.
+CREATE INDEX tickets_sync_idx ON tickets (state, last_synced_at NULLS FIRST);

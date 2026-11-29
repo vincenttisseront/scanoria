@@ -354,12 +354,18 @@ describe.skipIf(!DATABASE_URL)('base de la console (PostgreSQL réel)', () => {
       await expect(q.query(`INSERT INTO ticket_trackers (kind, name, base_url) VALUES ('jira', 'jira-http', 'http://jira.exemple.test')`)).rejects.toThrow(/ticket_trackers_base_url_check/)
       const tr = (await q.query<{ id: string }>(`INSERT INTO ticket_trackers (kind, name, base_url) VALUES ('jira', 'jira', 'https://jira.exemple.test') RETURNING id`)).rows[0]!.id
       await q.query(`UPDATE projects SET ticket_tracker_id = $2, ticket_project_key = 'SEC' WHERE id = $1`, [project, tr])
+      // 021 : gravité minimale des tickets automatiques, « high » par défaut.
+      expect((await q.query<{ s: string }>(`SELECT ticket_min_severity AS s FROM projects WHERE id = $1`, [project])).rows[0]!.s).toBe('high')
+      await q.query(`UPDATE projects SET ticket_min_severity = 'off' WHERE id = $1`, [project])
+      await expect(q.query(`UPDATE projects SET ticket_min_severity = 'tout' WHERE id = $1`, [project])).rejects.toThrow(/ticket_min_severity/)
       const ins = (ext: string, url: string) => q.query<{ id: string }>(
         `INSERT INTO tickets (tracker_id, project_id, external_id, external_url, state, title) VALUES ($1, $2, $3, $4, 'open', 'titre') RETURNING id`, [tr, project, ext, url])
       await expect(ins('SEC-1', 'http://jira.exemple.test/SEC-1')).rejects.toThrow(/tickets_external_url_check/)
       const t1 = (await ins('SEC-1', 'https://jira.exemple.test/browse/SEC-1')).rows[0]!.id
       const t2 = (await ins('SEC-2', 'https://jira.exemple.test/browse/SEC-2')).rows[0]!.id
       await q.query(`INSERT INTO ticket_findings (ticket_id, finding_id, linked_by) VALUES ($1, $2, 'created')`, [t1, finding])
+      await q.query(`UPDATE ticket_findings SET fixed_notified_at = now() WHERE ticket_id = $1`, [t1])
+      await q.query(`UPDATE tickets SET verify_notified_at = now() WHERE id = $1`, [t1])
       await expect(q.query(`INSERT INTO ticket_findings (ticket_id, finding_id, linked_by) VALUES ($1, $2, 'similar')`, [t2, finding])).rejects.toThrow(/ticket_findings_one_ticket/)
       await q.query('DELETE FROM projects WHERE id = $1', [project])
       await q.query('DELETE FROM ticket_trackers WHERE id = $1', [tr])
@@ -409,7 +415,7 @@ describe.skipIf(!DATABASE_URL)('base de la console (PostgreSQL réel)', () => {
       ])
       const mig = await db.pool.query('SELECT version, name, checksum FROM schema_migrations ORDER BY version')
       const files = loadMigrationsFromDir(MIGRATIONS_DIR)
-      expect(files.map(f => f.name)).toEqual(['001_initial.sql', '002_modules.sql', '003_analyses.sql', '004_complements.sql', '005_upload_unique.sql', '006_modules_ia.sql', '007_reset_service_admin.sql', '008_refresh_feeds.sql', '009_sbom.sql', '010_ai_license.sql', '011_recorrelate_cascade.sql', '012_offline.sql', '013_triage_forges.sql', '014_profiles.sql', '015_forges.sql', '016_agent_inventories.sql', '017_validate_ruleset.sql', '018_release.sql', '019_oidc_repository_id.sql', '020_socle_09.sql', '021_notification_deliveries.sql'])
+      expect(files.map(f => f.name)).toEqual(['001_initial.sql', '002_modules.sql', '003_analyses.sql', '004_complements.sql', '005_upload_unique.sql', '006_modules_ia.sql', '007_reset_service_admin.sql', '008_refresh_feeds.sql', '009_sbom.sql', '010_ai_license.sql', '011_recorrelate_cascade.sql', '012_offline.sql', '013_triage_forges.sql', '014_profiles.sql', '015_forges.sql', '016_agent_inventories.sql', '017_validate_ruleset.sql', '018_release.sql', '019_oidc_repository_id.sql', '020_socle_09.sql', '021_notifications_tickets.sql'])
       expect(mig.rows).toEqual(files.map((f, i) => ({ version: i + 1, name: f.name, checksum: f.checksum })))
     })
 
