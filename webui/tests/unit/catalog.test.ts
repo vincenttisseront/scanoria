@@ -82,7 +82,7 @@ describe('lecture des fichiers publiés', () => {
     expect(await readCatalogIndex(await write('arr.json', '[]'))).toBeNull()
     expect(await readCatalogIndex(await write('v2.json', JSON.stringify({ schema: 2, version: 1, modules: [] })))).toBeNull()
     const minimal = await readCatalogIndex(await write('min.json', JSON.stringify({ schema: 1, version: 1, generated_at: 'hier', modules: 'x' })))
-    expect(minimal).toEqual({ version: 1, generated_at: null, modules: [], packs: [], rejected: 0 })
+    expect(minimal).toEqual({ version: 1, generated_at: null, modules: [], packs: [], rejected: 0, shadowed: [] })
     expect(await readCatalogIndex(await write('big.json', ' '.repeat(8 * 1024 * 1024 + 1)))).toBeNull()
   })
 
@@ -324,7 +324,7 @@ describe('vue du catalogue', () => {
     expect(byId.codeql!.compatible).toBe(true)
     expect(byId['trivy-db']!.dependents).toEqual(['trivy'])
     expect(v.orphans.map(o => o.id)).toEqual(['ancien'])
-    expect(v.index).toEqual({ available: true, version: 7, generated_at: '2026-11-23T06:00:00Z', rejected: 1 })
+    expect(v.index).toEqual({ available: true, version: 7, generated_at: '2026-11-23T06:00:00Z', rejected: 1, shadowed: [] })
   })
 
   it('joint l’âge de la base aux feeds installés seulement', () => {

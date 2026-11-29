@@ -19,6 +19,7 @@ import { REMEDIATION_OPS, remediationSchemas } from '../remediation/openapi'
 import { NOTIFY_OPS } from '../notify/openapi'
 import { TICKET_OPS, ticketSchemas } from '../tickets/openapi'
 import { DAST_OPS, dastSchemas } from '../dast/openapi'
+import { PRIVATE_CATALOG_OPS, privateCatalogSchemas } from '../catalog-private/openapi'
 import { SURFACE_OPS, surfaceSchemas } from '../surface/openapi'
 
 type Role = 'public' | 'viewer' | 'operator' | 'admin'
@@ -164,6 +165,7 @@ const OPS: Record<string, Record<string, Op>> = {
   ...NOTIFY_OPS,
   ...TICKET_OPS,
   ...DAST_OPS,
+  ...PRIVATE_CATALOG_OPS,
   ...SURFACE_OPS,
   '/api/scans': {
     get: { summary: 'Scan queue (status=active, in worker order) or history (filters: project, status, verdict, trigger; paginated)', role: 'viewer' },
@@ -457,6 +459,7 @@ export default defineEventHandler(async () => {
         ...remediationSchemas(),
         ...ticketSchemas(),
         ...dastSchemas(),
+        ...privateCatalogSchemas(),
         ...surfaceSchemas(),
         FindingStatus: {
           type: 'object', additionalProperties: false, required: ['status'],

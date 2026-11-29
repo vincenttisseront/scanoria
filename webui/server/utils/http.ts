@@ -45,6 +45,8 @@ export type ApiErrorCode
     | 'E_RUNNER_IN_USE'
     // 0.9 (C) : remédiation (H8 Renovate, I4 correctif IA vérifié).
     | 'E_REMEDIATION_UNAVAILABLE' | 'E_FIX_NOT_ELIGIBLE' | 'E_FIX_ACTIVE' | 'E_FIX_SOURCE' | 'E_FIX_FORGE' | 'E_FIX_AI_UNAVAILABLE'
+    // 0.10 (C, F15) : catalogue privé utilisé par un module installé, clé refusée.
+    | 'E_PRIVCAT_IN_USE' | 'E_PRIVCAT_KEY'
     // 0.10 (E) : surface d'attaque (I22) et recette éphémère (J14).
     | 'E_SURFACE_NONE' | 'E_SURFACE_AI_UNAVAILABLE' | 'E_RECETTE_POLICY' | 'E_RECETTE_URL' | 'E_RECETTE_STATE' | 'E_NOT_HUMAN'
 
