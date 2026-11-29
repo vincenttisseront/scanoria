@@ -10,7 +10,15 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
-## 0.9.5 — non publiée
+## 0.9.6 — non publiée
+
+Correctif du démarrage de SonarQube (catalogue 27).
+
+### Corrigé
+- **SonarQube** : le service démarre. Elasticsearch ne s'arrête plus à l'attache de sa JVM dans le conteneur durci (`-XX:+StartAttachListener`).
+- **Installation d'un service** : l'attente de santé s'arrête dès que son unité s'arrête, et le message d'échec joint les dernières lignes d'erreur du conteneur, pour que la cause reste lisible après le retour arrière.
+
+## 0.9.5 — 2026-11-29
 
 Correctif de l'installation groupée de modules.
 
