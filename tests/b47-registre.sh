@@ -127,6 +127,13 @@ except Fail:
 secs = [(services.podman_secret("defectdojo", n), n, env) for n, env in services.secrets_of(m)]
 units = quadlet.render(m, 18100, True, True, secrets=secs)
 json.dump(units, open(sys.argv[1] + "/.b47-units.json", "w"))
+# Environnement réel : chaque valeur passe le jeu de caractères sûr, hôtes Django précis.
+import os
+from scanoria import common, modules
+os.makedirs(common.ETC, exist_ok=True)
+json.dump({"fqdn": "analyse.exemple.test"}, open(common.ETC + "/appliance.json", "w"))
+env = dict(l.split("=", 1) for l in quadlet.render_env(m["service"]["env"], modules.env_values(m, {"host_port": 18100, "subnet": 0}, {"export": True})))
+print("hôtes Django limités à l'application et à la boucle locale\t%s" % ("oui" if env.get("DD_ALLOWED_HOSTS") == "defectdojo.analyse.exemple.test,127.0.0.1" else env.get("DD_ALLOWED_HOSTS")))
 EOF
 while IFS=$'\t' read -r label verdict; do expect "annexes : $label refusé (ou accepté si valide)" "$verdict" oui; done < "$TMP/sidecars.out"
 mv "$ROOT/.b47-units.json" "$TMP/units.json"

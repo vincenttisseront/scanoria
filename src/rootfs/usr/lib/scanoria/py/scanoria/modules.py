@@ -506,6 +506,10 @@ def remove_data(m):
 def env_values(m, entry, options):
     """Valeurs des gabarits de service.env : jamais de secret (contrat 10)."""
     vals = {"host_port": entry.get("host_port") or 0, "hostname": m.get("hostname") or ""}
+    from . import routing
+    # Nom complet de l'application (<libellé>.<nom de l'appliance>), vide sans nom ni libellé.
+    fqdn = routing.appliance_fqdn()
+    vals["public_host"] = "%s.%s" % (vals["hostname"], fqdn) if fqdn and vals["hostname"] else ""
     if uses_db(m):
         gw = services.gateway(entry["subnet"])
         name = pgadmin.db_name(m["id"])

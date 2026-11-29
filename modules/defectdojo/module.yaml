@@ -100,7 +100,8 @@ service:
     DD_INITIALIZE: "true"
     DD_DEBUG: "False"
     # Derrière le proxy TLS de l'appliance (seul accès ; le port est publié sur 127.0.0.1).
-    DD_ALLOWED_HOSTS: "*"
+    # Nom de l'application derrière le proxy, et la boucle locale (santé et mise en service du helper).
+    DD_ALLOWED_HOSTS: "{public_host},127.0.0.1"
     DD_SECURE_PROXY_SSL_HEADER: "true"
     DD_SESSION_COOKIE_SECURE: "true"
     DD_CSRF_COOKIE_SECURE: "true"
