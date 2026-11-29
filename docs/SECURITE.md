@@ -147,3 +147,16 @@ modèle sont retirés par le relais, comme tout outil.
   données écrites depuis sont perdues, et la console l'annonce.
 - Le mode sans intervention du premier démarrage n'existe que sous QEMU, via
   fw_cfg ([TESTING.md](TESTING.md#4-test-de-démarrage-de-liso)).
+
+### Surface d'attaque et recette (0.10)
+
+- `surface-index` ne lance rien du dépôt (b50 vérifie un fichier témoin),
+  ignore les liens symboliques, `node_modules`, `vendor` et les fichiers de
+  plus de 1 Mio, et ne relève jamais la valeur d'un champ de formulaire.
+- Les propositions I22 ne créent aucune cible DAST : seule la modale de
+  l'administrateur le fait.
+- Une politique de recette ne s'écrit que par un administrateur humain ; la
+  CD (jeton du projet, OIDC) peut seulement rapporter une URL, acceptée si
+  elle correspond au modèle (cas hostiles : b50 et `recette-pattern.test.ts`).
+  Aucun secret de la cible n'apparaît dans les journaux, le rapport ou l'API.
+

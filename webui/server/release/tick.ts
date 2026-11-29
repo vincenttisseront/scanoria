@@ -12,6 +12,8 @@
 //    un rapport en erreur publie un statut bloquant ;
 // 4. analyses de branche configurée (deploy_targets.on_trigger = 'branch') :
 //    onReleaseVerdict sans rapport, une seule fois.
+// 0.10 (E, J14) : avec une politique de recette, l'étape 2 attend l'issue de
+// la recette (DAST de l'environnement éphémère), reprise dans le rapport.
 // Ne lève jamais.
 
 import type { Queryable } from '../utils/db'
@@ -27,19 +29,34 @@ import { canonicalBytes, sha256Hex } from './canonical'
 import { emitReleaseVerdict } from './events'
 import { publishReleaseGate, uploadReleaseAssets } from './gate'
 import { notesMarkdown } from './notes'
+import { RECETTE_OUTCOME_ACTION } from '../deploy/recette'
 
 const PREPARE_PER_TICK = 3
 const FINALIZE_PER_TICK = 5
 const EMITTED = 'release.verdict.emitted'
 const NOTES_ATTEMPTS = 3
 
-/** Analyses de release terminées, avec un tag, sans rapport. */
+/**
+ * 0.10 (E, J14) : recette encore ouverte pour l'analyse s. Un projet qui a une
+ * politique de recette sur une CD de release (même désactivée : sa CD refusée
+ * rend la recette défavorable) : le rapport n'est
+ * construit qu'après l'issue de la recette (deploy.recette.outcome), pour
+ * porter sa section DAST signée ; au plus 9 h (la recette échoue à 8 h).
+ */
+const RECETTE_OPEN_SQL = `s.verdict = 'passed' AND s.finished_at > now() - interval '9 hours'
+  AND EXISTS (SELECT 1 FROM deploy_targets t JOIN projects p ON p.id = t.project_id
+               WHERE t.project_id = s.project_id AND t.kind = 'cd-trigger' AND t.on_trigger = 'release'
+                 AND t.config ? 'recette' AND s.queued_at >= t.created_at)
+  AND NOT EXISTS (SELECT 1 FROM audit_log a WHERE a.action = '${RECETTE_OUTCOME_ACTION}' AND a.target_type = 'scan' AND a.target_id = s.id::text)`
+
+/** Analyses de release terminées, avec un tag, sans rapport (ni recette ouverte). */
 async function scansToPrepare(db: Queryable): Promise<string[]> {
   const r = await db.query<{ id: string }>(
     `SELECT s.id::text FROM scans s JOIN release_candidates rc ON rc.scan_id = s.id
       WHERE s.trigger = 'release' AND s.verdict IS NOT NULL AND s.status IN ('done', 'error')
         AND s.finished_at > now() - interval '7 days'
         AND NOT EXISTS (SELECT 1 FROM release_reports rr WHERE rr.scan_id = s.id)
+        AND NOT (${RECETTE_OPEN_SQL})
       ORDER BY s.finished_at LIMIT ${PREPARE_PER_TICK}`)
   return r.rows.map(x => x.id)
 }

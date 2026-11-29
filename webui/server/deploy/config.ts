@@ -55,6 +55,14 @@ const httpsBase = z.string().max(300).refine((s) => {
 /** Gabarit d'étiquette : {tag}, {commit}, {short_commit} et caractères d'étiquette OCI. */
 const tagTemplate = z.string().regex(TEMPLATE_RE).refine(t => !/[{}]/.test(t.replaceAll('{tag}', '').replaceAll('{short_commit}', '').replaceAll('{commit}', '')), { message: 'template' })
 
+/**
+ * 0.10 (E, J14, contrat 54) : politique de recette d'une CD. Forme seulement
+ * ici (objet borné) ; elle est validée par recette.ts à chaque usage, et ne
+ * s'écrit que par declareRecettePolicy (createTarget et updateTarget la
+ * conservent telle quelle).
+ */
+const recetteField = z.record(z.string(), z.unknown()).refine(v => JSON.stringify(v).length <= 4096, { message: 'size' }).optional()
+
 export const cdTriggerConfig = z.discriminatedUnion('provider', [
   z.strictObject({
     provider: z.literal('forge'),
@@ -66,6 +74,7 @@ export const cdTriggerConfig = z.discriminatedUnion('provider', [
     ref: gitRef.optional(),
     inputs: z.array(z.enum(CD_INPUTS)).max(CD_INPUTS.length).default(['scanoria_report', 'scanoria_commit', 'scanoria_tag']),
     branch: branchField,
+    recette: recetteField,
   }),
   z.strictObject({
     provider: z.literal('jenkins'),
@@ -73,6 +82,7 @@ export const cdTriggerConfig = z.discriminatedUnion('provider', [
     job: z.string().regex(JENKINS_JOB_RE),
     inputs: z.array(z.enum(CD_INPUTS)).max(CD_INPUTS.length).default(['scanoria_report', 'scanoria_commit', 'scanoria_tag']),
     branch: branchField,
+    recette: recetteField,
   }),
 ])
 

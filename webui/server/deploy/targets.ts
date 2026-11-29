@@ -70,8 +70,19 @@ function validConfig(kind: DeployKind, raw: unknown, onTrigger: string): TargetC
   return parsed.data
 }
 
+/**
+ * 0.10 (E, contrat 54) : la politique de recette ne s'écrit que par
+ * declareRecettePolicy (administrateur humain, attestation). Une configuration
+ * envoyée à la création ou à la modification ne peut ni la poser ni la
+ * changer : celle de la base est reprise telle quelle.
+ */
+function withoutRecette(raw: Record<string, unknown>, kept: unknown): Record<string, unknown> {
+  const { recette: _ignored, ...rest } = raw
+  return kept === undefined || kept === null ? rest : { ...rest, recette: kept }
+}
+
 export async function createTarget(db: Queryable, projectId: string, input: z.infer<typeof targetCreateSchema>, actor: AuditActor): Promise<TargetRow> {
-  const config = validConfig(input.kind, input.config, input.on_trigger)
+  const config = validConfig(input.kind, withoutRecette(input.config, undefined), input.on_trigger)
   const dup = await db.query('SELECT 1 FROM deploy_targets WHERE project_id = $1 AND kind = $2 AND environment = $3', [projectId, input.kind, input.environment])
   if (dup.rowCount) throw apiError(409, 'E_PRECONDITION', { reason: 'duplicate' })
   const credentialId = input.credential
@@ -88,7 +99,7 @@ export async function createTarget(db: Queryable, projectId: string, input: z.in
 
 export async function updateTarget(db: Queryable, target: TargetRow & { credential_id: string | null }, input: z.infer<typeof targetUpdateSchema>, actor: AuditActor): Promise<TargetRow> {
   if (input.auto_merge && target.kind !== 'gitops-pr') throw apiError(400, 'E_VALIDATION', { issues: [{ path: 'auto_merge', code: 'gitops-only' }] })
-  const config = input.config ? validConfig(target.kind, input.config, target.on_trigger) : null
+  const config = input.config ? validConfig(target.kind, withoutRecette(input.config, (target.config as { recette?: unknown }).recette), target.on_trigger) : null
   let credentialId = target.credential_id
   if (input.credential) {
     if (credentialId) await rotateSecret(db, credentialId, input.credential.value, input.credential.username ?? null)

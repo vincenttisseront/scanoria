@@ -8,7 +8,8 @@
 //   verdict_details SEULEMENT, et ce qui le débloquerait.
 // Celles de la 0.4 (I3, I5, I14, I15, I17) et de la 0.5 (I7, I11, I18) sont
 // dans server/ai/tasks/, comme celles de la 0.7 (I8 nl-search, I12 generate-rule)
-// et de la 0.8 (I19 suggest-gate), puis de la 0.9 (I4 propose-fix, I13 assess-remediation).
+// et de la 0.8 (I19 suggest-gate), puis de la 0.9 (I4 propose-fix, I13 assess-remediation)
+// et de la 0.10 (I22 map-surface).
 // Briques communes et garde-fous : server/ai/task-kit.ts.
 
 import { z } from 'zod'
@@ -35,6 +36,7 @@ import { proposeFix } from './tasks/propose-fix'
 import { assessRemediation } from './tasks/assess-remediation'
 import { commentMonthlyReport } from './tasks/monthly-report'
 import { draftTicket } from './tasks/ticket'
+import { mapSurface } from './tasks/surface'
 
 export type { FindingInput, TaskContext, TaskDefinition } from './task-kit'
 
@@ -166,7 +168,9 @@ export const TASKS: Record<string, TaskDefinition> = Object.fromEntries(
     // 0.9 (A) : I20, rapport mensuel commenté.
     commentMonthlyReport,
     // 0.9 (E) : I21, assistant « Demander à Scanoria ».
-    assistantProject, assistantGlobal]
+    assistantProject, assistantGlobal,
+    // 0.10 (E) : I22, cartographie de la surface d'attaque.
+    mapSurface]
     .map(d => [d.kind, d as unknown as TaskDefinition]),
 )
 export const TASK_KINDS = Object.keys(TASKS)

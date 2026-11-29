@@ -961,3 +961,29 @@ Deux circuits, jamais de fusion par l'appliance. Table `remediations`
   étiquetée « proposé par IA », modèle et empreinte dans la description, diff
   exact joint. L'écrivain de remédiation n'expose aucune fonction de fusion.
 
+## 16. Surface d'attaque et recette éphémère (0.10 : I22, J14)
+
+**Carte de surface (contrat 53).** Le module compagnon `surface-index` produit,
+à chaque analyse qui l'inclut, un SARIF informatif. La console le relit comme
+donnée hostile (`server/surface/parse.ts` : validation champ par champ, bornes,
+déduplication, caractères de contrôle retirés) et garde une seule ligne par
+analyse dans `attack_surfaces` (256 Kio au plus). La page du projet affiche la
+carte statique ; un opérateur peut demander des propositions à l'IA.
+
+**Tâche IA I22.** `scanoria-ai` lit `attack_surfaces` (droits limités à `id`,
+`project_id`, `data`) et envoie au modèle les seules métadonnées de la carte
+(méthode, chemin, port, nom de champ, fichier). La sortie (chemins DAST à
+viser, profil conseillé) est revalidée : chaque chemin proposé doit exister
+dans la carte, et l'indice « application LLM » vient de la carte (inventaire
+K7), jamais du modèle. Rien n'est déclaré : un administrateur ouvre la modale
+de cible DAST préremplie et confirme lui-même (section 6.5).
+
+**Recette (contrat 54).** Politique dans `deploy_targets.config.recette`,
+écrite seulement par `declareRecettePolicy`. Le moteur de déploiement diffère
+la signature du rapport de release jusqu'à l'issue de la recette, écrite une
+fois dans l'audit (`deploy.recette.outcome`) ; la cible DAST éphémère passe par
+`createDastTarget` du chantier A (adaptateur `server/deploy/recette-deps.ts`,
+branché par le plugin `server/plugins/recette.ts`), et l'analyse par
+`enqueueScan` avec le profil `dast` en mode passif. Détail du flux :
+[DEPLOIEMENT.md](DEPLOIEMENT.md#j14--recette-éphémère-et-dast-avant-production-010).
+

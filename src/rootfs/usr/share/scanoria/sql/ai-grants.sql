@@ -60,3 +60,5 @@ GRANT SELECT, INSERT, DELETE ON ai_cache TO "scanoria-ai";
 GRANT SELECT, INSERT ON ai_calls TO "scanoria-ai";
 -- 0.5 : embeddings des résultats (I7), remplacés quand l'entrée change.
 GRANT SELECT, INSERT, UPDATE ON ai_embeddings TO "scanoria-ai";
+-- 0.10 (E, I22) : cartographie de la surface d'attaque lue par la tâche map-surface (métadonnées seulement).
+GRANT SELECT (id, project_id, data) ON attack_surfaces TO "scanoria-ai";
