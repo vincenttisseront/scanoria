@@ -1160,6 +1160,11 @@
               "minLength": 1,
               "maxLength": 500
             },
+            "tree": {
+              "description": "Format git-tree (0.10, modèles Nuclei) : empreinte Git (SHA-1) de l'arbre du commit épinglé, recalculée par le helper sur les fichiers extraits de l'archive ref.",
+              "type": "string",
+              "pattern": "^[0-9a-f]{40}$"
+            },
             "mirrors": {
               "description": "Sources de secours, essayées dans l'ordre si ref échoue (même kind), par exemple quand un registre limite le débit (0.3.4).",
               "type": "array",

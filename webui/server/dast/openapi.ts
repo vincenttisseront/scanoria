@@ -1,0 +1,40 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Vincent Tisseront
+//
+// Chemins et schémas OpenAPI des cibles DAST (0.10, chantier A, § 6.5),
+// repris par server/api/openapi.json.get.ts.
+
+import { z } from 'zod'
+import { activeConfirmSchema, targetAuthSchema, targetBodySchema } from './targets'
+
+type Role = 'public' | 'viewer' | 'operator' | 'admin'
+interface Op { summary: string, role: Role, body?: string, status?: number, token?: boolean }
+
+export const DAST_OPS: Record<string, Record<string, Op>> = {
+  '/api/dast/targets': {
+    get: { summary: 'Authorized DAST targets (§ 6.5), optionally ?project_id=<uuid> (targets of that project and global ones) and include_removed=true: owner, attestation, kind and expiry, mode (passive by default, active only once confirmed), pinned addresses, last helper request. Authentication: header name and hint only, never the value', role: 'viewer' },
+    post: { summary: 'Declare an authorized target {name, url, owner, attestation, kind?, expires_at? (ephemeral, at most 30 days), project_id?, llm_app?, auth? {header, value}}. Human administrators only (agent and bot accounts refused 403 not-human); always passive; the authentication is encrypted at once and never returned; the helper resolves and pins the addresses (resolve-dast-target) → 202 {target, request_id}', role: 'admin', body: 'DastTargetCreate', status: 202 },
+  },
+  '/api/dast/targets/{id}': {
+    get: { summary: 'One DAST target (never the authentication value)', role: 'viewer' },
+    delete: { summary: 'Remove a target: authentication deleted, root record withdrawn by the helper; nothing is scanned against it any more → 202', role: 'admin', status: 202 },
+  },
+  '/api/dast/targets/{id}/state': { post: { summary: 'Suspend or resume a target {state: active|suspended}; an expired target cannot be resumed → 202', role: 'admin', status: 202 } },
+  '/api/dast/targets/{id}/active': {
+    post: { summary: 'Switch a target to active mode after the console confirmation modal {confirm: true, url} (url must match the target, addresses must be pinned); audited with the pinned addresses → 202', role: 'admin', body: 'DastActiveConfirm', status: 202 },
+    delete: { summary: 'Back to passive mode → 202', role: 'admin', status: 202 },
+  },
+  '/api/dast/targets/{id}/resolve': { post: { summary: 'Resolve the target name again {accept_change?}; a changed resolution never widens access until an administrator accepts it (accept_change: true) → 202', role: 'admin', status: 202 } },
+  '/api/dast/targets/{id}/auth': { put: { summary: 'Replace or clear the target authentication {auth: {header, value} | null}; encrypted, never returned', role: 'admin', body: 'DastTargetAuth' } },
+  '/api/dast/targets/{id}/scans': { post: { summary: 'Run a DAST scan (profile dast, trigger dast, never merged) {project_id? (required for a global target), ref?, mode? (passive by default; active needs an administrator and a confirmed target)}; refusals 409 with reason (target-suspended, target-expired, target-unresolved, mode-not-confirmed, project-no-send…) → 202 {scan_id, number, url}', role: 'operator', status: 202 } },
+}
+
+const json = (s: z.ZodType) => z.toJSONSchema(s, { io: 'input', unrepresentable: 'any' }) as Record<string, unknown>
+
+export function dastSchemas(): Record<string, Record<string, unknown>> {
+  return {
+    DastTargetCreate: json(targetBodySchema),
+    DastActiveConfirm: json(activeConfirmSchema),
+    DastTargetAuth: json(z.strictObject({ auth: targetAuthSchema.nullable() })),
+  }
+}

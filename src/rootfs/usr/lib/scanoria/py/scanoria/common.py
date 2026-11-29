@@ -76,6 +76,8 @@ REQUEST_TYPES = (
     "sign-release-report",
     # 0.9 (D, contrat 48) : runners CI.
     "register-runner", "unregister-runner",
+    # 0.10 (A, contrat 49) : cibles DAST autorisées.
+    "resolve-dast-target",
     # 0.10 (C, contrat 52) : catalogues privés.
     "set-private-catalog",
 )
@@ -114,6 +116,9 @@ ERROR_CODES = frozenset((
     # 0.9 (D, contrat 48) : runners CI.
     "E_RUNNER_NOT_FOUND", "E_RUNNER_STATE", "E_RUNNER_MODULE", "E_RUNNER_FORGE",
     "E_RUNNER_TOKEN", "E_RUNNER_BILLING", "E_RUNNER_REGISTER",
+    # 0.10 (A, contrat 49) : cibles DAST autorisées.
+    "E_DAST_TARGET_NOT_FOUND", "E_DAST_TARGET_STATE", "E_DAST_MODE_NOT_CONFIRMED", "E_DAST_URL",
+    "E_DAST_UNRESOLVED", "E_DAST_FORBIDDEN_ADDRESS", "E_DAST_RESOLUTION_CHANGED",
     # 0.10 (C, contrat 52) : catalogues privés.
     "E_PRIVCAT_NOT_FOUND", "E_PRIVCAT_KEY", "E_PRIVCAT_SOURCE", "E_PRIVCAT_ARCHIVE",
     "E_PRIVCAT_SIGNATURE", "E_PRIVCAT_CHECKSUM", "E_PRIVCAT_SCHEMA", "E_PRIVCAT_IMAGE",

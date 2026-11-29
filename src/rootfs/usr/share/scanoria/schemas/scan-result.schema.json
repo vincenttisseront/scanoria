@@ -423,6 +423,19 @@
           "ai_relay": {
             "type": "boolean",
             "description": "0.7 (contrat 32) : module relié au relais IA ; ses résultats sont marqués « IA », hors verdict jusqu'à confirmation."
+          },
+          "dast": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["target_id", "url", "mode", "addresses", "port"],
+            "description": "0.10 (A, contrat 50, G11) : cible visée par un module DAST, mode effectif et adresses épinglées réellement ouvertes ; jamais l'authentification.",
+            "properties": {
+              "target_id": { "type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" },
+              "url": { "type": "string", "maxLength": 512 },
+              "mode": { "enum": ["passive", "active"] },
+              "addresses": { "type": "array", "maxItems": 8, "items": { "type": "string", "maxLength": 15 } },
+              "port": { "type": "integer", "minimum": 1, "maximum": 65535 }
+            }
           }
         }
       }

@@ -130,6 +130,13 @@ export const scanJobSchema = z.strictObject({
   patch: z.strictObject({ diff: z.string().min(1).max(65536), target_path: changedFile }).optional(),
   // 0.9 (C, H8) : exécution de Renovate ; le runner construit lui-même sa configuration.
   remediation: remediationJob.optional(),
+  // 0.10 (A, contrats 49 et 50) : cible DAST autorisée ; adresses relues par le runner dans l'enregistrement root.
+  dast: z.strictObject({
+    target_id: uuid,
+    url: z.string().max(512).regex(/^https?:\/\/[^/@\s]+(\/\S*)?$/),
+    mode: z.enum(['passive', 'active']),
+    auth_header: z.string().min(3).max(4096).regex(/^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,64}: ?[ -~]{1,4000}$/).optional(),
+  }).optional(),
 }).superRefine((job, ctx) => {
   const single = job.modules.length === 1 && job.cache === false && job.source.kind === 'git'
   if ((job.patch !== undefined) !== (job.verify === true) || (job.verify && !single)) {
@@ -210,6 +217,14 @@ export const scanResultSchema = z.strictObject({
     rulesets: z.array(resultRuleset).max(16).optional(),
     // 0.7 (contrat 32) : module relié au relais IA (manifeste réellement lancé).
     ai_relay: z.boolean().optional(),
+    // 0.10 (A, contrat 50, G11) : cible visée, mode effectif et adresses réellement ouvertes.
+    dast: z.strictObject({
+      target_id: uuid,
+      url: z.string().max(512),
+      mode: z.enum(['passive', 'active']),
+      addresses: z.array(z.string().max(15)).max(8),
+      port: z.number().int().min(1).max(65535),
+    }).optional(),
   })).max(64),
 })
 export type ScanResult = z.infer<typeof scanResultSchema>

@@ -38,6 +38,7 @@ import contextlib
 from . import airelay, applicability, catalogverify, codeowners, common, feeds, fetch, forgenet, gitmirror, modules, resultcache, \
     sbom, schedule, schema, svcnet, testbed, vigilance, workspace
 from . import imagesrc
+from . import dastnet
 from . import patch as patch_mod
 from .common import Fail
 from . import rulesets as rulesets_mod
@@ -361,6 +362,8 @@ def recover():
     airelay.remove_orphan_secrets()
     airelay.purge_tokens(everything=True)
     fetch.reset_network()
+    # 0.10 (A, contrat 50) : réseaux et autorisations DAST laissés par un arrêt brutal.
+    dastnet.reset()
 
 
 # --------------------------------------------------------------------------
@@ -437,9 +440,10 @@ def plan(reg, job):
                 "E_NETWORK_UNSUPPORTED", "input", "module %s and this task do not match (forge network only for "
                 "a remediation task)" % mid), m), None))
             continue
-        if scan.get("network", "none") == "target":
+        if dastnet.uses_target(m) and not isinstance(job.get("dast"), dict):
+            # 0.10 (A, contrat 50) : un module DAST ne tourne que vers une cible autorisée de l'analyse.
             out.append((_module_entry(mid, ver, "skipped", _err(
-                "E_NETWORK_UNSUPPORTED", "input", "networked scanners are not supported yet"), m), None))
+                "E_DAST_NO_TARGET", "input", "module %s needs an authorized DAST target" % mid), m), None))
             continue
         if airelay.uses_relay(m):
             # 0.7 (contrat 31) : module d'analyse par IA ; le relais est vérifié juste avant le conteneur.
@@ -855,8 +859,9 @@ def run_module(job, entry, spec, ws, rdir, reg, secrets, ctx=None):
     if cache:
         mounts.append((cache, "/cache", "rw"))
     relay = ai_relay
-    if relay:
+    if relay or dastnet.uses_target(m):
         # 0.7 (contrat 31) : une sortie d'IA dépend du modèle du moment ; jamais reprise (V4).
+        # 0.10 (A) : un DAST dépend de l'application qui tourne, pas du commit : jamais repris.
         entry.pop("cache_key", None)
     elif reuse_cached(job, entry, spec, ws, mdir, sbom_dir, use_sbom):
         finish("ok")
@@ -883,6 +888,20 @@ def run_module(job, entry, spec, ws, rdir, reg, secrets, ctx=None):
         args = fl.args(args)
         forge_env = fl.secret_env()
         secrets = list(secrets or []) + fl.secrets()
+    if dastnet.uses_target(m):
+        # 0.10 (A, contrat 50) : réseau propre au module, vers la seule cible épinglée par le helper.
+        try:
+            dl = stack.enter_context(dastnet.Lease(job, ws, m))
+        except dastnet.DastNetError as f:
+            stack.close()
+            return finish("error", _err(f.code, f.cls, f.message))
+        except (Fail, OSError) as f:
+            stack.close()
+            return finish("error", _err("E_DAST_NETWORK", "infra", getattr(f, "message", str(f))))
+        args = dl.args(args)
+        forge_env = dict(forge_env or {}, **dl.secret_env())
+        secrets = list(secrets or []) + dl.secrets()
+        entry["dast"] = dl.summary()
     if relay:
         try:
             lease = stack.enter_context(relay_lease(m, job, timeout, ws))

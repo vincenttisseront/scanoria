@@ -1,0 +1,66 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Vincent Tisseront
+#
+# Module Nuclei (0.10, chantier A, CLAUDE.md § 5.1 et § 6.5) : DAST par
+# modèles (expositions, mauvaises configurations, CVE) sur une cible autorisée
+# seulement, réseau « target » (contrat 50). Les modèles viennent de la base
+# nuclei-templates, épinglée par empreinte Git et montée en lecture seule :
+# Nuclei ne télécharge rien (-duc, aucun réseau hors de la cible), n'utilise
+# pas Interactsh (-ni). Mode passif par défaut : modèles HTTP et TLS dont
+# toutes les requêtes sont en GET ou HEAD, sans script ni socket brute, sans
+# les étiquettes intrusive, dos, fuzz, bruteforce, oast, default-login ;
+# actif sur confirmation : tout sauf dos. L'enveloppe de l'appliance (scan-tools/dast) convertit le
+# JSONL de Nuclei en SARIF, sans requête, réponse ni commande curl.
+#
+# Amont relevé le 2026-11-29 : Nuclei v3.11.1 (dernière étiquette du dépôt
+# projectdiscovery/nuclei), MIT (LICENSE.md du tag). Image d'outil Scanoria
+# (image/Containerfile) : binaire de la release, vérifié par son sha256
+# publié (nuclei_3.11.1_checksums.txt), l'image amont n'ayant pas
+# d'interpréteur pour l'enveloppe.
+id: nuclei
+name: Nuclei
+description:
+  fr: Analyse dynamique (DAST) par modèles d'une application autorisée (expositions, mauvaises configurations, CVE connues), passive par défaut.
+  en: Template-based dynamic analysis (DAST) of an authorized application (exposures, misconfigurations, known CVEs), passive by default.
+type: scanner
+categories: [dast]
+license:
+  spdx: MIT
+  url: https://github.com/projectdiscovery/nuclei/blob/v3.11.1/LICENSE.md
+  restrictions: none
+  verified_at: "2026-11-29"
+  notes: Nuclei (MIT), binaire de la release non modifié ; image de base python:3.13-slim (PSF-2.0) ; modèles du module nuclei-templates (MIT).
+upstream:
+  homepage: https://docs.projectdiscovery.io/tools/nuclei
+  source: https://github.com/projectdiscovery/nuclei
+image_pending: true
+version: "3.11.1"
+resources: { min_ram_mb: 1024, min_cpu: 1, disk_mb: 300 }
+hostname: null
+requires: { modules: [git-fetch], feeds: [nuclei-templates], appliance: ">=0.10.0" }
+conflicts: []
+needs: { sysctl: {}, postgres: false }
+options:
+  type: object
+  additionalProperties: false
+  properties: {}
+scan:
+  inputs: [repo, archive]
+  command: ["python3", "-I", "/scanoria/dast_run.py", "nuclei", "--out=/out/nuclei.sarif"]
+  tool: dast
+  env:
+    PYTHONDONTWRITEBYTECODE: "1"
+    SCANORIA_NUCLEI_TEMPLATES: /feeds/nuclei-templates
+  timeout_s: 1800
+  network: target
+  exit_codes_ok: [0]
+  severity_map: { critical: critical, high: high, medium: medium, low: low, info: info, unknown: info }
+outputs:
+  sarif: { path: /out/nuclei.sarif, version: "2.1.0" }
+testbed:
+  path: testbed/
+  expect:
+    # Application d'essai (testbed/site) servie sans en-tête de sécurité.
+    - { rule: nuclei/http-missing-security-headers, category: dast, min: 1 }
+health: { command: ["nuclei", "-version"] }
+upgrade: { policy: on-demand }
