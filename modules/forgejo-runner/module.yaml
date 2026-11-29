@@ -28,15 +28,15 @@ type: runner
 categories: [ci]
 license:
   spdx: GPL-3.0-or-later
-  url: https://code.forgejo.org/forgejo/runner/src/tag/v__VERSION__/LICENSE
+  url: https://code.forgejo.org/forgejo/runner/src/tag/v13.2.2/LICENSE
   restrictions: none
   verified_at: "2026-11-29"
   notes: Forgejo Runner (GPL-3.0-or-later), non modifié, dans son conteneur. Image des jobs node (MIT) et ses paquets Debian sous leurs propres licences.
 upstream:
   homepage: https://forgejo.org/docs/latest/admin/actions/runner-installation/
   source: https://code.forgejo.org/forgejo/runner
-image: data.forgejo.org/forgejo/runner@sha256:__DIGEST__
-version: "__VERSION__"
+image: data.forgejo.org/forgejo/runner@sha256:a8543a45fe62bebef0534d5c223cf485d3294e6dd2e42a82dbcbfd40c54a6a22
+version: "13.2.2"
 resources: { min_ram_mb: 2048, min_cpu: 2, disk_mb: 10240 }
 requires: { modules: [], feeds: [], appliance: ">=0.9.0" }
 conflicts: []
