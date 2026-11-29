@@ -298,19 +298,111 @@ describe.skipIf(!DATABASE_URL)('base de la console (PostgreSQL réel)', () => {
     })
   })
 
+  describe('socle 0.9 (020)', () => {
+    const fixture = async (slug: string) => {
+      const q = db.pool
+      const p = (await q.query<{ id: string }>(`SELECT id FROM profiles WHERE slug = 'release'`)).rows[0]!.id
+      const g = (await q.query<{ id: string }>(`SELECT id FROM gates WHERE slug = 'defaut'`)).rows[0]!.id
+      const project = (await q.query<{ id: string }>(
+        `INSERT INTO projects (slug, name, source_kind, profile_id, gate_id) VALUES ($1, $1, 'archive', $2, $3) RETURNING id`, [slug, p, g])).rows[0]!.id
+      const finding = (await q.query<{ id: string }>(
+        `INSERT INTO findings (project_id, fingerprint, tool, rule_id, category, severity, title) VALUES ($1, $2, 'gitleaks', 'regle', 'secrets', 'high', 'titre') RETURNING id`,
+        [project, slug.padEnd(64, '0').replace(/[^0-9a-f]/g, 'a')])).rows[0]!.id
+      return { project, finding }
+    }
+    const credential = async (kind: string) => (await db.pool.query<{ id: string }>(
+      `INSERT INTO credentials (kind, secret_enc, hint) VALUES ($1, '\\x01', '…') RETURNING id`, [kind])).rows[0]!.id
+    const hash = 'e'.repeat(64)
+
+    it('notifications : webhook avec secret, abonnement unique, envoi dédupliqué', async () => {
+      const q = db.pool
+      const { project } = await fixture('socle20a')
+      await expect(q.query(`INSERT INTO notification_channels (kind, name, config) VALUES ('webhook', 'sans-secret', '{}')`)).rejects.toThrow(/notification_webhook_secret/)
+      const secret = await credential('webhook-secret')
+      const ch = (await q.query<{ id: string }>(`INSERT INTO notification_channels (kind, name, config, credential_id) VALUES ('webhook', 'hook', '{"url":"https://hook.exemple.test/s"}', $1) RETURNING id`, [secret])).rows[0]!.id
+      await q.query(`INSERT INTO notification_subscriptions (channel_id, event) VALUES ($1, 'gate.blocked')`, [ch])
+      await expect(q.query(`INSERT INTO notification_subscriptions (channel_id, event) VALUES ($1, 'gate.blocked')`, [ch])).rejects.toThrow(/notification_subscriptions_unique/)
+      await q.query(`INSERT INTO notification_subscriptions (channel_id, event, project_id) VALUES ($1, 'gate.blocked', $2)`, [ch, project])
+      await expect(q.query(`INSERT INTO notification_subscriptions (channel_id, event) VALUES ($1, 'tout')`, [ch])).rejects.toThrow(/notification_subscriptions_event_check/)
+      await q.query(`INSERT INTO notification_deliveries (channel_id, event, dedup_key, payload_sha256) VALUES ($1, 'gate.blocked', 'scan:1', $2)`, [ch, hash])
+      await expect(q.query(`INSERT INTO notification_deliveries (channel_id, event, dedup_key, payload_sha256) VALUES ($1, 'gate.blocked', 'scan:1', $2)`, [ch, hash])).rejects.toThrow(/notification_deliveries_channel_id_dedup_key_key/)
+      await expect(q.query(`UPDATE notification_deliveries SET status = 'sent' WHERE channel_id = $1`, [ch])).rejects.toThrow(/notification_sent_at/)
+      await q.query('DELETE FROM notification_channels WHERE id = $1', [ch])
+      await q.query('DELETE FROM projects WHERE id = $1', [project])
+    })
+
+    it('rapport mensuel : premier du mois, unique par période et par portée, complet une fois fait', async () => {
+      const q = db.pool
+      await expect(q.query(`INSERT INTO monthly_reports (period) VALUES ('2026-11-15')`)).rejects.toThrow(/monthly_reports_period_check/)
+      await q.query(`INSERT INTO monthly_reports (period) VALUES ('2026-11-01')`)
+      await expect(q.query(`INSERT INTO monthly_reports (period) VALUES ('2026-11-01')`)).rejects.toThrow(/monthly_reports_unique/)
+      await expect(q.query(`UPDATE monthly_reports SET status = 'done' WHERE period = '2026-11-01'`)).rejects.toThrow(/monthly_reports_done/)
+      await q.query(`DELETE FROM monthly_reports WHERE period = '2026-11-01'`)
+    })
+
+    it('tickets : gestionnaire cohérent, un ticket par résultat, URL HTTPS', async () => {
+      const q = db.pool
+      const { project, finding } = await fixture('socle20b')
+      await expect(q.query(`INSERT INTO ticket_trackers (kind, name) VALUES ('jira', 'jira-sans-url')`)).rejects.toThrow(/ticket_tracker_target/)
+      await expect(q.query(`INSERT INTO ticket_trackers (kind, name, base_url) VALUES ('jira', 'jira-http', 'http://jira.exemple.test')`)).rejects.toThrow(/ticket_trackers_base_url_check/)
+      const tr = (await q.query<{ id: string }>(`INSERT INTO ticket_trackers (kind, name, base_url) VALUES ('jira', 'jira', 'https://jira.exemple.test') RETURNING id`)).rows[0]!.id
+      await q.query(`UPDATE projects SET ticket_tracker_id = $2, ticket_project_key = 'SEC' WHERE id = $1`, [project, tr])
+      const ins = (ext: string, url: string) => q.query<{ id: string }>(
+        `INSERT INTO tickets (tracker_id, project_id, external_id, external_url, state, title) VALUES ($1, $2, $3, $4, 'open', 'titre') RETURNING id`, [tr, project, ext, url])
+      await expect(ins('SEC-1', 'http://jira.exemple.test/SEC-1')).rejects.toThrow(/tickets_external_url_check/)
+      const t1 = (await ins('SEC-1', 'https://jira.exemple.test/browse/SEC-1')).rows[0]!.id
+      const t2 = (await ins('SEC-2', 'https://jira.exemple.test/browse/SEC-2')).rows[0]!.id
+      await q.query(`INSERT INTO ticket_findings (ticket_id, finding_id, linked_by) VALUES ($1, $2, 'created')`, [t1, finding])
+      await expect(q.query(`INSERT INTO ticket_findings (ticket_id, finding_id, linked_by) VALUES ($1, $2, 'similar')`, [t2, finding])).rejects.toThrow(/ticket_findings_one_ticket/)
+      await q.query('DELETE FROM projects WHERE id = $1', [project])
+      await q.query('DELETE FROM ticket_trackers WHERE id = $1', [tr])
+    })
+
+    it('remédiation : PR de correctif IA seulement après vérification, une seule active par résultat', async () => {
+      const q = db.pool
+      const { project, finding } = await fixture('socle20c')
+      await expect(q.query(`INSERT INTO remediations (project_id, source, state) VALUES ($1, 'ai-fix', 'proposed')`, [project])).rejects.toThrow(/remediation_ai_finding/)
+      await expect(q.query(`INSERT INTO remediations (project_id, source, finding_id, state, pr_external_id) VALUES ($1, 'ai-fix', $2, 'open', '7')`, [project, finding])).rejects.toThrow(/remediation_ai_verified/)
+      await q.query(`INSERT INTO remediations (project_id, source, finding_id, state) VALUES ($1, 'ai-fix', $2, 'verifying')`, [project, finding])
+      await expect(q.query(`INSERT INTO remediations (project_id, source, finding_id, state) VALUES ($1, 'ai-fix', $2, 'proposed')`, [project, finding])).rejects.toThrow(/remediations_ai_active/)
+      await q.query(`INSERT INTO remediations (project_id, source, state, pr_external_id, pr_url) VALUES ($1, 'renovate', 'open', '12', 'https://forge.exemple.test/pr/12')`, [project])
+      await expect(q.query(`INSERT INTO remediations (project_id, source, state, pr_external_id) VALUES ($1, 'renovate', 'open', '12')`, [project])).rejects.toThrow(/remediations_pr/)
+      await q.query('DELETE FROM projects WHERE id = $1', [project])
+    })
+
+    it('runners, conversations, secrets, sujets IA et demandes du helper (020)', async () => {
+      const q = db.pool
+      const forge = (await q.query<{ id: string }>(`INSERT INTO forges (kind, name, base_url) VALUES ('github', 'gh-socle20', 'https://github.exemple.test') RETURNING id`)).rows[0]!.id
+      await expect(q.query(`INSERT INTO runner_registrations (module_id, forge_id, scope, status) VALUES ('github-runner', $1, 'equipe/public', 'refused')`, [forge])).rejects.toThrow(/runner_refused/)
+      await q.query(`INSERT INTO runner_registrations (module_id, forge_id, scope, status, refused_reason) VALUES ('github-runner', $1, 'equipe/public', 'refused', 'public-repository')`, [forge])
+      const user = (await q.query<{ id: number }>(`INSERT INTO users (username, password_hash) VALUES ('socle20', $1) RETURNING id`, [await hashPassword('x-long-password-for-tests')])).rows[0]!.id
+      await expect(q.query(`INSERT INTO ai_conversations (user_id, context_type) VALUES ($1, 'project')`, [user])).rejects.toThrow(/ai_conversation_context/)
+      const conv = (await q.query<{ id: string }>(`INSERT INTO ai_conversations (user_id, context_type) VALUES ($1, 'global') RETURNING id`, [user])).rows[0]!.id
+      await expect(q.query(`INSERT INTO ai_messages (conversation_id, role, content) VALUES ($1, 'system', 'x')`, [conv])).rejects.toThrow(/ai_messages_role_check/)
+      await q.query(`INSERT INTO ai_messages (conversation_id, role, content) VALUES ($1, 'user', 'Qui est touché par la CVE ?')`, [conv])
+      await q.query('DELETE FROM users WHERE id = $1', [user])
+      expect((await q.query('SELECT 1 FROM ai_messages m JOIN ai_conversations c ON c.id = m.conversation_id WHERE c.id = $1', [conv])).rowCount).toBe(0)
+      await q.query('DELETE FROM forges WHERE id = $1', [forge])
+      const def = async (n: string) => (await q.query<{ def: string }>(`SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conname = $1`, [n])).rows[0]!.def
+      for (const k of ['smtp-password', 'tracker-token', 'runner-token', 'registry-token']) expect(await def('credentials_kind_check')).toContain(`'${k}'`)
+      for (const s of ['remediation', 'report', 'conversation', 'ticket', 'gate']) expect(await def('ai_tasks_subject_type_check')).toContain(`'${s}'`)
+      for (const t of ['register-runner', 'unregister-runner', 'sign-attestation']) expect(await def('helper_requests_type_check')).toContain(`'${t}'`)
+    })
+  })
+
   describe('migrations', () => {
     it('crée toutes les tables et enregistre chaque migration avec son empreinte', async () => {
       const { rows } = await db.pool.query<{ table_name: string }>(
         `SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' ORDER BY 1`,
       )
       expect(rows.map(r => r.table_name)).toEqual([
-        'agent_inventories', 'ai_cache', 'ai_calls', 'ai_embeddings', 'ai_feedback', 'ai_tasks', 'api_tokens', 'appliance_settings', 'attestations', 'audit_log', 'canary_runs', 'content_detection', 'credentials', 'deploy_targets', 'deployments', 'exceptions',
-        'findings', 'forge_apps', 'forge_publications', 'forges', 'gate_simulations', 'gates', 'helper_requests', 'integration_requests', 'license_policies', 'module_samples', 'module_trials', 'offline_bundles', 'oidc_bindings', 'oidc_issuers', 'owner_mappings', 'profile_rulesets', 'profiles', 'project_module_pins', 'projects', 'release_candidates', 'release_reports', 'result_cache', 'roles', 'ruleset_versions', 'rulesets', 'sbom_components', 'scan_findings', 'scan_modules',
-        'scans', 'schema_migrations', 'self_vulns', 'sessions', 'severity_maps', 'triage_rules', 'trusted_keys', 'update_history', 'users', 'vex_statements', 'vuln_intel', 'webhook_deliveries',
+        'agent_inventories', 'ai_cache', 'ai_calls', 'ai_conversations', 'ai_embeddings', 'ai_feedback', 'ai_messages', 'ai_tasks', 'api_tokens', 'appliance_settings', 'attestations', 'audit_log', 'canary_runs', 'content_detection', 'credentials', 'deploy_targets', 'deployments', 'exceptions',
+        'findings', 'forge_apps', 'forge_publications', 'forges', 'gate_simulations', 'gates', 'helper_requests', 'integration_requests', 'license_policies', 'module_samples', 'module_trials', 'monthly_reports', 'notification_channels', 'notification_deliveries', 'notification_subscriptions', 'offline_bundles', 'oidc_bindings', 'oidc_issuers', 'owner_mappings', 'profile_rulesets', 'profiles', 'project_module_pins', 'projects', 'release_candidates', 'release_reports', 'remediations', 'result_cache', 'roles', 'ruleset_versions', 'rulesets', 'runner_registrations', 'sbom_components', 'scan_findings', 'scan_modules',
+        'scans', 'schema_migrations', 'self_vulns', 'sessions', 'severity_maps', 'ticket_findings', 'ticket_trackers', 'tickets', 'triage_rules', 'trusted_keys', 'update_history', 'users', 'vex_statements', 'vuln_intel', 'webhook_deliveries',
       ])
       const mig = await db.pool.query('SELECT version, name, checksum FROM schema_migrations ORDER BY version')
       const files = loadMigrationsFromDir(MIGRATIONS_DIR)
-      expect(files.map(f => f.name)).toEqual(['001_initial.sql', '002_modules.sql', '003_analyses.sql', '004_complements.sql', '005_upload_unique.sql', '006_modules_ia.sql', '007_reset_service_admin.sql', '008_refresh_feeds.sql', '009_sbom.sql', '010_ai_license.sql', '011_recorrelate_cascade.sql', '012_offline.sql', '013_triage_forges.sql', '014_profiles.sql', '015_forges.sql', '016_agent_inventories.sql', '017_validate_ruleset.sql', '018_release.sql', '019_oidc_repository_id.sql'])
+      expect(files.map(f => f.name)).toEqual(['001_initial.sql', '002_modules.sql', '003_analyses.sql', '004_complements.sql', '005_upload_unique.sql', '006_modules_ia.sql', '007_reset_service_admin.sql', '008_refresh_feeds.sql', '009_sbom.sql', '010_ai_license.sql', '011_recorrelate_cascade.sql', '012_offline.sql', '013_triage_forges.sql', '014_profiles.sql', '015_forges.sql', '016_agent_inventories.sql', '017_validate_ruleset.sql', '018_release.sql', '019_oidc_repository_id.sql', '020_socle_09.sql'])
       expect(mig.rows).toEqual(files.map((f, i) => ({ version: i + 1, name: f.name, checksum: f.checksum })))
     })
 
