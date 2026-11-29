@@ -27,9 +27,13 @@ import stat
 from . import common
 from .common import Fail
 
-ENGINES = ("opengrep", "semgrep", "gitleaks", "checkov", "kics")
+ENGINES = ("opengrep", "semgrep", "gitleaks", "checkov", "kics", "promptfoo")
 FILE_OF = {"opengrep": "rules.yaml", "semgrep": "rules.yaml", "gitleaks": "gitleaks.toml",
-           "checkov": "policies.yaml"}
+           "checkov": "policies.yaml", "promptfoo": "scenarios.json"}
+# 0.10 (D, K10) : scénarios de red teaming de promptfoo, {purpose?, policies?, intents?}.
+PROMPTFOO_KEYS = ("purpose", "policies", "intents")
+PROMPTFOO_MAX = {"policies": 50, "intents": 100}
+PROMPTFOO_MAX_TEXT = 2000
 MAX_BYTES = 1 << 20
 MAX_PER_MODULE = 16
 MAX_KICS_QUERIES = 500
@@ -128,7 +132,32 @@ def check_content(engine, data):
         raise Fail(E_INVALID, "checkov policy needs metadata: and definition:")
     if engine == "kics":
         kics_queries(data)
+    if engine == "promptfoo":
+        promptfoo_scenarios(text)
     return text
+
+
+def promptfoo_scenarios(text):
+    """Scénarios promptfoo (0.10, K10) : objet JSON {purpose?, policies?, intents?}, textes non vides."""
+    try:
+        doc = json.loads(text)
+    except ValueError:
+        raise Fail(E_INVALID, "promptfoo scenarios are not valid JSON")
+    if not isinstance(doc, dict) or set(doc) - set(PROMPTFOO_KEYS):
+        raise Fail(E_INVALID, "promptfoo scenarios hold only purpose, policies and intents")
+    p = doc.get("purpose")
+    if p is not None and not (isinstance(p, str) and p.strip() and len(p) <= PROMPTFOO_MAX_TEXT):
+        raise Fail(E_INVALID, "promptfoo purpose must be a non-empty text of at most %d characters" % PROMPTFOO_MAX_TEXT)
+    total = 0
+    for key, most in sorted(PROMPTFOO_MAX.items()):
+        vals = doc.get(key, [])
+        if not isinstance(vals, list) or len(vals) > most or not all(
+                isinstance(v, str) and v.strip() and len(v) <= PROMPTFOO_MAX_TEXT for v in vals):
+            raise Fail(E_INVALID, "promptfoo %s must be a list of at most %d non-empty texts" % (key, most))
+        total += len(vals)
+    if total == 0:
+        raise Fail(E_INVALID, "promptfoo scenarios need at least one policy or intent")
+    return doc
 
 
 def load(item, manifest, base):
@@ -213,7 +242,7 @@ MAX_SAMPLE = 8192
 VALIDATE_TIMEOUT = 300
 # Module qui porte chaque moteur.
 MODULE_OF = {"opengrep": "opengrep", "semgrep": "semgrep", "gitleaks": "gitleaks",
-             "checkov": "checkov", "kics": "kics"}
+             "checkov": "checkov", "kics": "kics", "promptfoo": "promptfoo"}
 KICS_BUILTIN = "/app/bin/assets/queries"
 
 
@@ -291,6 +320,9 @@ def act_validate_ruleset(c):
     except Fail as f:
         return {"engine": engine, "module": mid, "version": m.get("version"), "ok": False,
                 "errors": [f.message], "samples": []}
+    if engine == "promptfoo":
+        # 0.10 (K10) : un scénario ne se rejoue que contre une cible autorisée ; validation statique.
+        return {"engine": engine, "module": mid, "version": m.get("version"), "ok": True, "errors": [], "samples": []}
     common.set_step("run")
     import secrets as _secrets
     os.makedirs(testbed.WORK, mode=0o700, exist_ok=True)

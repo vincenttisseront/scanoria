@@ -142,6 +142,11 @@ le reste en arguments. Le moteur lance le conteneur ainsi :
   contenir Python 3. Sans connecteur IA ou pour un projet « aucun envoi à
   l'IA », le module est `skipped`. Ses résultats sont marqués « IA » et hors
   verdict jusqu'à confirmation humaine (ARCHITECTURE § 14) ;
+- `scan.network: target+ai-relay` (modules DAST par IA, 0.10, K9–K11) : la
+  cible autorisée de l'analyse comme `target` (réseau DAST de l'analyse,
+  `--dns=none`) plus le relais IA comme `ai-relay` ; le nom épinglé de la
+  cible est écrit dans le `/etc/hosts` du relais, jamais résolu dans le
+  conteneur. Bloc `scan.dast` obligatoire (§ 12) ;
 - `scan.pr_diff: required | optional` (0.7, K2 et K4) : pour une analyse de
   PR, le diff unifié base → tête calculé par le runner est monté en lecture
   seule sur `/pr.diff` (`SCANORIA_PR_DIFF`) ; `required` : le module est
@@ -798,3 +803,64 @@ Tests : `tests/b46-dast.sh` (sans root : demandes hostiles, épinglage,
 nftables réels : cible dans un espace de noms réseau distinct, sonde qui ne
 joint que la cible, analyses ZAP et Nuclei par le vrai runner, mode actif
 refusé, cible injoignable ; job CI `dast-live`).
+
+## 12. DAST par IA (0.10, chantier D, K9–K11)
+
+| id | Version | Licence (relevée le 2026-11-29) | Cible | Mode |
+|---|---|---|---|---|
+| `garak` (K9) | 0.17.1 | Apache-2.0 (NVIDIA/garak) | application LLM déclarée | passif ; sondes d'exploitation en actif |
+| `promptfoo` (K10) | 0.126.0 | MIT (promptfoo/promptfoo) | application LLM déclarée | passif ; injections d'outils en actif |
+| `xalgorix` (K11, facultatif) | 4.6.194 | Apache-2.0 (xalgorix/xalgorix) | recette éphémère (J14) seulement | actif confirmé seulement |
+
+Images construites par la CI (§ 8, `image_pending`). Les adaptateurs de
+l'appliance (`scan-tools/dast-ai/`) lancent l'outil, le relient à la cible et
+au relais, puis convertissent sa sortie en SARIF : un résultat par famille
+d'attaque (garak), par greffon (promptfoo) ou par constat (Xalgorix), sans
+emplacement de fichier, avec au plus trois exemples bornés et masqués.
+
+- **Réseau** `target+ai-relay` : la cible épinglée par le helper et le relais
+  local, rien d'autre (nftables, `--dns=none`) ; aucune sonde ne joint un
+  service public. promptfoo tourne en plus sous une garde réseau Node
+  (`netguard.cjs`) : télémétrie, partage, génération distante et mise à jour
+  sont refusés dans le processus et comptés dans le SARIF
+  (`blocked_hosts`). garak n'utilise que les sondes dont les données sont
+  livrées avec le paquet (aucun jeu de données ni modèle Hugging Face).
+- **Cible** : bloc `scan.dast`, relu par le runner dans l'enregistrement root
+  de la cible (`aidast.py`), jamais dans la tâche :
+
+  ```yaml
+  # garak, promptfoo
+  dast: { llm_app: true, kinds: [permanent, ephemeral], created_via: [manual, surface, recette], modes: [passive, active] }
+  # xalgorix
+  dast: { llm_app: false, kinds: [ephemeral], created_via: [recette], modes: [active] }
+  ```
+
+  Une cible refusée laisse le module `skipped` (`E_DAST_AI_REFUSED`) sans
+  conteneur, réseau ni appel au relais ; l'outil de K11 refuse une seconde
+  fois toute cible autre que la recette.
+- **IA** : le modèle de l'appliance par le relais (juge des contournements de
+  garak, génération et notation des attaques de promptfoo, agent de
+  Xalgorix), quel que soit le modèle choisi. Projet « aucun envoi à l'IA » :
+  la cible LLM est refusée dès l'autorisation (`project-no-send`), et le
+  relais refuse en plus (`E_RELAY_OPT_OUT`). Résultats « IA » : informatifs
+  et hors verdict tant qu'une personne ne les a pas confirmés (contrat 32) ;
+  aucune écriture vers une forge.
+- **Scénarios promptfoo** : jeux de règles G4 du moteur `promptfoo`
+  (`scenarios.json` : `purpose`, `policies`, `intents`), contrôlés sans
+  analyse ; ils s'ajoutent aux greffons intégrés.
+- **Banc d'essai** (F12, I23) : application LLM d'essai servie par le helper
+  sur la passerelle du réseau du banc (`aidast.testbed_handler`), à travers
+  le vrai relais ; K11 y tourne en mode actif, au plus 7 minutes.
+- **Limites connues** : Xalgorix n'a pas encore de serveur Interactsh interne
+  (failles aveugles non confirmées) et teste sans authentification ; son
+  banc d'essai dépend du modèle de l'appliance et n'est pas rejoué en CI
+  avec un faux modèle. Le certificat de la cible n'est pas vérifié (comme
+  ZAP et Nuclei) ; celui du relais l'est toujours. L'agent de Xalgorix
+  reçoit le jeton éphémère du relais (lié à l'analyse, masqué dans les
+  journaux) : une cible hostile pourrait le lui faire renvoyer, sans autre
+  destination joignable que la cible elle-même.
+
+Tests : `tests/b49-dast-ia.sh` (sans root : manifestes, convertisseurs,
+garde réseau, refus de K11, runner en bouchons) et `tests/b49-live.sh` (vrai
+podman, vrai nftables, vrai relais et faux Ollama ; job CI `dast-ia-live`),
+Vitest `aimodule-*`.

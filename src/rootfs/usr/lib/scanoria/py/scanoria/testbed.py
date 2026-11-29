@@ -514,13 +514,31 @@ def run(manifest, timeout=None):
             # 0.7 (contrat 31, I23) : module d'analyse par IA, banc d'essai passé par le
             # relais (jeton « testbed », sans projet) ; sans connecteur, il ne peut pas
             # être vérifié, donc pas activé.
+            from . import aidast, dastnet
             try:
-                with airelay.Lease(manifest, project_id=None, scan_id=None, timeout_s=t + 60,
-                                   workdir=work, purpose="testbed") as lease:
-                    rc, hint = run_confined(manifest, lease.wrap(cmd), mounts, timeout=t,
-                                            env=env, with_stderr=True,
-                                            network=["--network=none"] + lease.args())
-                    hint = hint.replace(lease.token, "***")
+                if aidast.uses(manifest):
+                    # 0.10 (D, F12/I23) : module DAST par IA, contre l'application LLM d'essai
+                    # (aidast.testbed_handler) sur la seule passerelle du réseau du banc, plus le
+                    # relais ; la cible est désignée par adresse, aucun nom à épingler.
+                    with airelay.Lease(manifest, project_id=None, scan_id=None, timeout_s=t + 60,
+                                       workdir=work, purpose="testbed") as lease, \
+                            dastnet.TestbedLease(work, work, mode=aidast.testbed_mode(manifest),
+                                                 handler=aidast.testbed_handler()) as tl:
+                        env.update(tl.env())
+                        env.update(aidast.testbed_env(manifest))
+                        rc, hint = run_confined(manifest, lease.wrap(cmd), mounts, timeout=t,
+                                                env=env, with_stderr=True, tmp_size=dastnet.TMP_SIZE,
+                                                network=tl.network() + lease.args())
+                        hint = hint.replace(lease.token, "***")
+                else:
+                    with airelay.Lease(manifest, project_id=None, scan_id=None, timeout_s=t + 60,
+                                       workdir=work, purpose="testbed") as lease:
+                        rc, hint = run_confined(manifest, lease.wrap(cmd), mounts, timeout=t,
+                                                env=env, with_stderr=True,
+                                                network=["--network=none"] + lease.args())
+                        hint = hint.replace(lease.token, "***")
+            except dastnet.DastNetError as e:
+                raise Fail("E_TESTBED", e.message)
             except airelay.Unavailable as u:
                 if u.code == "E_MODULE_INVALID":
                     raise Fail(u.code, u.message)

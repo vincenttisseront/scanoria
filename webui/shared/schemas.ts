@@ -194,7 +194,7 @@ export const requestParamSchemas = {
   }),
   // 0.7 (A, G4, I12) : un jeu de règles jugé par son moteur, confiné, sur des échantillons.
   'validate-ruleset': z.strictObject({
-    engine: z.enum(['opengrep', 'semgrep', 'gitleaks', 'checkov', 'kics']),
+    engine: z.enum(['opengrep', 'semgrep', 'gitleaks', 'checkov', 'kics', 'promptfoo']),
     sha256: z.string().regex(/^[0-9a-f]{64}$/),
     samples: z.array(z.strictObject({
       name: z.string().regex(/^[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$/),

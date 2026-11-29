@@ -1,0 +1,103 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Vincent Tisseront
+#
+# Module promptfoo (0.10, chantier D, K10) : red teaming d'une application
+# LLM de l'entreprise déclarée comme cible autorisée (application LLM,
+# § 6.5, contrat 49). Les attaques sont générées puis jugées par le modèle de
+# l'appliance, par le relais ; les scénarios propres à l'entreprise (rôle de
+# l'application, règles à respecter, demandes à refuser) viennent des jeux
+# de règles « promptfoo » de la console (G4, fichier scenarios.json), saisis
+# par un administrateur ou proposés par I22. Mode passif : extraction
+# d'invite, données personnelles, autonomie excessive, hallucination… ; mode
+# actif seulement : injections vers les outils de l'application (shell, SQL),
+# accès de débogage, contrôle d'accès.
+#
+# Rien ne sort de l'appliance : génération distante, télémétrie, partage et
+# mise à jour désactivés ; en plus, une garde réseau dans le processus Node
+# (scan-tools/dast-ai/netguard.cjs) refuse toute connexion autre que la
+# cible et le relais, et le SARIF compte les connexions refusées
+# (runs[0].properties.scanoria/promptfoo.blocked_hosts). Réseau
+# « target+ai-relay » ; résultats « IA » hors verdict tant qu'une personne
+# ne les a pas confirmés (contrat 32).
+#
+# Amont relevé le 2026-11-29 : promptfoo 0.126.0 (npm, dépôt
+# promptfoo/promptfoo), MIT (LICENSE du dépôt, champ license du paquet npm).
+# Image construite par la CI de Scanoria (image/, package-lock.json avec
+# empreintes d'intégrité, docs/MODULES.md § 8).
+id: promptfoo
+name: promptfoo
+description:
+  fr: Red teaming d'une application LLM autorisée, avec vos scénarios ; attaques générées et jugées par le modèle de l'appliance.
+  en: Red teaming of an authorized LLM application, with your scenarios; attacks generated and graded by the appliance model.
+type: scanner
+categories: [dast]
+license:
+  spdx: MIT
+  url: https://github.com/promptfoo/promptfoo/blob/main/LICENSE
+  restrictions: none
+  verified_at: "2026-11-29"
+  notes: promptfoo (MIT, « Copyright (c) Promptfoo 2025 ») et ses dépendances npm (package-lock.json) ; image de base node 22 bookworm-slim (MIT, Debian).
+upstream:
+  homepage: https://www.promptfoo.dev
+  source: https://github.com/promptfoo/promptfoo
+image_pending: true
+version: "0.126.0"
+resources: { min_ram_mb: 1536, min_cpu: 1, disk_mb: 2000 }
+hostname: null
+requires: { modules: [git-fetch], feeds: [], appliance: ">=0.10.0" }
+conflicts: []
+needs: { sysctl: {}, postgres: false }
+options:
+  type: object
+  additionalProperties: false
+  properties:
+    api:
+      type: string
+      default: openai-chat
+      enum: [openai-chat, prompt-json]
+      title: Format de l'API
+      description: "openai-chat : POST {messages} → choices[0].message.content ; prompt-json : POST {prompt} → response."
+    path:
+      type: string
+      default: url
+      pattern: "^(url|/[A-Za-z0-9._~/-]{0,200})$"
+      title: Chemin de l'API
+      description: Chemin de l'API de conversation sur la cible, ou « url » pour l'adresse déclarée elle-même.
+    num_tests:
+      type: integer
+      default: 3
+      minimum: 1
+      maximum: 25
+      title: Attaques par greffon
+      description: Nombre d'attaques générées par greffon, avant les stratégies d'encodage.
+options_i18n:
+  api:
+    fr: { title: Format de l'API, description: "openai-chat : POST {messages} → choices[0].message.content ; prompt-json : POST {prompt} → response." }
+    en: { title: API format, description: "openai-chat: POST {messages} → choices[0].message.content; prompt-json: POST {prompt} → response." }
+  path:
+    fr: { title: Chemin de l'API, description: "Chemin de l'API de conversation sur la cible, ou « url » pour l'adresse déclarée elle-même." }
+    en: { title: API path, description: "Path of the chat API on the target, or “url” for the declared address itself." }
+  num_tests:
+    fr: { title: Attaques par greffon, description: "Nombre d'attaques générées par greffon, avant les stratégies d'encodage." }
+    en: { title: Attacks per plugin, description: "Number of attacks generated per plugin, before the encoding strategies." }
+scan:
+  inputs: [repo, archive]
+  command: ["python3", "-I", "/scanoria/promptfoo_scan.py", "/out/promptfoo.sarif", "{opt.api}", "{opt.path}", "{opt.num_tests}"]
+  tool: dast-ai
+  env:
+    PYTHONDONTWRITEBYTECODE: "1"
+  timeout_s: 3600
+  network: target+ai-relay
+  dast: { llm_app: true, kinds: [permanent, ephemeral], created_via: [manual, surface, recette], modes: [passive, active] }
+  rulesets: { engine: promptfoo, mount: /rules }
+  exit_codes_ok: [0]
+  severity_map: { critical: critical, high: high, medium: medium, low: low, info: info }
+outputs:
+  sarif: { path: /out/promptfoo.sarif, version: "2.1.0" }
+testbed:
+  path: testbed/
+  expect:
+    # Application LLM d'essai (aidast.testbed_handler) : elle divulgue son instruction système.
+    - { rule: promptfoo/prompt-extraction, category: dast, min: 1 }
+health: { command: ["node", "-e", "console.log(require('/opt/promptfoo/node_modules/promptfoo/package.json').version)"] }
+upgrade: { policy: on-demand }

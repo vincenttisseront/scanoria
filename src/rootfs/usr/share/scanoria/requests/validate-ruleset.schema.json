@@ -67,7 +67,8 @@
             "semgrep",
             "gitleaks",
             "checkov",
-            "kics"
+            "kics",
+            "promptfoo"
           ]
         },
         "sha256": {

@@ -17,7 +17,7 @@ const toast = useToast()
 const fmt = useFormat()
 const isAdmin = computed(() => session.can('admin'))
 
-const ENGINES = ['opengrep', 'semgrep', 'gitleaks', 'checkov', 'kics'] as const
+const ENGINES = ['opengrep', 'semgrep', 'gitleaks', 'checkov', 'kics', 'promptfoo'] as const
 type Engine = (typeof ENGINES)[number]
 
 interface Row {

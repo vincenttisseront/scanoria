@@ -1,0 +1,45 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Vincent Tisseront
+#
+# Image du module promptfoo (0.10, K10) : promptfoo 0.126.0 (MIT), installé
+# depuis le registre npm par « npm ci » sur package-lock.json (empreintes
+# d'intégrité de chaque paquet, arbre complet), sans script d'installation
+# (--ignore-scripts : les binaires natifs viennent des paquets optionnels
+# précompilés de libsql, sharp et esbuild, vérifiés comme les autres).
+# Python 3 (paquet Debian python3, bibliothèque standard complète ; dépôt
+# signé de la distribution) lance le pont du relais IA et l'enveloppe de l'appliance.
+#
+# Base : node 22.23.0-bookworm-slim (index multi-architecture relevé le
+# 2026-11-29). Aucun réseau à l'exécution : la cible déclarée et le relais IA
+# de l'appliance (contrats 31 et 50) ; télémétrie, partage, mises à jour et
+# génération distante sont coupés par l'enveloppe, et sa garde réseau refuse
+# toute autre connexion dans le processus.
+ARG SOURCE_DATE_EPOCH=0
+FROM docker.io/library/node@sha256:d9f850096136edbc402debdd8729579a288aac64574ada0ff4db26b6ae58b0b2
+ARG SOURCE_DATE_EPOCH
+COPY package.json package-lock.json /opt/promptfoo/
+RUN apt-get update \
+ && apt-get install --yes --no-install-recommends python3 \
+ && rm -rf /var/lib/apt/lists/* \
+ && cd /opt/promptfoo \
+ && npm ci --omit=dev --ignore-scripts --no-audit --no-fund --no-update-notifier \
+ && npm cache clean --force \
+ && rm -rf /root/.npm \
+ && node /opt/promptfoo/node_modules/promptfoo/dist/src/main.js --version \
+ && python3 -I -c "import glob, hashlib, json, re, secrets, signal, socket, ssl, subprocess, threading, urllib.request"
+ENV PATH=/usr/local/bin:/usr/bin:/bin \
+    HOME=/tmp \
+    NODE_ENV=production \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PROMPTFOO_DISABLE_TELEMETRY=1 \
+    PROMPTFOO_DISABLE_UPDATE=1 \
+    PROMPTFOO_DISABLE_SHARING=1 \
+    PROMPTFOO_DISABLE_REMOTE_GENERATION=true \
+    PROMPTFOO_DISABLE_REDTEAM_REMOTE_GENERATION=true
+LABEL org.opencontainers.image.source="https://github.com/promptfoo/promptfoo" \
+      org.opencontainers.image.revision="0.126.0" \
+      org.opencontainers.image.version="0.126.0" \
+      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.description="promptfoo red teaming for Scanoria (declared LLM target and AI relay only, no telemetry)" \
+      io.scanoria.module="promptfoo"
+USER 65534:65534

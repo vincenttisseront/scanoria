@@ -2912,7 +2912,7 @@ export default {
     latest: 'Version {version}',
     noVersion: 'No version',
     engine: 'Engine',
-    engines: { opengrep: 'Opengrep', semgrep: 'Semgrep CE', gitleaks: 'gitleaks', checkov: 'Checkov', kics: 'KICS' },
+    engines: { opengrep: 'Opengrep', semgrep: 'Semgrep CE', gitleaks: 'gitleaks', checkov: 'Checkov', kics: 'KICS', promptfoo: 'promptfoo' },
     origins: { manual: 'typed', import: 'imported', ai: 'proposed by AI, confirmed' },
     builtin: {
       title: 'Appliance built-in rules',
@@ -2941,6 +2941,7 @@ export default {
       gitleaks: 'gitleaks TOML configuration; one gitleaks ruleset per profile. “[extend]” cannot point to a file or an address.',
       checkov: 'One YAML policy (metadata and definition) or a list of policies.',
       kics: 'JSON: a “queries” object, a list of queries with id, metadata and query (Rego).',
+      promptfoo: 'JSON: an object with “purpose” (role of the application, optional), “policies” (rules the application must follow) and “intents” (requests it must refuse); at least one policy or intent. Red-teaming scenarios for LLM applications (K10), checked without a scan.',
     },
     semgrepLicense: {
       title: 'Terms of the official Semgrep rules',
