@@ -45,6 +45,7 @@ import { stageRulesets } from '../rulesets/files'
 import { mergeCoverageGaps } from '../findings/coverage'
 import { VERIFY_TRIGGER, concludeVerify, isVerifyScan, recordVerifyModule, verifyPatchFor } from '../remediation/verify'
 import { REMEDIATION_TRIGGER, concludeRemediation, isRemediationScan, recordRenovateModule, remediationJobFor } from '../remediation/renovate'
+import { notifyScan } from '../notify/scan'
 
 export interface WorkerPaths {
   modulesStateFile: string
@@ -854,6 +855,8 @@ export class ScanWorker {
     if (this.integrations.publishScan) void this.integrations.publishScan(this.pool, scanId, { phase: 'final' }).catch(() => {})
       .catch((e: unknown) => this.log(`scan ${scanId}: forge publication: ${(e as Error).message}`))
     await reportRecorrelation(this.pool, scanId).catch((e: unknown) => this.log(`scan ${scanId}: recorrelation report: ${(e as Error).message}`))
+    // 0.9 (A, contrat 43) : notifications de fin d'analyse (échec, gate, résumé, secrets, KEV, MAL-) ; ne lève jamais.
+    await notifyScan(this.pool, scanId)
   }
 
   /**

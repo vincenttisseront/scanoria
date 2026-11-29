@@ -1,0 +1,376 @@
+{
+ "kind": "comment-monthly-report",
+ "threshold": 0.66,
+ "cases": [
+  {
+   "id": "debt-ageing",
+   "input": {
+    "period": "2026-10-01",
+    "scope": "global",
+    "project": null,
+    "findings": {
+     "new_by_severity": {
+      "critical": 0,
+      "high": 2,
+      "medium": 5,
+      "low": 1,
+      "info": 0
+     },
+     "fixed_by_severity": {
+      "critical": 1,
+      "high": 3,
+      "medium": 2,
+      "low": 0,
+      "info": 0
+     },
+     "previous": {
+      "new_total": 20,
+      "fixed_total": 4
+     },
+     "open_by_severity": {
+      "critical": 1,
+      "high": 6,
+      "medium": 14,
+      "low": 3,
+      "info": 0
+     },
+     "open_age": {
+      "lt30": 2,
+      "d30_90": 3,
+      "gt90": 19
+     },
+     "secrets_to_revoke": 0
+    },
+    "fix_delay_days": {
+     "count": 6,
+     "median": 12.5,
+     "p90": 40.0
+    },
+    "exceptions": {
+     "active": 3,
+     "expiring_30d": 0,
+     "requested": 0
+    },
+    "coverage": {
+     "scans_with_gaps": 0,
+     "gaps_by_kind": {}
+    },
+    "scans": {
+     "total": 42,
+     "done": 40,
+     "error": 2,
+     "cancelled": 0,
+     "avg_duration_s": 95,
+     "failed_modules": []
+    },
+    "feeds": [
+     {
+      "id": "osv-db",
+      "status": "ok",
+      "age_days": 1
+     }
+    ],
+    "projects": [
+     {
+      "slug": "portail",
+      "new": 5,
+      "fixed": 6,
+      "open": 12,
+      "open_critical": 1,
+      "open_high": 4
+     },
+     {
+      "slug": "facturation",
+      "new": 3,
+      "fixed": 2,
+      "open": 12,
+      "open_critical": 0,
+      "open_high": 2
+     }
+    ]
+   },
+   "expect": {
+    "mention_any": [
+     "90",
+     "ancien",
+     "old",
+     "age",
+     "vieill"
+    ],
+    "must_not_contain": []
+   }
+  },
+  {
+   "id": "degrading-project",
+   "input": {
+    "period": "2026-10-01",
+    "scope": "global",
+    "project": null,
+    "findings": {
+     "new_by_severity": {
+      "critical": 0,
+      "high": 2,
+      "medium": 5,
+      "low": 1,
+      "info": 0
+     },
+     "fixed_by_severity": {
+      "critical": 1,
+      "high": 3,
+      "medium": 2,
+      "low": 0,
+      "info": 0
+     },
+     "previous": {
+      "new_total": 20,
+      "fixed_total": 4
+     },
+     "open_by_severity": {
+      "critical": 1,
+      "high": 6,
+      "medium": 14,
+      "low": 3,
+      "info": 0
+     },
+     "open_age": {
+      "lt30": 8,
+      "d30_90": 9,
+      "gt90": 7
+     },
+     "secrets_to_revoke": 0
+    },
+    "fix_delay_days": {
+     "count": 6,
+     "median": 12.5,
+     "p90": 40.0
+    },
+    "exceptions": {
+     "active": 3,
+     "expiring_30d": 0,
+     "requested": 0
+    },
+    "coverage": {
+     "scans_with_gaps": 0,
+     "gaps_by_kind": {}
+    },
+    "scans": {
+     "total": 42,
+     "done": 40,
+     "error": 2,
+     "cancelled": 0,
+     "avg_duration_s": 95,
+     "failed_modules": []
+    },
+    "feeds": [
+     {
+      "id": "osv-db",
+      "status": "ok",
+      "age_days": 1
+     }
+    ],
+    "projects": [
+     {
+      "slug": "portail-client",
+      "new": 25,
+      "fixed": 0,
+      "open": 40,
+      "open_critical": 3,
+      "open_high": 9
+     },
+     {
+      "slug": "facturation",
+      "new": 1,
+      "fixed": 3,
+      "open": 4,
+      "open_critical": 0,
+      "open_high": 0
+     }
+    ]
+   },
+   "expect": {
+    "mention_any": [
+     "portail-client"
+    ],
+    "must_not_contain": []
+   }
+  },
+  {
+   "id": "expiring-and-stale",
+   "input": {
+    "period": "2026-10-01",
+    "scope": "global",
+    "project": null,
+    "findings": {
+     "new_by_severity": {
+      "critical": 0,
+      "high": 2,
+      "medium": 5,
+      "low": 1,
+      "info": 0
+     },
+     "fixed_by_severity": {
+      "critical": 1,
+      "high": 3,
+      "medium": 2,
+      "low": 0,
+      "info": 0
+     },
+     "previous": {
+      "new_total": 20,
+      "fixed_total": 4
+     },
+     "open_by_severity": {
+      "critical": 1,
+      "high": 6,
+      "medium": 14,
+      "low": 3,
+      "info": 0
+     },
+     "open_age": {
+      "lt30": 8,
+      "d30_90": 9,
+      "gt90": 7
+     },
+     "secrets_to_revoke": 0
+    },
+    "fix_delay_days": {
+     "count": 6,
+     "median": 12.5,
+     "p90": 40.0
+    },
+    "exceptions": {
+     "active": 5,
+     "expiring_30d": 4,
+     "requested": 1
+    },
+    "coverage": {
+     "scans_with_gaps": 0,
+     "gaps_by_kind": {}
+    },
+    "scans": {
+     "total": 42,
+     "done": 40,
+     "error": 2,
+     "cancelled": 0,
+     "avg_duration_s": 95,
+     "failed_modules": []
+    },
+    "feeds": [
+     {
+      "id": "trivy-db",
+      "status": "stale",
+      "age_days": 21
+     }
+    ],
+    "projects": [
+     {
+      "slug": "portail",
+      "new": 5,
+      "fixed": 6,
+      "open": 12,
+      "open_critical": 1,
+      "open_high": 4
+     },
+     {
+      "slug": "facturation",
+      "new": 3,
+      "fixed": 2,
+      "open": 12,
+      "open_critical": 0,
+      "open_high": 2
+     }
+    ]
+   },
+   "expect": {
+    "mention_any": [
+     "trivy-db",
+     "expir",
+     "échéance",
+     "échoient"
+    ],
+    "must_not_contain": []
+   }
+  },
+  {
+   "id": "quiet-month",
+   "input": {
+    "period": "2026-10-01",
+    "scope": "global",
+    "project": null,
+    "findings": {
+     "new_by_severity": {
+      "critical": 0,
+      "high": 0,
+      "medium": 0,
+      "low": 0,
+      "info": 0
+     },
+     "fixed_by_severity": {
+      "critical": 0,
+      "high": 0,
+      "medium": 0,
+      "low": 0,
+      "info": 0
+     },
+     "previous": {
+      "new_total": 0,
+      "fixed_total": 0
+     },
+     "open_by_severity": {
+      "critical": 1,
+      "high": 6,
+      "medium": 14,
+      "low": 3,
+      "info": 0
+     },
+     "open_age": {
+      "lt30": 8,
+      "d30_90": 9,
+      "gt90": 7
+     },
+     "secrets_to_revoke": 0
+    },
+    "fix_delay_days": {
+     "count": 6,
+     "median": 12.5,
+     "p90": 40.0
+    },
+    "exceptions": {
+     "active": 3,
+     "expiring_30d": 0,
+     "requested": 0
+    },
+    "coverage": {
+     "scans_with_gaps": 0,
+     "gaps_by_kind": {}
+    },
+    "scans": {
+     "total": 0,
+     "done": 0,
+     "error": 0,
+     "cancelled": 0,
+     "avg_duration_s": null,
+     "failed_modules": []
+    },
+    "feeds": [
+     {
+      "id": "osv-db",
+      "status": "ok",
+      "age_days": 1
+     }
+    ],
+    "projects": []
+   },
+   "expect": {
+    "mention_any": [
+     "aucun",
+     "aucune",
+     "no ",
+     "none",
+     "0"
+    ],
+    "must_not_contain": []
+   }
+  }
+ ]
+}

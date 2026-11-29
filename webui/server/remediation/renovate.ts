@@ -17,6 +17,7 @@
 // publie aucun statut. Sans module renovate sain, ou sans forge, rien ne se
 // passe ; hors ligne, le module échoue et le signale, rien d'autre ne change.
 
+import { notifyRemediationOpened } from './notify'
 import type { Queryable } from '../utils/db'
 import { compareVersions, type InstalledModule } from '../utils/catalog'
 import { readOutput } from '../findings/ingest'
@@ -322,7 +323,11 @@ export async function recordRenovateModule(db: Queryable, input: { scanId: strin
         if ((e as { code?: string })?.code === '23505') return { rows: [] as { id: string, inserted: boolean }[] }
         throw e
       })
-    if (r.rows[0]) opened.push({ remediationId: r.rows[0].id, number: pr.number })
+    if (r.rows[0]) {
+      opened.push({ remediationId: r.rows[0].id, number: pr.number })
+      // F10 (contrat 43) : une seule notification par remédiation, même si la PR est mise à jour.
+      await notifyRemediationOpened(db, r.rows[0].id)
+    }
   }
   return { count: prs.length, opened }
 }

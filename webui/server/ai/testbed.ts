@@ -26,6 +26,7 @@ import releaseNotesCases from '../../ai/testbed/release-notes.json'
 import suggestGateCases from '../../ai/testbed/suggest-gate.json'
 import proposeFixCases from '../../ai/testbed/propose-fix.json'
 import assessRemediationCases from '../../ai/testbed/assess-remediation.json'
+import monthlyReportCases from '../../ai/testbed/comment-monthly-report.json'
 import draftTicketCases from '../../ai/testbed/draft-ticket.json'
 import embedPairs from '../../ai/testbed/embed-finding.json'
 import { EmbedSuite } from './tasks/similar'
@@ -48,7 +49,8 @@ export type TestbedCase = z.infer<typeof TestbedCase>
 
 export const SUITES: Record<string, TestbedSuite> = Object.fromEntries(
   [findingCases, verdictCases, triageCases, summaryCases, secretCases, diagnoseCases, translateCases, reachCases, licenseCases, applianceCases, draftExceptionCases, nlSearchCases, ruleCases,
-    suggestGateCases, releaseNotesCases, proposeFixCases, assessRemediationCases, draftTicketCases].map((s) => {
+    suggestGateCases, releaseNotesCases, proposeFixCases, assessRemediationCases, draftTicketCases,
+    monthlyReportCases].map((s) => {
     const suite = TestbedSuite.parse(s)
     return [suite.kind, suite]
   }),

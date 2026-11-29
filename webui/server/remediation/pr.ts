@@ -12,6 +12,7 @@
 //   texte passé par sanitizeForForge (forges/remediation.ts) ;
 // - aucune fusion : l'écrivain de remédiation n'en expose aucune.
 
+import { notifyRemediationOpened } from './notify'
 import type { Queryable } from '../utils/db'
 import { codeBlock, escapeInline, inertPlainText } from '../forges/sanitize'
 import { statusDescription } from '../forges/client'
@@ -152,5 +153,6 @@ export async function openRemediationPr(db: Queryable, remediationId: string, de
   await db.query(
     `UPDATE remediations SET state = 'open', branch = $2, pr_external_id = $3, pr_url = $4, error = NULL, updated_at = now()
       WHERE id = $1 AND state = 'verified'`, [r.id, branch, String(pr.number), pr.url])
+  await notifyRemediationOpened(db, r.id)
   return pr
 }

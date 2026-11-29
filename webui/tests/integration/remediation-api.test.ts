@@ -20,6 +20,7 @@ import { startAiConsole, type AiConsole, type Client } from '../helpers/ai-conso
 import { addPr, addRepo, startFakePrForge, type FakePrForge, type FakeRepoState } from '../helpers/fake-pr-forge'
 import { getConfig } from '../../server/utils/config'
 import { createForge } from '../../server/projects/forges'
+import { notifyRemediationOpened } from '../../server/remediation/notify'
 import { setConsoleUrl } from '../../server/forges/context'
 import { catalogEntry } from '../../server/scans/plan'
 import { remediationPlan } from '../../server/remediation/renovate'
@@ -176,6 +177,15 @@ describe.skipIf(!DATABASE_URL)('remédiation : API, passe et évaluation I13 (Po
     expect((await c.db.pool.query(`SELECT count(*)::int AS n FROM scans WHERE ref = 'refs/pull/5/head'`)).rows[0].n).toBe(1)
     expect(forge.requests.some(r => /merge/.test(r.path))).toBe(false)
     expect((await c.call(`/api/projects/${projectId}/remediations?state=open`, { client: viewer })).data.remediations[0]).toMatchObject({ source: 'renovate', pr_number: 5 })
+    // F10 (contrat 43) : « PR de remédiation ouverte », une seule fois, données structurées seulement.
+    const ch = (await c.db.pool.query<{ id: string }>(`INSERT INTO notification_channels (kind, name, config) VALUES ('smtp', 'Équipe', '{}') RETURNING id::text`)).rows[0]!.id
+    await c.db.pool.query(`INSERT INTO notification_subscriptions (channel_id, event) VALUES ($1, 'remediation.opened')`, [ch])
+    await notifyRemediationOpened(c.db.pool, rid)
+    await notifyRemediationOpened(c.db.pool, rid)
+    expect((await c.db.pool.query('SELECT event, dedup_key, project_id::text FROM notification_deliveries WHERE channel_id = $1', [ch])).rows)
+      .toEqual([{ event: 'remediation.opened', dedup_key: `remediation.opened:${rid}`, project_id: projectId }])
+    await notifyRemediationOpened(c.db.pool, randomUUID())
+    expect((await c.db.pool.query('SELECT count(*)::int AS n FROM notification_deliveries')).rows[0].n).toBe(1)
   }, 60_000)
 
   it('remediation-guards : PR qui n\'est pas sur la branche de l\'appliance jamais suivie, vérification jamais conclue expirée', async () => {
