@@ -619,6 +619,10 @@ def unit_text(r, image, uid):
         "PodmanArgs=--memory=%dm --pids-limit=1024 --cpus=2" % (RUNNER_MEMORY_MB if r["forge"] == "forgejo" else JOB_MEMORY_MB),
         "",
         "[Service]",
+        # Environnement de l'utilisateur du runner, jamais hérité de la session
+        # (pam_env, /etc/environment) : Podman refuse un XDG_RUNTIME_DIR étranger.
+        "Environment=HOME=%h XDG_RUNTIME_DIR=%t",
+        "UnsetEnvironment=XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME XDG_STATE_HOME",
         # GitHub : runner éphémère, un conteneur neuf par job.
         "Restart=always",
         "RestartSec=15",

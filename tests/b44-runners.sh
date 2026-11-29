@@ -322,6 +322,8 @@ quadlet_keys() { # UNITÉ : clés de [Container] inconnues de Quadlet (Podman 4.
 		| grep -vxE 'Image|ContainerName|User|DropCapability|NoNewPrivileges|Volume|Environment|EnvironmentFile|Exec|PodmanArgs' || true
 }
 expect "unité : clés Quadlet connues de Podman 4.9" "$(quadlet_keys "$UNIT")" ""
+grep -qxF 'Environment=HOME=%h XDG_RUNTIME_DIR=%t' "$UNIT" && grep -q '^UnsetEnvironment=XDG_CONFIG_HOME ' "$UNIT" \
+	&& ok "unité : environnement propre à l'utilisateur, jamais hérité de la session" || ko "environnement de l'unité hérité"
 for want in 'PodmanArgs=--pull=never' 'DropCapability=ALL' 'NoNewPrivileges=true' 'User=0:0' 'PodmanArgs=--add-host=forge.exemple.test:198.51.100.10' \
 	'Volume=%t/podman/podman.sock:/var/run/docker.sock' 'PodmanArgs=--entrypoint=/bin/sh' 'Exec=-c "exec forgejo-runner daemon --config /scanoria/config.yml"'; do
 	grep -qxF -- "$want" "$UNIT" && ok "unité : $want" || ko "unité sans « $want »"

@@ -171,6 +171,13 @@ fi
 [[ "$reg_token" =~ ^[A-Za-z0-9_.-]{20,255}$ ]] || { ko "jeton d'enregistrement inattendu"; exit 1; }
 
 # --- 3. Appliance réelle : base, clé, module installé, helper --------------------------------
+# L'image des runners GitHub pose des XDG_* et HOME de l'utilisateur runner dans
+# /etc/environment, repris par pam_env dans toute session utilisateur. L'appliance
+# garde celui d'Ubuntu (PATH seul) : on le rétablit pour la machine de test.
+if grep -qE '^(XDG_[A-Z_]+|HOME)=' /etc/environment 2> /dev/null; then
+	echo "info : /etc/environment de l'hôte de CI nettoyé : $(grep -oE '^(XDG_[A-Z_]+|HOME)=' /etc/environment | tr '\n' ' ')"
+	sed -i -E '/^(XDG_[A-Z_]+|HOME)=/d' /etc/environment
+fi
 id scanoria > /dev/null 2>&1 || useradd --system --user-group --no-create-home --shell /usr/sbin/nologin scanoria
 mkdir -p /etc/scanoria /var/lib/scanoria/console /var/lib/scanoria/modules /run/scanoria /opt/scanoria/node/bin
 mkdir -p /var/lib/scanoria/requests/{tmp,incoming,work,done,failed}
