@@ -94,6 +94,11 @@ service:
     # Aucun appel sortant : ni télémétrie, ni place de marché des extensions.
     SONAR_TELEMETRY_ENABLE: "false"
     SONAR_UPDATECENTER_ACTIVATE: "false"
+    # Elasticsearch embarqué (JDK 25) s'attache à lui-même au démarrage ; dans le conteneur
+    # durci (sans capacités), le signal d'attache est refusé (« Permission denied »,
+    # sendQuitTo) et le service meurt en 5 s. Démarrer l'écouteur d'attache d'emblée évite
+    # ce signal.
+    SONAR_SEARCH_JAVAADDITIONALOPTS: "-XX:+StartAttachListener"
   secrets:
     - { name: db-password, env: SONAR_JDBC_PASSWORD }
   # Le mot de passe admin et le jeton d'analyse sont créés par provision.py

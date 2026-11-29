@@ -707,6 +707,48 @@ EOF
 expect "santé d'un scanner : scan.env transmis, vide sinon" "$henv" \
 	"[(['semgrep', '--version'], {'SEMGREP_ENABLE_VERSION_CHECK': '0'}), (['t', '-v'], {})]"
 
+# Service pas sain : la dernière sortie du conteneur est jointe à l'erreur, secrets masqués
+hint=$(python3 -I -B - "$ROOT/src/rootfs/usr/lib/scanoria/py" <<-'EOF'
+	import sys
+	sys.path.insert(0, sys.argv[1])
+	from scanoria import modules, common
+	from scanoria.common import Fail
+	class R:
+	    def __init__(self, rc, out, err): self.returncode, self.stdout, self.stderr = rc, out, err
+	calls = []
+	def run(name, args, **kw):
+	    calls.append(name)
+	    return R(0, b"", b"ERROR bootstrap checks failed\nERROR max virtual memory areas vm.max_map_count [65530] too low\nERROR password=hunter2\n")
+	common.run = run
+	modules.systemctl = lambda *a, **k: 0
+	def boom(*a, **k): raise Fail("E_HEALTH_ROLLED_BACK", "service did not become healthy")
+	modules.wait_http = boom
+	try:
+	    modules.start_service({"id": "svc", "type": "service", "service": {}}, {"host_port": 1}, 100)
+	except Fail as f:
+	    print(f.code, "max_map_count" in f.message, "hunter2" in f.message, "password=***" in f.message)
+EOF
+)
+expect "service pas sain : sortie du conteneur jointe, secret masqué" "$hint" "E_HEALTH_ROLLED_BACK True False True"
+
+# Attente de santé : unité arrêtée → échec immédiat, sans attendre le délai
+dead=$(python3 -I -B - "$ROOT/src/rootfs/usr/lib/scanoria/py" <<-'EOF'
+	import sys
+	sys.path.insert(0, sys.argv[1])
+	from scanoria import modules, common
+	from scanoria.common import Fail
+	class R:
+	    returncode, stdout, stderr, text = 7, b"", b"", ""
+	common.run = lambda *a, **k: R()
+	modules.systemctl = lambda *a, **k: 3
+	try:
+	    modules.wait_http(1, "/", 600, unit="scanoria-mod-x.service")
+	except Fail as f:
+	    print(f.code, f.message)
+EOF
+)
+expect "attente de santé : unité arrêtée, échec immédiat" "$dead" "E_HEALTH_ROLLED_BACK service stopped before becoming healthy"
+
 # Installation groupée : délai presque épuisé → modules suivants reportés, les installés restent (0.9.2)
 budget=$(python3 -I -B - "$ROOT/src/rootfs/usr/lib/scanoria/py" <<-'EOF'
 	import sys

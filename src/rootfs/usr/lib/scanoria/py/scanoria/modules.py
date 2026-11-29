@@ -505,7 +505,7 @@ def env_values(m, entry, options):
     return vals
 
 
-def wait_http(port, path, timeout):
+def wait_http(port, path, timeout, unit=None):
     if not isinstance(path, str) or not HEALTH_PATH_RE.match(path):
         raise Fail("E_INVALID_PARAM", "invalid health path")
     end = time.monotonic() + timeout
@@ -517,6 +517,9 @@ def wait_http(port, path, timeout):
             return
         if time.monotonic() > end:
             raise Fail("E_HEALTH_ROLLED_BACK", "service did not become healthy")
+        # Unité arrêtée entre-temps (conteneur planté) : inutile d'attendre le délai complet.
+        if unit and systemctl("is-active", "--quiet", unit, check=False) != 0:
+            raise Fail("E_HEALTH_ROLLED_BACK", "service stopped before becoming healthy")
         time.sleep(0.2 if common.TEST_ROOT else 3)
 
 
@@ -572,6 +575,32 @@ def route(reg):
             e["route"] = {"hostname": r.get("hostname"), "url": r.get("url")} if r else None
 
 
+ERROR_LINE_RE = re.compile(r"(?i)\b(error|fatal|exception|caused by|denied|cannot|unable|failed)\b")
+SECRET_RE = re.compile(r"(?i)((?:pass(?:word|wd)?|secret|token|key)[\"']?\s*[=:]\s*)\S+")
+
+
+def service_failure_hint(mid, limit=700):
+    """Dernières lignes du conteneur (ou, à défaut, de l'unité) d'un service qui n'est pas
+    devenu sain : une ligne, caractères imprimables, valeurs ressemblant à un secret masquées."""
+    try:
+        r = common.run("podman", ["logs", "--tail", "40", quadlet.PREFIX + mid], timeout=30,
+                       stdout_limit=64 << 10, stderr_tail=16 << 10)
+        raw = (r.stdout or b"") + b"\n" + (r.stderr or b"")
+        if r.returncode != 0 or not raw.strip():
+            j = common.run("journalctl", ["-u", quadlet.unit_name(mid), "-n", "20", "--no-pager", "-o", "cat"],
+                           timeout=30, stdout_limit=64 << 10)
+            raw = j.stdout or b""
+        # Les lignes d'erreur d'abord (la cause est souvent loin de la fin, derrière une trace de pile).
+        lines = [l.strip() for l in raw.decode("utf-8", "replace").splitlines()]
+        key = [l for l in lines if ERROR_LINE_RE.search(l)][:6]
+        text = SECRET_RE.sub(r"\1***", testbed.stderr_hint(("\n".join(key) if key else raw).encode()
+                                                          if key else raw, 4000))
+        return text[:limit] if key else text[-limit:]
+    except Exception as e:  # noqa: BLE001 — un diagnostic raté ne masque pas l'erreur d'origine
+        common.log("service diagnostic of %s failed: %r" % (mid, e))
+        return ""
+
+
 def start_service(m, entry, timeout):
     """Unités écrites, systemd rechargé, service démarré et sain."""
     mid = m["id"]
@@ -580,12 +609,21 @@ def start_service(m, entry, timeout):
         runners.start_module(mid, timeout)
         return
     systemctl("daemon-reload")
-    systemctl("start", quadlet.unit_name(mid), timeout=min(timeout, 900))
-    if systemctl("is-active", "--quiet", quadlet.unit_name(mid), check=False) != 0:
-        raise Fail("E_HEALTH_ROLLED_BACK", "unit of %s is not active" % mid)
-    if m["type"] == "service":
-        svc = m.get("service") or {}
-        wait_http(entry["host_port"], svc.get("health_path") or "/", min(timeout, HEALTH_TIMEOUT))
+    try:
+        systemctl("start", quadlet.unit_name(mid), timeout=min(timeout, 900))
+        if systemctl("is-active", "--quiet", quadlet.unit_name(mid), check=False) != 0:
+            raise Fail("E_HEALTH_ROLLED_BACK", "unit of %s is not active" % mid)
+        if m["type"] == "service":
+            svc = m.get("service") or {}
+            wait_http(entry["host_port"], svc.get("health_path") or "/", min(timeout, HEALTH_TIMEOUT),
+                      unit=quadlet.unit_name(mid))
+    except Fail as f:
+        # Le retour arrière efface le conteneur : sa dernière sortie est jointe à l'erreur
+        # tant qu'elle existe, pour dire pourquoi le service n'est pas devenu sain.
+        hint = service_failure_hint(mid) if f.code == "E_HEALTH_ROLLED_BACK" else ""
+        if hint:
+            raise Fail(f.code, "%s: %s" % (f.message, hint), f.output) from None
+        raise
 
 
 def provision(m, entry, phase, timeout):
