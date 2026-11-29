@@ -105,7 +105,7 @@ async function save() {
           kind: 'smtp', name: form.name.trim(), password: form.password || null,
           config: {
             host: form.host.trim(), port: Number(form.port), security: form.security, allow_insecure: form.allow_insecure, from: form.from.trim(),
-            to: form.to.split(/[\s,;]+/).map(x => x.trim()).filter(Boolean), username: form.username.trim() || null, ca_pem: ca, locale: form.locale,
+            to: form.to.split(/[\s,;]+/).map(x => x.trim()).filter(Boolean), username: form.security === 'none' ? null : form.username.trim() || null, ca_pem: ca, locale: form.locale,
           },
         }
     const r = await api<{ id: string, secret: string | null }>('/api/notifications/channels', { method: 'POST', body })

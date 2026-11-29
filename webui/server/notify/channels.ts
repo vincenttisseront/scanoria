@@ -144,8 +144,11 @@ export async function deleteChannel(db: Queryable, id: string, actor: AuditActor
   await writeAudit(db, { actor, action: 'notify.channel-delete', outcome: 'success', targetType: 'notification-channel', targetId: id, details: { name: ch.name, kind: ch.kind } })
 }
 
+export interface TestTransports { sendEmail: typeof sendEmail, postWebhook: typeof postWebhook }
+const DEFAULT_TRANSPORTS: TestTransports = { sendEmail, postWebhook }
+
 /** Bouton « envoyer un test » : envoi direct (hors file), résultat rendu à l'administrateur. */
-export async function testChannel(db: Queryable, id: string, actor: AuditActor & { email?: string | null, locale?: 'fr' | 'en' }, deps = { sendEmail, postWebhook }): Promise<{ ok: boolean, error: string | null }> {
+export async function testChannel(db: Queryable, id: string, actor: AuditActor & { email?: string | null, locale?: 'fr' | 'en' }, deps: TestTransports = DEFAULT_TRANSPORTS): Promise<{ ok: boolean, error: string | null }> {
   const ch = await getChannel(db, id)
   if (!ch) throw new NotifyError('E_NOT_FOUND', 404)
   let secret: string | null = null
