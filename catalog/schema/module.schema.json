@@ -516,7 +516,8 @@
               "enum": [
                 "none",
                 "target",
-                "ai-relay"
+                "ai-relay",
+                "forge"
               ]
             },
             {

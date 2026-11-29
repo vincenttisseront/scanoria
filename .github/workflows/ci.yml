@@ -228,6 +228,7 @@ jobs:
           PATH="$RUNNER_TEMP/tools:$PATH"
           .github/scripts/run-batteries.sh 'b2[0-9]-*.sh'
           .github/scripts/run-batteries.sh 'b3[0-9]-*.sh'
+          .github/scripts/run-batteries.sh 'b4[0-9]-*.sh'
       - name: Lot de mise à jour (artefact, non signé)
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -806,10 +807,39 @@ jobs:
       - name: tests/b42-live.sh
         run: sudo env "PATH=$PATH" bash tests/b42-live.sh
 
+  remediation-live:
+    # Remédiation de la 0.9 (chantier C) contre un vrai Forgejo, le vrai
+    # Renovate épinglé, le vrai runner (podman et nftables) et un registre npm
+    # local : réseau forge limité, correctif IA vérifié par bandit rejoué, PR
+    # brouillon, PR Renovate analysée et commentée, rien fusionné (b43-live).
+    name: remediation-live (vrai Forgejo, vrai Renovate, b43-live)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: webui/package-lock.json
+      - name: Dépendances (podman, nftables, PostgreSQL 16, jq, console)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends jq podman netavark aardvark-dns nftables postgresql-16 curl openssl git python3-yaml
+          sudo podman --version
+          cd webui && npm ci --ignore-scripts && npm run postinstall
+      # Machine jetable : Forgejo et scanners en conteneurs, nftables, PostgreSQL réel, /etc/hosts modifié.
+      - name: tests/b43-live.sh
+        run: sudo env "PATH=$PATH" PYTHONDONTWRITEBYTECODE=1 bash tests/b43-live.sh
+
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [lint, gitleaks, osv-scanner, dependency-review, console, batteries, iso-build, sonarqube, modules-live, runner-live, feeds-live, services-live, sonarqube-live, sbom-live, reach-live, modelscan-live, execution-live, vigilance-live, bundle-live, forges-live, relay-live, sast-live, ia-modules-live, release-live, deploy-live, ci-live, notify-live, tickets-live]
+    needs: [lint, gitleaks, osv-scanner, dependency-review, console, batteries, iso-build, sonarqube, modules-live, runner-live, feeds-live, services-live, sonarqube-live, sbom-live, reach-live, modelscan-live, execution-live, vigilance-live, bundle-live, forges-live, relay-live, sast-live, ia-modules-live, release-live, deploy-live, ci-live, notify-live, tickets-live, remediation-live]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}

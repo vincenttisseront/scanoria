@@ -58,6 +58,30 @@ export const MAX_CHANGED_FILES = 3000
 const changedFile = z.string().min(1).max(1024).regex(/^[^/\u0000-\u001F\u007F][^\u0000-\u001F\u007F]*$/)
   .refine(p => !p.split('/').some(s => s === '' || s === '.' || s === '..'))
 
+/** 0.9 (C, H8) : tâche Renovate (scan-job.schema.json, propriété remediation). */
+export const REMEDIATION_DATASOURCES = ['npm', 'pypi', 'go', 'maven', 'crate', 'nuget', 'packagist'] as const
+const hostName = z.string().min(1).max(253).regex(/^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$/)
+export const remediationJob = z.strictObject({
+  platform: z.enum(['forgejo', 'github', 'gitlab']),
+  endpoint: z.string().max(2048).regex(/^https:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?(\/[A-Za-z0-9._~/-]*)?$/),
+  repository: z.string().min(3).max(255).regex(/^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+){1,4}$/),
+  base_branch: gitRef,
+  token: z.string().min(1).max(4096).regex(/^[\x21-\x7e]+$/),
+  hosts: z.array(hostName).max(16).refine(l => new Set(l).size === l.length),
+  registries: z.array(z.strictObject({
+    datasource: z.enum(REMEDIATION_DATASOURCES),
+    url: z.string().max(512).regex(/^https:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?(\/[A-Za-z0-9._~/%-]*)?$/),
+  })).max(10).optional(),
+  packages: z.array(z.strictObject({
+    datasource: z.enum(REMEDIATION_DATASOURCES),
+    name: z.string().min(1).max(214).regex(/^[A-Za-z0-9@][A-Za-z0-9@._/:+-]*$/),
+    fixed: z.string().min(1).max(64).regex(/^[A-Za-z0-9][A-Za-z0-9.+_-]*$/),
+    priority: z.number().int().min(0).max(100),
+  })).min(1).max(50),
+  max_prs: z.number().int().min(1).max(20).optional(),
+})
+export type RemediationJob = z.infer<typeof remediationJob>
+
 export const scanJobSchema = z.strictObject({
   schema: z.literal(1),
   id: uuid,
@@ -99,6 +123,17 @@ export const scanJobSchema = z.strictObject({
   })).min(1).max(64).refine(list => new Set(list.map(m => JSON.stringify(m))).size === list.length),
   // 0.6 (B, contrat 25) : analyse d'essai F13.
   trial: z.boolean().optional(),
+  // 0.9 (C, contrat 46) : vérification d'un correctif IA ; diff revalidé et appliqué par le runner.
+  verify: z.boolean().optional(),
+  patch: z.strictObject({ diff: z.string().min(1).max(65536), target_path: changedFile }).optional(),
+  // 0.9 (C, H8) : exécution de Renovate ; le runner construit lui-même sa configuration.
+  remediation: remediationJob.optional(),
+}).superRefine((job, ctx) => {
+  const single = job.modules.length === 1 && job.cache === false && job.source.kind === 'git'
+  if ((job.patch !== undefined) !== (job.verify === true) || (job.verify && !single)) {
+    ctx.addIssue({ code: 'custom', message: 'a verification task carries one patch, one module and no cache' })
+  }
+  if (job.remediation && (!single || job.patch)) ctx.addIssue({ code: 'custom', message: 'a remediation task runs one module, without patch' })
 })
 export type ScanJob = z.infer<typeof scanJobSchema>
 

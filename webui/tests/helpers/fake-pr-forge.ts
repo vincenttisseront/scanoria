@@ -43,6 +43,8 @@ export interface FakeRepoState {
   denyAssets?: boolean
   /** Liste des tags en erreur 503 (forge indisponible). */
   failTags?: boolean
+  /** 0.9 (C) : fichiers lisibles par l'API contents (même contenu pour toute référence). */
+  files?: Record<string, string>
 }
 
 export interface FakePrForge {
@@ -173,6 +175,11 @@ async function handle(f: FakePrForge, req: IncomingMessage, res: ServerResponse)
   const body = method === 'GET' ? {} : await readBody(req)
 
   let x: RegExpExecArray | null
+  if ((x = /^\/contents\/(.+)$/.exec(rest)) && method === 'GET') {
+    const content = repo.files?.[decodeURIComponent(x[1]!)]
+    if (content === undefined) return send(res, 404, {})
+    return send(res, 200, { type: 'file', encoding: 'base64', size: Buffer.byteLength(content), sha: 'blob-' + Buffer.byteLength(content), content: Buffer.from(content).toString('base64') })
+  }
   if ((x = /^\/statuses\/([0-9a-f]+)$/.exec(rest)) && method === 'POST') {
     repo.statuses.push({ sha: x[1]!, ...(body as { state: string, context: string, description: string, target_url?: string }) })
     return send(res, 201, { id: repo.statuses.length })

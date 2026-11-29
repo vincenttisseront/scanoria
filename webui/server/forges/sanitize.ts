@@ -85,6 +85,11 @@ export function codeBlock(text: string, lang = ''): string {
 
 const FENCE_RE = /^ {0,3}(`{3,}|~{3,})/
 
+/** Titre de PR ou message de commit (texte brut) : mentions et références rendues inertes. */
+export function inertPlainText(text: string): string {
+  return inertMentions(text)
+}
+
 /** Mentions et références de la forge : rendues inertes par une espace de largeur nulle. */
 function inertMentions(text: string): string {
   return text

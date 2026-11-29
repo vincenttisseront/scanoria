@@ -76,7 +76,10 @@ EOF
 		check "$id : sortie native enregistrée conforme aux attentes du banc d'essai" \
 			python3 "$MC" expect "$f" "$rec"
 		# Seule exception hors DAST : le réseau interne d'un service (contrat 12 de la 0.4, b17).
-		check "$id : réseau coupé pendant l'analyse (hors relais IA)" jq -e '.scan.network == "none" or (.scan.network | startswith("service:")) or .scan.network == "ai-relay"' "$TMP/m.json"
+		# 0.9 (H8) : seul renovate joint la forge et les registres déclarés (network: forge,
+		# scanoria/forgenet.py) ; son réseau est couvert par tests/b43-remediation.sh et b43-live.sh.
+		check "$id : réseau coupé pendant l'analyse (hors relais IA)" jq -e '.scan.network == "none" or (.scan.network | startswith("service:")) or .scan.network == "ai-relay" or (.scan.network == "forge" and .id == "renovate")' "$TMP/m.json"
+		check "$id : réseau « forge » réservé à renovate, module système" jq -e '(.scan.network != "forge") or (.id == "renovate" and .categories == ["system"])' "$TMP/m.json"
 		check "$id : licence vérifiée en amont (date)" jq -e '.license.verified_at | test("^2026-")' "$TMP/m.json"
 	fi
 done
