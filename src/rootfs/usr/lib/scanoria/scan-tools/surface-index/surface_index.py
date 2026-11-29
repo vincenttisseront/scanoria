@@ -326,7 +326,7 @@ JS_CLIENTS = {"axios", "http", "https", "request", "superagent", "client", "$htt
               "wrapper", "supertest", "agent", "api", "map", "params", "searchParams", "headers", "cache", "store", "localStorage",
               "sessionStorage", "config", "process", "env", "Reflect", "window", "document"}
 NEST_CONTROLLER_RE = re.compile(r"""@Controller\s*\(\s*(?:(['"`])([^'"`\n]{0,300})\1)?""")
-NEST_ROUTE_RE = re.compile(r"""@(Get|Post|Put|Delete|Patch|All|Head|Options)\s*\(\s*(?:(['"`])([^'"`\n]{0,300})\2)?\s*\)""")
+NEST_ROUTE_RE = re.compile(r"""@(Get|Post|Put|Delete|Patch|All|Head|Options)[ \t]{0,10}\([ \t]{0,10}(?:(['"`])([^'"`\n]{0,300})\2[ \t]{0,10})?\)""")
 JS_LISTEN_RE = re.compile(r"""\.\s*listen\s*\(\s*(?:\{\s*port\s*:\s*)?(?:[\w$.]+\s*(?:\|\||\?\?)\s*)?(\d{2,5})\b""")
 
 
@@ -361,7 +361,7 @@ def index_js(text, em, surface, rel):
     fws = js_frameworks(code)
     for fw in sorted(fws):
         surface.framework(fw, em.language)
-    if "nextjs" in fws or re.search(r"(^|/)(pages/api/|app/.*route\.(js|ts|mjs)$)", rel):
+    if "nextjs" in fws or re.search(r"(?:^|/)(?:(?:pages/api/)|(?:app/(?:[^/]+/)*route\.(?:js|ts|mjs)$))", rel):
         route = nextjs_route(rel)
         if route:
             exported = re.findall(r"\bexport\s+(?:async\s+)?(?:function|const)\s+(GET|POST|PUT|DELETE|PATCH|HEAD|OPTIONS)\b", code)
@@ -400,10 +400,10 @@ REQUEST_METHOD_RE = re.compile(r"RequestMethod\.(GET|POST|PUT|DELETE|PATCH|HEAD|
 def spring_path(args):
     if not args:
         return "/"
-    m = re.search(r"""\b(?:value|path)\s*=\s*\{?\s*"([^"\n]{0,300})\"""", args)
+    m = re.search(r"""\b(?:value|path)[ \t]{0,10}=[ \t]{0,10}(?:\{[ \t]{0,10})?"([^"\n]{0,300})\"""", args)
     if m:
         return m.group(1)
-    m = re.match(r"""\s*\{?\s*"([^"\n]{0,300})\"""", args)
+    m = re.match(r"""[ \t]{0,10}(?:\{[ \t]{0,10})?"([^"\n]{0,300})\"""", args)
     return m.group(1) if m else "/"
 
 
@@ -494,9 +494,9 @@ def index_go(text, em, surface):
 # Dockerfile, configuration, gabarits, OpenAPI
 # --------------------------------------------------------------------------
 
-EXPOSE_RE = re.compile(r"^\s*EXPOSE\s+(.+)$", re.M | re.I)
+EXPOSE_RE = re.compile(r"^[ \t]*EXPOSE[ \t]+(\S[^\n]*)$", re.M | re.I)
 SPRING_PORT_RE = re.compile(r"^\s*server\.port\s*[=:]\s*(\d{2,5})\s*$", re.M)
-YAML_PORT_RE = re.compile(r"^server:\s*\n(?:[ \t]+.*\n)*?[ \t]+port:\s*(\d{2,5})\s*$", re.M)
+YAML_PORT_LINE_RE = re.compile(r"^[ \t]+port:[ \t]*(\d{2,5})[ \t]*$")
 
 
 def index_dockerfile(text, em):
@@ -507,10 +507,26 @@ def index_dockerfile(text, em):
                 em.entrypoint(line_at(text, m.start()), "expose", int(p))
 
 
+def yaml_server_ports(text):
+    """Ports « server: / port: » d'un application.yml, lus ligne à ligne (aucun retour arrière)."""
+    in_server = False
+    for no, line in enumerate(text.split("\n"), 1):
+        if line.rstrip() == "server:":
+            in_server = True
+            continue
+        if in_server and line and not line[0].isspace():
+            in_server = False
+        if in_server:
+            m = YAML_PORT_LINE_RE.match(line)
+            if m:
+                yield no, int(m.group(1))
+
+
 def index_spring_config(text, em):
-    for rx in (SPRING_PORT_RE, YAML_PORT_RE):
-        for m in rx.finditer(text):
-            em.entrypoint(line_at(text, m.start(1)), "config", int(m.group(1)), "spring")
+    for m in SPRING_PORT_RE.finditer(text):
+        em.entrypoint(line_at(text, m.start(1)), "config", int(m.group(1)), "spring")
+    for no, port in yaml_server_ports(text):
+        em.entrypoint(no, "config", port, "spring")
 
 
 FORM_RE = re.compile(r"<form\b([^>]{0,2000})>", re.I)

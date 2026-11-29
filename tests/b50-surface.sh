@@ -181,7 +181,7 @@ done
 # --- 4. Politique de recette : cas hostiles (contrat 54) -------------------------------------
 if [[ ! -d "$ROOT/webui/node_modules" ]]; then
 	echo "b50 : installation des dépendances de la console (npm ci)"
-	(cd "$ROOT/webui" && npm ci --no-audit --no-fund --loglevel=error > "$TMP/npm.log" 2>&1) || { cat "$TMP/npm.log" >&2; exit 2; }
+	(cd "$ROOT/webui" && npm ci --ignore-scripts --no-audit --no-fund --loglevel=error > "$TMP/npm.log" 2>&1 && npm run postinstall >> "$TMP/npm.log" 2>&1) || { cat "$TMP/npm.log" >&2; exit 2; }
 fi
 (cd "$ROOT/webui" && NO_COLOR=1 FORCE_COLOR=0 npx --no-install vitest run --project server tests/unit/recette-pattern.test.ts 2>&1) | sed -E 's/\x1b\[[0-9;]*m//g' > "$TMP/vitest.log" || true
 if grep -qE 'Tests +[0-9]+ passed' "$TMP/vitest.log" && ! grep -qE '[0-9]+ failed' "$TMP/vitest.log"; then
