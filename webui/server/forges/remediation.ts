@@ -155,7 +155,7 @@ export function remediationWriter(access: ForgeAccess, opts: { consoleUrl: strin
     branchHead: (repo, branch) => deployer.branchHead(repo, branch),
     commitFiles: (repo, base, branch, message, files) => deployer.commitFiles(repo, base, branch, message, files),
     // Une ouverture n'est jamais rejouée automatiquement (pas de PR en double).
-    openDraftPullRequest: (repo, pr) => impl.openDraftPullRequest(repo, { ...pr, body: clean(pr.body), labels: checkLabels(pr.labels) }),
+    openDraftPullRequest: async (repo, pr) => impl.openDraftPullRequest(repo, { ...pr, body: clean(pr.body), labels: checkLabels(pr.labels) }),
     pullRequestState: (repo, number) => withForgeRetry(() => impl.pullRequestState(repo, number)),
   }
 }
