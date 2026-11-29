@@ -865,6 +865,30 @@ jobs:
       - name: tests/b44-live.sh
         run: sudo env "PATH=$PATH" PYTHONDONTWRITEBYTECODE=1 bash tests/b44-live.sh
 
+  dast-live:
+    # DAST de la 0.10 (chantier A, § 6.5, contrats 49 et 50) : application cible
+    # dans un espace de noms réseau distinct, zap et nuclei (image construite),
+    # base nuclei-templates, banc d'essai (F12), resolve-dast-target du helper,
+    # réseau « target » vers la seule cible, analyses par le vrai runner, mode
+    # actif refusé sans confirmation, cible injoignable (tests/b46-live.sh).
+    name: dast-live (zap, nuclei, réseau target, runner, b46-live)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Dépendances (podman, nftables, jq, zstd, python3-yaml, python3-jsonschema)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends jq zstd podman netavark nftables iproute2 python3-yaml python3-jsonschema curl openssl
+          sudo podman --version
+      # Machine jetable : espace de noms réseau, table nftables et réseaux podman créés puis retirés.
+      - name: tests/b46-live.sh
+        run: sudo env "PATH=$PATH" PYTHONDONTWRITEBYTECODE=1 bash tests/b46-live.sh
+
   recette-live:
     # Recette éphémère et DAST avant production de la 0.10 (chantier E, J14)
     # contre un vrai Forgejo (API, Actions) et un vrai PostgreSQL : CD de
@@ -897,7 +921,7 @@ jobs:
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [lint, gitleaks, osv-scanner, dependency-review, console, batteries, iso-build, sonarqube, modules-live, runner-live, feeds-live, services-live, sonarqube-live, sbom-live, reach-live, modelscan-live, execution-live, vigilance-live, bundle-live, forges-live, relay-live, sast-live, ia-modules-live, release-live, deploy-live, ci-live, notify-live, tickets-live, remediation-live, ci-runners-live, recette-live]
+    needs: [lint, gitleaks, osv-scanner, dependency-review, console, batteries, iso-build, sonarqube, modules-live, runner-live, feeds-live, services-live, sonarqube-live, sbom-live, reach-live, modelscan-live, execution-live, vigilance-live, bundle-live, forges-live, relay-live, sast-live, ia-modules-live, release-live, deploy-live, ci-live, notify-live, tickets-live, remediation-live, ci-runners-live, dast-live, recette-live]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
