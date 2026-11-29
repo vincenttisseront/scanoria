@@ -89,6 +89,30 @@ describe.skipIf(!DATABASE_URL)('recette sur les cibles DAST du chantier A (Postg
     await db.pool.query(`UPDATE users SET role = 'admin' WHERE id = $1`, [adminId])
   })
 
+  it('adaptateur : chaque refus de A rendu dans un code de la recette, sans texte libre', async () => {
+    const deps = recetteDepsFromDast()
+    const { deploymentId } = await releaseRun()
+    const sys = { type: 'system' as const, username: 'system' }
+    const base = {
+      name: 'recette-adaptateur', url: 'https://pr-9.recette.exemple.test/', owner: 'equipe', attestation: 'autorisation écrite de recette', kind: 'ephemeral' as const,
+      expiresAt: new Date(Date.now() + 3600_000), projectId, deploymentId, createdVia: 'recette' as const, attestedBy: adminId,
+    }
+    const code = async (input: typeof base) => (await deps.createTarget(db.pool, input, sys).catch((e: { data?: unknown }) => e.data)) as Record<string, unknown>
+    expect(await code({ ...base, name: 'Nom Invalide !' })).toEqual({ code: 'E_RECETTE_URL' })
+    await deps.createTarget(db.pool, base, sys)
+    expect(await code(base)).toEqual({ code: 'E_RECETTE_STATE', reason: 'already-reported' })
+    await db.pool.query(`UPDATE users SET role = 'operator' WHERE id = $1`, [adminId])
+    try {
+      expect(await code({ ...base, name: 'recette-adaptateur-2' })).toEqual({ code: 'E_RECETTE_POLICY', reason: 'declarer-not-admin' })
+    }
+    finally {
+      await db.pool.query(`UPDATE users SET role = 'admin' WHERE id = $1`, [adminId])
+    }
+    // Erreur qui n'est pas de A (base injoignable) : remonte telle quelle.
+    const boom = new Error('connexion perdue')
+    await expect(deps.createTarget({ query: async () => { throw boom } } as never, { ...base, name: 'recette-adaptateur-3' }, sys)).rejects.toBe(boom)
+  })
+
   it('analyse DAST refusée par enqueueScan (aucun module DAST) : recette défavorable, jamais favorable', async () => {
     const { scanId, deploymentId } = await releaseRun()
     const r = await createEphemeralTarget(db.pool, deploymentId, { url: 'https://pr-3.recette.exemple.test' }, { type: 'system', username: 'oidc:forge' })
