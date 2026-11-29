@@ -1,0 +1,641 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Vincent Tisseront
+"""SDK de scanner Scanoria (F15) : empaqueter un scanner maison pour un catalogue privé.
+
+  scanoria-sdk init DOSSIER --id ID [--name NOM]
+  scanoria-sdk validate DOSSIER [--official INDEX]
+  scanoria-sdk test DOSSIER [--image RÉF] [--engine podman|docker] [--no-pull]
+  scanoria-sdk pack DOSSIER... --version N --out SORTIE [--official INDEX] [--date EPOCH]
+  scanoria-sdk sign SORTIE --key CLÉ_PRIVÉE.pem [--pubout FICHIER] [--tar FICHIER]
+
+« init » écrit un squelette de module : manifeste, Containerfile, script de
+détection, convertisseur SARIF (awk) et banc d'essai piégé avec son résultat
+attendu (F12). « validate » contrôle le manifeste contre le schéma de
+l'appliance, le contrat de sortie (G2), l'image épinglée par empreinte et le
+banc d'essai. « test » lance le banc d'essai dans un conteneur jetable confiné
+comme sur l'appliance (CLAUDE.md § 6.4 : sans réseau, lecture seule, sans
+capacité, utilisateur 65534, limites). « pack » construit l'index privé
+(catalog-index.json, archives des bancs d'essai, SHA256SUMS), au format de
+l'index officiel. « sign » signe SHA256SUMS avec une clé Ed25519 **fournie par
+l'utilisateur** : le SDK n'en génère aucune et n'en contient aucune ;
+l'appliance n'en reçoit que la partie publique.
+
+Dépendances : Python 3.10 ou plus, PyYAML (python3-yaml), openssl, zstd, et
+podman ou docker pour « test ». Sans réseau : rien n'est téléchargé, sauf
+l'image du scanner par le moteur de conteneurs si elle manque (« --no-pull »
+l'interdit).
+"""
+
+import argparse
+import base64
+import hashlib
+import importlib.util
+import json
+import os
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SDK_VERSION_FILE = os.path.join(HERE, "VERSION")
+ID_RE = re.compile(r"[a-z0-9][a-z0-9-]{1,40}\Z")
+IMAGE_RE = re.compile(
+    r"[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?(:[0-9]{1,5})?/[a-z0-9]([a-z0-9._/-]{0,253}[a-z0-9])?"
+    r"(:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?@sha256:[0-9a-f]{64}\Z", re.ASCII)
+PLACEHOLDER_DIGEST = "@sha256:" + "0" * 64
+ED25519_SPKI_PREFIX = bytes.fromhex("302a300506032b6570032100")
+NOBODY = 65534
+# Image de base du squelette : busybox, épinglée par empreinte (mirror.gcr.io).
+BASE_IMAGE = "mirror.gcr.io/library/busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec"
+
+
+class SdkError(Exception):
+    pass
+
+
+# --------------------------------------------------------------------------
+# Bibliothèque : catalog/build.py et le validateur de l'appliance
+# --------------------------------------------------------------------------
+
+def _paths():
+    """(build.py, répertoire du paquet scanoria, répertoire des schémas)."""
+    bundled = os.path.join(HERE, "lib", "build.py")
+    if os.path.isfile(bundled):
+        return bundled, os.path.join(HERE, "lib"), os.path.join(HERE, "schema")
+    repo = os.path.normpath(os.path.join(HERE, "..", ".."))
+    return (os.path.join(repo, "catalog", "build.py"),
+            os.path.join(repo, "src", "rootfs", "usr", "lib", "scanoria", "py"),
+            os.path.join(repo, "catalog", "schema"))
+
+
+_BUILD = None
+
+
+def build_lib():
+    global _BUILD
+    if _BUILD is None:
+        path, pylib, _ = _paths()
+        if not os.path.isfile(path):
+            raise SdkError("bibliothèque du SDK absente (%s)" % path)
+        sys.path.insert(0, pylib)
+        spec = importlib.util.spec_from_file_location("scanoria_sdk_build", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _BUILD = mod
+    return _BUILD
+
+
+def schema_path(name):
+    return os.path.join(_paths()[2], name)
+
+
+def call(fn, *args):
+    """Appelle une fonction de build.py ; ses erreurs deviennent celles du SDK."""
+    b = build_lib()
+    try:
+        return fn(*args)
+    except b.BuildError as e:
+        raise SdkError(str(e)) from e
+
+
+def sdk_version():
+    try:
+        with open(SDK_VERSION_FILE, encoding="utf-8") as f:
+            return f.read().strip() or "dev"
+    except OSError:
+        return "dev"
+
+
+# --------------------------------------------------------------------------
+# init
+# --------------------------------------------------------------------------
+
+MODULE_YAML = """\
+# Module {id} : scanner maison empaqueté avec scanoria-sdk {sdk}.
+# Après « podman build -t {id} -f image/Containerfile image/ » et la publication de l'image dans votre
+# registre, remplacez l'empreinte de « image » par celle de l'image publiée
+# (jamais une étiquette seule).
+id: {id}
+name: {name}
+description:
+  fr: Scanner maison {name} (catalogue privé).
+  en: In-house scanner {name} (private catalog).
+type: scanner
+categories: [sast]
+license:
+  spdx: LicenseRef-Interne
+  url: https://outils.exemple.test/{id}/LICENCE
+  restrictions: none
+upstream:
+  homepage: https://outils.exemple.test/{id}
+  source: https://forge.exemple.test/securite/{id}
+image: registre.exemple.test/securite/{id}{placeholder}
+version: "0.1.0"
+resources: {{ min_ram_mb: 128, min_cpu: 1, disk_mb: 50 }}
+hostname: null
+requires: {{ modules: [git-fetch], feeds: [], appliance: ">=0.10.0" }}
+conflicts: []
+needs: {{ sysctl: {{}}, postgres: false }}
+options:
+  type: object
+  additionalProperties: false
+  properties: {{}}
+scan:
+  inputs: [repo, archive]
+  command: ["/scanoria/scan.sh"]
+  timeout_s: 300
+  network: none
+  exit_codes_ok: [0]
+outputs:
+  sarif: {{ path: /out/result.sarif, version: "2.1.0" }}
+testbed:
+  path: testbed/
+  expect:
+    - {{ rule: {id}/marqueur-interdit, category: sast, min: 1 }}
+health: {{ command: ["/scanoria/scan.sh", "--version"] }}
+upgrade: {{ policy: on-demand }}
+"""
+
+CONTAINERFILE = """\
+# Image du scanner {id}. Base épinglée par empreinte (principe 6).
+FROM {base}
+COPY scan.sh sarif.awk /scanoria/
+USER 65534:65534
+ENTRYPOINT ["/scanoria/scan.sh"]
+"""
+
+SCAN_SH = r"""#!/bin/sh
+# Scanner {id} : cherche le marqueur « SCANORIA-DEMO-INTERDIT » dans /src (lecture
+# seule) et écrit /out/result.sarif. N'exécute jamais le code analysé.
+set -eu
+if [ "${{1:-}}" = "--version" ]; then echo "{id} 0.1.0"; exit 0; fi
+cd /src
+find . -type f -size -2048k -exec grep -Hn 'SCANORIA-DEMO-INTERDIT' {{}} + > /tmp/hits 2> /dev/null || true
+awk -v rule='{id}/marqueur-interdit' -v tool='{id}' -f /scanoria/sarif.awk /tmp/hits > /out/result.sarif
+"""
+
+SARIF_AWK = r"""# Convertisseur : lignes « chemin:ligne:texte » de grep → SARIF 2.1.0.
+function esc(s) { gsub(/\\/, "\\\\", s); gsub(/"/, "\\\"", s); gsub(/\t/, " ", s); return s }
+BEGIN {
+  printf "{\"version\":\"2.1.0\",\"runs\":[{\"tool\":{\"driver\":{\"name\":\"%s\",\"rules\":[{\"id\":\"%s\",\"shortDescription\":{\"text\":\"Marqueur interdit\"}}]}},\"results\":[", esc(tool), esc(rule)
+  n = 0
+}
+{
+  i = index($0, ":"); f = substr($0, 1, i - 1); rest = substr($0, i + 1)
+  j = index(rest, ":"); line = substr(rest, 1, j - 1) + 0
+  sub(/^\.\//, "", f)
+  printf "%s{\"ruleId\":\"%s\",\"level\":\"warning\",\"message\":{\"text\":\"Marqueur interdit\"},\"locations\":[{\"physicalLocation\":{\"artifactLocation\":{\"uri\":\"%s\"},\"region\":{\"startLine\":%d}}}]}", (n ? "," : ""), esc(rule), esc(f), line
+  n++
+}
+END { print "]}]}" }
+"""
+
+TESTBED_README = """\
+Banc d'essai piégé du module {id} (F12) : le fichier src/piege.txt porte le
+marqueur que le scanner doit trouver ; testbed.expect du manifeste en exige au
+moins un. Aucune donnée réelle.
+"""
+
+
+def cmd_init(a):
+    if not ID_RE.match(a.id):
+        raise SdkError("identifiant refusé « %s » (a-z, 0-9, tirets, 2 à 41 caractères)" % a.id)
+    d = os.path.abspath(a.dir)
+    if os.path.lexists(d) and (not os.path.isdir(d) or os.listdir(d)):
+        raise SdkError("%s existe déjà et n'est pas vide : rien n'est écrasé" % d)
+    name = a.name or a.id
+    if not re.fullmatch(r"[A-Za-z0-9 ._+-]{1,80}", name):
+        raise SdkError("nom refusé")
+    files = {
+        "module.yaml": MODULE_YAML.format(id=a.id, name=name, sdk=sdk_version(), placeholder=PLACEHOLDER_DIGEST),
+        "image/Containerfile": CONTAINERFILE.format(id=a.id, base=BASE_IMAGE),
+        "image/scan.sh": SCAN_SH.format(id=a.id),
+        "image/sarif.awk": SARIF_AWK,
+        "testbed/README.txt": TESTBED_README.format(id=a.id),
+        "testbed/src/piege.txt": "configuration factice\nSCANORIA-DEMO-INTERDIT : valeur de démonstration\n",
+    }
+    for rel, content in files.items():
+        p = os.path.join(d, *rel.split("/"))
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, "x", encoding="utf-8") as f:
+            f.write(content)
+        if rel.endswith(".sh"):
+            os.chmod(p, 0o755)
+    print("module %s créé dans %s" % (a.id, d))
+    print("ensuite : podman build -t %s -f %s/image/Containerfile %s/image, publication dans votre registre," % (a.id, d, d))
+    print("empreinte de l'image publiée dans module.yaml (scanoria-sdk test --image %s pour l'essayer avant)," % a.id)
+    print("puis scanoria-sdk validate %s et scanoria-sdk test %s" % (d, d))
+    return 0
+
+
+# --------------------------------------------------------------------------
+# validate
+# --------------------------------------------------------------------------
+
+def load_manifest(d):
+    b = build_lib()
+    path = os.path.join(d, "module.yaml")
+    m = call(b.load_yaml, path)
+    v = call(b.validator, schema_path("module.schema.json"))
+    call(b.validate, v, m, "module.yaml")
+    if not isinstance(m, dict):
+        raise SdkError("module.yaml : objet attendu")
+    return m
+
+
+def official_modules(path):
+    """{id: type} des modules d'un index officiel (catalog-index.json), ou {}."""
+    if not path:
+        return {}
+    b = build_lib()
+    idx = call(b.load_json, path, 16 << 20)
+    mods = idx.get("modules") if isinstance(idx, dict) else None
+    if not isinstance(mods, list):
+        raise SdkError("%s : index du catalogue attendu" % path)
+    return {m["id"]: m.get("type") for m in mods if isinstance(m, dict) and isinstance(m.get("id"), str)}
+
+
+def testbed_dir(d, m):
+    tb = m.get("testbed")
+    if not isinstance(tb, dict):
+        return None
+    rel = str(tb.get("path", "")).rstrip("/")
+    if not rel or rel.startswith("/") or any(p in ("", ".", "..") for p in rel.split("/")):
+        raise SdkError("testbed.path refusé « %s »" % tb.get("path"))
+    cur = d
+    for part in rel.split("/"):
+        cur = os.path.join(cur, part)
+        if os.path.islink(cur):
+            raise SdkError("testbed.path traverse un lien")
+    return cur
+
+
+def check_manifest(d, m, official, warn):
+    """Contrôles du SDK au-delà du schéma ; retourne la liste des avertissements."""
+    b = build_lib()
+    mid = m["id"]
+    if m.get("image_pending") is not None:
+        raise SdkError("%s : image_pending est réservé au catalogue officiel" % mid)
+    if mid in official:
+        raise SdkError("%s : identifiant du catalogue officiel, refusé par l'appliance (choisir un autre id)" % mid)
+    img = m.get("image")
+    if m.get("type") != "feed" or img is not None:
+        if not isinstance(img, str) or not IMAGE_RE.match(img):
+            raise SdkError("%s : image à épingler par empreinte (registre/dépôt@sha256:…)" % mid)
+        if img.endswith(PLACEHOLDER_DIGEST):
+            raise SdkError("%s : empreinte d'image encore factice : publier l'image et reporter son empreinte" % mid)
+    lic = m.get("license") or {}
+    if lic.get("restrictions") not in ("none", "private-code-forbidden", "no-redistribution", "other"):
+        raise SdkError("%s : license.restrictions obligatoire (principe 1)" % mid)
+    if m.get("type") == "scanner":
+        outs = m.get("outputs") or {}
+        if not any(k in outs for k in ("sarif", "cyclonedx")):
+            raise SdkError("%s : contrat de sortie (G2) : sarif ou cyclonedx à déclarer dans outputs" % mid)
+        for kind, spec in outs.items():
+            p = (spec or {}).get("path") if isinstance(spec, dict) else None
+            if not isinstance(p, str) or not p.startswith("/out/") or ".." in p.split("/"):
+                raise SdkError("%s : outputs.%s.path doit être sous /out/" % (mid, kind))
+        if "sarif" in outs and str((outs.get("sarif") or {}).get("version", "2.1.0")) != "2.1.0":
+            raise SdkError("%s : SARIF 2.1.0 attendu (G2)" % mid)
+        net = (m.get("scan") or {}).get("network", "none")
+        if net != "none":
+            warn.append("%s : scan.network=%s : réservé aux modules DAST et d'analyse par IA (§ 6.4)" % (mid, net))
+        base = testbed_dir(d, m)
+        if base is None:
+            raise SdkError("%s : un scanner livre un banc d'essai (F12)" % mid)
+        if not os.path.isdir(base):
+            raise SdkError("%s : banc d'essai absent : %s" % (mid, base))
+        call(b._testbed_files, base)
+    req = m.get("requires") or {}
+    for key in ("modules", "feeds"):
+        for dep in req.get(key) or []:
+            if official and dep not in official:
+                raise SdkError("%s : %s requis introuvable dans le catalogue officiel « %s »" % (mid, key, dep))
+            if not official:
+                warn.append("%s : dépendance « %s » vérifiée par l'appliance à la publication (--official pour la vérifier ici)"
+                            % (mid, dep))
+    return warn
+
+
+def cmd_validate(a):
+    d = os.path.abspath(a.dir)
+    m = load_manifest(d)
+    warn = check_manifest(d, m, official_modules(a.official), [])
+    for w in warn:
+        print("avertissement : %s" % w)
+    print("%s %s : manifeste conforme, contrat de sortie et banc d'essai présents" % (m["id"], m["version"]))
+    return 0
+
+
+# --------------------------------------------------------------------------
+# test : banc d'essai confiné comme sur l'appliance (§ 6.4)
+# --------------------------------------------------------------------------
+
+def engine(name):
+    for e in ([name] if name else ["podman", "docker"]):
+        exe = shutil.which(e)
+        if exe:
+            return e, exe
+    raise SdkError("podman ou docker requis pour « test »")
+
+
+def confined_run(eng, exe, m, image, src, out):
+    res = m.get("resources") or {}
+    mem = max(64, int(res.get("min_ram_mb") or 256))
+    cpu = max(1, min(int(res.get("min_cpu") or 1), 64))
+    scan = m["scan"]
+    cmd = list(scan["command"])
+    args = [exe, "run", "--rm", "--network=none", "--read-only", "--cap-drop=ALL",
+            "--security-opt=no-new-privileges", "--user", "%d:%d" % (NOBODY, NOBODY),
+            "--memory", "%dm" % mem, "--memory-swap", "%dm" % mem, "--cpus", str(cpu),
+            "--pids-limit", "512", "--tmpfs", "/tmp:rw,nosuid,nodev,size=256m,mode=1777",
+            "--env", "HOME=/tmp", "--env", "TMPDIR=/tmp",
+            "--volume", "%s:/src:ro" % src, "--volume", "%s:/out:rw" % out]
+    args += ["--pull=never"] if eng == "podman" else ["--pull", "never"]
+    for k in sorted(scan.get("env") or {}):
+        args += ["--env", "%s=%s" % (k, scan["env"][k])]
+    args += ["--entrypoint", cmd[0], image] + cmd[1:]
+    t = int(scan.get("timeout_s") or 900)
+    try:
+        r = subprocess.run(args, capture_output=True, timeout=t + 30)
+    except subprocess.TimeoutExpired:
+        raise SdkError("délai dépassé (%d s)" % t)
+    return r.returncode, r.stderr.decode("utf-8", "replace")[-2000:]
+
+
+def sarif_rules(doc):
+    if not isinstance(doc, dict) or doc.get("version") != "2.1.0" or not isinstance(doc.get("runs"), list):
+        raise SdkError("sortie : SARIF 2.1.0 attendu (G2)")
+    found = []
+    for run in doc["runs"]:
+        drv = ((run or {}).get("tool") or {}).get("driver") if isinstance(run, dict) else None
+        if not isinstance(drv, dict) or not isinstance(drv.get("name"), str):
+            raise SdkError("sortie : run SARIF sans tool.driver.name")
+        if not isinstance(run.get("results"), list):
+            raise SdkError("sortie : run SARIF sans tableau results")
+        for res in run["results"]:
+            if not isinstance(res, dict) or not isinstance(res.get("message"), dict):
+                raise SdkError("sortie : résultat SARIF mal formé")
+            found.append(res.get("ruleId"))
+    return found
+
+
+def cmd_test(a):
+    d = os.path.abspath(a.dir)
+    m = load_manifest(d)
+    warn = check_manifest(d, m, {}, []) if not a.image else []
+    if m.get("type") != "scanner":
+        print("%s : pas de banc d'essai pour un module %s" % (m["id"], m.get("type")))
+        return 0
+    image = a.image or m["image"]
+    eng, exe = engine(a.engine)
+    if not a.no_pull and subprocess.run([exe, "image", "inspect", image], capture_output=True).returncode != 0:
+        r = subprocess.run([exe, "pull", image], capture_output=True)
+        if r.returncode != 0:
+            raise SdkError("image introuvable : %s" % image)
+    work = tempfile.mkdtemp(prefix="scanoria-sdk-")
+    try:
+        src, out = os.path.join(work, "src"), os.path.join(work, "out")
+        shutil.copytree(testbed_dir(d, m), src, symlinks=True)
+        for cur, dirs, names in os.walk(src):
+            os.chmod(cur, 0o755)
+            for n in names:
+                p = os.path.join(cur, n)
+                if os.path.islink(p):
+                    raise SdkError("banc d'essai : lien symbolique refusé")
+                os.chmod(p, 0o644 | (os.stat(p).st_mode & 0o111))
+        os.mkdir(out)
+        os.chmod(out, 0o777)   # écrit par l'utilisateur 65534 du conteneur
+        started = time.monotonic()
+        rc, err = confined_run(eng, exe, m, image, src, out)
+        ok_codes = m["scan"].get("exit_codes_ok") or [0, 1]
+        if rc not in ok_codes:
+            raise SdkError("le scanner s'est arrêté avec le code %d sur son banc d'essai : %s" % (rc, err.strip()[-500:]))
+        found = []
+        for kind, spec in sorted((m.get("outputs") or {}).items()):
+            rel = spec["path"][len("/out/"):]
+            p = os.path.join(out, *rel.split("/"))
+            if os.path.islink(p) or not os.path.isfile(p):
+                raise SdkError("sortie %s absente : %s" % (kind, spec["path"]))
+            with open(p, "rb") as f:
+                try:
+                    doc = json.loads(f.read(64 << 20))
+                except ValueError:
+                    raise SdkError("sortie %s : JSON invalide" % kind)
+            if kind == "sarif":
+                found += sarif_rules(doc)
+            elif kind == "cyclonedx":
+                if not isinstance(doc, dict) or doc.get("bomFormat") != "CycloneDX":
+                    raise SdkError("sortie cyclonedx : CycloneDX attendu")
+                found += [None for _ in doc.get("components") or []]
+        bad = []
+        for e in m["testbed"]["expect"]:
+            n = sum(1 for r in found if "rule" not in e or r == e["rule"])
+            print("  %-40s attendu ≥ %d, trouvé %d" % (e.get("rule"), e["min"], n))
+            if n < e["min"]:
+                bad.append(e.get("rule"))
+        if bad:
+            raise SdkError("banc d'essai non tenu : %s" % ", ".join(str(x) for x in bad))
+        for w in warn:
+            print("avertissement : %s" % w)
+        print("%s %s : banc d'essai réussi en %.1f s (%s, confiné : sans réseau, lecture seule, uid %d)"
+              % (m["id"], m["version"], time.monotonic() - started, eng, NOBODY))
+        return 0
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+# --------------------------------------------------------------------------
+# pack
+# --------------------------------------------------------------------------
+
+def cmd_pack(a):
+    b = build_lib()
+    if not 1 <= a.version <= 999999999:
+        raise SdkError("--version : entier de 1 à 999999999 (jamais inférieur au dernier publié)")
+    official = official_modules(a.official)
+    out = os.path.abspath(a.out)
+    call(b.prepare_out, out)
+    epoch = a.date if a.date is not None else int(os.environ.get("SOURCE_DATE_EPOCH") or time.time())
+    entries, warn = [], []
+    for d in a.dirs:
+        d = os.path.abspath(d)
+        m = load_manifest(d)
+        check_manifest(d, m, official, warn)
+        e = b.normalize(m)
+        base = testbed_dir(d, e)
+        if base is None:
+            e["testbed_archive"] = e["testbed_sha256"] = None
+        else:
+            name = "testbed-%s-%s.tar.zst" % (e["id"], e["version"])
+            if not b.SUM_LINE_RE.fullmatch("0" * 64 + "  " + name):
+                raise SdkError("%s : version impropre à un nom d'archive" % e["id"])
+            dest = os.path.join(out, name)
+            call(b.make_testbed_archive, base, dest, epoch)
+            e["testbed_archive"] = name
+            e["testbed_sha256"] = b.sha256_file(dest)
+        entries.append(e)
+    entries.sort(key=lambda m: m["id"])
+    index = {"schema": 1, "version": a.version, "generated_at": b.iso_date(epoch), "modules": entries, "packs": []}
+    idx_v = call(b.validator, schema_path("index.schema.json"))
+    call(b.validate, idx_v, index, b.INDEX_NAME)
+    # Graphe (G1) avec les modules officiels cités : dépendances, cycles, conflits.
+    graph = {m["id"]: m for m in entries}
+    if len(graph) != len(entries):
+        raise SdkError("identifiant de module en double")
+    for m in entries:
+        for key, kind in (("modules", "scanner"), ("feeds", "feed")):
+            for dep in m["requires"].get(key) or []:
+                if dep not in graph:
+                    graph[dep] = {"id": dep, "type": official.get(dep, kind), "requires": {"modules": [], "feeds": []},
+                                  "conflicts": []}
+    call(b.check_graph, graph, [])
+    data = b.dump_json(index)
+    with open(os.path.join(out, b.INDEX_NAME), "wb") as f:
+        f.write(data)
+    names = [b.INDEX_NAME] + sorted(m["testbed_archive"] for m in entries if m["testbed_archive"])
+    with open(os.path.join(out, b.SUMS_NAME), "w", encoding="ascii", newline="\n") as f:
+        for n in names:
+            f.write("%s  %s\n" % (b.sha256_file(os.path.join(out, n)), n))
+    for w in sorted(set(warn)):
+        print("avertissement : %s" % w)
+    print("index privé %d : %d modules, %d bancs d'essai → %s (à signer : scanoria-sdk sign %s --key …)"
+          % (a.version, len(entries), len(names) - 1, out, out))
+    return 0
+
+
+# --------------------------------------------------------------------------
+# sign
+# --------------------------------------------------------------------------
+
+def openssl():
+    exe = shutil.which("openssl")
+    if not exe:
+        raise SdkError("openssl requis")
+    return exe
+
+
+def public_pem_of(key):
+    r = subprocess.run([openssl(), "pkey", "-in", key, "-pubout"], capture_output=True, timeout=30)
+    if r.returncode != 0:
+        raise SdkError("clé illisible (clé privée Ed25519 PEM attendue, sans phrase de passe)")
+    pem = r.stdout.decode("ascii", "replace")
+    lines = [ln for ln in pem.strip().splitlines() if not ln.startswith("-----")]
+    der = base64.b64decode("".join(lines))
+    if len(der) != 44 or not der.startswith(ED25519_SPKI_PREFIX):
+        raise SdkError("la clé n'est pas une clé Ed25519")
+    return pem.strip() + "\n", hashlib.sha256(der[len(ED25519_SPKI_PREFIX):]).hexdigest()
+
+
+def cmd_sign(a):
+    b = build_lib()
+    out = os.path.abspath(a.out)
+    key = os.path.abspath(a.key)
+    try:
+        st = os.stat(key)
+    except FileNotFoundError:
+        raise SdkError("clé absente : %s (le SDK n'en génère jamais : voir docs/SDK.md)" % key)
+    if os.path.commonpath([key, out]) == out:
+        raise SdkError("la clé privée ne doit pas se trouver dans le répertoire publié")
+    if stat.S_IMODE(st.st_mode) & 0o077:
+        print("avertissement : %s est lisible par d'autres utilisateurs (chmod 600 conseillé)" % key)
+    pem, fp = public_pem_of(key)
+    sums = os.path.join(out, b.SUMS_NAME)
+    call(b.read_sums, sums)
+    sig = os.path.join(out, b.SIG_NAME)
+    r = subprocess.run([openssl(), "pkeyutl", "-sign", "-rawin", "-inkey", key, "-in", sums, "-out", sig],
+                       capture_output=True, timeout=60)
+    if r.returncode != 0 or os.path.getsize(sig) != b.SIG_SIZE:
+        raise SdkError("signature impossible : %s" % r.stderr.decode("utf-8", "replace").strip()[-300:])
+    with tempfile.NamedTemporaryFile("w", suffix=".pem", delete=False) as f:
+        f.write(pem)
+        pub = f.name
+    try:
+        # Relecture comme l'appliance : signature par la clé publique seule, puis
+        # chaque fichier contre SHA256SUMS, rien d'autre dans le répertoire.
+        r = subprocess.run([openssl(), "pkeyutl", "-verify", "-pubin", "-inkey", pub, "-rawin",
+                            "-in", sums, "-sigfile", sig], capture_output=True, timeout=60)
+        if r.returncode != 0:
+            raise SdkError("la signature produite ne se vérifie pas")
+    finally:
+        os.unlink(pub)
+    listed = call(b.read_sums, sums)
+    extra = sorted(set(os.listdir(out)) - set(listed) - {b.SUMS_NAME, b.SIG_NAME})
+    if extra:
+        raise SdkError("fichiers absents de SHA256SUMS : %s" % ", ".join(extra))
+    for name, want in listed.items():
+        if b.sha256_file(os.path.join(out, name)) != want:
+            raise SdkError("empreinte non conforme : %s (relancer pack)" % name)
+    if a.pubout:
+        with open(a.pubout, "w", encoding="ascii") as f:
+            f.write(pem)
+    if a.tar:
+        write_tar(out, a.tar)
+    print("clé publique à déclarer dans la console (Catalogue › Catalogues privés) :")
+    print(pem, end="")
+    print("empreinte SHA-256 à confirmer : %s" % fp)
+    return 0
+
+
+def write_tar(out, dest):
+    """Archive tar à plat pour une appliance hors ligne (fichiers ordinaires seulement)."""
+    names = sorted(os.listdir(out))
+    with tarfile.open(dest, "w", format=tarfile.USTAR_FORMAT) as tf:
+        for n in names:
+            p = os.path.join(out, n)
+            if os.path.islink(p) or not os.path.isfile(p):
+                raise SdkError("%s : fichier ordinaire attendu" % p)
+            ti = tf.gettarinfo(p, arcname=n)
+            ti.uid = ti.gid = 0
+            ti.uname = ti.gname = "root"
+            ti.mode = 0o644
+            with open(p, "rb") as f:
+                tf.addfile(ti, f)
+    print("archive hors ligne : %s" % dest)
+
+
+# --------------------------------------------------------------------------
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="scanoria-sdk", description="SDK de scanner Scanoria (F15)")
+    p.add_argument("--version", action="version", version="scanoria-sdk " + sdk_version())
+    sub = p.add_subparsers(dest="cmd", required=True)
+    i = sub.add_parser("init", help="squelette de module")
+    i.add_argument("dir")
+    i.add_argument("--id", required=True)
+    i.add_argument("--name")
+    v = sub.add_parser("validate", help="manifeste, contrat de sortie, banc d'essai")
+    v.add_argument("dir")
+    v.add_argument("--official", help="catalog-index.json officiel (dépendances et identifiants réservés)")
+    t = sub.add_parser("test", help="banc d'essai dans un conteneur confiné")
+    t.add_argument("dir")
+    t.add_argument("--image", help="image locale à essayer à la place de celle du manifeste")
+    t.add_argument("--engine", choices=("podman", "docker"))
+    t.add_argument("--no-pull", action="store_true")
+    k = sub.add_parser("pack", help="index privé et archives des bancs d'essai")
+    k.add_argument("dirs", nargs="+")
+    k.add_argument("--version", type=int, required=True)
+    k.add_argument("--out", required=True)
+    k.add_argument("--official")
+    k.add_argument("--date", type=int)
+    s = sub.add_parser("sign", help="signature Ed25519 de SHA256SUMS par votre clé")
+    s.add_argument("out")
+    s.add_argument("--key", required=True)
+    s.add_argument("--pubout")
+    s.add_argument("--tar")
+    a = p.parse_args(argv)
+    try:
+        return {"init": cmd_init, "validate": cmd_validate, "test": cmd_test, "pack": cmd_pack, "sign": cmd_sign}[a.cmd](a)
+    except SdkError as e:
+        print("scanoria-sdk : ERREUR : %s" % e, file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

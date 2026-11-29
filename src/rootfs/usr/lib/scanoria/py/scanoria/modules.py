@@ -118,6 +118,8 @@ def public_entry(mid, e):
     out = {"id": mid, "version": m["version"], "type": m["type"], "status": e["status"],
            "enabled": e["enabled"], "installed_at": e["installed_at"], "options": e["options"],
            "testbed": e.get("testbed"), "route": e.get("route"), "last_error": e.get("last_error")}
+    if isinstance(m.get("origin"), str):
+        out["origin"] = m["origin"]   # 0.10 (F15) : « private:<nom> »
     if m["type"] in ("service", "runner"):
         out["backups"] = backup.list_backups(mid)
     if m["type"] == "service":
@@ -278,7 +280,10 @@ def catalog():
         raise Fail("E_PRECONDITION", "catalog index not available")
     for m in idx["modules"]:
         catalogverify.check_module(m)
-    return idx["modules"]
+    # 0.10 (F15) : modules des catalogues privés, même cycle de vie, jamais à la
+    # place d'un identifiant officiel.
+    official = {m["id"] for m in idx["modules"]}
+    return idx["modules"] + catalogverify.private_modules(official)
 
 
 def lookup(mods, mid, version=None):
@@ -1386,7 +1391,10 @@ def act_refresh_catalog(c):
         # État des modules publié dès la première actualisation : la console sait
         # alors qu'aucun module n'est installé, au lieu d'attendre une installation.
         publish(reg)
-        mods = catalogverify.installed_index().get("modules") or []
+        try:
+            mods = catalog()
+        except Fail:
+            mods = catalogverify.installed_index().get("modules") or []
         ups = []
         for mid, e in sorted(reg["modules"].items()):
             cands = [m["version"] for m in mods if m.get("id") == mid

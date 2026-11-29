@@ -1,0 +1,66 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Vincent Tisseront
+#
+# Exemple complet du SDK (docs/SDK.md) : un scanner maison minimal, sans image
+# à construire. Il signale les appels à eval() dans le JavaScript, avec busybox
+# (épinglée par empreinte) et un script court qui écrit directement du SARIF
+# 2.1.0. Il passe « scanoria-sdk validate » et « scanoria-sdk test » en CI
+# (tests/b48-catalogue-prive.sh). Hors du catalogue officiel : ce dossier n'est
+# pas sous modules/.
+id: demo-eval
+name: Démo eval()
+description:
+  fr: Exemple de scanner maison du SDK Scanoria (appels à eval() dans le JavaScript).
+  en: Scanoria SDK in-house scanner example (eval() calls in JavaScript).
+type: scanner
+categories: [sast]
+license:
+  spdx: GPL-2.0-only
+  url: https://busybox.net/license.html
+  restrictions: none
+upstream:
+  homepage: https://busybox.net
+  source: https://git.busybox.net/busybox
+image: mirror.gcr.io/library/busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
+version: "1.0.0"
+resources: { min_ram_mb: 64, min_cpu: 1, disk_mb: 10 }
+hostname: null
+requires: { modules: [git-fetch], feeds: [], appliance: ">=0.10.0" }
+conflicts: []
+needs: { sysctl: {}, postgres: false }
+options:
+  type: object
+  additionalProperties: false
+  properties: {}
+scan:
+  inputs: [repo, archive]
+  # Arguments de 500 caractères au plus : le programme awk (convertisseur
+  # SARIF) arrive en trois morceaux, réunis par sh.
+  command:
+    - sh
+    - -c
+    - |
+      set -eu
+      cd /src
+      find . -type f -name '*.js' -size -2048k -exec grep -Hn 'eval(' {} + > /tmp/hits || true
+      awk "$1$2$3" /tmp/hits > /out/result.sarif
+    - demo-eval
+    - >-
+      function esc(s){gsub(/\\/,"\\\\",s);gsub(/"/,"\\\"",s);return s}
+      BEGIN{printf "{\"version\":\"2.1.0\",\"runs\":[{\"tool\":{\"driver\":{\"name\":\"demo-eval\",\"rules\":[{\"id\":\"demo-eval/eval-call\",\"shortDescription\":{\"text\":\"eval() call\"}}]}},\"results\":["}
+    - >-
+      {i=index($0,":");f=substr($0,1,i-1);r=substr($0,i+1);j=index(r,":");l=substr(r,1,j-1)+0;sub(/^\.\//,"",f);
+      printf "%s{\"ruleId\":\"demo-eval/eval-call\",\"level\":\"error\",\"message\":{\"text\":\"eval() call\"},\"locations\":[{\"physicalLocation\":{\"artifactLocation\":{\"uri\":\"%s\"},\"region\":{\"startLine\":%d}}}]}",(n++?",":""),esc(f),l}
+    - 'END{print "]}]}"}'
+  timeout_s: 120
+  network: none
+  exit_codes_ok: [0]
+  severity_map: { "level:error": high, "level:warning": medium, "level:note": low }
+outputs:
+  sarif: { path: /out/result.sarif, version: "2.1.0" }
+testbed:
+  path: testbed/
+  expect:
+    - { rule: demo-eval/eval-call, category: sast, min: 2 }
+health: { command: ["sh", "-c", "busybox | head -n 1"] }
+upgrade: { policy: on-demand }

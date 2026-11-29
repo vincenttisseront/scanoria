@@ -5,6 +5,7 @@
 // catalogue : ses catégories et sa table de gravités (scan.severity_map,
 // contrat 9). Lecture tolérante : un index absent donne des valeurs vides.
 
+import { mergeModules, readPrivateView } from '../catalog-private/view'
 import { z } from 'zod'
 import { SEVERITIES } from '#shared/analysis'
 import { getConfig } from '../utils/config'
@@ -41,9 +42,11 @@ export async function readModuleHints(moduleId: string, version?: string | null,
   catch {
     return empty
   }
-  const modules = doc && typeof doc === 'object' && Array.isArray((doc as { modules?: unknown }).modules)
-    ? (doc as { modules: unknown[] }).modules
+  const official = doc && typeof doc === 'object' && Array.isArray((doc as { modules?: unknown }).modules)
+    ? (doc as { modules: { id?: unknown }[] }).modules
     : []
+  // 0.10 (F15) : un module privé installé garde sa normalisation des gravités.
+  const modules = mergeModules(official, (await readPrivateView(file)).modules).modules
   let best: z.infer<typeof hintsSchema> | undefined
   for (const raw of modules) {
     const parsed = hintsSchema.safeParse(raw)

@@ -3,6 +3,7 @@
 //
 // Session côté client : utilisateur, rôle, jeton CSRF (jamais le cookie, httpOnly).
 
+import { rawFetch } from '~/utils/raw-fetch'
 import { hasRole as roleAtLeast, type Role } from '#shared/schemas'
 
 export interface ClientUser {
@@ -30,7 +31,7 @@ export function useSession() {
 
   async function refresh(): Promise<void> {
     try {
-      const res = await $fetch<SessionResponse>('/api/auth/session')
+      const res = await rawFetch<SessionResponse>('/api/auth/session')
       if (res.authenticated) {
         state.value = { loaded: true, user: res.user, csrf: res.csrf, address: res.address }
       }

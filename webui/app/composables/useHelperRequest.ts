@@ -45,7 +45,8 @@ export function useHelperRequest() {
     return code && te(`codes.${code}`) ? t(`codes.${code}`) : t('errors.generic')
   }
 
-  async function run(url: string, body: Record<string, unknown>, opts: { timeoutMs?: number, pollMs?: number } = {}) {
+  // 0.10 : « method » (PATCH, PUT, DELETE) et corps binaire (téléversement) en option.
+  async function run(url: string, body: Record<string, unknown> | Blob | null, opts: { timeoutMs?: number, pollMs?: number, method?: 'POST' | 'PUT' | 'PATCH' | 'DELETE' } = {}) {
     running.value = true
     status.value = 'pending'
     step.value = null
@@ -53,7 +54,7 @@ export function useHelperRequest() {
     result.value = null
     operation.value = null
     try {
-      const submitted = await api<{ request_id: string }>(url, { method: 'POST', body })
+      const submitted = await api<{ request_id: string }>(url, { method: opts.method ?? 'POST', body })
       toast.add({ title: t('request.submitted'), color: 'info', icon: 'i-lucide-send' })
       const deadline = Date.now() + (opts.timeoutMs ?? 40 * 60_000)
       const pollMs = opts.pollMs ?? 2000

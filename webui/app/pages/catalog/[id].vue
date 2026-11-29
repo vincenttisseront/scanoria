@@ -235,6 +235,14 @@ const testbedDetails = computed(() => {
           </p>
           <ul class="mt-3 space-y-1 text-sm">
             <li>
+              {{ t('catalog.detail.origin') }} :
+              <UBadge
+                :color="m.origin && m.origin !== 'official' ? 'info' : 'neutral'"
+                variant="subtle"
+                :label="m.origin && m.origin !== 'official' ? m.origin : t('catalog.detail.originOfficial')"
+              />
+            </li>
+            <li>
               {{ t('catalog.detail.license') }} : {{ m.license.spdx }}
               <UBadge
                 :color="m.license.restrictions === 'none' ? 'success' : 'warning'"

@@ -315,6 +315,13 @@ const CASES: Record<RequestType, { valid: unknown[], invalid: unknown[] }> = {
       { target_id: ID, url: 'https://cible.exemple.test' }, { target_id: ID, addresses: ['192.0.2.10'] },
     ],
   },
+  'set-private-catalog': {
+    valid: [{ catalog_id: ID }, { catalog_id: ID, upload_id: '0f1e2d3c-4b5a-4968-8776-a5b4c3d2e1f0' }],
+    invalid: [
+      {}, { catalog_id: '1 OR 1=1' }, { catalog_id: ID, public_key: 'x' },
+      { catalog_id: ID, upload_id: '../../etc' }, { catalog_id: ID, upload_id: '0f1e2d3c-4b5a-1968-8776-a5b4c3d2e1f0' },
+    ],
+  },
 }
 
 describe('expressions régulières identiques au contrat', () => {

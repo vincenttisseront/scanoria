@@ -218,6 +218,20 @@ assemble_stage() { # srcroot webui_output dest repo
 		mkdir -p "$stage/rootfs/usr/share/scanoria/docs"
 		cp "$src"/docs/*.md "$stage/rootfs/usr/share/scanoria/docs/"
 	fi
+	# F15 (0.10) : SDK de scanner, versionné avec l'appliance et téléchargeable
+	# depuis la console (Catalogue › Catalogues privés). Il embarque catalog/build.py,
+	# le validateur de schémas de l'appliance et les schémas : aucune clé.
+	if [[ -d "$src/tools/sdk" ]]; then
+		local sdk="$stage/rootfs/usr/share/scanoria/sdk" py="$src/src/rootfs/usr/lib/scanoria/py/scanoria"
+		mkdir -p "$sdk/lib/scanoria" "$sdk/schema"
+		cp -R --no-dereference "$src/tools/sdk/." "$sdk/"
+		cp "$src/catalog/build.py" "$sdk/lib/build.py"
+		cp "$py/__init__.py" "$py/common.py" "$py/schema.py" "$sdk/lib/scanoria/"
+		cp "$src"/catalog/schema/module.schema.json "$src"/catalog/schema/index.schema.json \
+			"$src"/catalog/schema/packs.schema.json "$sdk/schema/"
+		[[ -f "$src/docs/SDK.md" ]] && cp "$src/docs/SDK.md" "$sdk/README.md"
+		printf '%s\n' "$version" > "$sdk/VERSION"
+	fi
 	# Liste des fichiers déployés (chemins absolus sur l'appliance), MANIFEST compris.
 	(
 		cd "$stage/rootfs"

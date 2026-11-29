@@ -66,6 +66,8 @@ export const REQUEST_TYPES = [
   'unregister-runner',
   // 0.10 (A, contrat 49) : cibles DAST autorisées.
   'resolve-dast-target',
+  // 0.10 (C, contrat 52) : catalogues privés.
+  'set-private-catalog',
 ] as const
 export type RequestType = (typeof REQUEST_TYPES)[number]
 
@@ -103,6 +105,10 @@ export const RESULT_CODES = [
   // 0.10 (A, contrat 49) : cibles DAST autorisées.
   'E_DAST_TARGET_NOT_FOUND', 'E_DAST_TARGET_STATE', 'E_DAST_MODE_NOT_CONFIRMED', 'E_DAST_URL',
   'E_DAST_UNRESOLVED', 'E_DAST_FORBIDDEN_ADDRESS', 'E_DAST_RESOLUTION_CHANGED',
+  // 0.10 (C, contrat 52) : catalogues privés.
+  'E_PRIVCAT_NOT_FOUND', 'E_PRIVCAT_KEY', 'E_PRIVCAT_SOURCE', 'E_PRIVCAT_ARCHIVE', 'E_PRIVCAT_SIGNATURE',
+  'E_PRIVCAT_CHECKSUM', 'E_PRIVCAT_SCHEMA', 'E_PRIVCAT_IMAGE', 'E_PRIVCAT_OFFICIAL_ID', 'E_PRIVCAT_CONFLICT',
+  'E_PRIVCAT_VERSION', 'E_PRIVCAT_TESTBED', 'E_PRIVCAT_IN_USE',
 ] as const
 export type ResultCode = (typeof RESULT_CODES)[number]
 
@@ -286,6 +292,8 @@ export const requestParamSchemas = {
   // 0.10 (A, contrat 49) : identifiant seulement ; le helper relit la ligne et résout le nom lui-même.
   // accept_change : déposé seulement après la confirmation d'un administrateur (nouvelle résolution).
   'resolve-dast-target': z.strictObject({ target_id: uuidSchema, accept_change: z.boolean().optional() }),
+  // 0.10 (C, contrat 52) : identifiants seulement ; le helper relit la ligne private_catalogs.
+  'set-private-catalog': z.strictObject({ catalog_id: uuidSchema, upload_id: z.string().regex(UUID_V4_RE).optional() }),
 } satisfies Record<RequestType, z.ZodType>
 
 export type RequestParams<T extends RequestType> = z.infer<(typeof requestParamSchemas)[T]>
