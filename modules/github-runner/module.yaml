@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Vincent Tisseront
+#
+# Module runner GitHub Actions auto-hébergé (0.9, chantier D, CLAUDE.md § 8).
+# DÉPÔTS PRIVÉS DE L'ENTREPRISE SEULEMENT : une PR externe d'un dépôt public
+# exécuterait du code sur l'appliance. La console et le runner lui-même relisent
+# la visibilité de la portée par l'API, à l'enregistrement et à chaque
+# démarrage (un job par conteneur) ; un dépôt public, ou une organisation qui
+# en contient, est refusé (public-repository).
+#
+# Facturation : lire README.md (vérifiée le 2026-11-29 sur la documentation
+# officielle de GitHub). L'enregistrement est refusé (billing-unverified) tant
+# qu'un administrateur n'a pas lu et accepté cette note dans la console.
+#
+# Amont relevé le 2026-11-29 : actions/runner 2.338.2, LICENSE MIT ; image
+# officielle ghcr.io/actions/actions-runner:2.338.2 (index OCI), dont le job
+# s'exécute dans le conteneur du runner, éphémère (--ephemeral), recréé neuf
+# après chaque job. Les jobs « container: » ne sont pas pris en charge (aucun
+# socket de moteur de conteneurs n'est fourni).
+id: github-runner
+name: Runner GitHub Actions (dépôts privés)
+description:
+  fr: Exécuteur GitHub Actions auto-hébergé, pour les dépôts privés de l'entreprise seulement. Un conteneur neuf par job, sortie limitée à GitHub.
+  en: Self-hosted GitHub Actions runner, for the company's private repositories only. A fresh container per job, egress limited to GitHub.
+type: runner
+categories: [ci]
+license:
+  spdx: MIT
+  url: https://github.com/actions/runner/blob/v2.338.2/LICENSE
+  restrictions: none
+  verified_at: "2026-11-29"
+  notes: actions/runner (MIT), image officielle non modifiée. Son usage reste soumis aux conditions de GitHub Actions (voir la note de facturation du module).
+upstream:
+  homepage: https://docs.github.com/actions/hosting-your-own-runners
+  source: https://github.com/actions/runner
+image: ghcr.io/actions/actions-runner@sha256:6d0b2d80d80f143f77dcb676e50920100bbb547e39e883454d57f45ab8c31300
+version: "2.338.2"
+resources: { min_ram_mb: 4096, min_cpu: 2, disk_mb: 20480 }
+requires: { modules: [], feeds: [], appliance: ">=0.9.0" }
+conflicts: []
+needs: { sysctl: {}, postgres: false }
+options:
+  type: object
+  additionalProperties: false
+  properties: {}
+runner:
+  forge: github
+  private_repositories_only: true
+  billing_note: README.md
+upgrade: { policy: on-demand }

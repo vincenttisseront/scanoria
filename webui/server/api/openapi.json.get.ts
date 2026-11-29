@@ -14,6 +14,7 @@ import { TRIAGE_OPS, triageSchemas } from '../findings/openapi-07'
 import { CI_OPS, ciSchemas } from '../ci/openapi'
 import { RELEASE_OPS, releaseSchemas } from '../release/openapi'
 import { GATE_VEX_OPS, gateVexSchemas } from '../gates/openapi-08'
+import { RUNNER_OPS, runnerSchemas } from '../runners/openapi'
 import { REMEDIATION_OPS, remediationSchemas } from '../remediation/openapi'
 import { NOTIFY_OPS } from '../notify/openapi'
 import { TICKET_OPS, ticketSchemas } from '../tickets/openapi'
@@ -156,6 +157,7 @@ const OPS: Record<string, Record<string, Op>> = {
   ...CI_OPS,
   ...RELEASE_OPS,
   ...GATE_VEX_OPS,
+  ...RUNNER_OPS,
   ...REMEDIATION_OPS,
   ...NOTIFY_OPS,
   ...TICKET_OPS,
@@ -430,6 +432,7 @@ export default defineEventHandler(async () => {
         ...ciSchemas(),
         ...releaseSchemas(),
         ...gateVexSchemas(),
+        ...runnerSchemas(),
         ...remediationSchemas(),
         ...ticketSchemas(),
         FindingStatus: {

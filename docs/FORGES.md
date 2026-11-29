@@ -174,3 +174,29 @@ modules terminés en avance (ingestion idempotente) et évalue le gate ; une
 raison **certaine** (paquet malveillant, secret, KEV, licence interdite) est
 publiée aussitôt (`scans.early_failure`, statut d'échec). Un verdict favorable
 attend toujours tous les modules.
+
+## 7. Kit développeur (F20, 0.9)
+
+Depuis la page d'un projet, « Kit développeur » télécharge `scanoria-devkit.sh`
+(`GET /api/projects/:id/devkit`, tout rôle ; `?format=json` liste les fichiers).
+Le kit est versionné avec l'appliance et ne contient **aucun secret** :
+
+- `.scanoria/gitleaks.toml` : règles par défaut de gitleaks, exceptions de
+  chemin et de règle gitleaks approuvées et non expirées du projet (J5, J8) ;
+- `.scanoria/hooks/pre-commit` : gitleaks sur les modifications indexées, par
+  l'image du catalogue épinglée par empreinte (podman ou docker, sans réseau ni
+  capacité), sinon un gitleaks local de la même version ; échec fermé ;
+- `.scanoria/scan`, `.scanoria/bin/scanoria-scan`, `.scanoria/scanoria.env` :
+  le client de l'appliance, son adresse, le projet et l'AC interne ; le jeton
+  vient de `SCANORIA_TOKEN`, jamais du dépôt ;
+- `.scanoria/vscode/` : recommandation de l'extension SARIF Viewer et réglages
+  sans service en ligne, copiés dans `.vscode/` seulement s'ils n'y sont pas.
+
+Installation en trois commandes, à la racine du dépôt (rappelées en français
+et en anglais dans la console et dans `.scanoria/README.md`) :
+
+```sh
+sh scanoria-devkit.sh
+git config core.hooksPath .scanoria/hooks
+SCANORIA_TOKEN=scn_… .scanoria/scan --ref "$(git rev-parse --abbrev-ref HEAD)" --wait
+```

@@ -1060,6 +1060,24 @@
         }
       }
     },
+    "runner": {
+      "description": "Type runner (0.9, § 8) : forge desservie et image des jobs. Le runner et ses jobs tournent sous un utilisateur dédié par enregistrement (Podman sans privilège), sortie limitée à la forge.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["forge"],
+      "properties": {
+        "forge": { "enum": ["forgejo", "github"] },
+        "job_image": {
+          "description": "Image des jobs (Forgejo), épinglée par empreinte ; préchargée par le helper, jamais tirée pendant un job.",
+          "type": "string",
+          "maxLength": 300,
+          "pattern": "^[a-z0-9][a-z0-9.:/_-]{0,250}@sha256:[0-9a-f]{64}$"
+        },
+        "job_image_version": { "type": "string", "maxLength": 64, "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$" },
+        "private_repositories_only": { "description": "Refus de tout dépôt public (runner GitHub).", "type": "boolean" },
+        "billing_note": { "description": "Note de facturation à lire et accepter avant tout enregistrement (fichier du module).", "type": "string", "maxLength": 100, "pattern": "^[A-Za-z0-9._-]{1,100}$" }
+      }
+    },
     "feed": {
       "type": "object",
       "additionalProperties": false,
@@ -1373,7 +1391,9 @@
         }
       },
       "then": {
-        "required": [],
+        "required": [
+          "runner"
+        ],
         "not": {
           "anyOf": [
             {

@@ -10,6 +10,7 @@ import { defineEventHandler, getQuery, setHeader } from 'h3'
 import { getPool } from '../../utils/db'
 import { apiError, queryValidated, requireAuth } from '../../utils/http'
 import { consoleUrl } from '../../forges/context'
+import { runnerLabelsFor } from '../../runners/templates'
 import { getProjectInfo } from '../../ci/integration'
 import { TEMPLATE_FILES, clientSha256, readTemplate, renderWorkflow } from '../../ci/templates'
 import { templateQuerySchema } from '../../ci/schemas'
@@ -36,6 +37,7 @@ export default defineEventHandler(async (event) => {
     if (url) {
       body = renderWorkflow(body, {
         url, projectId: p.id, mode: p.release_mode === 'pull' ? 'pull' : 'push', clientSha256: await clientSha256(), tagPatterns: p.release_patterns,
+        runsOn: t.source.startsWith('github/') || t.source.startsWith('forgejo/') ? await runnerLabelsFor(getPool(), p.id, t.source.startsWith('github/') ? 'github' : 'forgejo') : undefined,
       })
     }
   }

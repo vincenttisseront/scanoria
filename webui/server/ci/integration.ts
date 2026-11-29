@@ -13,6 +13,7 @@
 //   l'application de forge est signalé, jamais contourné.
 
 import type { Queryable } from '../utils/db'
+import { runnerLabelsFor } from '../runners/templates'
 import { writeAudit } from '../utils/audit'
 import { ForgeError } from '../forges/http'
 import { forgeAccess, getForge, type ForgeRow } from '../forges'
@@ -254,6 +255,7 @@ export async function proposeIntegration(db: Queryable, projectId: string, opts:
     const ctx = {
       url, projectId, mode, clientSha256: await clientSha256(),
       tagPatterns: p.release_patterns, defaultBranch: p.default_branch,
+      runsOn: target.ci === 'github' || target.ci === 'forgejo' ? await runnerLabelsFor(db, projectId, target.ci) : undefined,
     } as const
     const plan = await buildPlan(target, ctx, gitlabCi)
     const branch = `scanoria/integration-${id.slice(0, 8)}`
