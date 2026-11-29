@@ -2822,7 +2822,7 @@ export default {
     latest: 'Version {version}',
     noVersion: 'Aucune version',
     engine: 'Moteur',
-    engines: { opengrep: 'Opengrep', semgrep: 'Semgrep CE', gitleaks: 'gitleaks', checkov: 'Checkov', kics: 'KICS' },
+    engines: { opengrep: 'Opengrep', semgrep: 'Semgrep CE', gitleaks: 'gitleaks', checkov: 'Checkov', kics: 'KICS', promptfoo: 'promptfoo' },
     origins: { manual: 'saisie', import: 'import', ai: 'proposé par IA, confirmé' },
     builtin: {
       title: 'Règles maison de l’appliance',
@@ -2851,6 +2851,7 @@ export default {
       gitleaks: 'Configuration TOML de gitleaks ; un seul jeu gitleaks par profil. « [extend] » ne peut pas désigner un fichier ni une adresse.',
       checkov: 'Une politique YAML (metadata et definition) ou une liste de politiques.',
       kics: 'JSON : un objet « queries », liste de requêtes avec id, metadata et query (Rego).',
+      promptfoo: 'JSON : un objet avec « purpose » (rôle de l’application, facultatif), « policies » (règles que l’application doit respecter) et « intents » (demandes qu’elle doit refuser) ; au moins une règle ou une demande. Scénarios de red teaming des applications LLM (K10), vérifiés sans analyse.',
     },
     semgrepLicense: {
       title: 'Conditions des règles officielles Semgrep',

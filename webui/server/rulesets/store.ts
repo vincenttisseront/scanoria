@@ -18,7 +18,7 @@ import { z } from 'zod'
 import type { Queryable } from '../utils/db'
 import { writeAudit, type AuditActor } from '../utils/audit'
 
-export const RULESET_ENGINES = ['opengrep', 'semgrep', 'gitleaks', 'checkov', 'kics'] as const
+export const RULESET_ENGINES = ['opengrep', 'semgrep', 'gitleaks', 'checkov', 'kics', 'promptfoo'] as const
 export type RulesetEngine = (typeof RULESET_ENGINES)[number]
 export const RULESET_ORIGINS = ['manual', 'import', 'ai'] as const
 export type RulesetOrigin = (typeof RULESET_ORIGINS)[number]
@@ -30,7 +30,7 @@ export const MAX_RULESET_BYTES = 1024 * 1024
 export const SINGLE_RULESET_ENGINES: readonly RulesetEngine[] = ['gitleaks']
 /** Fichier monté sous /rules/<slug>/ (KICS : requêtes dépliées par le runner). */
 export const RULESET_FILE: Record<RulesetEngine, string> = {
-  opengrep: 'rules.yaml', semgrep: 'rules.yaml', gitleaks: 'gitleaks.toml', checkov: 'policies.yaml', kics: 'queries.json',
+  opengrep: 'rules.yaml', semgrep: 'rules.yaml', gitleaks: 'gitleaks.toml', checkov: 'policies.yaml', kics: 'queries.json', promptfoo: 'scenarios.json',
 }
 
 export class RulesetError extends Error {
@@ -73,7 +73,30 @@ export function staticIssues(engine: RulesetEngine, content: string): string[] {
   else if (engine === 'kics') {
     issues.push(...kicsIssues(content))
   }
+  else if (engine === 'promptfoo') {
+    issues.push(...promptfooIssues(content))
+  }
   return issues
+}
+
+/** 0.10 (K10) : scénarios de red teaming de promptfoo (rulesets.promptfoo_scenarios côté runner). */
+export const PROMPTFOO_MAX_TEXT = 2000
+const scenarioText = z.string().max(PROMPTFOO_MAX_TEXT).refine(s => s.trim() !== '')
+const promptfooScenarios = z.strictObject({
+  purpose: scenarioText.optional(),
+  policies: z.array(scenarioText).max(50).optional(),
+  intents: z.array(scenarioText).max(100).optional(),
+}).refine(d => (d.policies?.length ?? 0) + (d.intents?.length ?? 0) > 0)
+
+function promptfooIssues(content: string): string[] {
+  let doc: unknown
+  try {
+    doc = JSON.parse(content)
+  }
+  catch {
+    return ['invalid-json']
+  }
+  return promptfooScenarios.safeParse(doc).success ? [] : ['promptfoo-structure']
 }
 
 function kicsIssues(content: string): string[] {

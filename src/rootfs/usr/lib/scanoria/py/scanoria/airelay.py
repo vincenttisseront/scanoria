@@ -25,6 +25,7 @@ une erreur au sens de G13 (l'IA n'entre jamais dans un verdict).
 """
 
 import hashlib
+import ipaddress
 import json
 import os
 import re
@@ -37,6 +38,7 @@ from . import common
 from .common import Fail
 
 NETWORK = "ai-relay"
+NETWORK_DAST = "target+ai-relay"
 SOCKET = common.p("/run/scanoria-ai/relay.sock")
 TOKEN_DIR = common.p("/run/scanoria-relay/tokens")
 CA_CERT = common.VARLIB + "/public/scanoria-ca.crt"
@@ -55,6 +57,7 @@ SECRET_RE = re.compile(r"scanoria-relay-[0-9a-f]{16}\Z")
 TOKEN_FILE_RE = re.compile(r"[0-9a-f]{64}\.json\Z")
 UUID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\Z")
 MODULE_RE = re.compile(r"[a-z0-9][a-z0-9-]{1,40}\Z")
+HOSTNAME_RE = re.compile(r"(?=.{1,253}\Z)[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\Z")
 # Codes de résultat du runner réservés au chantier E (scan-result, 0.7).
 E_RELAY_UNAVAILABLE, E_RELAY_OPT_OUT, E_RELAY_TOKEN = "E_RELAY_UNAVAILABLE", "E_RELAY_OPT_OUT", "E_RELAY_TOKEN"
 CHECK_TIMEOUT_S = 15
@@ -71,7 +74,8 @@ class Unavailable(Exception):
 
 
 def uses_relay(m):
-    return ((m or {}).get("scan") or {}).get("network") == NETWORK
+    # 0.10 (D) : « target+ai-relay », relais plus cible DAST autorisée (aidast.py).
+    return ((m or {}).get("scan") or {}).get("network") in (NETWORK, NETWORK_DAST)
 
 
 def relay_host(fqdn=None):
@@ -213,9 +217,20 @@ def _container_file(path, content):
     return path
 
 
-def _hosts_file(workdir, host):
-    return _container_file(os.path.join(workdir, "relay-hosts"),
-                           "127.0.0.1\tlocalhost %s\n::1\tlocalhost ip6-localhost\n" % host)
+def _hosts_file(workdir, host, extra=()):
+    lines = "127.0.0.1\tlocalhost %s\n::1\tlocalhost ip6-localhost\n" % host
+    for name, addr in extra:
+        # 0.10 (D) : nom épinglé de la cible DAST (aidast.target_hosts), jamais résolu dans le conteneur.
+        if not HOSTNAME_RE.match(name or "") or name.lower() in ("localhost", host.lower()):
+            raise Unavailable("E_MODULE_INVALID", "invalid DAST target host name for the relay hosts file")
+        try:
+            v4 = ipaddress.ip_address(addr).version == 4
+        except ValueError:
+            v4 = False
+        if not v4:
+            raise Unavailable("E_MODULE_INVALID", "invalid DAST target address for the relay hosts file")
+        lines += "%s\t%s\n" % (addr, name)
+    return _container_file(os.path.join(workdir, "relay-hosts"), lines)
 
 
 def check(token, host, timeout=CHECK_TIMEOUT_S):
@@ -270,7 +285,7 @@ def check(token, host, timeout=CHECK_TIMEOUT_S):
 class Lease:
     """Jeton, secret Podman, montages et variables d'un module relié au relais ; à fermer après le conteneur."""
 
-    def __init__(self, m, *, project_id, scan_id, timeout_s, workdir, purpose="scan"):
+    def __init__(self, m, *, project_id, scan_id, timeout_s, workdir, purpose="scan", extra_hosts=()):
         mid = m["id"]
         if not MODULE_RE.match(mid):
             raise Unavailable("E_MODULE_INVALID", "invalid module id")
@@ -287,6 +302,7 @@ class Lease:
         self.token_path = None
         self.secret_created = False
         self.hosts = None
+        self.extra_hosts = list(extra_hosts or ())
         self.command = None
         self.host = None
         self.model = None
@@ -299,7 +315,7 @@ class Lease:
             self.host = relay_host()
             self.token_path = write_token(self.token, self.record)
             self.model = check(self.token, self.host)
-            self.hosts = _hosts_file(self.workdir, self.host)
+            self.hosts = _hosts_file(self.workdir, self.host, self.extra_hosts)
             self.command = os.path.join(self.workdir, "relay-command.json")
             tmp = os.path.join(common.RUN, "relay-secret-%s" % self.secret)
             os.makedirs(os.path.dirname(tmp), mode=0o750, exist_ok=True)

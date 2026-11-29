@@ -57,5 +57,5 @@ export async function readModuleHints(moduleId: string, version?: string | null,
   }
   if (!best) return empty
   const map = best.scan?.severity_map
-  return { categories: best.categories, severityMap: map && Object.keys(map).length ? map : null, aiRelay: best.scan?.network === 'ai-relay' }
+  return { categories: best.categories, severityMap: map && Object.keys(map).length ? map : null, aiRelay: best.scan?.network === 'ai-relay' || best.scan?.network === 'target+ai-relay' }
 }

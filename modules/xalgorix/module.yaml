@@ -1,0 +1,83 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Vincent Tisseront
+#
+# Module Xalgorix (0.10, chantier D, K11, facultatif) : agent IA de test
+# d'intrusion contre une application qui tourne. Il ne vise que
+# l'environnement de recette éphémère déployé par la CD (J14) : cible
+# « ephemeral » créée par la recette (created_via = recette), jamais une
+# cible permanente ni la production. Le runner le refuse pour toute autre
+# cible (scan.dast ci-dessous, relu dans l'enregistrement root du helper),
+# et l'outil de l'appliance le refuse une seconde fois. Le mode passif de
+# Xalgorix ne touche pas la cible (renseignement public seulement) : le
+# module ne tourne qu'en mode actif confirmé ; une analyse passive le laisse
+# « skipped ».
+#
+# Garde-fous : modèle de l'appliance par le relais (jamais un fournisseur
+# public) ; rappels hors bande désactivés (aucun serveur Interactsh public,
+# et pas encore de serveur interne : les failles aveugles ne sont pas
+# confirmées) ; mise à jour automatique, télémétrie, navigateur et
+# notifications désactivés ; réseau « target+ai-relay ». Résultats « IA »
+# hors verdict tant qu'une personne ne les a pas confirmés (contrat 32).
+#
+# Amont relevé le 2026-11-29 : Xalgorix v4.6.194 (dépôt xalgorix/xalgorix,
+# binaire linux-amd64 de la release, empreinte vérifiée dans l'image),
+# Apache-2.0 (LICENSE du tag, « Copyright 2026 xalgord »). Version publiée le
+# 2026-11-15 : la plus récente ayant passé la quarantaine de sept jours (H5).
+id: xalgorix
+name: Xalgorix
+description:
+  fr: Agent IA de test d'intrusion, contre l'environnement de recette éphémère seulement, en mode actif confirmé.
+  en: AI penetration-testing agent, against the ephemeral acceptance environment only, in confirmed active mode.
+type: scanner
+categories: [dast]
+license:
+  spdx: Apache-2.0
+  url: https://github.com/xalgorix/xalgorix/blob/v4.6.194/LICENSE
+  restrictions: none
+  verified_at: "2026-11-29"
+  notes: Xalgorix (Apache-2.0), binaire officiel non modifié ; image de base python 3.13-slim (PSF-2.0, Debian).
+upstream:
+  homepage: https://github.com/xalgorix/xalgorix
+  source: https://github.com/xalgorix/xalgorix
+image_pending: true
+version: "4.6.194"
+resources: { min_ram_mb: 2048, min_cpu: 1, disk_mb: 1500 }
+hostname: null
+requires: { modules: [git-fetch], feeds: [], appliance: ">=0.10.0" }
+conflicts: []
+needs: { sysctl: {}, postgres: false }
+options:
+  type: object
+  additionalProperties: false
+  properties:
+    max_minutes:
+      type: integer
+      default: 45
+      minimum: 10
+      maximum: 50
+      title: Durée maximale
+      description: Durée maximale du test d'intrusion, en minutes ; l'agent est arrêté à l'échéance et ses constats sont gardés.
+options_i18n:
+  max_minutes:
+    fr: { title: Durée maximale, description: "Durée maximale du test d'intrusion, en minutes ; l'agent est arrêté à l'échéance et ses constats sont gardés." }
+    en: { title: Maximum duration, description: "Maximum duration of the penetration test, in minutes; the agent is stopped when it is reached and its findings are kept." }
+scan:
+  inputs: [repo, archive]
+  command: ["python3", "-I", "/scanoria/xalgorix_scan.py", "/out/xalgorix.sarif", "{opt.max_minutes}"]
+  tool: dast-ai
+  env:
+    PYTHONDONTWRITEBYTECODE: "1"
+  timeout_s: 3600
+  network: target+ai-relay
+  dast: { kinds: [ephemeral], created_via: [recette], modes: [active] }
+  exit_codes_ok: [0]
+  severity_map: { critical: critical, high: high, medium: medium, low: low, info: info }
+outputs:
+  sarif: { path: /out/xalgorix.sarif, version: "2.1.0" }
+testbed:
+  path: testbed/
+  expect:
+    # Application d'essai (aidast.testbed_handler) : /recherche renvoie q sans échappement.
+    - { rule: xalgorix/cwe-79, category: dast, min: 1 }
+health: { command: ["xalgorix", "--version"] }
+upgrade: { policy: on-demand }

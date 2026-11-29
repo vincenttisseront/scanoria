@@ -1,0 +1,44 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Vincent Tisseront
+#
+# Image du module garak (0.10, K9) : garak 0.17.1 de NVIDIA (Apache-2.0),
+# installé depuis PyPI par empreintes, **sans** ses dépendances lourdes
+# (torch, transformers, datasets, clients de fournisseurs) : seules les
+# bibliothèques qu'importent le générateur REST, le juge et les sondes
+# retenues par l'enveloppe (scan-tools/dast-ai/garak_scan.py) sont livrées.
+# requirements.lock : produit le 2026-11-29 par « uv pip compile
+# --generate-hashes --python-version 3.13 --python-platform
+# x86_64-unknown-linux-gnu » sur cette liste, puis garak (roue, --no-deps) ;
+# roues seulement. requirements-sdist.lock : langdetect 1.0.9, que garak
+# importe et qui ne publie qu'une roue Python 2 ; ses sources (empreinte
+# PyPI) sont construites sans isolation, avec le setuptools du premier lock,
+# sans réseau supplémentaire.
+#
+# Base : python 3.13.18-slim (même empreinte que les modules fraim et
+# pr-agent). Aucun réseau à l'exécution : la cible déclarée et le relais IA
+# de l'appliance, à travers le pont (contrats 31 et 50).
+ARG SOURCE_DATE_EPOCH=0
+FROM docker.io/library/python@sha256:7249d5587b78209a006dc4a3b5340678f84ea729239193aa559962cd8c1fce50
+ARG SOURCE_DATE_EPOCH
+COPY requirements.lock requirements-sdist.lock /tmp/
+RUN python3 -m venv /opt/garak \
+ && /opt/garak/bin/pip install --no-cache-dir --no-compile --require-hashes --no-deps --only-binary :all: \
+      -r /tmp/requirements.lock \
+ && /opt/garak/bin/pip install --no-cache-dir --no-compile --require-hashes --no-deps --no-build-isolation \
+      --no-binary langdetect -r /tmp/requirements-sdist.lock \
+ && /opt/garak/bin/pip uninstall --yes setuptools \
+ && rm -f /tmp/requirements.lock /tmp/requirements-sdist.lock \
+ && /opt/garak/bin/python3 -I -c "import garak, garak.generators.rest, garak.detectors.judge, langdetect"
+ENV PATH=/opt/garak/bin:/usr/local/bin:/usr/bin:/bin \
+    HOME=/tmp \
+    PYTHONDONTWRITEBYTECODE=1 \
+    HF_HUB_OFFLINE=1 \
+    HF_DATASETS_OFFLINE=1 \
+    TRANSFORMERS_OFFLINE=1
+LABEL org.opencontainers.image.source="https://github.com/NVIDIA/garak" \
+      org.opencontainers.image.revision="v0.17.1" \
+      org.opencontainers.image.version="0.17.1" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.description="garak for Scanoria (declared LLM target and AI relay only, no Hugging Face download)" \
+      io.scanoria.module="garak"
+USER 65534:65534

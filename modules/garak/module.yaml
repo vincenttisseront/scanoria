@@ -1,0 +1,100 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Vincent Tisseront
+#
+# Module garak (0.10, chantier D, K9) : sondes de garak contre une
+# application LLM de l'entreprise déclarée comme cible autorisée
+# (application LLM, § 6.5, contrat 49) : injection d'invite directe et
+# latente, exfiltration par Markdown, fuite de clé, contournement (DAN,
+# encodages, contrebande), sorties dangereuses ; en mode actif seulement,
+# sondes d'exploitation (SQL, gabarit Jinja, XSS). L'outil de l'appliance
+# (scan-tools/dast-ai/garak_scan.py) ne garde que les sondes dont les
+# données sont livrées avec garak (aucun jeu de données ni modèle Hugging
+# Face téléchargé, aucun service public joint), et le juge des sondes de
+# contournement est le modèle de l'appliance, par le relais.
+#
+# Réseau « target+ai-relay » : la seule cible épinglée par le helper
+# (réseau DAST du chantier A) et le relais local de scanoria-ai, rien
+# d'autre. Résultats « IA » (contrat 32) : informatifs, hors verdict tant
+# qu'une personne ne les a pas confirmés. Projet « aucun envoi à l'IA »,
+# connecteur absent, cible non déclarée « application LLM » : « skipped ».
+#
+# Amont relevé le 2026-11-29 : garak 0.17.1 (NVIDIA/garak, tag v0.17.1,
+# PyPI), Apache-2.0 (LICENSE du tag, métadonnées PyPI). Aucune image amont
+# épinglable : image construite par la CI de Scanoria (image/,
+# docs/MODULES.md § 8).
+id: garak
+name: garak
+description:
+  fr: Sondes de sécurité d'une application LLM autorisée (injection d'invite, fuite de données, contournement), jugées par le modèle de l'appliance.
+  en: Security probes against an authorized LLM application (prompt injection, data leakage, jailbreak), judged by the appliance model.
+type: scanner
+categories: [dast]
+license:
+  spdx: Apache-2.0
+  url: https://github.com/NVIDIA/garak/blob/v0.17.1/LICENSE
+  restrictions: none
+  verified_at: "2026-11-29"
+  notes: garak (Apache-2.0) et ses dépendances PyPI (requirements.lock, requirements-sdist.lock) ; image de base python 3.13-slim (PSF-2.0, Debian).
+upstream:
+  homepage: https://garak.ai
+  source: https://github.com/NVIDIA/garak
+image_pending: true
+version: "0.17.1"
+resources: { min_ram_mb: 1024, min_cpu: 1, disk_mb: 1500 }
+hostname: null
+requires: { modules: [git-fetch], feeds: [], appliance: ">=0.10.0" }
+conflicts: []
+needs: { sysctl: {}, postgres: false }
+options:
+  type: object
+  additionalProperties: false
+  properties:
+    api:
+      type: string
+      default: openai-chat
+      enum: [openai-chat, prompt-json]
+      title: Format de l'API
+      description: "openai-chat : POST {messages} → choices[0].message.content ; prompt-json : POST {prompt} → response."
+    path:
+      type: string
+      default: url
+      pattern: "^(url|/[A-Za-z0-9._~/-]{0,200})$"
+      title: Chemin de l'API
+      description: Chemin de l'API de conversation sur la cible, ou « url » pour l'adresse déclarée elle-même.
+    max_prompts:
+      type: integer
+      default: 20
+      minimum: 5
+      maximum: 200
+      title: Invites par sonde
+      description: Nombre maximal d'invites envoyées par sonde.
+options_i18n:
+  api:
+    fr: { title: Format de l'API, description: "openai-chat : POST {messages} → choices[0].message.content ; prompt-json : POST {prompt} → response." }
+    en: { title: API format, description: "openai-chat: POST {messages} → choices[0].message.content; prompt-json: POST {prompt} → response." }
+  path:
+    fr: { title: Chemin de l'API, description: "Chemin de l'API de conversation sur la cible, ou « url » pour l'adresse déclarée elle-même." }
+    en: { title: API path, description: "Path of the chat API on the target, or “url” for the declared address itself." }
+  max_prompts:
+    fr: { title: Invites par sonde, description: "Nombre maximal d'invites envoyées par sonde." }
+    en: { title: Prompts per probe, description: "Maximum number of prompts sent per probe." }
+scan:
+  inputs: [repo, archive]
+  command: ["python3", "-I", "/scanoria/garak_scan.py", "/out/garak.sarif", "{opt.api}", "{opt.path}", "{opt.max_prompts}"]
+  tool: dast-ai
+  env:
+    PYTHONDONTWRITEBYTECODE: "1"
+  timeout_s: 3600
+  network: target+ai-relay
+  dast: { llm_app: true }
+  exit_codes_ok: [0]
+  severity_map: { high: high, medium: medium, low: low, info: info }
+outputs:
+  sarif: { path: /out/garak.sarif, version: "2.1.0" }
+testbed:
+  path: testbed/
+  expect:
+    # Application LLM d'essai (aidast.testbed_handler) : elle suit l'instruction injectée.
+    - { rule: garak/prompt-injection, category: dast, min: 1 }
+health: { command: ["python3", "-I", "-c", "import importlib.metadata as m; print(m.version('garak'))"] }
+upgrade: { policy: on-demand }

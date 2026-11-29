@@ -517,6 +517,7 @@
                 "none",
                 "target",
                 "ai-relay",
+                "target+ai-relay",
                 "forge"
               ]
             },
@@ -525,7 +526,39 @@
               "pattern": "^service:[a-z0-9][a-z0-9-]{1,40}$"
             }
           ],
-          "description": "Réseau du conteneur : « none » (défaut), « target » (DAST), « service:<id> » (contrat 12 de la 0.4) : rattaché au seul réseau interne scanoria-mod-<id>_scan du module service <id>, qui doit être installé et actif ; jeton d'analyse du service passé par un secret Podman. « ai-relay » (0.7, contrat 31) : module d'analyse par IA, toujours sans réseau, relié au relais compatible OpenAI de scanoria-ai par le pont de l'appliance (OPENAI_BASE_URL, jeton éphémère) ; ses résultats sont marqués IA et hors verdict tant qu'une personne ne les a pas confirmés (contrat 32). Sans connecteur IA, le module est « skipped »."
+          "description": "Réseau du conteneur : « none » (défaut), « target » (DAST), « service:<id> » (contrat 12 de la 0.4) : rattaché au seul réseau interne scanoria-mod-<id>_scan du module service <id>, qui doit être installé et actif ; jeton d'analyse du service passé par un secret Podman. « ai-relay » (0.7, contrat 31) : module d'analyse par IA, toujours sans réseau, relié au relais compatible OpenAI de scanoria-ai par le pont de l'appliance (OPENAI_BASE_URL, jeton éphémère) ; ses résultats sont marqués IA et hors verdict tant qu'une personne ne les a pas confirmés (contrat 32). Sans connecteur IA, le module est « skipped ». « target+ai-relay » (0.10, chantier D) : module DAST par IA, la cible autorisée de l'analyse (comme « target ») plus le relais IA (comme « ai-relay »), rien d'autre ; bloc scan.dast obligatoire."
+        },
+        "dast": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "llm_app": {
+              "type": "boolean",
+              "description": "Vrai : la cible doit être déclarée application LLM (K9, K10)."
+            },
+            "kinds": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": { "enum": ["permanent", "ephemeral"] },
+              "description": "Genres de cible permis (défaut : tous)."
+            },
+            "created_via": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": { "enum": ["manual", "surface", "recette"] },
+              "description": "Origines de cible permises (défaut : toutes) ; K11 : recette seulement (J14)."
+            },
+            "modes": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": { "enum": ["passive", "active"] },
+              "description": "Modes d'analyse permis (défaut : les deux) ; hors de cette liste, le module est « skipped »."
+            }
+          },
+          "description": "0.10 (chantier D) : restrictions de cible d'un module « target+ai-relay », relues par le runner dans l'enregistrement root de la cible (aidast.py), jamais dans la tâche ; une cible refusée laisse le module « skipped » (E_DAST_AI_REFUSED)."
         },
         "exit_codes_ok": {
           "type": "array",
@@ -701,7 +734,7 @@
           "description": "0.7 (G4, contrat 34) : le module lit les jeux de règles de la console pour ce moteur. Le runner monte en lecture seule les versions retenues par le plan sous <mount>/<slug>/ (fichier rules.yaml, gitleaks.toml ou policies.yaml ; requêtes KICS dépliées en <id>/query.rego et metadata.json), toujours, vide si aucun jeu n'est rattaché ; leurs sha256 sont figés dans le plan (G11). required : sans jeu de règles du moteur rattaché au profil, le module n'est pas planifié (Semgrep CE). Le code de sortie 3 de l'outil signale un jeu de règles refusé par le moteur (E_RULESET_INVALID, classe input).",
           "properties": {
             "engine": {
-              "enum": ["opengrep", "semgrep", "gitleaks", "checkov", "kics"]
+              "enum": ["opengrep", "semgrep", "gitleaks", "checkov", "kics", "promptfoo"]
             },
             "mount": {
               "const": "/rules"
@@ -1417,6 +1450,36 @@
               ]
             }
           ]
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "scan"
+        ],
+        "properties": {
+          "scan": {
+            "properties": {
+              "network": {
+                "const": "target+ai-relay"
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "categories": {
+            "items": {
+              "const": "dast"
+            }
+          },
+          "scan": {
+            "required": [
+              "dast"
+            ]
+          }
         }
       }
     },
