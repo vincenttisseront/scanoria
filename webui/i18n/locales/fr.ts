@@ -176,6 +176,7 @@ export default {
     E_CERT_EXPIRED: 'Certificat expiré, pas encore valide ou valide moins d’un jour.',
     E_NO_PREVIOUS: 'Aucune version précédente conservée.',
     E_HEALTH_ROLLED_BACK: 'La nouvelle version ne démarrait pas : retour automatique à la version précédente.',
+    E_BUDGET: 'Délai de la demande presque épuisé : relancer l’installation de ce module.',
     E_INTERRUPTED: 'Opération interrompue par un arrêt du service système ; relancer l’installation.',
     E_ROLLBACK_FAILED: 'Le retour arrière a échoué : intervention nécessaire sur l’appliance.',
     E_TIMEOUT: 'Délai dépassé.',

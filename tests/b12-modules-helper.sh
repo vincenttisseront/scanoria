@@ -744,6 +744,49 @@ expect "installation groupée : délai épuisé, service et modules suivants rep
 expect "installation groupée : modules reportés marqués annulés, demande réussie" \
 	"$(cut -d'|' -f3 <<< "$budget" | grep -o "('svc', 'cancelled', 'E_BUDGET')\|('c', 'cancelled', 'E_BUDGET')\|('finish', True" | tr '\n' ' ')" "('svc', 'cancelled', 'E_BUDGET') ('c', 'cancelled', 'E_BUDGET') ('finish', True "
 
+# Installation groupée : un module en échec est retiré seul, les installés restent (0.9.5)
+solo=$(python3 -I -B - "$ROOT/src/rootfs/usr/lib/scanoria/py" <<-'EOF'
+	import sys
+	sys.path.insert(0, sys.argv[1])
+	from scanoria import modules
+	from scanoria.common import Fail
+	class Op:
+	    def __init__(self, *a): self.rec = {"id": "op1", "items": [], "progress": 0}; self.ev = []
+	    def step(self, *a): pass
+	    def item_end(self, mid, state, code=None, msg=None): self.ev.append((mid, state, code))
+	    def finish(self, ok, msg, code=None): self.ev.append(("finish", ok))
+	class Ctx:
+	    params = {"modules": [], "accept_licenses": []}
+	    req = {"id": "r"}
+	    def left(self): return 3000
+	def sc(i, req=()): return {"id": i, "type": "scanner", "version": "1", "scan": {"network": "none"}, "requires": {"modules": list(req)}}
+	def run(mods, boom, single_fail=False):
+	    ops, installed, undone = [], [], []
+	    modules.load_registry = lambda: {"modules": {}}
+	    modules.fresh_catalog = lambda: None
+	    modules.catalog = lambda: {}
+	    modules.plan_install = lambda reg, cat, wanted, acc: (list(mods), {m["id"]: {} for m in mods}, [])
+	    modules.Op = lambda *a: ops.append(Op()) or ops[-1]
+	    def inst(c, reg, op, m, opts, frac):
+	        if m["id"] == boom: raise Fail("E_HEALTH_ROLLED_BACK", "service did not become healthy")
+	        installed.append(m["id"])
+	    modules.install_one = inst
+	    modules.rollback_installs = lambda reg, done: undone.extend(done) or True
+	    modules.route = lambda reg: None
+	    try:
+	        out = modules.act_install_modules(Ctx())
+	        return "%s %s %s" % (installed, undone, [(x["id"], x["code"]) for x in out["not_installed"]])
+	    except Fail as f:
+	        return "FAIL %s %s %s" % (f.code, installed, undone)
+	a = run([sc("a"), sc("svc"), sc("dep", ["svc"]), sc("b")], "svc")
+	b = run([sc("svc")], "svc")
+	print("%s|%s" % (a, b))
+EOF
+)
+expect "installation groupée : module en échec retiré seul, installés conservés, dépendant reporté" \
+	"${solo%%|*}" "['a', 'b'] ['svc'] [('svc', 'E_HEALTH_ROLLED_BACK'), ('dep', 'E_DEPENDENCY')]"
+expect "installation d'un module seul qui échoue : échec de la demande" "${solo#*|}" "FAIL E_HEALTH_ROLLED_BACK [] ['svc']"
+
 echo
 echo "b12 : $PASS réussis, $FAIL échoués"
 [[ "$FAIL" -eq 0 ]]
