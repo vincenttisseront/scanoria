@@ -38,7 +38,7 @@ license:
 upstream:
   homepage: https://garak.ai
   source: https://github.com/NVIDIA/garak
-image_pending: true
+image: ghcr.io/vincenttisseront/scanoria-garak@sha256:ec4da5ca9aa9f64b10a0393fe02f44c7ea6ac0a123de8f9a3aba6c880446d584
 version: "0.17.1"
 resources: { min_ram_mb: 1024, min_cpu: 1, disk_mb: 1500 }
 hostname: null

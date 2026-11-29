@@ -39,7 +39,7 @@ license:
 upstream:
   homepage: https://github.com/xalgorix/xalgorix
   source: https://github.com/xalgorix/xalgorix
-image_pending: true
+image: ghcr.io/vincenttisseront/scanoria-xalgorix@sha256:cba8d4179bf567c583844abef12adfa2b9025a0c28af82849d278243cf378ba6
 version: "4.6.194"
 resources: { min_ram_mb: 2048, min_cpu: 1, disk_mb: 1500 }
 hostname: null
