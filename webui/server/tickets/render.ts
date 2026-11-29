@@ -13,8 +13,8 @@
 //   échappé ; l'extrait de code n'est jamais repris ;
 // - texte rédigé par l'IA (I26) : marqué « proposé par IA », avec le modèle
 //   et son empreinte ; sinon gabarit standard ;
-// - repère Scanoria (empreinte du résultat) : retrouve un ticket déjà créé
-//   (base restaurée, création interrompue) au lieu d'en ouvrir un second.
+// - repère Scanoria (empreinte du résultat) : aide à retrouver le ticket d'un
+//   résultat dans le gestionnaire ; jamais une preuve (il se recopie).
 
 import { escapeInline, stripControls } from '../forges/sanitize'
 import { referenceLinks } from '../ai/sanitize'
@@ -176,32 +176,25 @@ function factLines(f: TicketFinding, locale: TicketLocale, consoleUrl: string | 
   return lines
 }
 
-/** Explication I2 déjà faite pour le résultat (même projet), reprise par le gabarit standard. */
-export interface Explanation {
-  risk: string
-  fix: string
-}
-
-function standardSections(f: TicketFinding, locale: TicketLocale, explanation: Explanation | null): { context: string, risk: string, fix: string } {
+function standardSections(f: TicketFinding, locale: TicketLocale): { context: string, risk: string, fix: string } {
   const t = T[locale]
   const context = isSecret(f) ? toolText(f.title, 300) : toolText(f.message || f.title, 600)
-  const risk = explanation?.risk ? escapeInline(explanation.risk, 1500) : (t.riskBy[f.category] ?? t.riskBy.default!)
+  const risk = t.riskBy[f.category] ?? t.riskBy.default!
   const fixed = (f.package?.fixed ?? []).find(v => typeof v === 'string')
-  const fix = isSecret(f) ? t.fixBy.secrets : explanation?.fix ? escapeInline(explanation.fix, 2000) : fixed ? t.fixBy.upgrade(escapeInline(fixed, 60)) : t.fixBy.default
+  const fix = isSecret(f) ? t.fixBy.secrets : fixed ? t.fixBy.upgrade(escapeInline(fixed, 60)) : t.fixBy.default
   return { context, risk, fix }
 }
 
 /**
  * Ticket d'un résultat. `ai` : rédaction I26 (projet sans « aucun envoi à
- * l'IA », connecteur actif) ; `explanation` : explication I2 existante, hors
- * IA seulement quand le projet l'autorise (l'appelant en décide).
+ * l'IA », connecteur actif) ; sinon gabarit standard, sans aucun texte IA.
  */
-export function renderTicket(f: TicketFinding, opts: { locale: TicketLocale, consoleUrl: string | null, ai?: AiDraft | null, explanation?: Explanation | null }): TicketDraft {
+export function renderTicket(f: TicketFinding, opts: { locale: TicketLocale, consoleUrl: string | null, ai?: AiDraft | null }): TicketDraft {
   const t = T[opts.locale]
   const ai = opts.ai ?? null
   const s = ai
     ? { context: escapeInline(ai.context, 1500), risk: escapeInline(ai.risk, 1500), fix: escapeInline(ai.fix, 2000) }
-    : standardSections(f, opts.locale, opts.explanation ?? null)
+    : standardSections(f, opts.locale)
   const body = [
     ...factLines(f, opts.locale, opts.consoleUrl),
     '',

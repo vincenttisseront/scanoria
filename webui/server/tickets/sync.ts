@@ -30,6 +30,9 @@ type Db = Queryable & Pick<pg.Pool, 'connect'>
 
 export const PASS_LIMITS = { create: 20, sync: 25, fixed: 50, verify: 20 }
 /** Relecture d'un ticket ouvert au plus toutes les 10 minutes, d'un ticket fermé (réouverture) toutes les heures pendant 30 jours. */
+/** Tickets dont le gestionnaire peut encore écrire (les autres attendent sans bloquer les files). */
+const WRITABLE = `EXISTS (SELECT 1 FROM ticket_trackers k WHERE k.id = t.tracker_id AND k.enabled AND k.last_error IS DISTINCT FROM '${MISSING_PERMISSION}')`
+
 export const OPEN_SYNC_MS = 10 * 60_000
 export const CLOSED_SYNC_MS = 60 * 60_000
 
@@ -113,7 +116,14 @@ export async function ticketsPass(db: Db, opts: { now?: Date } = {}): Promise<Pa
   const clients = new Clients(db)
   // Gestionnaires des forges : créés d'office avant de regarder les confirmations.
   const forges = await db.query<{ id: string, kind: 'forgejo' | 'github' | 'gitlab', name: string }>('SELECT id::text, kind, name FROM forges')
-  for (const f of forges.rows) await ensureForgeTracker(db, f)
+  for (const f of forges.rows) {
+    try {
+      await ensureForgeTracker(db, f)
+    }
+    catch {
+      report.errors++
+    }
+  }
   await createPass(db, report, opts.now)
   await syncPass(db, clients, report)
   await verifyPass(db, clients, report)
@@ -121,17 +131,27 @@ export async function ticketsPass(db: Db, opts: { now?: Date } = {}): Promise<Pa
   return report
 }
 
+/**
+ * Créations automatiques. Seuls les projets dont le gestionnaire effectif est
+ * actif et sans droit manquant sont retenus, les confirmations les plus
+ * récentes d'abord : un projet bloqué n'affame jamais les autres.
+ */
 async function createPass(db: Db, report: PassReport, now?: Date): Promise<void> {
   const r = await db.query<{ id: string }>(
     `SELECT f.id::text FROM findings f
        JOIN projects p ON p.id = f.project_id
        JOIN users u ON u.id = f.status_by
+       JOIN LATERAL (
+         SELECT k.enabled, k.last_error, k.created_at FROM ticket_trackers k
+          WHERE (p.ticket_tracker_id IS NOT NULL AND k.id = p.ticket_tracker_id)
+             OR (p.ticket_tracker_id IS NULL AND k.kind <> 'jira' AND k.forge_id = p.forge_id)
+          ORDER BY k.created_at LIMIT 1) k ON k.enabled AND k.last_error IS DISTINCT FROM '${MISSING_PERMISSION}'
       WHERE f.status = 'confirmed' AND u.kind = 'human' AND p.archived_at IS NULL AND p.ticket_min_severity <> 'off'
-        AND f.status_at > now() - interval '30 days'
+        AND f.status_at > now() - interval '30 days' AND f.status_at >= k.created_at
         AND (CASE f.severity WHEN 'critical' THEN 5 WHEN 'high' THEN 4 WHEN 'medium' THEN 3 WHEN 'low' THEN 2 ELSE 1 END)
             >= (CASE p.ticket_min_severity WHEN 'critical' THEN 5 WHEN 'high' THEN 4 WHEN 'medium' THEN 3 WHEN 'low' THEN 2 ELSE 1 END)
         AND NOT EXISTS (SELECT 1 FROM ticket_findings tf WHERE tf.finding_id = f.id)
-      ORDER BY f.status_at, f.id
+      ORDER BY f.status_at DESC, f.id
       LIMIT $1`, [PASS_LIMITS.create])
   for (const { id } of r.rows) {
     try {
@@ -147,24 +167,29 @@ async function createPass(db: Db, report: PassReport, now?: Date): Promise<void>
 export async function syncTicket(db: Db, t: TicketRow, client: TicketClient, report: PassReport = emptyReport()): Promise<void> {
   const remote: RemoteTicket | null = await client.get(t.external_id)
   report.synced++
-  // Ticket supprimé dans le gestionnaire : tenu pour fermé.
-  const state = remote?.state ?? 'closed'
+  // Introuvable (404) : supprimé, ou accès au dépôt retiré. Jamais pris pour une
+  // fermeture : l'état reste inchangé et aucune analyse n'est lancée.
+  if (!remote) {
+    await db.query('UPDATE tickets SET last_synced_at = now() WHERE id = $1', [t.id])
+    return
+  }
+  const state = remote.state
   if (state === 'closed' && t.state === 'open') {
     const verify = await verifyScan(db, t.project_id)
     await db.query(
       `UPDATE tickets SET state = 'closed', closed_at = now(), verify_scan_id = $2, verify_notified_at = NULL, last_synced_at = now(),
-              title = COALESCE($3, title) WHERE id = $1`, [t.id, verify, remote?.title ?? null])
+              title = COALESCE($3, title) WHERE id = $1`, [t.id, verify, remote.title])
     report.closed++
     if (verify) report.verifyScans++
   }
   else if (state === 'open' && t.state === 'closed') {
     await db.query(
       `UPDATE tickets SET state = 'open', closed_at = NULL, verify_scan_id = NULL, verify_notified_at = NULL, last_synced_at = now(),
-              title = COALESCE($2, title) WHERE id = $1`, [t.id, remote?.title ?? null])
+              title = COALESCE($2, title) WHERE id = $1`, [t.id, remote.title])
     report.reopened++
   }
   else {
-    await db.query('UPDATE tickets SET last_synced_at = now(), title = COALESCE($2, title) WHERE id = $1', [t.id, remote?.title ?? null])
+    await db.query('UPDATE tickets SET last_synced_at = now(), title = COALESCE($2, title) WHERE id = $1', [t.id, remote.title])
   }
 }
 
@@ -185,26 +210,34 @@ async function verifyScan(db: Db, projectId: string): Promise<string | null> {
 
 async function syncPass(db: Db, clients: Clients, report: PassReport): Promise<void> {
   const r = await db.query<TicketRow>(
-    `SELECT id::text, tracker_id::text, project_id::text, external_id, state, title FROM tickets
-      WHERE (state = 'open' AND (last_synced_at IS NULL OR last_synced_at < now() - $1::interval))
-         OR (state = 'closed' AND closed_at > now() - interval '30 days' AND (last_synced_at IS NULL OR last_synced_at < now() - $2::interval))
+    `SELECT id::text, tracker_id::text, project_id::text, external_id, state, title FROM tickets t
+      WHERE ${WRITABLE} AND ((state = 'open' AND (last_synced_at IS NULL OR last_synced_at < now() - $1::interval))
+         OR (state = 'closed' AND closed_at > now() - interval '30 days' AND (last_synced_at IS NULL OR last_synced_at < now() - $2::interval)))
       ORDER BY last_synced_at NULLS FIRST, id
       LIMIT $3`, [`${OPEN_SYNC_MS / 1000} seconds`, `${CLOSED_SYNC_MS / 1000} seconds`, PASS_LIMITS.sync])
-  for (const t of r.rows) await withClient(db, clients, t, report, c => syncTicket(db, t, c, report))
+  for (const t of r.rows) {
+    // Plus d'écriture possible pour ce ticket (projet passé à un autre gestionnaire) : relu plus tard, sans bloquer la file.
+    if (await withClient(db, clients, t, report, c => syncTicket(db, t, c, report)) === 'no-client') {
+      await db.query('UPDATE tickets SET last_synced_at = now() WHERE id = $1', [t.id])
+    }
+  }
 }
 
-async function withClient(db: Db, clients: Clients, t: Pick<TicketRow, 'tracker_id' | 'project_id'>, report: PassReport, fn: (c: TicketClient) => Promise<void>): Promise<boolean> {
+/** « no-client » : aucune écriture possible (gestionnaire désactivé, droit manquant, projet passé à un autre gestionnaire). */
+type ClientRun = 'ok' | 'no-client' | 'error'
+
+async function withClient(db: Db, clients: Clients, t: Pick<TicketRow, 'tracker_id' | 'project_id'>, report: PassReport, fn: (c: TicketClient) => Promise<void>): Promise<ClientRun> {
   const got = await clients.forTicket(t)
-  if (!got) return false
+  if (!got) return 'no-client'
   try {
     await fn(got.client)
-    return true
+    return 'ok'
   }
   catch (err) {
     report.errors++
     const out = await writeError(db, got.tracker, err)
     if (out.status === 'skipped') clients.forget(got.tracker.id)
-    return false
+    return 'error'
   }
 }
 
@@ -214,7 +247,7 @@ async function verifyPass(db: Db, clients: Clients, report: PassReport): Promise
     `SELECT t.id::text, t.tracker_id::text, t.project_id::text, t.external_id, t.state, t.title,
             s.status AS scan_status, s.number AS scan_number, s.id::text AS scan_id
        FROM tickets t JOIN scans s ON s.id = t.verify_scan_id
-      WHERE t.state = 'closed' AND t.verify_notified_at IS NULL AND s.status IN ('done', 'error', 'cancelled')
+      WHERE t.state = 'closed' AND t.verify_notified_at IS NULL AND s.status IN ('done', 'error', 'cancelled') AND ${WRITABLE}
       ORDER BY t.closed_at, t.id LIMIT $1`, [PASS_LIMITS.verify])
   for (const t of r.rows) {
     const tracker = await clients.tracker(t.tracker_id)
@@ -224,15 +257,16 @@ async function verifyPass(db: Db, clients: Clients, report: PassReport): Promise
     else {
       const still = await db.query<{ id: string }>(
         `SELECT f.id::text FROM ticket_findings tf JOIN findings f ON f.id = tf.finding_id
-          WHERE tf.ticket_id = $1 AND f.status <> 'fixed'
+          WHERE tf.ticket_id = $1 AND f.status NOT IN ('fixed', 'false-positive', 'accepted')
             AND EXISTS (SELECT 1 FROM scan_findings sf WHERE sf.scan_id = $2 AND sf.finding_id = f.id)
           ORDER BY f.id`, [t.id, t.scan_id])
       if (still.rows.length) body = ticketComments.stillPresent(locale, t.scan_number, still.rows.map(x => x.id))
     }
     if (body) {
       const text = body
-      if (!(await withClient(db, clients, t, report, c => c.comment(t.external_id, text)))) continue
-      report.verifyComments++
+      const run = await withClient(db, clients, t, report, c => c.comment(t.external_id, text))
+      if (run === 'error') continue
+      if (run === 'ok') report.verifyComments++
     }
     await db.query('UPDATE tickets SET verify_notified_at = now() WHERE id = $1', [t.id])
   }
@@ -249,15 +283,16 @@ async function fixedPass(db: Db, clients: Clients, report: PassReport): Promise<
             (SELECT s.number FROM scans s WHERE s.project_id = f.project_id AND s.status = 'done'
               ORDER BY s.finished_at DESC NULLS LAST, s.number DESC LIMIT 1) AS scan_number
        FROM ticket_findings tf JOIN tickets t ON t.id = tf.ticket_id JOIN findings f ON f.id = tf.finding_id
-      WHERE f.status = 'fixed' AND tf.fixed_notified_at IS NULL
+      WHERE f.status = 'fixed' AND tf.fixed_notified_at IS NULL AND ${WRITABLE}
       ORDER BY f.status_at, f.id LIMIT $1`, [PASS_LIMITS.fixed])
   for (const t of r.rows) {
     // Ticket déjà fermé : l'analyse de vérification en rend compte, rien à ajouter.
     if (t.state === 'open') {
       const tracker = await clients.tracker(t.tracker_id)
       const text = ticketComments.fixed(tracker ? trackerLocale(tracker) : 'fr', t.finding_id, t.scan_number ?? 0)
-      if (!(await withClient(db, clients, t, report, c => c.comment(t.external_id, text)))) continue
-      report.fixedComments++
+      const run = await withClient(db, clients, t, report, c => c.comment(t.external_id, text))
+      if (run === 'error') continue
+      if (run === 'ok') report.fixedComments++
     }
     await db.query('UPDATE ticket_findings SET fixed_notified_at = now() WHERE ticket_id = $1 AND finding_id = $2', [t.id, t.finding_id])
   }
@@ -284,8 +319,7 @@ export async function handleIssueEvent(db: Db, forgeId: string, repo: string, pa
   const t = r.rows.find(x => (x.key ?? x.repo)?.toLowerCase() === repo.toLowerCase())
   if (!t) return 'unknown-ticket'
   const clients = new Clients(db)
-  const ok = await withClient(db, clients, t, emptyReport(), c => syncTicket(db, t, c))
-  return ok ? 'ok' : 'ticket-not-synced'
+  return (await withClient(db, clients, t, emptyReport(), c => syncTicket(db, t, c))) === 'ok' ? 'ok' : 'ticket-not-synced'
 }
 
 /** État d'un ticket affiché sur le résultat. */

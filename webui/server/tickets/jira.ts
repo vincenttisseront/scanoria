@@ -110,7 +110,8 @@ export function jiraClient(access: JiraAccess): TicketClient & { permissions: ()
       return readTickets<IssueJson>(data?.issues, limit, i => toTicket(i))
     },
     async comment(id, body) {
-      await withForgeRetry(() => forgeSendJson(`${api}/issue/${encodeURIComponent(checkKey(id))}/comment`, req, { method: 'POST', json: { body: markup(body) } }))
+      // Jamais rejoué : un commentaire n'est pas idempotent.
+      await forgeSendJson(`${api}/issue/${encodeURIComponent(checkKey(id))}/comment`, req, { method: 'POST', json: { body: markup(body) } })
     },
     /** Droits du jeton sur le projet (aucune écriture sans eux). */
     async permissions() {

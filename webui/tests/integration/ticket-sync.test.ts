@@ -23,7 +23,7 @@ import { setForgeRetryDelays, setForgeTransport } from '../../server/forges/http
 import { setConsoleUrl } from '../../server/forges/context'
 import { ensureTicket } from '../../server/tickets/ensure'
 import { handleIssueEvent, ticketsPass } from '../../server/tickets/sync'
-import { checkTracker, createJiraTracker, projectTracker, setProjectTicketSettings } from '../../server/tickets/trackers'
+import { checkTracker, createJiraTracker, deleteTracker, projectTracker, setProjectTicketSettings } from '../../server/tickets/trackers'
 import { findingMarker } from '../../server/tickets/render'
 import { clearConnectorCache } from '../../server/ai/enqueue'
 
@@ -173,15 +173,32 @@ describe.skipIf(!DATABASE_URL)('tickets synchronisés (PostgreSQL réel)', () =>
     expect(issues().find(i => String(i.number) === ta!.external_id)!.comments.at(-1)).toContain(b.slice(0, 8))
   })
 
-  it('ticket déjà créé dans la forge (repère) : adopté, jamais recréé', async () => {
+  it('repère recopié dans un ticket d\'un tiers : jamais adopté, l\'appliance crée le sien', async () => {
     const fp = randomBytes(32).toString('hex')
     const fid = await finding({ fp })
-    issues().push({ number: issues().length + 1, title: 'Créé ailleurs', body: `Référence Scanoria : ${findingMarker(fp)}`, state: 'open', assignees: [], comments: [] })
-    const before = issues().length
+    issues().push({ number: issues().length + 1, title: 'Créé par un tiers', body: `Référence Scanoria : ${findingMarker(fp)}`, state: 'open', assignees: [], comments: [] })
+    const planted = issues().length
     await confirm(fid)
     await ticketsPass(db.pool)
-    expect((await ticketOf(fid))!.external_id).toBe(String(before))
-    expect(issues().length).toBe(before)
+    expect((await ticketOf(fid))!.external_id).toBe(String(planted + 1))
+    expect(issues().length).toBe(planted + 1)
+  })
+
+  it('ticket introuvable (404 : supprimé ou accès retiré) : jamais tenu pour fermé, aucune analyse', async () => {
+    const fid = await finding()
+    await confirm(fid)
+    await ticketsPass(db.pool)
+    const t = await ticketOf(fid)
+    const list = issues()
+    list.splice(list.findIndex(i => String(i.number) === t!.external_id), 1, { number: -1, title: '', body: '', state: 'open', assignees: [], comments: [] })
+    await db.pool.query(`UPDATE tickets SET last_synced_at = now() - interval '1 day' WHERE id = $1`, [t!.id])
+    const scans = await db.pool.query('SELECT count(*)::int AS n FROM scans')
+    await ticketsPass(db.pool)
+    expect((await ticketOf(fid))!.state).toBe('open')
+    expect((await db.pool.query('SELECT count(*)::int AS n FROM scans')).rows[0].n).toBe(scans.rows[0].n)
+    // Le ticket a bien été relu (la file ne se bloque pas sur lui).
+    const synced = await db.pool.query(`SELECT last_synced_at > now() - interval '1 minute' AS fresh FROM tickets WHERE id = $1`, [t!.id])
+    expect(synced.rows[0].fresh).toBe(true)
   })
 
   it('secret : jamais la valeur, ni le message de l\'outil', async () => {
@@ -315,5 +332,8 @@ describe.skipIf(!DATABASE_URL)('tickets synchronisés (PostgreSQL réel)', () =>
     await ticketsPass(db.pool)
     expect((await ticketOf(fid))!.state).toBe('closed')
     await expect(setProjectTicketSettings(db.pool, projectId, { tracker_id: jira.id, project_key: 'sec;x', min_severity: 'high' }, actor)).rejects.toThrow()
+    // Gestionnaire qui suit des tickets : jamais supprimé (ses résultats auraient un second ticket ailleurs).
+    await setProjectTicketSettings(db.pool, projectId, { tracker_id: null, project_key: null, min_severity: 'high' }, actor)
+    await expect(deleteTracker(db.pool, jira.id, actor)).rejects.toMatchObject({ code: 'E_PRECONDITION' })
   })
 })

@@ -213,7 +213,14 @@ export interface TrackerView extends Omit<TrackerRow, 'credential_id'> {
 export async function listTrackers(db: Queryable): Promise<TrackerView[]> {
   // Gestionnaires des forges connues : créés d'office, pour être affichés et désactivables.
   const forges = await db.query<ForgeRow>(`SELECT id::text, kind, name FROM forges ORDER BY name`)
-  for (const f of forges.rows) await ensureForgeTracker(db, f)
+  for (const f of forges.rows) {
+    try {
+      await ensureForgeTracker(db, f)
+    }
+    catch {
+      // Ligne d'office impossible à créer (nom pris) : la forge reste listée sans elle.
+    }
+  }
   const r = await db.query<TrackerRow & { forge_name: string | null, projects: number, open_tickets: number }>(
     `SELECT ${COLUMNS}, f.name AS forge_name,
             (SELECT count(*)::int FROM projects p WHERE p.archived_at IS NULL
@@ -315,12 +322,15 @@ export async function updateTracker(db: Queryable, id: string, patch: TrackerPat
   return (await getTracker(db, id))!
 }
 
-/** Suppression : Jira seulement, et jamais tant qu'un projet le désigne. Les tickets distants restent. */
+/** Suppression : Jira seulement, jamais tant qu'un projet le désigne ou qu'un ticket y est suivi (le désactiver suffit). */
 export async function deleteTracker(db: Queryable, id: string, actor: AuditActor): Promise<void> {
   const cur = await getTracker(db, id)
   if (!cur) throw new TrackerError('E_NOT_FOUND')
   if (cur.kind !== 'jira') throw new TrackerError('E_PRECONDITION')
-  const used = await db.query('SELECT 1 FROM projects WHERE ticket_tracker_id = $1 LIMIT 1', [id])
+  // Ni projet qui le désigne, ni ticket suivi : supprimer ses tickets ferait
+  // recréer ailleurs ceux de résultats qui en ont déjà un (jamais deux).
+  const used = await db.query(
+    'SELECT 1 FROM projects WHERE ticket_tracker_id = $1 UNION ALL SELECT 1 FROM tickets WHERE tracker_id = $1 LIMIT 1', [id])
   if (used.rowCount) throw new TrackerError('E_PRECONDITION')
   await db.query('DELETE FROM ticket_trackers WHERE id = $1', [id])
   if (cur.credential_id) await deleteSecret(db, cur.credential_id)

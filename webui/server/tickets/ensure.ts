@@ -5,9 +5,9 @@
 // d'un résultat confirmé, ou l'y rattache, jamais en double :
 // - un verrou consultatif par résultat sérialise les passes et les clics ;
 // - la contrainte ticket_findings_one_ticket garde un seul ticket par résultat ;
-// - le repère Scanoria (empreinte du résultat) retrouve dans le gestionnaire
-//   un ticket déjà créé (création interrompue, base restaurée) avant toute
-//   création.
+// - aucun ticket du gestionnaire n'est adopté sur la foi de son contenu (un
+//   repère se recopie) : seule une création interrompue entre l'écriture
+//   distante et l'enregistrement peut laisser un doublon.
 // I26 : avant de créer, un ticket ouvert semblable du MÊME projet est
 // cherché : recoupement exact (F16), même règle sur le même fichier ou le
 // même composant, puis résultats semblables par embeddings (I7) quand un
@@ -27,7 +27,7 @@ import { connectorEnabled, enqueueAiTask } from '../ai/enqueue'
 import { DraftTicketOutput } from '../ai/tasks/ticket'
 import { EFFECTIVE_STATUS } from '../findings/triage'
 import type { TicketClient } from './client'
-import { findingMarker, renderTicket, ticketComments, type AiDraft, type TicketFinding } from './render'
+import { renderTicket, ticketComments, type AiDraft, type TicketFinding, type TicketLocale } from './render'
 import {
   clearTrackerError, markMissingPermission, noteTrackerError, openTicketClient, projectTracker, trackerLocale,
   type MinSeverity, type ProjectTracker, type TrackerRow,
@@ -88,8 +88,10 @@ export async function ensureTicket(db: Db, findingId: string, opts: EnsureOption
     return await ensureLocked(client, findingId, opts)
   }
   finally {
-    if (locked) await client.query('SELECT pg_advisory_unlock(hashtext($1))', [lockKey(findingId)]).catch(() => {})
-    client.release()
+    let unlocked = !locked
+    if (locked) unlocked = await client.query('SELECT pg_advisory_unlock(hashtext($1))', [lockKey(findingId)]).then(() => true, () => false)
+    // Verrou non levé : la connexion est détruite plutôt que rendue au pool avec lui.
+    client.release(!unlocked)
   }
 }
 
@@ -137,7 +139,11 @@ async function ensureLocked(db: pg.PoolClient, findingId: string, opts: EnsureOp
       catch (err) {
         return writeError(db, tracker, err)
       }
-      if (!remote || remote.state === 'closed') {
+      // Ticket introuvable (404 : supprimé, ou accès retiré) : jamais tenu pour fermé, simplement pas rattaché.
+      if (!remote) {
+        if (opts.attachTo) return { status: 'skipped', reason: 'not-found' }
+      }
+      else if (remote.state === 'closed') {
         await db.query(`UPDATE tickets SET state = 'closed', closed_at = COALESCE(closed_at, now()), last_synced_at = now() WHERE id = $1`, [candidate.ticketId])
         if (opts.attachTo) return { status: 'skipped', reason: 'ticket-closed' }
       }
@@ -155,22 +161,11 @@ async function ensureLocked(db: pg.PoolClient, findingId: string, opts: EnsureOp
     }
   }
 
-  // Ticket déjà créé dans le gestionnaire (repère Scanoria) : adopté, jamais recréé.
-  const marker = findingMarker(f.fingerprint)
-  let found
-  try {
-    found = (await tc.search(marker, 3))[0]
-  }
-  catch (err) {
-    return writeError(db, tracker, err)
-  }
-  if (found) {
-    const id = await recordTicket(db, tracker.id, f, found, false)
-    await audit(db, opts.actor, 'tickets.adopt', id, { finding_id: f.id, external_id: found.externalId })
-    return { status: 'created', ticketId: id, aiDrafted: false }
-  }
+  // Aucune adoption d'un ticket du gestionnaire qui porterait le repère du
+  // résultat : le repère se calcule depuis l'empreinte, n'importe quel
+  // contributeur pourrait en écrire un et détourner le résultat.
 
-  const draft = await aiDraft(db, f, pt, opts)
+  const draft = await aiDraft(db, f, pt, locale, opts)
   if (draft === 'wait') return { status: 'skipped', reason: 'waiting-ai' }
   const content = renderTicket(f, { locale, consoleUrl: url, ai: draft })
   let remote
@@ -212,12 +207,12 @@ async function recordTicket(db: pg.PoolClient, trackerId: string, f: TicketFindi
  * 10 minutes au plus) ; null : gabarit standard (sans connecteur, projet
  * « aucun envoi à l'IA », tâche en échec ou désactivée par son banc d'essai).
  */
-async function aiDraft(db: Queryable, f: TicketFinding, pt: ProjectTracker, opts: EnsureOptions): Promise<AiDraft | 'wait' | null> {
+async function aiDraft(db: Queryable, f: TicketFinding, pt: ProjectTracker, locale: TicketLocale, opts: EnsureOptions): Promise<AiDraft | 'wait' | null> {
   if (pt.aiOptOut || !(await connectorEnabled())) return null
   const r = await db.query<{ status: string, output: unknown, model: string | null, model_digest: string | null, created_at: Date }>(
     `SELECT status, output, model, model_digest, created_at FROM ai_tasks
-      WHERE kind = 'draft-ticket' AND subject_type = 'ticket' AND subject_id = $1 AND project_id = $2
-      ORDER BY created_at DESC LIMIT 1`, [f.id, f.project_id])
+      WHERE kind = 'draft-ticket' AND subject_type = 'ticket' AND subject_id = $1 AND project_id = $2 AND locale = $3
+      ORDER BY created_at DESC LIMIT 1`, [f.id, f.project_id, locale])
   const task = r.rows[0]
   if (task?.status === 'done') {
     const parsed = DraftTicketOutput.safeParse(task.output)
@@ -228,7 +223,7 @@ async function aiDraft(db: Queryable, f: TicketFinding, pt: ProjectTracker, opts
   const now = (opts.now ?? new Date()).getTime()
   if (task && (task.status === 'queued' || task.status === 'running')) return now - task.created_at.getTime() < AI_DRAFT_WAIT_MS ? 'wait' : null
   if (task) return null
-  const id = await enqueueAiTask(db, { kind: 'draft-ticket', subjectType: 'ticket', subjectId: f.id, projectId: f.project_id })
+  const id = await enqueueAiTask(db, { kind: 'draft-ticket', subjectType: 'ticket', subjectId: f.id, projectId: f.project_id, locale })
   return id ? 'wait' : null
 }
 
@@ -244,7 +239,7 @@ export async function similarTicket(db: Queryable, f: TicketFinding & { correlat
             CASE WHEN $3::text IS NOT NULL AND o.correlation_key = $3 THEN 4
                  WHEN o.tool = $4 AND o.rule_id = $5 AND o.path IS NOT DISTINCT FROM $6 AND $6::text IS NOT NULL THEN 3
                  WHEN o.tool = $4 AND o.rule_id = $5 AND $7::text IS NOT NULL AND o.package->>'name' = $7 THEN 3
-                 WHEN o.tool = $4 AND o.rule_id = $5 AND $8::text IS NOT NULL AND o.path LIKE $8 || '%' AND position('/' IN substr(o.path, length($8) + 1)) = 0 THEN 2
+                 WHEN o.tool = $4 AND o.rule_id = $5 AND $8::text IS NOT NULL AND left(o.path, length($8)) = $8 AND position('/' IN substr(o.path, length($8) + 1)) = 0 THEN 2
                  ELSE 0 END AS score
        FROM ticket_findings tf
        JOIN tickets t ON t.id = tf.ticket_id

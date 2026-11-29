@@ -121,7 +121,8 @@ function forgejoLike(kind: 'forgejo' | 'github', access: ForgeAccess, repo: stri
       return readTickets<IssueJson>(items, limit, toTicket, i => !i.pull_request)
     },
     async comment(id, body) {
-      await withForgeRetry(() => forgeSendJson(`${repoUrl}/issues/${issueNumber(id)}/comments`, req, { method: 'POST', json: { body } }))
+      // Jamais rejoué : un commentaire n'est pas idempotent.
+      await forgeSendJson(`${repoUrl}/issues/${issueNumber(id)}/comments`, req, { method: 'POST', json: { body } })
     },
   }
 }
@@ -169,7 +170,8 @@ function gitlabTickets(access: ForgeAccess, repo: string): TicketClient {
       return readTickets<IssueJson>(data, limit, toTicket)
     },
     async comment(id, body) {
-      await withForgeRetry(() => forgeSendJson(`${proj}/issues/${issueNumber(id)}/notes`, req, { method: 'POST', json: { body } }))
+      // Jamais rejoué : un commentaire n'est pas idempotent.
+      await forgeSendJson(`${proj}/issues/${issueNumber(id)}/notes`, req, { method: 'POST', json: { body } })
     },
   }
 }
