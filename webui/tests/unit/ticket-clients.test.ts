@@ -39,8 +39,8 @@ const HOSTILE = 'Voir @admin et #12, ![img](https://evil.exemple.test/x.png) <sc
 
 describe('titres et affectations', () => {
   it('titre sur une ligne, sans mention, borné', () => {
-    const t = ticketTitle(`a‮b\n@equipe #3 ${'x'.repeat(400)}`)
-    expect(t).not.toMatch(/[\n‮]/)
+    const t = ticketTitle(`a\u202Eb\n@equipe #3 ${'x'.repeat(400)}`)
+    expect(t).not.toMatch(/[\n\u202E]/)
     expect(t).toContain('@⁠equipe')
     expect(t).toContain('#⁠3')
     expect(t.length).toBeLessThanOrEqual(300)

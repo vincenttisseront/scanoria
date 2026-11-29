@@ -93,10 +93,11 @@ export function jiraFromMarkdown(markdown: string, opts: { consoleUrl?: string |
       out.push('{noformat}')
       continue
     }
-    const heading = /^(#{1,6})\s+(.*)$/.exec(line)
-    const item = /^\s{0,3}[-*]\s+(.*)$/.exec(line)
-    if (heading) out.push(`h${Math.min(6, heading[1]!.length + 1)}. ${inline(heading[2]!, consoleUrl)}`)
-    else if (item) out.push(`* ${inline(item[1]!, consoleUrl)}`)
+    // Un seul blanc consommé par l'expression (aucun retour arrière) ; le reste est rogné.
+    const heading = /^(#{1,6})\s(.*)$/.exec(line)
+    const item = /^ {0,3}[-*]\s(.*)$/.exec(line)
+    if (heading) out.push(`h${Math.min(6, heading[1]!.length + 1)}. ${inline(heading[2]!.trimStart(), consoleUrl)}`)
+    else if (item) out.push(`* ${inline(item[1]!.trimStart(), consoleUrl)}`)
     else out.push(inline(line, consoleUrl))
   }
   if (fence) out.push('{noformat}')

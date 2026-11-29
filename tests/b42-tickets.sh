@@ -56,7 +56,7 @@ texts = {
     'bloc Jira': '{noformat}\n{noformat}{panel}x{panel}',
     'tableau Jira': '||a||b||\n|c|d|',
     'clôture de bloc': '```\nfin du bloc\n```\n<script>x</script>',
-    'contrôle et bidi': 'a‮b\u0000c⁦d​e',
+    'contrôle et bidi': 'a\u202eb\u0000c\u2066d\u200be',
     'entité HTML': '&#64;admin &lt;script&gt;',
     'titre sur plusieurs lignes': 'ligne 1\nligne 2\r\n## Titre injecté',
     'très long': 'x' * 50000 + '<script>',
@@ -99,7 +99,7 @@ echo "b42 : $cases cas hostiles"
 
 if [[ ! -d "$ROOT/webui/node_modules" ]]; then
 	echo "b42 : installation des dépendances de la console (npm ci)"
-	(cd "$ROOT/webui" && npm ci --no-audit --no-fund --loglevel=error > "$TMP/npm.log" 2>&1) || { cat "$TMP/npm.log" >&2; exit 2; }
+	(cd "$ROOT/webui" && npm ci --ignore-scripts --no-audit --no-fund --loglevel=error > "$TMP/npm.log" 2>&1 && npx nuxt prepare >> "$TMP/npm.log" 2>&1) || { cat "$TMP/npm.log" >&2; exit 2; }
 fi
 
 cd "$ROOT/webui"
