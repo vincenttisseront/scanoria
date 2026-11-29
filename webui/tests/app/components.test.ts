@@ -176,9 +176,9 @@ describe('mise en page principale', () => {
     const lists = nav.props('items') as { label: string, type?: string, to?: string, target?: string }[][]
     expect(lists.map(l => l.map(i => i.label))).toEqual([
       ['Tableau de bord'],
-      ['Analyse', 'Projets', 'Analyses', 'Résultats', 'Exceptions à approuver', 'Composants', 'Quality gates', 'Profils', 'Jeux de règles', 'Licences', 'Santé'],
+      ['Analyse', 'Projets', 'Analyses', 'Résultats', 'Exceptions à approuver', 'Composants', 'Quality gates', 'Profils', 'Jeux de règles', 'Licences', 'Santé', 'Rapports'],
       ['Modules', 'Catalogue', 'Dependency-Track', 'SonarQube'],
-      ['Administration', 'Système', 'Certificats TLS', 'Utilisateurs', 'IA', 'Hors ligne', 'Journal d’audit', 'Émetteurs OIDC', 'Tickets', 'Configuration', 'Mises à jour', 'À propos'],
+      ['Administration', 'Système', 'Certificats TLS', 'Utilisateurs', 'IA', 'Hors ligne', 'Journal d’audit', 'Émetteurs OIDC', 'Tickets', 'Configuration', 'Notifications', 'Mises à jour', 'À propos'],
     ])
     expect(lists.slice(1).every(l => l[0]!.type === 'label')).toBe(true)
     const sonar = lists[2]!.find(i => i.label === 'SonarQube')!
@@ -221,7 +221,8 @@ describe('mise en page principale', () => {
     const w = await mountIn(DefaultLayout)
     const menu = w.findComponent({ name: 'UDropdownMenu' })
     const items = menu.props('items') as { label: string, to?: string, onSelect?: () => void }[][]
-    expect(items.flat().map(i => i.label)).toEqual(['Mon compte', 'Se déconnecter'])
+    expect(items.flat().map(i => i.label)).toEqual(['Mon compte', 'Mes notifications', 'Se déconnecter'])
+    expect(items[0]![1]!.to).toBe('/notifications')
     expect(items[0]![0]!.to).toBe('/account')
     items[1]![0]!.onSelect!()
     await settle()

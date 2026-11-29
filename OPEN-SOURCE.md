@@ -79,6 +79,8 @@ partie des dépendances npm de production de `webui/package.json` :
 | node-postgres (`pg`) | MIT |
 | yaml (lecture sûre de `.scanoria.yml` et de la configuration exportée) | ISC |
 | smol-toml (reprise des fichiers TOML de gitleaks et OSV-Scanner) | BSD-3-Clause |
+| nodemailer (envoi des notifications par SMTP chiffré, F10) | MIT-0 |
+| pdf-lib (PDF du rapport mensuel, sans navigateur ni service externe, F10), avec @pdf-lib/standard-fonts et @pdf-lib/upng (MIT), pako (MIT et Zlib), tslib (0BSD) | MIT |
 | Icônes Lucide (`@iconify-json/lucide`) | ISC |
 
 Ce qui est réellement livré est la sortie Nitro : le code de la console,

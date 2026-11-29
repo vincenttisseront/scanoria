@@ -90,7 +90,7 @@ watch(() => route.path, () => void pending.refreshIfStale())
 const sections = computed<NavigationMenuItem[][]>(() => {
   // Entrée active selon le chemin, sous-pages comprises (/scans/42 → Analyses).
   const under = (p: string) => route.path === p || route.path.startsWith(`${p}/`)
-  const systemPages = ['/system/tls', '/system/users', '/system/ai', '/system/audit', '/system/about', '/system/licenses', '/system/offline', '/system/config', '/system/oidc', '/system/tickets']
+  const systemPages = ['/system/tls', '/system/users', '/system/ai', '/system/audit', '/system/about', '/system/licenses', '/system/offline', '/system/config', '/system/oidc', '/system/notifications', '/system/tickets']
   const section = (label: string, items: (NavigationMenuItem | false)[]): NavigationMenuItem[] =>
     [{ label, type: 'label' }, ...items.filter((i): i is NavigationMenuItem => !!i)]
 
@@ -107,6 +107,7 @@ const sections = computed<NavigationMenuItem[][]>(() => {
       { label: t('rulesets.nav'), icon: 'i-lucide-file-code-2', to: '/rulesets', active: under('/rulesets') },
       { label: t('licenses.nav'), icon: 'i-lucide-scale', to: '/system/licenses', active: under('/system/licenses') },
       { label: t('nav.short.health'), icon: 'i-lucide-activity', to: '/scans/health', active: under('/scans/health') },
+      { label: t('reports.nav'), icon: 'i-lucide-file-chart-column', to: '/reports', active: under('/reports') },
     ]),
     section(t('nav.groups.modules'), [
       { label: t('nav.catalog'), icon: 'i-lucide-layout-grid', to: '/catalog', active: under('/catalog') || under('/modules') },
@@ -122,6 +123,7 @@ const sections = computed<NavigationMenuItem[][]>(() => {
       session.can('admin') && { label: t('oidcIssuers.nav'), icon: 'i-lucide-key-round', to: '/system/oidc', active: under('/system/oidc') },
       session.can('admin') && { label: t('tickets.nav'), icon: 'i-lucide-ticket', to: '/system/tickets', active: under('/system/tickets') },
       session.can('admin') && { label: t('appconfig.nav'), icon: 'i-lucide-file-cog', to: '/system/config', active: under('/system/config') },
+      session.can('admin') && { label: t('notify.nav'), icon: 'i-lucide-bell-ring', to: '/system/notifications', active: under('/system/notifications') },
       { label: t('nav.updates'), icon: 'i-lucide-refresh-cw', to: '/updates', active: under('/updates') },
       { label: t('nav.short.about'), icon: 'i-lucide-info', to: '/system/about', active: under('/system/about') },
     ]),
@@ -144,7 +146,7 @@ async function logout() {
 }
 
 const userMenu = computed<DropdownMenuItem[][]>(() => [
-  [{ label: t('nav.account'), icon: 'i-lucide-user-cog', to: '/account' }],
+  [{ label: t('nav.account'), icon: 'i-lucide-user-cog', to: '/account' }, { label: t('notify.mine.nav'), icon: 'i-lucide-bell', to: '/notifications' }],
   [{ label: t('nav.logout'), icon: 'i-lucide-log-out', onSelect: () => void logout() }],
 ])
 </script>

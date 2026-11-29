@@ -14,6 +14,7 @@ import { TRIAGE_OPS, triageSchemas } from '../findings/openapi-07'
 import { CI_OPS, ciSchemas } from '../ci/openapi'
 import { RELEASE_OPS, releaseSchemas } from '../release/openapi'
 import { GATE_VEX_OPS, gateVexSchemas } from '../gates/openapi-08'
+import { NOTIFY_OPS } from '../notify/openapi'
 import { TICKET_OPS, ticketSchemas } from '../tickets/openapi'
 
 type Role = 'public' | 'viewer' | 'operator' | 'admin'
@@ -154,6 +155,7 @@ const OPS: Record<string, Record<string, Op>> = {
   ...CI_OPS,
   ...RELEASE_OPS,
   ...GATE_VEX_OPS,
+  ...NOTIFY_OPS,
   ...TICKET_OPS,
   '/api/scans': {
     get: { summary: 'Scan queue (status=active, in worker order) or history (filters: project, status, verdict, trigger; paginated)', role: 'viewer' },
