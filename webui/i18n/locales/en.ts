@@ -117,6 +117,13 @@ export default {
     E_EXPIRED: 'This request has expired: it can no longer be approved.',
   },
   codes: {
+    E_DAST_TARGET_NOT_FOUND: 'DAST target not found.',
+    E_DAST_TARGET_STATE: 'DAST target suspended, expired or removed: record withdrawn.',
+    E_DAST_MODE_NOT_CONFIRMED: 'Active mode of the DAST target not confirmed.',
+    E_DAST_URL: 'DAST target address refused.',
+    E_DAST_UNRESOLVED: 'The DAST target name does not resolve.',
+    E_DAST_FORBIDDEN_ADDRESS: 'Forbidden DAST target address (appliance, loopback, internal network).',
+    E_DAST_RESOLUTION_CHANGED: 'The DAST target resolution changed: a new confirmation is needed.',
     // 0.9 (D): CI runners (contract 48).
     E_RUNNER_NOT_FOUND: 'Runner registration not found.',
     E_RUNNER_STATE: 'This runner registration is not in the expected state.',

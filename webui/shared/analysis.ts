@@ -23,13 +23,11 @@ export type Category = (typeof CATEGORIES)[number]
 /** Catégorie des modules système (git-fetch, chantier B) : jamais résolue dans un profil ni lancée par une analyse. */
 export const SYSTEM_CATEGORY = 'system' as const
 
-export const SCAN_TRIGGERS = ['manual', 'schedule', 'commit', 'webhook', 'api', 'release', 'replay', 'dast'] as const
+export const SCAN_TRIGGERS = ['manual', 'schedule', 'commit', 'webhook', 'api', 'release', 'replay'] as const
 export type ScanTrigger = (typeof SCAN_TRIGGERS)[number]
 /** Ordonnancement (G17) : release > PR > manuel > planifié. */
 export const SCAN_PRIORITY: Record<ScanTrigger, number> = {
   release: 90, webhook: 70, api: 70, manual: 50, replay: 40, commit: 30, schedule: 10,
-  // 0.10 (§ 6.5) : analyse DAST lancée sur une cible autorisée.
-  dast: 50,
 }
 
 export const SCAN_STATUSES = ['queued', 'dispatched', 'running', 'ingesting', 'done', 'error', 'cancelled'] as const

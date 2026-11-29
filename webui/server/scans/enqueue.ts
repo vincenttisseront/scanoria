@@ -13,13 +13,14 @@ import { gitRef } from './contract'
 import { profileForSlot, slotFor, type ProjectProfiles, type PullRequestRef } from '../profiles/resolve'
 import { authorizeDastScan } from '../dast/authorize'
 import { projectDastTarget } from '../dast/targets'
-import type { DastMode, DastRefusal } from '#shared/dast'
+import { DAST_PRIORITY, DAST_TRIGGER, type DastMode, type DastRefusal } from '#shared/dast'
 
 export interface EnqueueScanInput {
   projectId: string
   ref: string
   commit?: string | null
-  trigger: ScanTrigger
+  /** 0.10 (A) : « dast », analyse DAST à la demande (server/dast/scans.ts). */
+  trigger: ScanTrigger | typeof DAST_TRIGGER
   profileSlug?: string | null
   requestedBy?: number | null
   apiTokenId?: string | null
@@ -169,9 +170,9 @@ export async function enqueueScan(db: Db, input: EnqueueScanInput): Promise<Enqu
     }
 
     const dast = await chooseDast(client, input, project.id, profileId, replayedDast)
-    const priority = SCAN_PRIORITY[input.trigger]
+    const priority = input.trigger === DAST_TRIGGER ? DAST_PRIORITY : SCAN_PRIORITY[input.trigger]
     // Une analyse DAST n'est jamais fusionnée : sa cible et son mode lui sont propres.
-    if (input.trigger !== 'replay' && input.trigger !== 'dast' && !input.dast) {
+    if (input.trigger !== 'replay' && input.trigger !== DAST_TRIGGER && !input.dast) {
       const dup = await client.query<{ id: string, number: number }>(
         `SELECT id, number FROM scans
           WHERE project_id = $1 AND status = 'queued' AND profile_id = $2 AND gate_id = $6 AND trigger NOT IN ('replay', 'trial', 'verify', 'remediation')
