@@ -308,6 +308,13 @@ const CASES: Record<RequestType, { valid: unknown[], invalid: unknown[] }> = {
     valid: [{ module_id: 'forgejo-runner', registration_id: ID }],
     invalid: [{}, { registration_id: ID }, { module_id: 'forgejo-runner', registration_id: ID, keep: true }],
   },
+  'set-private-catalog': {
+    valid: [{ catalog_id: ID }, { catalog_id: ID, upload_id: '0f1e2d3c-4b5a-4968-8776-a5b4c3d2e1f0' }],
+    invalid: [
+      {}, { catalog_id: '1 OR 1=1' }, { catalog_id: ID, public_key: 'x' },
+      { catalog_id: ID, upload_id: '../../etc' }, { catalog_id: ID, upload_id: '0f1e2d3c-4b5a-1968-8776-a5b4c3d2e1f0' },
+    ],
+  },
 }
 
 describe('expressions régulières identiques au contrat', () => {
