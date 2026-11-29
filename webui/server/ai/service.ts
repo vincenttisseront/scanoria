@@ -396,9 +396,10 @@ export class AiService {
       return await this.failed(task, err, choice)
     }
     // Annulée par la console pendant le dernier morceau : la réponse n'est pas gardée.
-    const still = await this.deps.db.query<{ status: string }>('SELECT status FROM ai_tasks WHERE id = $1', [task.id])
-    if (still.rows[0]?.status !== 'running') return { state: 'worked', taskId: task.id }
-    await this.finish(task.id, 'done', { output, model: choice.model, digest: choice.digest })
+    // Une seule requête : une annulation arrivée entre une lecture et l'écriture ne peut pas être écrasée.
+    await this.deps.db.query(
+      `UPDATE ai_tasks SET status = 'done', output = $2, error = NULL, model = $3, model_digest = $4, finished_at = now()
+        WHERE id = $1 AND status = 'running'`, [task.id, JSON.stringify(output), choice.model, choice.digest])
     return { state: 'worked', taskId: task.id }
   }
 

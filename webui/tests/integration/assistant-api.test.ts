@@ -101,7 +101,7 @@ describe.skipIf(!DATABASE_URL)('assistant « Demander à Scanoria » I21 (Postgr
   })
 
   it('sans connecteur : panneau masqué, aucune conversation ni tâche, le reste identique', async () => {
-    expect((await c.call('/api/assistant', { client: viewer })).data).toEqual({ enabled: false })
+    expect((await c.call('/api/assistant', { client: viewer })).data).toEqual({ enabled: false, retention_days: 30 })
     const r = await c.call('/api/assistant/conversations', { method: 'POST', client: viewer, json: { context_type: 'global', question: 'Quels risques ?' } })
     expect(r.status).toBe(503)
     expect(r.data.data.code).toBe('E_UNAVAILABLE')
@@ -113,7 +113,7 @@ describe.skipIf(!DATABASE_URL)('assistant « Demander à Scanoria » I21 (Postgr
 
   it('formes : contexte exigé selon le type, question bornée, contexte inconnu', async () => {
     await c.setConnector(true)
-    expect((await c.call('/api/assistant', { client: viewer })).data).toEqual({ enabled: true })
+    expect((await c.call('/api/assistant', { client: viewer })).data).toEqual({ enabled: true, retention_days: 30 })
     const bad = [
       { context_type: 'project', question: 'Quoi ?' },
       { context_type: 'global', context_id: boutique, question: 'Quoi ?' },
@@ -339,5 +339,74 @@ describe.skipIf(!DATABASE_URL)('assistant « Demander à Scanoria » I21 (Postgr
     const del = await c.call(`/api/assistant/conversations/${keep.conversation_id}`, { method: 'DELETE', client: other })
     expect(del.status).toBe(204)
     expect((await c.call(`/api/assistant/conversations/${keep.conversation_id}`, { client: other })).status).toBe(404)
+  })
+
+  it('historique global : questions seules, rien d\'un projet devenu « aucun envoi à l\'IA »', async () => {
+    const r = await ask(viewer, { context_type: 'global', question: 'Quel projet a le plus de critiques ?' })
+    expect(await drainUntilSettled(r.task_id)).toBe('done')
+    await c.call(`/api/assistant/conversations/${r.conversation_id}`, { client: viewer })
+    await c.db.pool.query('UPDATE projects SET ai_opt_out = true WHERE id = $1', [voisin])
+    try {
+      const next = await c.call(`/api/assistant/conversations/${r.conversation_id}/messages`, { method: 'POST', client: viewer, json: { question: 'Et le suivant ?' } })
+      expect(next.status).toBe(202)
+      expect(await drainUntilSettled(next.data.task_id)).toBe('done')
+      const { raw, data } = lastData()
+      expect((data.history as Json[]).map(x => x.role)).toEqual(['user'])
+      expect(raw).not.toContain('voisin')
+    }
+    finally {
+      await c.db.pool.query('UPDATE projects SET ai_opt_out = false WHERE id = $1', [voisin])
+    }
+  })
+
+  it('question masquée dès l\'enregistrement ; retours effacés avec la conversation', async () => {
+    const r = await ask(viewer, { context_type: 'project', context_id: boutique, question: `Ce jeton ${secret} fuit-il ?` })
+    const stored = await c.db.pool.query<{ content: string }>('SELECT content FROM ai_messages WHERE id = $1', [r.message_id])
+    expect(stored.rows[0]!.content).not.toContain(secret)
+    expect(stored.rows[0]!.content).toContain('[REDACTED')
+    expect(await drainUntilSettled(r.task_id)).toBe('done')
+    const conv = (await c.call(`/api/assistant/conversations/${r.conversation_id}`, { client: viewer })).data
+    const answer = (conv.messages as Json[]).find(m => m.role === 'assistant')!
+    expect((await c.call(`/api/assistant/messages/${answer.id}/feedback`, { method: 'POST', client: viewer, json: { vote: -1, correction: 'Trop long.' } })).status).toBe(200)
+    expect((await c.db.pool.query('SELECT 1 FROM ai_feedback WHERE task_id = $1', [r.task_id])).rowCount).toBe(1)
+    expect((await c.call(`/api/assistant/conversations/${r.conversation_id}`, { method: 'DELETE', client: viewer })).status).toBe(204)
+    expect((await c.db.pool.query('SELECT 1 FROM ai_feedback WHERE task_id = $1', [r.task_id])).rowCount).toBe(0)
+  })
+
+  it('réponse vide une fois les citations retirées : signalée en échec, nouvel essai possible', async () => {
+    const r = await ask(viewer, { context_type: 'project', context_id: boutique, question: 'Une source ?' })
+    expect(await drainUntilSettled(r.task_id)).toBe('done')
+    await c.db.pool.query(`UPDATE ai_tasks SET output = '{"answer": "[9]", "citations": [], "unsourced": true, "docs_mode": "none"}'::jsonb WHERE id = $1`, [r.task_id])
+    const conv = (await c.call(`/api/assistant/conversations/${r.conversation_id}`, { client: viewer })).data
+    expect(conv.pending).toMatchObject({ status: 'failed', error: 'invalid-output' })
+    const again = await c.call(`/api/assistant/conversations/${r.conversation_id}/retry`, { method: 'POST', client: viewer })
+    expect(again.status).toBe(202)
+    expect(await drainUntilSettled(again.data.task_id)).toBe('done')
+  })
+
+  it('secret à cheval sur la coupure d\'un extrait long : masqué avant la coupure', async () => {
+    // Clé privée multiligne générée à l'exécution ; la coupure à 1 800 caractères tombe dans son corps.
+    const body = Array.from({ length: 12 }, () => randomBytes(48).toString('base64')).join('\n')
+    const pem = `${'-----BEGIN '}${'PRIVATE KEY-----'}\n${body}\n${'-----END '}${'PRIVATE KEY-----'}`
+    const long = (await c.db.pool.query<{ id: string }>(
+      `INSERT INTO findings (project_id, fingerprint, tool, rule_id, category, severity, title, snippet, path, start_line)
+       VALUES ($1, $2, 'semgrep', 'python.hardcoded-key', 'sast', 'high', 'Long', $3, 'app/long.py', 1) RETURNING id`,
+      [boutique, 'e'.repeat(64), `${'x'.repeat(1000)}\nKEY = '${pem}'`],
+    )).rows[0]!.id
+    const r = await ask(viewer, { context_type: 'finding', context_id: long, question: 'Que contient cet extrait ?' })
+    expect(await drainUntilSettled(r.task_id)).toBe('done')
+    const raw = lastData().raw
+    for (const line of body.split('\n')) expect(raw).not.toContain(line.slice(0, 24))
+  })
+
+  it('au plus trois questions en attente par personne', async () => {
+    const busy = await c.login('as-busy', 'viewer')
+    const tasks: string[] = []
+    for (let i = 0; i < 3; i++) tasks.push((await ask(busy, { context_type: 'global', question: `Question ${i} ?` })).task_id as string)
+    const r = await c.call('/api/assistant/conversations', { method: 'POST', client: busy, json: { context_type: 'global', question: 'Une de trop ?' } })
+    expect(r.status).toBe(429)
+    expect(r.data.data.reason).toBe('busy')
+    for (const t of tasks) await drainUntilSettled(t)
+    expect((await c.call('/api/assistant/conversations', { method: 'POST', client: busy, json: { context_type: 'global', question: 'Maintenant ?' } })).status).toBe(202)
   })
 })

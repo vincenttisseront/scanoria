@@ -33,6 +33,7 @@ export function useAssistant() {
   const override = useState<AssistantPageContext | null>('assistant-page-context', () => null)
   const enabled = useState<boolean>('assistant-enabled', () => false)
   const checkedAt = useState<number>('assistant-enabled-at', () => 0)
+  const retentionDays = useState<number>('assistant-retention-days', () => 30)
   const route = useRoute()
   const { api } = useApi()
 
@@ -43,7 +44,9 @@ export function useAssistant() {
     if (!force && Date.now() - checkedAt.value < 60_000) return
     checkedAt.value = Date.now()
     try {
-      enabled.value = (await api<{ enabled: boolean }>('/api/assistant')).enabled
+      const r = await api<{ enabled: boolean, retention_days?: number }>('/api/assistant')
+      enabled.value = r.enabled
+      if (typeof r.retention_days === 'number') retentionDays.value = r.retention_days
     }
     catch {
       enabled.value = false
@@ -55,5 +58,5 @@ export function useAssistant() {
     override.value = ctx
   }
 
-  return { open, enabled, pageContext, refresh, setPageContext }
+  return { open, enabled, retentionDays, pageContext, refresh, setPageContext }
 }

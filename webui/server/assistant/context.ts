@@ -87,7 +87,7 @@ function findingSource(f: Record<string, unknown>, metadataOnly: boolean): Omit<
     ref: String(f.id),
     label: clip(label, 200),
     url: `/findings?finding=${String(f.id)}`,
-    text: clip(findingLine(f, { metadataOnly })),
+    text: clip(mask(findingLine(f, { metadataOnly }))),
   }
 }
 

@@ -290,7 +290,7 @@ export class OllamaClient {
       let size = 0
       let pending = ''
       let chain: Promise<void> = Promise.resolve()
-      const done = (err: OllamaError | null) => {
+      const done = (err: Error | null) => {
         if (settled) return
         settled = true
         clearTimeout(total)
@@ -323,7 +323,8 @@ export class OllamaClient {
           const visible = visibleText(raw)
           chain = chain.then(async () => {
             if (!settled && !(await onText(visible))) done(new OllamaError('cancelled', 'cancelled'))
-          }).catch(() => done(new OllamaError('cancelled', 'cancelled')))
+          // Erreur interne (base…) : pas une annulation, la tâche est traitée comme en échec.
+          }).catch((e: unknown) => done(e instanceof Error ? e : new Error(String(e))))
         }
         if (j.done === true) void chain.then(() => done(null))
       }

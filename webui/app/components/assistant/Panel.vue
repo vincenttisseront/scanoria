@@ -75,9 +75,14 @@ function stopStream() {
 }
 onBeforeUnmount(stopStream)
 
+// Seule la dernière lecture demandée s'affiche : une réponse lente d'une autre conversation est ignorée.
+let loadSeq = 0
 async function load(id: string): Promise<void> {
-  conversation.value = await api<Conversation>(`/api/assistant/conversations/${id}`)
-  const p = conversation.value.pending
+  const seq = ++loadSeq
+  const c = await api<Conversation>(`/api/assistant/conversations/${id}`)
+  if (seq !== loadSeq) return
+  conversation.value = c
+  const p = c.pending
   if (p && p.status !== 'failed') follow(id, p.message_id)
 }
 
@@ -182,6 +187,7 @@ async function retry() {
 
 function newConversation() {
   stopStream()
+  loadSeq++
   conversation.value = null
   showHistory.value = false
   partial.value = ''
@@ -293,7 +299,7 @@ watch(() => route.fullPath, () => void assistant.refresh())
         <span class="text-muted">{{ t(`assistant.context.${h.context_type}`) }} ·</span> {{ h.title }}
       </button>
       <p class="pt-1 text-xs text-muted">
-        {{ t('assistant.retention') }}
+        {{ t('assistant.retention', { days: assistant.retentionDays.value }) }}
       </p>
     </div>
 

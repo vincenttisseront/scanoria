@@ -3242,7 +3242,7 @@ export default {
     new: 'New conversation',
     history: 'History',
     noHistory: 'No conversation.',
-    retention: 'Your conversations are visible to you only and are deleted after 30 days.',
+    retention: 'Your conversations are visible to you only and are deleted after {days} days.',
     delete: 'Delete the conversation',
     deleteTitle: 'Delete this conversation?',
     deleteBody: 'The questions and answers will be deleted permanently.',
@@ -3261,6 +3261,7 @@ export default {
       'archived': 'This project is archived: the assistant has no access to it.',
       'pending': 'The previous answer has not arrived yet.',
       'context': 'The context of this page cannot be sent.',
+      'busy': 'Too many questions are already waiting for an answer: please wait a moment.',
     },
     context: {
       label: 'Context',

@@ -19,7 +19,14 @@ useHead({ title: computed(() => `${t('assistant.docs.title')} · ${file.value}`)
 const sections = ref<Section[]>([])
 const loading = ref(true)
 const error = ref<string | null>(null)
-const current = computed(() => decodeURIComponent(route.hash.replace(/^#/, '')))
+const current = computed(() => {
+  try {
+    return decodeURIComponent(route.hash.replace(/^#/, ''))
+  }
+  catch {
+    return ''
+  }
+})
 
 async function load() {
   loading.value = true

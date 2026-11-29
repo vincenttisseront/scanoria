@@ -3242,7 +3242,7 @@ export default {
     new: 'Nouvelle conversation',
     history: 'Historique',
     noHistory: 'Aucune conversation.',
-    retention: 'Vos conversations ne sont visibles que par vous et sont effacées après 30 jours.',
+    retention: 'Vos conversations ne sont visibles que par vous et sont effacées après {days} jours.',
     delete: 'Effacer la conversation',
     deleteTitle: 'Effacer cette conversation ?',
     deleteBody: 'Les questions et les réponses seront effacées définitivement.',
@@ -3261,6 +3261,7 @@ export default {
       'archived': 'Ce projet est archivé : l’assistant n’y a pas accès.',
       'pending': 'La réponse précédente n’est pas encore arrivée.',
       'context': 'Le contexte de cette page ne peut pas être envoyé.',
+      'busy': 'Trop de questions attendent déjà leur réponse : patientez un instant.',
     },
     context: {
       label: 'Contexte',

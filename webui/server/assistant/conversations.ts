@@ -20,6 +20,7 @@ import type { Queryable } from '../utils/db'
 import { AI_PRIORITY, connectorEnabled, enqueueAiTask } from '../ai/enqueue'
 import { UUID_RE } from '../ai/task-kit'
 import { sanitizeText } from '../ai/sanitize'
+import { redactText } from '../ai/redact'
 import {
   ASSISTANT_GLOBAL_KIND, ASSISTANT_KINDS, ASSISTANT_PROJECT_KIND, AssistantOutput, boundAssistantInput, CONTEXT_TYPES,
   MAX_HISTORY, MAX_HISTORY_TEXT, MAX_QUESTION, type AssistantContextType, type Citation,
@@ -42,8 +43,11 @@ export type NewConversationBody = z.infer<typeof NewConversationBody>
 
 export const QuestionBody = z.strictObject({ question: Question })
 
+/** Questions en attente au plus par personne (le service IA traite une tâche à la fois). */
+export const MAX_PENDING_PER_USER = 3
+
 export class AssistantError extends Error {
-  constructor(public readonly status: number, public readonly code: 'E_NOT_FOUND' | 'E_PRECONDITION' | 'E_UNAVAILABLE' | 'E_FORBIDDEN', public readonly reason?: string) {
+  constructor(public readonly status: number, public readonly code: 'E_NOT_FOUND' | 'E_PRECONDITION' | 'E_UNAVAILABLE' | 'E_FORBIDDEN' | 'E_RATE_LIMITED', public readonly reason?: string) {
     super(code)
   }
 }
@@ -106,7 +110,11 @@ async function pendingOf(db: Queryable, conversationId: string): Promise<Pending
       ORDER BY m.id DESC LIMIT 1`, [conversationId])
   const r = rows[0]
   if (!r) return null
-  if (r.status === 'done') return null
+  // Terminée sans réponse enregistrée (sortie vide une fois les citations retirées) : à réessayer.
+  if (r.status === 'done') {
+    const a = await db.query('SELECT 1 FROM ai_messages WHERE conversation_id = $1 AND role = $2 AND ai_task_id = $3', [conversationId, 'assistant', r.ai_task_id])
+    return a.rowCount ? null : { message_id: Number(r.id), task_id: r.ai_task_id, status: 'failed', error: 'invalid-output' }
+  }
   const status = r.status === 'queued' || r.status === 'running' ? r.status : 'failed'
   return { message_id: Number(r.id), task_id: r.ai_task_id, status, error: status === 'failed' ? (r.error ?? 'unavailable') : null }
 }
@@ -182,11 +190,18 @@ export async function settleConversation(db: Queryable, user: AssistantUser, id:
   })
 }
 
-/** Historique envoyé avec une nouvelle question : les derniers échanges, bornés (déjà masqués et échappés). */
-async function history(db: Queryable, conversationId: string): Promise<{ role: 'user' | 'assistant', content: string }[]> {
+/**
+ * Historique envoyé avec une nouvelle question : les derniers échanges, bornés
+ * (déjà masqués et échappés). Une conversation de projet est refusée en entier
+ * si son projet n'accepte plus l'IA ; une conversation globale ou de
+ * documentation ne renvoie que les questions, car une réponse passée peut
+ * nommer un projet devenu « aucun envoi à l'IA » ou archivé.
+ */
+async function history(db: Queryable, c: ConversationRow): Promise<{ role: 'user' | 'assistant', content: string }[]> {
   const { rows } = await db.query<{ role: 'user' | 'assistant', content: string }>(
-    `SELECT role, content FROM (SELECT id, role, content FROM ai_messages WHERE conversation_id = $1 ORDER BY id DESC LIMIT $2) h ORDER BY id`,
-    [conversationId, MAX_HISTORY])
+    `SELECT role, content FROM (SELECT id, role, content FROM ai_messages WHERE conversation_id = $1 AND (role = 'user' OR $3::boolean)
+      ORDER BY id DESC LIMIT $2) h ORDER BY id`,
+    [c.id, MAX_HISTORY, c.context_id !== null])
   return rows.map(r => ({ role: r.role, content: r.content.slice(0, MAX_HISTORY_TEXT) }))
 }
 
@@ -199,6 +214,10 @@ async function enqueueAnswer(db: Queryable, user: AssistantUser, c: Conversation
     throw new AssistantError(409, 'E_PRECONDITION', ctx.reason === 'opt-out' ? 'ai-opt-out' : 'archived')
   }
   const global = ctx.projectId === null
+  const busy = await db.query<{ n: number }>(
+    `SELECT count(*)::int AS n FROM ai_tasks WHERE requested_by = $1 AND kind = ANY($2::text[]) AND status IN ('queued', 'running')`,
+    [user.id, ASSISTANT_KINDS])
+  if ((busy.rows[0]?.n ?? 0) >= MAX_PENDING_PER_USER) throw new AssistantError(429, 'E_RATE_LIMITED', 'busy')
   const input = boundAssistantInput({
     question, context_type: c.context_type, today: today.toISOString().slice(0, 10), history: priorHistory,
     sources: ctx.sources, docs_mode: ctx.docsMode, doc_candidates: ctx.docCandidates,
@@ -230,7 +249,7 @@ export async function startConversation(db: Queryable, user: AssistantUser & { l
     const taskId = await enqueueAnswer(tx, user, c, body.question, [], today)
     const m = await tx.query<{ id: string }>(
       `INSERT INTO ai_messages (conversation_id, role, content, ai_task_id) VALUES ($1, 'user', $2, $3) RETURNING id`,
-      [id, body.question, taskId])
+      [id, redactText(body.question).text, taskId])
     return { conversation_id: id, message_id: Number(m.rows[0]!.id), task_id: taskId }
   })
 }
@@ -243,10 +262,10 @@ export async function askQuestion(db: Queryable, user: AssistantUser, id: string
     const c = await conversationOf(tx, user, id, true)
     const pending = await pendingOf(tx, id)
     if (pending && pending.status !== 'failed') throw new AssistantError(409, 'E_PRECONDITION', 'pending')
-    const taskId = await enqueueAnswer(tx, user, c, question, await history(tx, id), today)
+    const taskId = await enqueueAnswer(tx, user, c, question, await history(tx, c), today)
     const m = await tx.query<{ id: string }>(
       `INSERT INTO ai_messages (conversation_id, role, content, ai_task_id) VALUES ($1, 'user', $2, $3) RETURNING id`,
-      [id, question, taskId])
+      [id, redactText(question).text, taskId])
     await tx.query('UPDATE ai_conversations SET updated_at = now() WHERE id = $1', [id])
     return { conversation_id: id, message_id: Number(m.rows[0]!.id), task_id: taskId }
   })
@@ -255,12 +274,13 @@ export async function askQuestion(db: Queryable, user: AssistantUser, id: string
 /** Nouvel essai de la dernière question restée sans réponse (panne, délai, sortie invalide, annulation). */
 export async function retryQuestion(db: Queryable, user: AssistantUser, id: string, today = new Date()) {
   await requireConnector()
+  await settleConversation(db, user, id)
   return withTransaction(db, async (tx) => {
     const c = await conversationOf(tx, user, id, true)
     const pending = await pendingOf(tx, id)
     if (!pending || pending.status !== 'failed') throw new AssistantError(409, 'E_PRECONDITION', 'nothing-to-retry')
     const q = await tx.query<{ content: string }>('SELECT content FROM ai_messages WHERE id = $1', [pending.message_id])
-    const prior = (await history(tx, id)).slice(0, -1)
+    const prior = (await history(tx, c)).slice(0, -1)
     const taskId = await enqueueAnswer(tx, user, c, q.rows[0]!.content, prior, today)
     await tx.query('UPDATE ai_messages SET ai_task_id = $2 WHERE id = $1', [pending.message_id, taskId])
     return { conversation_id: id, message_id: pending.message_id, task_id: taskId }
@@ -358,9 +378,13 @@ export async function deleteConversation(db: Queryable, user: AssistantUser, id:
   })
 }
 
-/** Les tâches gardent leur trace (journal, retours I24) mais plus la question ni la réponse. */
+/** Les tâches gardent leur trace (journal des appels) mais plus la question, la réponse ni les retours. */
 async function forgetTasks(db: Queryable, conversationIds: string[]): Promise<void> {
   if (!conversationIds.length) return
+  // Votes et corrections (I24) effacés avec la conversation : ils citent la réponse.
+  await db.query(
+    `DELETE FROM ai_feedback WHERE task_id IN (SELECT id FROM ai_tasks
+      WHERE subject_type = 'conversation' AND subject_id = ANY($1::text[]) AND kind = ANY($2::text[]))`, [conversationIds, ASSISTANT_KINDS])
   await db.query(
     `UPDATE ai_tasks SET context = NULL, output = CASE WHEN status = 'done' THEN '{"purged": true}'::jsonb ELSE NULL END
       WHERE subject_type = 'conversation' AND subject_id = ANY($1::text[]) AND kind = ANY($2::text[])

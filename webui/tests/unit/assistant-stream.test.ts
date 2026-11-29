@@ -74,9 +74,12 @@ describe('chatStream', () => {
       res.write(line('b'))
     }
     await expect(client.chatStream(req, 5000, () => false)).rejects.toMatchObject({ kind: 'cancelled' })
-    await expect(client.chatStream(req, 5000, () => {
+    // Erreur interne (base…) : remontée telle quelle, jamais prise pour une annulation.
+    const err = await client.chatStream(req, 5000, () => {
       throw new Error('boom')
-    })).rejects.toMatchObject({ kind: 'cancelled' })
+    }).catch((e: unknown) => e)
+    expect(err).not.toBeInstanceOf(OllamaError)
+    expect((err as Error).message).toBe('boom')
   })
 
   it('flux terminé sans « done », coupé, ligne invalide, erreur dans le flux, HTTP 500', async () => {
