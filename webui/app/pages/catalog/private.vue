@@ -64,7 +64,9 @@ function fail(err: unknown) {
 
 function errorLabel(code: string | null): string {
   if (!code) return ''
-  return te(`codes.${code}`) ? t(`codes.${code}`) : code
+  // last_error = « CODE: message » : le code est traduit, le message du helper suit.
+  const key = /^E_[A-Z_]+/.exec(code)?.[0] ?? ''
+  return key && te(`codes.${key}`) ? t(`codes.${key}`) : code
 }
 
 // ---------------------------------------------------------------- clé (ajout et changement)
