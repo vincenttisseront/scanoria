@@ -671,6 +671,26 @@ expect "module d'IA écarté : lui seul est retiré" "$(cut -d'|' -f2 <<< "$asid
 expect "DNS : noms des services du catalogue vérifiés, sans doublon ni libellé invalide" \
 	"$(cut -d'|' -f3 <<< "$aside")" "dtrack.analyse.exemple.test,sonarqube.analyse.exemple.test"
 
+# Installation groupée : les modules d'IA passent en dernier, banc d'essai d'IA borné (0.9.2)
+order=$(python3 -I -B - "$ROOT/src/rootfs/usr/lib/scanoria/py" <<-'EOF'
+	import sys
+	sys.path.insert(0, sys.argv[1])
+	from scanoria import modules, testbed
+	ai = lambda i, req=(): {"id": i, "scan": {"network": "ai-relay"}, "requires": {"modules": list(req)}}
+	pl = lambda i, req=(): {"id": i, "scan": {"network": "none"}, "requires": {"modules": list(req)}}
+	ids = lambda l: ",".join(m["id"] for m in l)
+	a = modules.ai_modules_last([pl("git-fetch"), ai("fraim", ["git-fetch"]), pl("gitleaks"), ai("vulnhuntr"), pl("bandit")])
+	b = modules.ai_modules_last([ai("base-ia"), pl("dependant", ["base-ia"]), pl("x")])
+	c = modules.ai_modules_last([pl("a"), pl("b")])
+	print("%s|%s|%s|%s" % (ids(a), ids(b), ids(c), testbed.AI_TESTBED_TIMEOUT))
+EOF
+)
+expect "installation groupée : modules d'IA en dernier, ordre et dépendances conservés" \
+	"$(cut -d'|' -f1 <<< "$order")" "git-fetch,gitleaks,bandit,fraim,vulnhuntr"
+expect "installation groupée : module d'IA requis par un autre non déplacé" "$(cut -d'|' -f2 <<< "$order")" "base-ia,dependant,x"
+expect "installation groupée : sans module d'IA, ordre inchangé" "$(cut -d'|' -f3 <<< "$order")" "a,b"
+expect "banc d'essai d'un module d'IA : 10 minutes au plus" "$(cut -d'|' -f4 <<< "$order")" 600
+
 echo
 echo "b12 : $PASS réussis, $FAIL échoués"
 [[ "$FAIL" -eq 0 ]]
