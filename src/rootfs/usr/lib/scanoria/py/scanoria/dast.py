@@ -291,6 +291,21 @@ def act_resolve_dast_target(c):
     if not UUID_RE.match(tid):
         raise Fail("E_INVALID_PARAM", "invalid target id")
     accept = p.get("accept_change") is True
+    try:
+        return _resolve_target(c, tid, accept)
+    except Fail as f:
+        # Échec fermé : une ligne refusée, une URL, un nom ou une adresse qui ne passe plus retire
+        # l'enregistrement, que le runner ne peut donc plus utiliser. Seul un changement de résolution
+        # (anciennes adresses déjà confirmées) ou une panne interne (base illisible) le garde.
+        if f.code not in KEEP_RECORD_CODES:
+            remove_record(tid)
+        raise
+
+
+KEEP_RECORD_CODES = ("E_DAST_RESOLUTION_CHANGED", "E_INTERNAL")
+
+
+def _resolve_target(c, tid, accept):
     row = load_row(tid, timeout=min(60, c.left()))
     if row["state"] != "active" or _expired(row):
         removed = remove_record(tid)

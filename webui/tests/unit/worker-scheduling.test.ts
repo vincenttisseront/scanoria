@@ -133,7 +133,8 @@ describe('résolution des profils (G7)', () => {
     expect(r.modules.map(m => m.id)).toEqual(['trivy'])
     expect(r.gaps).toEqual([
       { kind: 'profile-category', category: 'quality', module: null, reason: 'no-module' },
-      { kind: 'profile-category', category: 'dast', module: null, reason: 'no-module' },
+      // 0.10 (A, § 6.5) : sans cible autorisée, la catégorie dast est non applicable, jamais absente.
+      { kind: 'not-applicable', category: 'dast', module: null, reason: 'no-dast-target' },
     ])
   })
 

@@ -150,7 +150,9 @@ const SELECT = `SELECT t.id::text, t.name, t.url, t.owner, t.attestation, ua.use
   LEFT JOIN credentials c ON c.id = t.auth_credential_id
   LEFT JOIN LATERAL (SELECT id, status, code FROM helper_requests
                       WHERE type = 'resolve-dast-target' AND params->>'target_id' = t.id::text
-                      ORDER BY created_at DESC LIMIT 1) q ON true`
+                      -- Horodatage à la seconde : à égalité, la demande encore en cours, puis la
+                      -- dernière terminée (le helper les traite dans l'ordre).
+                      ORDER BY created_at DESC, finished_at DESC NULLS FIRST LIMIT 1) q ON true`
 
 function toApi(r: Row): DastTarget {
   return {

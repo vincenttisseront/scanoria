@@ -123,6 +123,13 @@ export default {
     E_EXPIRED: 'Cette demande est échue : elle ne peut plus être approuvée.',
   },
   codes: {
+    E_DAST_TARGET_NOT_FOUND: 'Cible DAST introuvable.',
+    E_DAST_TARGET_STATE: 'Cible DAST suspendue, expirée ou retirée : enregistrement retiré.',
+    E_DAST_MODE_NOT_CONFIRMED: 'Mode actif de la cible DAST non confirmé.',
+    E_DAST_URL: 'Adresse de cible DAST refusée.',
+    E_DAST_UNRESOLVED: 'Le nom de la cible DAST ne résout pas.',
+    E_DAST_FORBIDDEN_ADDRESS: 'Adresse de cible DAST interdite (appliance, bouclage, réseau interne).',
+    E_DAST_RESOLUTION_CHANGED: 'La résolution de la cible DAST a changé : nouvelle confirmation nécessaire.',
     // 0.9 (D) : runners CI (contrat 48).
     E_RUNNER_NOT_FOUND: 'Enregistrement de runner introuvable.',
     E_RUNNER_STATE: 'Cet enregistrement de runner n’est pas dans l’état attendu.',
