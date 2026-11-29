@@ -51,6 +51,9 @@ qui est risqué ou irréversible (licence restrictive, désinstallation).
 | `scorecard` | scanner (image construite, § 8) | ci | 5.7.0 | Apache-2.0 | — |
 | `forgejo-runner` | runner (0.9) | ci | relevée par la CI (b44-live) | GPL-3.0-or-later | — |
 | `github-runner` | runner (0.9, dépôts privés seulement) | ci | 2.338.2 | MIT | — |
+| `zap` | scanner (DAST, 0.10) | dast | 2.17.1 | Apache-2.0 | cible DAST autorisée |
+| `nuclei` | scanner (DAST, image construite, 0.10) | dast | 3.11.1 | MIT | `nuclei-templates`, cible DAST autorisée |
+| `nuclei-templates` | feed (0.10) | dast | 10.5.3 | MIT | — |
 
 `git-fetch` est un **module système** (catégorie `system`) : il n'analyse rien,
 n'entre dans aucun profil, et `scanoria-runner` l'utilise pour cloner les dépôts
@@ -135,7 +138,7 @@ le reste en arguments. Le moteur lance le conteneur ainsi :
   cible autorisée de l'analyse comme `target` (réseau DAST de l'analyse,
   `--dns=none`) plus le relais IA comme `ai-relay` ; le nom épinglé de la
   cible est écrit dans le `/etc/hosts` du relais, jamais résolu dans le
-  conteneur. Bloc `scan.dast` obligatoire (§ 11) ;
+  conteneur. Bloc `scan.dast` obligatoire (§ 12) ;
 - `scan.pr_diff: required | optional` (0.7, K2 et K4) : pour une analyse de
   PR, le diff unifié base → tête calculé par le runner est monté en lecture
   seule sur `/pr.diff` (`SCANORIA_PR_DIFF`) ; `required` : le module est
@@ -741,7 +744,58 @@ Tests : `tests/b44-runners.sh` (sans root, demandes hostiles) et
 `tests/b44-live.sh` (vrai Forgejo, vrai helper hors mode test, job exécuté,
 sortie hors forge refusée, retrait ; job CI `ci-runners-live`).
 
-## 11. DAST par IA (0.10, chantier D, K9–K11)
+## 11. DAST sur cibles autorisées (0.10, chantier A, § 6.5)
+
+Les modules `zap` et `nuclei` déclarent `scan.network: target`. Ils ne
+tournent que pour une analyse qui porte un bloc `dast` (cible et mode,
+contrat 50) ; sans lui, ils sont `skipped` (`E_DAST_NO_TARGET`). Une analyse
+dont le profil couvre `dast` sans cible attachée au projet ne les planifie
+pas : la catégorie est notée « non applicable » (`no-dast-target`) dans la
+couverture, jamais « absente » (G13).
+
+- **Cibles** : déclarées dans la console (Système › Cibles DAST) par une
+  personne `admin` seulement (jamais un jeton d'API, un compte agent ou bot,
+  ni l'IA), avec propriétaire et attestation d'autorisation obligatoires.
+  Une cible est permanente ou éphémère (30 jours au plus), rattachée à un
+  projet ou partagée. L'authentification facultative (un en-tête, par
+  exemple `Cookie` ou `Authorization`) est chiffrée en base, jamais rendue
+  par l'API ni écrite dans un journal, un rapport ou le plan de l'analyse.
+- **Épinglage** : chaque changement dépose une demande `resolve-dast-target`.
+  Le helper root relit la ligne en base (rien ne vient de la demande),
+  résout lui-même le nom et refuse le bouclage, le lien local, le CGNAT, les
+  réseaux Podman de l'appliance et les adresses de l'appliance, puis écrit
+  l'enregistrement root `/var/lib/scanoria/dast/targets/<id>.json` (0600)
+  que lit le runner. Une résolution qui change n'élargit jamais l'épinglage
+  sans nouvelle confirmation d'un administrateur. Une cible suspendue,
+  expirée, retirée ou qui ne passe plus perd son enregistrement (échec
+  fermé).
+- **Réseau** : un réseau Podman par module (tranche /28 de
+  `dast-network.conf`, sans DNS), et dans la table nftables
+  `inet scanoria_dast` les seuls triplets (conteneur, adresse épinglée,
+  port), retirés à la fin. Le filtrage porte sur l'adresse du conteneur, le
+  trafic des conteneurs étant routé (`meta skuid` ne s'y applique pas). Une
+  cible qui ne répond pas rend le module en erreur d'infrastructure
+  (`E_DAST_UNREACHABLE`, G12) : verdict non concluant.
+- **Mode** : passif par défaut (ZAP : exploration et analyse passive ;
+  Nuclei : modèles HTTP et TLS sans les étiquettes `intrusive`, `dos`,
+  `fuzz`, `bruteforce`, `oast`). Le mode actif demande une modale de
+  confirmation d'un administrateur, tracée dans l'audit, puis une analyse
+  qui le demande ; sinon le runner refuse (`E_DAST_TARGET_REFUSED`).
+- **Sorties** : l'enveloppe `scan-tools/dast/dast_run.py` construit le plan
+  de ZAP ou la commande de Nuclei depuis la cible, puis convertit le rapport
+  JSON de ZAP et le JSONL de Nuclei en SARIF 2.1.0, sans requête, réponse,
+  preuve ni commande curl. Gravités normalisées par `severity_map` (G5).
+- **Banc d'essai (F12)** : `testbed/site/`, site statique volontairement
+  faible servi en HTTPS par le helper sur la seule passerelle du réseau du
+  banc (set `testbed4`), GET et HEAD seulement.
+
+Tests : `tests/b46-dast.sh` (sans root : demandes hostiles, épinglage,
+`check_job`, convertisseurs, manifestes) et `tests/b46-live.sh` (podman et
+nftables réels : cible dans un espace de noms réseau distinct, sonde qui ne
+joint que la cible, analyses ZAP et Nuclei par le vrai runner, mode actif
+refusé, cible injoignable ; job CI `dast-live`).
+
+## 12. DAST par IA (0.10, chantier D, K9–K11)
 
 | id | Version | Licence (relevée le 2026-11-29) | Cible | Mode |
 |---|---|---|---|---|
