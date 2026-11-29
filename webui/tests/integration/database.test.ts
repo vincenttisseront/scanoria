@@ -413,19 +413,46 @@ describe.skipIf(!DATABASE_URL)('base de la console (PostgreSQL réel)', () => {
     })
   })
 
+  describe('socle 0.10 (022)', () => {
+    it('cibles DAST, registres, catalogues privés, exports et surface', async () => {
+      const q = db.pool
+      const user = (await q.query<{ id: number }>(`INSERT INTO users (username, password_hash) VALUES ('socle22', $1) RETURNING id`, [await hashPassword('x-long-password-for-tests')])).rows[0]!.id
+      const target = (cols: string, vals: string) => q.query(
+        `INSERT INTO dast_targets (name, url, owner, attestation, attested_by${cols}) VALUES ('recette-a', 'https://recette.exemple.test/', 'equipe', 'Attestation signée par le propriétaire', $1${vals})`, [user])
+      await expect(target(', kind', ', \'ephemeral\'')).rejects.toThrow(/dast_target_ephemeral/)
+      await expect(target(', mode', ', \'active\'')).rejects.toThrow(/dast_target_active_confirmed/)
+      await target('', '')
+      await expect(q.query(`INSERT INTO dast_targets (name, url, owner, attestation, attested_by) VALUES ('mauvaise', 'ftp://x', 'o', 'Attestation signée par le propriétaire', $1)`, [user])).rejects.toThrow(/dast_targets_url_check/)
+      await expect(q.query(`INSERT INTO registries (name, kind, base_url) VALUES ('reg', 'oci', 'http://reg.exemple.test')`)).rejects.toThrow(/registries_base_url_check/)
+      const reg = (await q.query<{ id: string }>(`INSERT INTO registries (name, kind, base_url) VALUES ('reg', 'harbor', 'https://reg.exemple.test') RETURNING id`)).rows[0]!.id
+      const digest = `sha256:${'a'.repeat(64)}`
+      await q.query(`INSERT INTO registry_images (registry_id, repository, digest) VALUES ($1, 'equipe/app', $2)`, [reg, digest])
+      await expect(q.query(`INSERT INTO registry_images (registry_id, repository, digest) VALUES ($1, 'equipe/app', $2)`, [reg, digest])).rejects.toThrow(/registry_images_registry_id_repository_digest_key/)
+      await expect(q.query(`INSERT INTO private_catalogs (name, public_key, fingerprint, added_by) VALUES ('ent', $1, 'xyz', $2)`, ['k'.repeat(80), user])).rejects.toThrow(/private_catalogs_fingerprint_check/)
+      await q.query(`INSERT INTO private_catalogs (name, public_key, fingerprint, added_by) VALUES ('ent', $1, $2, $3)`, ['k'.repeat(80), 'b'.repeat(64), user])
+      const def = async (n: string) => (await q.query<{ def: string }>(`SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conname = $1`, [n])).rows[0]!.def
+      for (const k of ['target-auth', 'dojo-token']) expect(await def('credentials_kind_check')).toContain(`'${k}'`)
+      expect(await def('ai_tasks_subject_type_check')).toContain('\'surface\'')
+      for (const t of ['resolve-dast-target', 'set-private-catalog', 'register-runner']) expect(await def('helper_requests_type_check')).toContain(`'${t}'`)
+      for (const t of ['dast', 'registry', 'verify']) expect(await def('scans_trigger_check')).toContain(`'${t}'`)
+      for (const t of ['dast_targets', 'registries', 'private_catalogs']) await q.query(`DELETE FROM ${t}`)
+      await q.query('DELETE FROM users WHERE id = $1', [user])
+    })
+  })
+
   describe('migrations', () => {
     it('crée toutes les tables et enregistre chaque migration avec son empreinte', async () => {
       const { rows } = await db.pool.query<{ table_name: string }>(
         `SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' ORDER BY 1`,
       )
       expect(rows.map(r => r.table_name)).toEqual([
-        'agent_inventories', 'ai_cache', 'ai_calls', 'ai_conversations', 'ai_embeddings', 'ai_feedback', 'ai_messages', 'ai_tasks', 'api_tokens', 'appliance_settings', 'attestations', 'audit_log', 'canary_runs', 'content_detection', 'credentials', 'deploy_targets', 'deployments', 'exceptions',
-        'findings', 'forge_apps', 'forge_publications', 'forges', 'gate_simulations', 'gates', 'helper_requests', 'integration_requests', 'license_policies', 'module_samples', 'module_trials', 'monthly_reports', 'notification_channels', 'notification_deliveries', 'notification_subscriptions', 'offline_bundles', 'oidc_bindings', 'oidc_issuers', 'owner_mappings', 'profile_rulesets', 'profiles', 'project_module_pins', 'projects', 'release_candidates', 'release_reports', 'remediations', 'result_cache', 'roles', 'ruleset_versions', 'rulesets', 'runner_registrations', 'sbom_components', 'scan_findings', 'scan_modules',
+        'agent_inventories', 'ai_cache', 'ai_calls', 'ai_conversations', 'ai_embeddings', 'ai_feedback', 'ai_messages', 'ai_tasks', 'api_tokens', 'appliance_settings', 'attack_surfaces', 'attestations', 'audit_log', 'canary_runs', 'content_detection', 'credentials', 'dast_targets', 'defectdojo_exports', 'deploy_targets', 'deployments', 'exceptions',
+        'findings', 'forge_apps', 'forge_publications', 'forges', 'gate_simulations', 'gates', 'helper_requests', 'integration_requests', 'license_policies', 'module_samples', 'module_trials', 'monthly_reports', 'notification_channels', 'notification_deliveries', 'notification_subscriptions', 'offline_bundles', 'oidc_bindings', 'oidc_issuers', 'owner_mappings', 'private_catalogs', 'profile_rulesets', 'profiles', 'project_module_pins', 'projects', 'registries', 'registry_images', 'release_candidates', 'release_reports', 'remediations', 'result_cache', 'roles', 'ruleset_versions', 'rulesets', 'runner_registrations', 'sbom_components', 'scan_findings', 'scan_modules',
         'scans', 'schema_migrations', 'self_vulns', 'sessions', 'severity_maps', 'ticket_findings', 'ticket_trackers', 'tickets', 'triage_rules', 'trusted_keys', 'update_history', 'users', 'vex_statements', 'vuln_intel', 'webhook_deliveries',
       ])
       const mig = await db.pool.query('SELECT version, name, checksum FROM schema_migrations ORDER BY version')
       const files = loadMigrationsFromDir(MIGRATIONS_DIR)
-      expect(files.map(f => f.name)).toEqual(['001_initial.sql', '002_modules.sql', '003_analyses.sql', '004_complements.sql', '005_upload_unique.sql', '006_modules_ia.sql', '007_reset_service_admin.sql', '008_refresh_feeds.sql', '009_sbom.sql', '010_ai_license.sql', '011_recorrelate_cascade.sql', '012_offline.sql', '013_triage_forges.sql', '014_profiles.sql', '015_forges.sql', '016_agent_inventories.sql', '017_validate_ruleset.sql', '018_release.sql', '019_oidc_repository_id.sql', '020_socle_09.sql', '021_notifications_tickets_remediation.sql'])
+      expect(files.map(f => f.name)).toEqual(['001_initial.sql', '002_modules.sql', '003_analyses.sql', '004_complements.sql', '005_upload_unique.sql', '006_modules_ia.sql', '007_reset_service_admin.sql', '008_refresh_feeds.sql', '009_sbom.sql', '010_ai_license.sql', '011_recorrelate_cascade.sql', '012_offline.sql', '013_triage_forges.sql', '014_profiles.sql', '015_forges.sql', '016_agent_inventories.sql', '017_validate_ruleset.sql', '018_release.sql', '019_oidc_repository_id.sql', '020_socle_09.sql', '021_notifications_tickets_remediation.sql', '022_socle_010.sql'])
       expect(mig.rows).toEqual(files.map((f, i) => ({ version: i + 1, name: f.name, checksum: f.checksum })))
     })
 
