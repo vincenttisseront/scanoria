@@ -98,6 +98,10 @@ export async function buildAttackSurface(db: Queryable, projectId: string, commi
 
 /** Tâche IA « surface » (I22) ; null sans connecteur ou pour un projet « aucun envoi à l'IA ». */
 export async function requestProposals(db: Queryable, projectId: string, surfaceId: string, opts: { requestedBy?: number, interactive?: boolean } = {}): Promise<string | null> {
+  // Cloisonnement : la cartographie doit appartenir au projet (la tâche ne lirait rien, autant ne rien déposer).
+  if (!UUID_RE.test(projectId) || !UUID_RE.test(surfaceId)) return null
+  const own = await db.query('SELECT 1 FROM attack_surfaces WHERE id = $1 AND project_id = $2', [surfaceId, projectId])
+  if (!own.rowCount) return null
   const task = await enqueueAiTask(db, {
     kind: 'map-surface', subjectType: 'surface', subjectId: surfaceId, projectId,
     priority: opts.interactive ? AI_PRIORITY.interactive : AI_PRIORITY.precompute, requestedBy: opts.requestedBy ?? null,

@@ -34,8 +34,8 @@ export interface SurfaceView {
 export async function surfaceView(db: Queryable, projectId: string, locale: 'fr' | 'en' = 'fr'): Promise<SurfaceView> {
   const p = await db.query<{ ai_opt_out: boolean }>('SELECT ai_opt_out FROM projects WHERE id = $1', [projectId])
   const s = await db.query<{ id: string, commit_sha: string, created_at: string, data: SurfaceData }>(
-    `SELECT id::text, commit_sha, ${TS('created_at')} AS created_at, data FROM attack_surfaces
-      WHERE project_id = $1 ORDER BY created_at DESC, id LIMIT 1`, [projectId])
+    `SELECT a.id::text, a.commit_sha, ${TS('a.created_at')} AS created_at, a.data FROM attack_surfaces a
+      WHERE a.project_id = $1 ORDER BY a.created_at DESC, a.id LIMIT 1`, [projectId])
   const surface = s.rows[0] ?? null
   const connector = await connectorEnabled().catch(() => false)
   const optOut = p.rows[0]?.ai_opt_out === true

@@ -202,7 +202,7 @@ export async function declareRecettePolicy(db: Queryable, target: TargetRow, inp
     owner: input.owner,
     attestation: input.attestation,
     ttl_minutes: input.ttl_minutes,
-    declared_by: actor.userId!,
+    declared_by: Number(actor.userId),
     declared_at: new Date().toISOString(),
   }
   const config = { ...target.config, recette: policy }
