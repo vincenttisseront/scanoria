@@ -162,9 +162,9 @@ export async function stageImage(oci: OciHttp, repo: string, digest: string, ima
     // Même archive lisible aussi au format « docker save » (Trivy ne lit une
     // disposition OCI qu'en répertoire) : mêmes blobs, aucune copie.
     await file('manifest.json', Buffer.from(JSON.stringify([{
-      Config: `blobs/sha256/${parsed.config.digest.slice(7)}`,
+      Config: `blobs/sha256/${checkDigest(parsed.config.digest).slice(7)}`,
       RepoTags: null,
-      Layers: parsed.layers.map(l => `blobs/sha256/${l.digest.slice(7)}`),
+      Layers: parsed.layers.map(l => `blobs/sha256/${checkDigest(l.digest).slice(7)}`),
     }])))
     await file(`blobs/sha256/${manifest.digest.slice(7)}`, manifest.body)
     for (const b of unique) {
