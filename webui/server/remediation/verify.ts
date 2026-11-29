@@ -47,7 +47,9 @@ export interface Verification {
   new_in_changed_files: { rule: string, path: string | null, line: number | null }[]
   changed_files: string[]
   verified: boolean
-  reason: 'verified' | 'target-still-present' | 'new-findings' | 'module-failed' | 'output-invalid'
+  reason: 'verified' | 'target-still-present' | 'new-findings' | 'module-failed' | 'output-invalid' | 'not-analysed'
+  /** Fichiers modifiés que le module signale comme non analysés (reason not-analysed). */
+  not_analysed?: string[]
 }
 
 export async function isVerifyScan(db: Queryable, scanId: string): Promise<boolean> {
@@ -139,16 +141,22 @@ export async function verifyFix(db: Queryable, remediationId: string, diff: stri
   const orig = src ? parsePlan(src.plan) : null
   const plan = orig && verifyPlan(orig, finding.tool)
   if (!src || !plan) throw new VerifyError('E_REMEDIATION_SOURCE', 'the analysed commit or module is not available')
+  // Réservation d'abord : deux appels concurrents ne lancent jamais deux vérifications.
+  const claim = await db.query(
+    `UPDATE remediations SET state = 'verifying', diff = $2, diff_sha256 = $3, error = NULL, updated_at = now()
+      WHERE id = $1 AND state = 'proposed'`, [rem.id, diff, diffSha256(diff)])
+  if (!claim.rowCount) throw new VerifyError('E_REMEDIATION_STATE')
   const ins = await db.query<{ id: string }>(
     `INSERT INTO scans (project_id, number, trigger, priority, ref, commit_sha, profile_id, gate_id, plan, replay_of, remediation_id)
      VALUES ($1, (SELECT COALESCE(max(number), 0) + 1 FROM scans WHERE project_id = $1), 'verify', $2, $3, $4, $5, $6, $7, $8, $9)
      RETURNING id::text`,
     [rem.project_id, VERIFY_PRIORITY, (VERIFY_REF_PREFIX + src.ref).slice(0, 255), src.commit_sha ?? plan.source.commit,
-      src.profile_id, src.gate_id, JSON.stringify(plan), src.id, rem.id])
+      src.profile_id, src.gate_id, JSON.stringify(plan), src.id, rem.id]).catch(async (e: unknown) => {
+    await db.query(`UPDATE remediations SET state = 'error', error = 'E_REMEDIATION_SOURCE: verification scan not queued', updated_at = now() WHERE id = $1`, [rem.id])
+    throw e
+  })
   const scanId = ins.rows[0]!.id
-  await db.query(
-    `UPDATE remediations SET state = 'verifying', diff = $2, diff_sha256 = $3, verify_scan_id = $4, error = NULL, updated_at = now()
-      WHERE id = $1`, [rem.id, diff, diffSha256(diff), scanId])
+  await db.query(`UPDATE remediations SET verify_scan_id = $2, updated_at = now() WHERE id = $1`, [rem.id, scanId])
   return scanId
 }
 
@@ -209,6 +217,34 @@ async function finishVerification(db: Queryable, scanId: string, v: Omit<Verific
     [scanId, v.verified ? 'verified' : 'rejected', JSON.stringify({ ...v, verify_scan_id: scanId }), v.verified ? null : v.reason])
 }
 
+/**
+ * Le module a-t-il signalé un échec d'exécution, ou un fichier modifié qu'il
+ * n'a pas pu analyser (erreur de syntaxe introduite par le correctif…) ?
+ * Notification SARIF qui nomme le fichier, ou qui le porte dans ses emplacements.
+ */
+export function unanalysedFiles(doc: unknown, paths: string[]): string[] | null {
+  const runs = (doc as { runs?: unknown })?.runs
+  if (!Array.isArray(runs)) return null
+  const hit = new Set<string>()
+  let failed = false
+  for (const run of runs) {
+    for (const inv of Array.isArray(run?.invocations) ? run.invocations as Record<string, unknown>[] : []) {
+      if (inv?.executionSuccessful === false) failed = true
+      const notes = [...(Array.isArray(inv?.toolExecutionNotifications) ? inv.toolExecutionNotifications : []),
+        ...(Array.isArray(inv?.toolConfigurationNotifications) ? inv.toolConfigurationNotifications : [])] as Record<string, unknown>[]
+      for (const n of notes.slice(0, 1000)) {
+        const text = String((n?.message as { text?: unknown } | undefined)?.text ?? '').slice(0, 2000)
+        const uris = (Array.isArray(n?.locations) ? n.locations as Record<string, unknown>[] : [])
+          .map(l => String(((l?.physicalLocation as Record<string, unknown> | undefined)?.artifactLocation as { uri?: unknown } | undefined)?.uri ?? ''))
+        for (const p of paths) {
+          if (uris.some(u => u === p || u.endsWith(`/${p}`)) || text.includes(p)) hit.add(p)
+        }
+      }
+    }
+  }
+  return failed ? paths : [...hit]
+}
+
 /** Sortie du module rejoué : compare à l'analyse d'origine et conclut la remédiation. Renvoie le nombre de résultats lus. */
 export async function recordVerifyModule(db: Queryable, input: { scanId: string, moduleId: string, resultDir: string, outputs: Record<string, string>, imageDigest: string | null }): Promise<number> {
   const s = await db.query<{ replay_of: string | null, diff: string | null, module_version: string | null, finding: Record<string, unknown> | null }>(
@@ -229,6 +265,14 @@ export async function recordVerifyModule(db: Queryable, input: { scanId: string,
   if (error) throw new Error(`output sarif: ${error.code}`)
   const out = parseSarif(doc, ctx)
   if (out.issues.some(i => i.code === 'invalid-document' || i.code === 'truncated')) throw new Error('output sarif: invalid or truncated')
+  // Un fichier modifié que l'outil n'a pas analysé ne prouve rien : rejeté, jamais « vérifié ».
+  const skipped = out.issues.some(i => i.code === 'tool-error') ? files.map(f => f.path) : unanalysedFiles(doc, files.map(f => f.path)) ?? []
+  if (skipped.length) {
+    await finishVerification(db, input.scanId, { module: input.moduleId, image_digest: input.imageDigest, verified: false, reason: 'not-analysed',
+      changed_files: files.map(f => f.path), new_in_changed_files: [], not_analysed: skipped,
+      target: { rule: String(row.finding.rule), path: String(row.finding.path), line: (row.finding.line as number | null) ?? null, gone: false } })
+    return 0
+  }
   const after: Spot[] = out.findings.map(f => ({ rule: f.ruleId, path: f.path, line: f.startLine, fingerprint: f.fingerprint }))
   const o = await db.query<Spot>(
     `SELECT f.rule_id AS rule, f.path, f.start_line AS line, f.fingerprint FROM scan_findings sf JOIN findings f ON f.id = sf.finding_id

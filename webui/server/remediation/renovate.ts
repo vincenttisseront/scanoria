@@ -85,7 +85,8 @@ export function remediationPriority(p: { malicious: boolean, kev: boolean, epss:
 export function fixedVersion(fixed: string[], current: string | null): string | null {
   const ok = fixed.filter(v => typeof v === 'string' && v.length <= 64 && VERSION_RE.test(v)).sort(compareVersions)
   if (!ok.length) return null
-  return (current ? ok.find(v => compareVersions(v, current) >= 0) : undefined) ?? ok[0]!
+  // Jamais de rétrogradation : sans version corrigée au moins égale à l'actuelle, rien à proposer.
+  return current ? ok.find(v => compareVersions(v, current) > 0) ?? null : ok[0]!
 }
 
 interface FindingPkgRow {

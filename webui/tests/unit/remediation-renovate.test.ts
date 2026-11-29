@@ -41,6 +41,7 @@ describe('priorités H3', () => {
   it('version corrigée : la plus petite au-dessus de la version actuelle', () => {
     expect(fixedVersion(['2.0.0', '1.2.6', '1.3.0'], '1.2.5')).toBe('1.2.6')
     expect(fixedVersion(['1.0.0'], null)).toBe('1.0.0')
+    expect(fixedVersion(['1.0.0'], '1.2.5')).toBeNull()
     expect(fixedVersion(['$(x)'], null)).toBeNull()
   })
 })

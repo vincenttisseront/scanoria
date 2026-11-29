@@ -44,7 +44,7 @@ FORBIDDEN_HEADERS = ("new file mode", "deleted file mode", "old mode", "new mode
                      "GIT binary patch", "Binary files", "literal ", "delta ")
 
 # Fichiers de CI : modifiables seulement si le résultat y est (correctif de workflow).
-CI_RE = re.compile(r"(^|/)\.github/workflows/[^/]+\Z|(^|/)\.forgejo/workflows/[^/]+\Z|(^|/)\.gitea/workflows/[^/]+\Z"
+CI_RE = re.compile(r"(^|/)\.github/workflows/[^/]+\Z|(^|/)\.github/actions/.+\Z|(^|/)action\.ya?ml\Z|(^|/)\.forgejo/workflows/[^/]+\Z|(^|/)\.gitea/workflows/[^/]+\Z"
                    r"|(^|/)\.gitlab-ci\.ya?ml\Z|(^|/)Jenkinsfile\Z|(^|/)\.woodpecker(\.ya?ml|/[^/]+)\Z"
                    r"|(^|/)\.drone\.ya?ml\Z|(^|/)\.circleci/[^/]+\Z|(^|/)azure-pipelines\.ya?ml\Z|(^|/)\.tekton/[^/]+\Z")
 LOCK_RE = re.compile(r"(^|/)(package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|poetry\.lock"
@@ -66,6 +66,15 @@ SUPPRESS_RE = re.compile(r"nosec|nosemgrep|noqa|nolint|NOSONAR|gitleaks:allow|tr
                          r"|hadolint\s+ignore|shellcheck\s+disable|tfsec:ignore|bandit:\s*skip|eslint-disable"
                          r"|@SuppressWarnings|noinspection|lgtm\[|codeql\[|semgrep:\s*ignore|zizmor:\s*ignore"
                          r"|scanoria[:-]ignore|pragma:\s*allowlist|detect-secrets|type:\s*ignore", re.I)
+
+# Caractères de contrôle et de direction (bidi), invisibles à la relecture : interdits dans les lignes ajoutées.
+CONTROL_RE = re.compile("[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]")
+# Fichier de CI corrigé : rien qui télécharge ou exécute du code, lise un secret
+# ou appelle une action non épinglée par empreinte (la PR brouillon déclenche la CI).
+CI_DANGER_RE = re.compile(r"\b(curl|wget|ncat|socat|nc)\b|\|\s*(ba|z|da)?sh\b|\bsecrets\s*[.\[]|\bGITHUB_TOKEN\b"
+                          r"|\bbase64\s+(-d|--decode)\b|\beval\b|\bpip3?\s+install\b|\bnpm\s+(i|install|exec)\b|\bnpx\b", re.I)
+USES_RE = re.compile(r"^\s*-?\s*uses\s*:\s*['\"]?([^'\"\s#]+)")
+PINNED_RE = re.compile(r"^(\./.*|[^@\s]+@[0-9a-f]{40})\Z")
 
 HUNK_RE = re.compile(r"@@ -([0-9]{1,7})(?:,([0-9]{1,7}))? \+([0-9]{1,7})(?:,([0-9]{1,7}))? @@")
 NO_EOL = "\\ No newline at end of file"
@@ -143,7 +152,7 @@ def parse(diff):
             path = safe_path(b)
             if any(f["path"] == path for f in files):
                 _bad("file listed twice")
-            cur = {"path": path, "hunks": []}
+            cur = {"path": path, "hunks": [], "added": []}
             files.append(cur)
             if len(files) > MAX_FILES:
                 _bad("too many files")
@@ -179,7 +188,10 @@ def parse(diff):
                 elif tag == "+":
                     if SUPPRESS_RE.search(body):
                         _bad("added line carries an inline suppression")
+                    if CONTROL_RE.search(body.rstrip("\r")):
+                        _bad("added line carries a control or bidirectional character")
                     h["new_lines"].append(body)
+                    cur["added"].append(body)
                 else:
                     _bad("malformed hunk line")
                 last = tag
@@ -211,6 +223,13 @@ def check(diff, target_path):
             _bad("exception or Git metadata file %s cannot be changed" % p)
         if (CI_RE.search(p) or LOCK_RE.search(p) or TOOL_CONFIG_RE.search(p)) and p != target:
             _bad("CI, lock or tool configuration file %s is outside the fix" % p)
+        if CI_RE.search(p):
+            for body in f["added"]:
+                if CI_DANGER_RE.search(body):
+                    _bad("added CI line downloads or runs code, or reads a secret")
+                m = USES_RE.match(body)
+                if m and not PINNED_RE.match(m.group(1)):
+                    _bad("added CI step uses an action not pinned by commit")
     return files
 
 

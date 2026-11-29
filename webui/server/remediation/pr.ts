@@ -13,9 +13,10 @@
 // - aucune fusion : l'écrivain de remédiation n'en expose aucune.
 
 import type { Queryable } from '../utils/db'
-import { codeBlock, escapeInline } from '../forges/sanitize'
+import { codeBlock, escapeInline, inertPlainText } from '../forges/sanitize'
+import { statusDescription } from '../forges/client'
 import { AI_LABEL, remediationWriter, type RemediationWriter } from '../forges/remediation'
-import { applyText, checkDiff, diffSha256, MAX_FILE_BYTES } from './diff'
+import { applyText, checkDiff, CI_RE, diffSha256, MAX_FILE_BYTES } from './diff'
 import { projectRemediationAccess } from './renovate'
 import { consoleUrl } from '../forges/context'
 
@@ -82,6 +83,11 @@ export function fixPrBody(r: Pick<Row, 'rule_id' | 'title' | 'severity' | 'path'
         ...(r.confidence ? [`- Confidence stated by the model: ${escapeInline(r.confidence, 10)}`] : []),
         ...(r.link ? [`- Details in the console: [remediation](${r.link})`] : []),
       ]
+  if (r.path && CI_RE.test(r.path)) {
+    lines.push('', fr
+      ? '**Attention** : ce correctif modifie un fichier de CI. Relisez le diff avant d\'approuver toute exécution de la CI sur cette PR.'
+      : '**Warning**: this fix changes a CI file. Review the diff before approving any CI run on this pull request.')
+  }
   if (r.summary) lines.push('', escapeInline(r.summary, 600))
   lines.push('', codeBlock(r.diff ?? '', 'diff'))
   return lines.join('\n')
@@ -134,7 +140,7 @@ export async function openRemediationPr(db: Queryable, remediationId: string, de
   const lang = await locale(db)
   const url = deps.consoleUrl !== undefined ? deps.consoleUrl : await consoleUrl()
   const title = lang === 'fr' ? `fix: ${r.title} (proposé par IA)` : `fix: ${r.title} (proposed by AI)`
-  await writer.commitFiles(repo, baseBranch, branch, title, changes)
+  await writer.commitFiles(repo, baseBranch, branch, statusDescription(inertPlainText(title)), changes)
   const pr = await writer.openDraftPullRequest(repo, {
     head: branch,
     base: baseBranch,

@@ -181,6 +181,10 @@ check("jeton absent de la configuration", rem["token"] not in json.dumps(cfg))
 check("tout paquet désactivé, puis seulement les paquets vulnérables",
       cfg["packageRules"][0] == {"matchPackageNames": ["*"], "enabled": False}
       and sorted(r["matchPackageNames"][0] for r in cfg["packageRules"][1:] if r.get("enabled")) == ["minimist", "requests"])
+check("version corrigée imposée, sur sa version majeure (allowedVersions)",
+      [r.get("allowedVersions") for r in cfg["packageRules"][1:] if r.get("enabled")] == [">=1.2.6 <2.0.0", ">=2.32.4,<3"])
+check("syntaxe des plages par écosystème", [forgenet.allowed_versions(d, v) for d, v in (("maven", "2.17.1"), ("nuget", "13.0.1"), ("crate", "0.8.5"), ("go", "v0.17.0"), ("npm", "abc"))]
+      == ["[2.17.1,3)", "[13.0.1,14)", ">=0.8.5, <1", ">=0.17.0 <1.0.0", ">=abc"])
 check("priorités H3 transmises (prPriority)", [r["prPriority"] for r in cfg["packageRules"][1:] if r.get("enabled")] == [80, 40])
 check("une PR par dépendance (aucun regroupement)", cfg["separateMajorMinor"] is False and "{{{depNameSanitized}}}" in cfg["branchTopic"])
 check("PR au plus : max_prs", cfg["prConcurrentLimit"] == 5)
@@ -197,7 +201,7 @@ check("identifiants dans l'URL refusés", err(lambda: forgenet.endpoints(dict(re
 check("hôte de registre invalide refusé", err(lambda: forgenet.endpoints(dict(rem, hosts=["evil.exemple.test;rm"]))) == "E_REMEDIATION_INVALID")
 # Arguments podman (adresse et hôtes fixés à la main : aucune résolution ni nftables ici).
 lease = forgenet.Lease({"remediation": rem}, "/nonexistent")
-lease.ip, lease.config_dir = "10.89.250.10", "/nonexistent/renovate"
+lease.ip, lease.config_dir = "192.0.2.250", "/nonexistent/renovate"
 lease.hosts = [("forge.exemple.test", 443, ["192.0.2.20"]), ("registry.npmjs.org", 443, ["198.51.100.7"])]
 args = lease.args(["run", "--rm", "--network=none", "--read-only", "--tmpfs", "/tmp:rw,nosuid,nodev,size=256m,mode=1777", "image"])
 check("--network=none remplacé par le réseau de récupération", "--network=none" not in args and args[args.index("--network") + 1] == "scanoria-fetch")
@@ -217,6 +221,9 @@ def plan(mods, **kw):
          "modules": [{"id": m, "version": reg["modules"][m]["manifest"]["version"]} for m in mods]}
     j.update(kw)
     return [(e["status"], (e.get("error") or {}).get("code"), s is not None) for e, s in runner.plan(reg, j)]
+check("vérification et remédiation : jamais de cache persistant du module",
+      runner.scan_cache_dir({"id": "x", "scan": {"cache": "sonar-plugins"}}, {"project_id": str(uuid.uuid4()), "verify": True}) is None
+      and runner.scan_cache_dir({"id": "x", "scan": {"cache": "sonar-plugins"}}, {"project_id": str(uuid.uuid4()), "remediation": rem}) is None)
 check("renovate avec une tâche de remédiation : planifié", plan(["renovate"], cache=False, remediation=rem) == [("pending", None, True)]
       or plan(["renovate"], cache=False, remediation=rem)[0][2] is True)
 check("renovate sans tâche de remédiation : écarté", plan(["renovate"])[0][:2] == ("skipped", "E_NETWORK_UNSUPPORTED"))
@@ -237,6 +244,9 @@ const out = convert(report)
 const prs = out.filter(r => r.ruleId === 'renovate/pull-request')
 console.log(`${prs.length === 1 && prs[0].properties.pr_number === 12 && prs[0].properties.upgrades[0].to === '1.2.8' ? 'ok' : 'ko'} rapport : une PR retenue, branche et numéro revalidés`)
 console.log(`${out.some(r => r.ruleId === 'renovate/problem') ? 'ok' : 'ko'} rapport : problème de Renovate remonté`)
+const { mask } = await import(`${root}/src/rootfs/usr/lib/scanoria/scan-tools/renovate/renovate_scan.mjs`)
+const masked = mask('push https://bot:jeton-tres-secret@forge.exemple.test/x refusé, token=abc123 jeton-tres-secret', 'jeton-tres-secret')
+console.log(`${!masked.includes('jeton-tres-secret') && !masked.includes('abc123') ? 'ok' : 'ko'} rapport : jeton et secrets masqués dans les problèmes remontés`)
 console.log(`${convert(null).length === 0 && convert({ repositories: 'x' }).length === 0 ? 'ok' : 'ko'} rapport illisible : aucun résultat`)
 EOF
 

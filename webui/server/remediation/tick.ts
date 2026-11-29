@@ -28,13 +28,17 @@ import { FixError, materializeFix, requestFix } from './fix'
 import { OpenPrError, openRemediationPr } from './pr'
 import { enqueueRemediation, projectRemediationAccess } from './renovate'
 
+const RENOVATE_BRANCH_PREFIX = 'scanoria/renovate-'
+
 const MAX_FIX_REQUESTS = 3
 const MAX_MATERIALIZE = 10
 const MAX_OPEN_PRS = 3
 const MAX_RENOVATE = 2
+const MAX_RENOVATE_CANDIDATES = 25
 const MAX_PR_SYNC = 20
 const MAX_COMMENTS = 5
 const RENOVATE_INTERVAL = '24 hours'
+const STALE_AFTER = '24 hours'
 
 type Log = (msg: string) => void
 
@@ -75,7 +79,9 @@ async function requestFixes(db: Queryable, log: Log): Promise<void> {
 async function materialize(db: Queryable, log: Log): Promise<void> {
   const r = await db.query<{ id: string }>(
     `SELECT t.id::text FROM ai_tasks t
-      WHERE t.kind = 'propose-fix' AND t.status = 'done'
+      JOIN findings f ON f.id::text = t.subject_id AND f.project_id = t.project_id
+      WHERE t.kind = 'propose-fix' AND t.status = 'done' AND t.subject_type = 'finding'
+        AND f.status NOT IN ('fixed', 'false-positive')
         AND NOT EXISTS (SELECT 1 FROM remediations r WHERE r.ai_task_id = t.id)
         AND t.finished_at >= now() - interval '7 days'
       ORDER BY t.finished_at LIMIT $1`, [MAX_MATERIALIZE])
@@ -101,20 +107,28 @@ async function runRenovate(db: Queryable, cfg: RemediationTickConfig): Promise<v
   const state = await readModulesState(cfg.modulesStateFile)
   if (!state.available || !state.modules.some(m => m.id === 'renovate')) return
   const catalog = await readPlanCatalog(cfg.catalogIndexFile)
+  // Candidats les moins récemment servis d'abord ; un projet sans rien à proposer
+  // (aucune version corrigée, forge absente) n'empêche pas les suivants.
   const r = await db.query<{ id: string }>(
     `SELECT p.id::text FROM projects p
       WHERE p.forge_id IS NOT NULL AND p.archived_at IS NULL AND p.suspended_at IS NULL AND p.source_kind = 'git'
         AND NOT EXISTS (SELECT 1 FROM scans s WHERE s.project_id = p.id AND s.trigger = 'remediation' AND s.queued_at >= now() - interval '${RENOVATE_INTERVAL}')
         AND EXISTS (SELECT 1 FROM findings f WHERE f.project_id = p.id AND f.category = 'sca' AND f.package IS NOT NULL
+                     AND jsonb_typeof(f.package->'fixed') = 'array' AND jsonb_array_length(f.package->'fixed') > 0
                      AND f.status NOT IN ('fixed', 'false-positive'))
-      ORDER BY p.id LIMIT $1`, [MAX_RENOVATE])
-  for (const p of r.rows) await enqueueRemediation(db, { projectId: p.id, installed: state.modules, catalog })
+      ORDER BY (SELECT max(s.queued_at) FROM scans s WHERE s.project_id = p.id AND s.trigger = 'remediation') ASC NULLS FIRST, p.id
+      LIMIT $1`, [MAX_RENOVATE_CANDIDATES])
+  let queued = 0
+  for (const p of r.rows) {
+    if (queued >= MAX_RENOVATE) break
+    if (await enqueueRemediation(db, { projectId: p.id, installed: state.modules, catalog })) queued++
+  }
 }
 
 /** PR ouvertes : analysées avec le profil des PR (Renovate), état relu (toutes). */
 async function syncPrs(db: pg.Pool, log: Log): Promise<void> {
-  const r = await db.query<{ id: string, project_id: string, source: string, pr_external_id: string }>(
-    `SELECT id::text, project_id::text, source, pr_external_id FROM remediations
+  const r = await db.query<{ id: string, project_id: string, source: string, pr_external_id: string, branch: string | null }>(
+    `SELECT id::text, project_id::text, source, pr_external_id, branch FROM remediations
       WHERE state = 'open' AND pr_external_id IS NOT NULL ORDER BY updated_at LIMIT $1`, [MAX_PR_SYNC])
   for (const x of r.rows) {
     const number = Number(x.pr_external_id)
@@ -130,8 +144,17 @@ async function syncPrs(db: pg.Pool, log: Log): Promise<void> {
       await db.query(`UPDATE remediations SET updated_at = now() WHERE id = $1`, [x.id])
       const ctx = await projectForge(db, x.project_id)
       if (!ctx) return
+      const pr = await ctx.publisher.pullRequest(ctx.repo, number)
+      // Le numéro vient du conteneur Renovate ou de la forge : la PR doit porter la branche de l'appliance,
+      // sinon ce n'est pas la nôtre (jamais commentée ni suivie).
+      const ours = x.source === 'renovate' ? pr.head_ref.startsWith(RENOVATE_BRANCH_PREFIX) : pr.head_ref === x.branch
+      if (!ours) {
+        await db.query(`UPDATE remediations SET state = 'error', error = 'E_REMEDIATION_FORGE: pull request is not on the appliance branch', updated_at = now()
+                         WHERE id = $1 AND state = 'open'`, [x.id])
+        return
+      }
       // Chaque PR de remédiation passe par le profil des PR du projet (G9) ; une seule analyse par commit de tête.
-      await enqueuePullRequestScan(db, ctx, await ctx.publisher.pullRequest(ctx.repo, number))
+      await enqueuePullRequestScan(db, ctx, pr)
     })
   }
 }
@@ -159,8 +182,9 @@ async function assess(db: Queryable, log: Log): Promise<void> {
   // Demande : PR Renovate ouverte, sans commentaire ni tâche.
   if (await connectorEnabled()) {
     const r = await db.query<{ id: string, project_id: string, package: { upgrades?: unknown } | null }>(
-      `SELECT r.id::text, r.project_id::text, r.package FROM remediations r
+      `SELECT r.id::text, r.project_id::text, r.package FROM remediations r JOIN projects p ON p.id = r.project_id
         WHERE r.source = 'renovate' AND r.state = 'open' AND r.pr_comment_id IS NULL
+          AND NOT p.ai_opt_out AND p.archived_at IS NULL
           AND NOT EXISTS (SELECT 1 FROM ai_tasks t WHERE t.kind = 'assess-remediation' AND t.subject_type = 'remediation' AND t.subject_id = r.id::text)
         ORDER BY r.created_at LIMIT $1`, [MAX_COMMENTS])
     for (const x of r.rows) {
@@ -195,8 +219,16 @@ async function assess(db: Queryable, log: Log): Promise<void> {
   }
 }
 
+/** Remédiations restées « proposée » ou « en vérification » (analyse jamais conclue) : en erreur au-delà d'un jour. */
+async function expireStale(db: Queryable): Promise<void> {
+  await db.query(
+    `UPDATE remediations SET state = 'error', error = 'E_REMEDIATION_TIMEOUT: verification not concluded', updated_at = now()
+      WHERE source = 'ai-fix' AND state IN ('proposed', 'verifying') AND updated_at < now() - interval '${STALE_AFTER}'`)
+}
+
 /** Une passe ; chaque étape est indépendante, une erreur n'arrête pas les suivantes. */
 export async function remediationTick(pool: pg.Pool, cfg: RemediationTickConfig, log: Log = m => console.error(`[remediation] ${m}`)): Promise<void> {
+  await step('expire', log, () => expireStale(pool))
   await step('fix requests', log, () => requestFixes(pool, log))
   await step('fix materialize', log, () => materialize(pool, log))
   await step('fix PRs', log, () => openVerified(pool, log))

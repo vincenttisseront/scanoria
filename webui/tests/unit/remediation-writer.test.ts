@@ -45,6 +45,10 @@ describe('remediationWriter', () => {
     expect(await w.openDraftPullRequest('equipe/app', PR)).toEqual({ number: 7, url: 'https://forge.exemple.test/equipe/app/pulls/7' })
     const open = calls.find(c => c.url.endsWith('/pulls') && c.method === 'POST')!
     expect(open.body!.title).toBe('WIP: fix: appel de shell (proposé par IA)')
+    await w.openDraftPullRequest('equipe/app', { ...PR, title: 'fix: voir @admin et #12', labels: [] })
+    const mention = calls.filter(c => c.url.endsWith('/pulls') && c.method === 'POST').at(-1)!.body!.title as string
+    expect(mention).not.toMatch(/@admin|#12/)
+    expect(mention.replace(/\u200B/g, '')).toBe('WIP: fix: voir @admin et #12')
     expect(String(open.body!.body)).not.toContain('@admin')
     expect(String(open.body!.body)).not.toContain('![img]')
     expect(calls.find(c => c.url.endsWith('/repos/equipe/app/labels') && c.method === 'POST')!.body).toMatchObject({ name: AI_LABEL })
@@ -55,7 +59,7 @@ describe('remediationWriter', () => {
     expect(calls.some(c => /merge/.test(c.url))).toBe(false)
     // Un titre déjà préfixé ne l'est pas deux fois.
     await w.openDraftPullRequest('equipe/app', { ...PR, title: 'WIP: déjà', labels: [] })
-    expect(calls.filter(c => c.url.endsWith('/pulls') && c.method === 'POST')[1]!.body!.title).toBe('WIP: déjà')
+    expect(calls.filter(c => c.url.endsWith('/pulls') && c.method === 'POST').at(-1)!.body!.title).toBe('WIP: déjà')
   })
 
   it('GitHub : draft true, étiquettes par nom, état par merged_at', async () => {

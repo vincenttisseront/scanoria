@@ -19,7 +19,7 @@ import { checkFullName, checkRef, encodePath, type ForgeAccess } from './types'
 import { checkNumber } from './pr-types'
 import { githubApiBase } from './github'
 import { gitlabApiBase, gitlabProjectId, gitlabRequest } from './gitlab'
-import { sanitizeForForge } from './sanitize'
+import { inertPlainText, sanitizeForForge } from './sanitize'
 import { statusDescription } from './client'
 import { forgeDeployer, type FileChange, type OpenedPullRequest, type RepoFile } from './deploy'
 
@@ -57,7 +57,7 @@ function checkLabels(labels: string[]): string[] {
 }
 
 function draftTitle(prefix: string, title: string): string {
-  const t = statusDescription(title)
+  const t = statusDescription(inertPlainText(title))
   return statusDescription(t.startsWith(prefix) ? t : `${prefix}${t}`)
 }
 
@@ -90,8 +90,11 @@ function forgejoImpl(access: ForgeAccess): Impl {
         method: 'POST', json: { head: checkRef(pr.head), base: checkRef(pr.base), title: draftTitle('WIP: ', pr.title), body: pr.body },
       })
       const number = checkNumber(data?.number)
+      // La PR existe : un échec d'étiquetage ne doit pas la perdre (titre et description la marquent déjà « proposé par IA »).
       if (pr.labels.length) {
-        await forgeSendJson(`${repoUrl(repo)}/issues/${number}/labels`, req, { method: 'POST', json: { labels: await labelIds(repo, pr.labels) } })
+        await labelIds(repo, pr.labels)
+          .then(ids => forgeSendJson(`${repoUrl(repo)}/issues/${number}/labels`, req, { method: 'POST', json: { labels: ids } }))
+          .catch(() => undefined)
       }
       return { number, url: httpsUrl(data?.html_url) }
     },
@@ -109,10 +112,10 @@ function githubImpl(access: ForgeAccess): Impl {
   return {
     async openDraftPullRequest(repo, pr) {
       const { data } = await forgeSendJson<{ number?: unknown, html_url?: unknown }>(`${repoUrl(repo)}/pulls`, req, {
-        method: 'POST', json: { head: checkRef(pr.head), base: checkRef(pr.base), title: statusDescription(pr.title), body: pr.body, draft: true, maintainer_can_modify: false },
+        method: 'POST', json: { head: checkRef(pr.head), base: checkRef(pr.base), title: statusDescription(inertPlainText(pr.title)), body: pr.body, draft: true, maintainer_can_modify: false },
       })
       const number = checkNumber(data?.number)
-      if (pr.labels.length) await forgeSendJson(`${repoUrl(repo)}/issues/${number}/labels`, req, { method: 'POST', json: { labels: pr.labels } })
+      if (pr.labels.length) await forgeSendJson(`${repoUrl(repo)}/issues/${number}/labels`, req, { method: 'POST', json: { labels: pr.labels } }).catch(() => undefined)
       return { number, url: httpsUrl(data?.html_url) }
     },
     async pullRequestState(repo, number) {

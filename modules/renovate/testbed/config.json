@@ -34,6 +34,7 @@
       ]
     },
     {
+      "allowedVersions": ">=1.2.6 <2.0.0",
       "enabled": true,
       "labels": [
         "scanoria-remediation"
@@ -47,6 +48,7 @@
       "prPriority": 80
     },
     {
+      "allowedVersions": ">=2.32.4,<3",
       "enabled": true,
       "labels": [
         "scanoria-remediation"

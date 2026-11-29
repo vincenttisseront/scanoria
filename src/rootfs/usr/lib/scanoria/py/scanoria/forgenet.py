@@ -23,6 +23,7 @@ jetable et confiné (§ 6.4) ; il reçoit seulement :
 
 import json
 import os
+import re
 import urllib.parse
 
 from . import fetch, testbed
@@ -81,6 +82,26 @@ def endpoints(rem):
     return out[:24]
 
 
+_MAJOR_RE = re.compile(r"^v?(\d{1,9})(?:[.+-]|$)")
+
+
+def allowed_versions(datasource, fixed):
+    """Plage permise à Renovate : au moins la version corrigée, sur sa version majeure.
+
+    La PR ne propose donc jamais une version encore vulnérable ni un saut de
+    version majeure que le correctif n'exige pas. Syntaxe de chaque écosystème."""
+    m = _MAJOR_RE.match(fixed)
+    nxt = str(int(m.group(1)) + 1) if m else None
+    f = fixed[1:] if datasource == "go" and fixed.startswith("v") else fixed
+    if datasource in ("maven", "nuget"):
+        return "[%s,%s)" % (f, nxt) if nxt else "[%s,)" % f
+    if datasource == "pypi":
+        return ">=%s,<%s" % (f, nxt) if nxt else ">=%s" % f
+    if datasource == "crate":
+        return ">=%s, <%s" % (f, nxt) if nxt else ">=%s" % f
+    return ">=%s <%s.0.0" % (f, nxt) if nxt else ">=%s" % f
+
+
 def build_config(rem):
     """Configuration globale de Renovate (JSON), construite par le runner."""
     pkgs = rem["packages"]
@@ -93,6 +114,7 @@ def build_config(rem):
             "matchPackageNames": [p["name"]],
             "enabled": True,
             "prPriority": int(p["priority"]),
+            "allowedVersions": allowed_versions(p["datasource"], p["fixed"]),
             "labels": ["scanoria-remediation"],
         })
     for r in rem.get("registries") or []:

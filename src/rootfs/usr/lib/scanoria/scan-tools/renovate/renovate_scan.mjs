@@ -90,14 +90,27 @@ export function convert(report) {
       if (results.length >= MAX_RESULTS) return results
     }
     for (const p of Array.isArray(repo?.problems) ? repo.problems.slice(0, 20) : []) {
-      const msg = str(p?.message, 300)
+      const msg = mask(str(p?.message, 300))
       if (msg) results.push({ ruleId: 'renovate/problem', level: 'warning', message: { text: msg } })
     }
   }
   return results
 }
 
+/** Jeton de la forge et tout ce qui ressemble à un secret retirés d'un message de Renovate. */
+export function mask(text, token = process.env.RENOVATE_TOKEN) {
+  if (!text) return text
+  let out = token && token.length >= 8 ? text.split(token).join('[masqué]') : text
+  out = out.replace(/(https?:\/\/)[^/@\s]+@/gi, '$1[masqué]@').replace(/\b(token|password|authorization|bearer)\b([=: ]+)\S+/gi, '$1$2[masqué]')
+  return out
+}
+
 function main() {
+  // Tâche de remédiation (jeton présent) sans configuration du runner : jamais « ok » (G13).
+  if (!existsSync(CONFIG) && process.env.RENOVATE_TOKEN) {
+    console.error('renovate_scan: runner configuration missing')
+    return 2
+  }
   if (!existsSync(CONFIG)) {
     // Banc d'essai : validation de la configuration d'exemple, hors réseau.
     const rc = run('renovate-config-validator', ['--strict'], { RENOVATE_CONFIG_FILE: '/src/config.json' })

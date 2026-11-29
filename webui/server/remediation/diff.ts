@@ -42,7 +42,7 @@ const bad = (message: string): never => {
 const FORBIDDEN_HEADERS = ['new file mode', 'deleted file mode', 'old mode', 'new mode', 'similarity index',
   'dissimilarity index', 'rename from', 'rename to', 'copy from', 'copy to', 'GIT binary patch', 'Binary files', 'literal ', 'delta ']
 
-export const CI_RE = /(^|\/)\.github\/workflows\/[^/]+$|(^|\/)\.forgejo\/workflows\/[^/]+$|(^|\/)\.gitea\/workflows\/[^/]+$|(^|\/)\.gitlab-ci\.ya?ml$|(^|\/)Jenkinsfile$|(^|\/)\.woodpecker(\.ya?ml|\/[^/]+)$|(^|\/)\.drone\.ya?ml$|(^|\/)\.circleci\/[^/]+$|(^|\/)azure-pipelines\.ya?ml$|(^|\/)\.tekton\/[^/]+$/
+export const CI_RE = /(^|\/)\.github\/workflows\/[^/]+$|(^|\/)\.github\/actions\/.+$|(^|\/)action\.ya?ml$|(^|\/)\.forgejo\/workflows\/[^/]+$|(^|\/)\.gitea\/workflows\/[^/]+$|(^|\/)\.gitlab-ci\.ya?ml$|(^|\/)Jenkinsfile$|(^|\/)\.woodpecker(\.ya?ml|\/[^/]+)$|(^|\/)\.drone\.ya?ml$|(^|\/)\.circleci\/[^/]+$|(^|\/)azure-pipelines\.ya?ml$|(^|\/)\.tekton\/[^/]+$/
 export const LOCK_RE = /(^|\/)(package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|poetry\.lock|Pipfile\.lock|uv\.lock|pdm\.lock|requirements[^/]*\.lock|Gemfile\.lock|Cargo\.lock|go\.sum|composer\.lock|packages\.lock\.json|gradle\.lockfile|mix\.lock|pubspec\.lock|Package\.resolved|flake\.lock|\.terraform\.lock\.hcl)$/
 export const EXCEPTION_FILE_RE = /(^|\/)(\.gitleaksignore|\.trivyignore(\.yaml)?|\.semgrepignore|\.opengrepignore|\.scanoria\.ya?ml|\.snyk|CODEOWNERS|\.gitattributes|\.gitmodules|\.gitignore|\.eslintignore|\.kics\/.*|\.semgrep\/.*)$/
 export const TOOL_CONFIG_RE = /(^|\/)(\.gitleaks\.toml|trivy\.ya?ml|\.semgrep\.ya?ml|\.checkov\.ya?ml|\.bandit|bandit\.ya?ml|\.hadolint\.ya?ml|\.shellcheckrc|osv-scanner\.toml|sonar-project\.properties|kics\.config|\.kics\.ya?ml|\.zizmor\.ya?ml|zizmor\.ya?ml|\.grype\.ya?ml|\.opengrep\.ya?ml|\.pre-commit-config\.ya?ml|setup\.cfg|tox\.ini|\.flake8|pyproject\.toml|\.eslintrc[^/]*|\.yamllint[^/]*|\.tflint\.hcl)$/
@@ -62,7 +62,17 @@ export interface Hunk {
 export interface FilePatch {
   path: string
   hunks: Hunk[]
+  /** Lignes ajoutées (contrôles propres aux fichiers de CI). */
+  added: string[]
 }
+
+/** Caractères de contrôle et de direction (bidi), invisibles à la relecture : interdits dans les lignes ajoutées. */
+// eslint-disable-next-line no-control-regex -- liste explicite des caractères refusés
+export const CONTROL_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/
+/** Fichier de CI corrigé : rien qui télécharge ou exécute du code, lise un secret (la PR brouillon déclenche la CI). */
+export const CI_DANGER_RE = /\b(curl|wget|ncat|socat|nc)\b|\|\s*(ba|z|da)?sh\b|\bsecrets\s*[.[]|\bGITHUB_TOKEN\b|\bbase64\s+(-d|--decode)\b|\beval\b|\bpip3?\s+install\b|\bnpm\s+(i|install|exec)\b|\bnpx\b/i
+const USES_RE = /^\s*-?\s*uses\s*:\s*['"]?([^'"\s#]+)/
+const PINNED_RE = /^(\.\/.*|[^@\s]+@[0-9a-f]{40})$/
 
 /** Chemin relatif sûr du dépôt, sinon DiffError. */
 export function safePath(p: string): string {
@@ -111,7 +121,7 @@ export function parseDiff(diff: string): FilePatch[] {
       if (a !== b) bad('rename')
       const path = safePath(b)
       if (files.some(f => f.path === path)) bad('file listed twice')
-      cur = { path, hunks: [] }
+      cur = { path, hunks: [], added: [] }
       files.push(cur)
       if (files.length > MAX_FILES) bad('too many files')
       i += 2
@@ -144,7 +154,9 @@ export function parseDiff(diff: string): FilePatch[] {
         else if (tag === '-') h.oldLines.push(body)
         else if (tag === '+') {
           if (SUPPRESS_RE.test(body)) bad('added line carries an inline suppression')
+          if (CONTROL_RE.test(body.replace(/\r$/, ''))) bad('added line carries a control or bidirectional character')
           h.newLines.push(body)
+          cur!.added.push(body)
         }
         else bad('malformed hunk line')
         last = tag!
@@ -177,6 +189,13 @@ export function checkDiff(diff: string, targetPath: string | null): FilePatch[] 
     if (EXCEPTION_FILE_RE.test(f.path)) bad(`exception or Git metadata file ${f.path} cannot be changed`)
     if ((CI_RE.test(f.path) || LOCK_RE.test(f.path) || TOOL_CONFIG_RE.test(f.path)) && f.path !== targetPath) {
       bad(`CI, lock or tool configuration file ${f.path} is outside the fix`)
+    }
+    if (CI_RE.test(f.path)) {
+      for (const body of f.added) {
+        if (CI_DANGER_RE.test(body)) bad('added CI line downloads or runs code, or reads a secret')
+        const m = USES_RE.exec(body)
+        if (m && !PINNED_RE.test(m[1]!)) bad('added CI step uses an action not pinned by commit')
+      }
     }
   }
   return files

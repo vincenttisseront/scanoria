@@ -306,8 +306,9 @@ expect "runner : espace de travail supprimé" "$(find "$SCANS/workspaces" -minde
 # --- 5. Console contre le vrai Forgejo, le vrai runner et le vrai Renovate --------------------
 if [[ -z "${DATABASE_URL:-}" ]]; then
 	systemctl start postgresql.service
-	runuser -u postgres -- psql -X -q -c "ALTER USER postgres PASSWORD 'b43-live-postgres'" > /dev/null
-	DATABASE_URL="postgres://postgres:b43-live-postgres@127.0.0.1:5432/postgres"
+	PGPW=$(pw)
+	runuser -u postgres -- psql -X -q -c "ALTER USER postgres PASSWORD '$PGPW'" > /dev/null
+	DATABASE_URL="postgres://postgres:$PGPW@127.0.0.1:5432/postgres"
 fi
 if (cd "$ROOT/webui" && DATABASE_URL="$DATABASE_URL" \
 	SCANORIA_REMEDIATION_FORGEJO_URL="$FORGE" SCANORIA_REMEDIATION_CA="$TMP/ca.pem" SCANORIA_REMEDIATION_TOKENS="$TMP/tokens.json" \

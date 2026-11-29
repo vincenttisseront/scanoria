@@ -177,4 +177,21 @@ describe.skipIf(!DATABASE_URL)('remédiation : API, passe et évaluation I13 (Po
     expect(forge.requests.some(r => /merge/.test(r.path))).toBe(false)
     expect((await c.call(`/api/projects/${projectId}/remediations?state=open`, { client: viewer })).data.remediations[0]).toMatchObject({ source: 'renovate', pr_number: 5 })
   }, 60_000)
+
+  it('remediation-guards : PR qui n\'est pas sur la branche de l\'appliance jamais suivie, vérification jamais conclue expirée', async () => {
+    addPr(repo, { number: 6, head_ref: 'feat/humaine', author: 'dev-une', files: ['package.json'] })
+    const rid = (await c.db.pool.query<{ id: string }>(
+      `INSERT INTO remediations (project_id, source, state, package, branch, pr_external_id)
+       VALUES ($1, 'renovate', 'open', $2, 'scanoria/renovate-lodash', '6') RETURNING id::text`,
+      [projectId, JSON.stringify({ ecosystem: 'npm', name: 'lodash', from: '4.17.20', to: '4.17.21' })])).rows[0]!.id
+    await remediationTick(c.db.pool, tickCfg(), () => {})
+    expect((await c.db.pool.query('SELECT state, error FROM remediations WHERE id = $1', [rid])).rows[0]).toMatchObject({ state: 'error', error: expect.stringContaining('E_REMEDIATION_FORGE') })
+    expect(repo.comments.get(6) ?? []).toHaveLength(0)
+    expect((await c.db.pool.query(`SELECT count(*)::int AS n FROM scans WHERE ref = 'refs/pull/6/head'`)).rows[0].n).toBe(0)
+    // Vérification restée sans conclusion plus d'un jour : en erreur, une nouvelle demande redevient possible.
+    await c.db.pool.query(`UPDATE remediations SET updated_at = now() - interval '2 days' WHERE source = 'ai-fix' AND state = 'verifying'`)
+    await remediationTick(c.db.pool, tickCfg(), () => {})
+    expect((await c.db.pool.query(`SELECT state, error FROM remediations WHERE source = 'ai-fix'`)).rows).toEqual([{ state: 'error', error: expect.stringContaining('E_REMEDIATION_TIMEOUT') }])
+    expect((await c.call(`/api/findings/${findingId}/fix`, { method: 'POST', client: operator, json: {} })).status).toBe(200)
+  }, 60_000)
 })

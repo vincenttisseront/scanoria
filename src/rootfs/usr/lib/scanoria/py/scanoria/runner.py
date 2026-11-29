@@ -655,7 +655,8 @@ def scan_cache_dir(m, job):
     policy = (m.get("scan") or {}).get("cache")
     pid = job.get("project_id")
     if policy not in CACHE_POLICIES or not isinstance(pid, str) or not common.UUID4_RE.match(pid) \
-            or job.get("trigger") == "trial":
+            or job.get("trigger") == "trial" or job.get("verify") or job.get("remediation"):
+        # Essai, code corrigé (I4) ou Renovate (H8) : jamais de cache persistant.
         return None
     base = os.path.join(SCAN_CACHE, m["id"])
     os.makedirs(base, mode=0o700, exist_ok=True)
