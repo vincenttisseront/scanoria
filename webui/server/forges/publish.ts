@@ -182,7 +182,7 @@ export async function publishScan(db: Queryable, scanId: string, opts: PublishOp
   let ctx: ProjectForge | null
   try {
     scan = await loadScan(db, scanId)
-    if (!scan || ['trial', 'external', 'recorrelate', 'replay'].includes(scan.trigger)) return 'skipped'
+    if (!scan || ['trial', 'external', 'recorrelate', 'replay', 'verify', 'remediation'].includes(scan.trigger)) return 'skipped'
     const sha = scan.pull_request?.head_sha ?? scan.commit_sha
     if (!sha) return 'skipped'
     ctx = await projectForge(db, scan.project_id)

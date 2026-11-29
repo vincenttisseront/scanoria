@@ -1,0 +1,82 @@
+{
+  "allowCustomCrateRegistries": false,
+  "allowPlugins": false,
+  "allowScripts": false,
+  "automerge": false,
+  "automergeType": "pr",
+  "baseBranches": [
+    "main"
+  ],
+  "binarySource": "global",
+  "branchPrefix": "scanoria/renovate-",
+  "branchTopic": "{{{depNameSanitized}}}",
+  "commitMessagePrefix": "fix(deps):",
+  "configMigration": false,
+  "dependencyDashboard": false,
+  "enabledManagers": [
+    "npm",
+    "pip_requirements"
+  ],
+  "endpoint": "https://forge.exemple.test/api/v1",
+  "exposeAllEnv": false,
+  "fetchChangeLogs": "off",
+  "gitAuthor": "Scanoria <scanoria@exemple.test>",
+  "ignoreScripts": true,
+  "onboarding": false,
+  "osvVulnerabilityAlerts": false,
+  "packageRules": [
+    {
+      "enabled": false,
+      "matchPackageNames": [
+        "*"
+      ]
+    },
+    {
+      "allowedVersions": ">=1.2.6 <2.0.0",
+      "enabled": true,
+      "labels": [
+        "scanoria-remediation"
+      ],
+      "matchDatasources": [
+        "npm"
+      ],
+      "matchPackageNames": [
+        "minimist"
+      ],
+      "prPriority": 80
+    },
+    {
+      "allowedVersions": ">=2.32.4,<3",
+      "enabled": true,
+      "labels": [
+        "scanoria-remediation"
+      ],
+      "matchDatasources": [
+        "pypi"
+      ],
+      "matchPackageNames": [
+        "requests"
+      ],
+      "prPriority": 40
+    }
+  ],
+  "persistRepoData": false,
+  "platform": "forgejo",
+  "platformAutomerge": false,
+  "prConcurrentLimit": 5,
+  "prHourlyLimit": 0,
+  "rebaseWhen": "conflicted",
+  "recreateWhen": "never",
+  "repositories": [
+    "exemple/app"
+  ],
+  "repositoryCache": "disabled",
+  "requireConfig": "ignored",
+  "separateMajorMinor": false,
+  "separateMinorPatch": false,
+  "separateMultipleMajor": false,
+  "updateNotScheduled": true,
+  "vulnerabilityAlerts": {
+    "enabled": false
+  }
+}

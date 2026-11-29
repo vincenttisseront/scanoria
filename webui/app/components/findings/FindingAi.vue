@@ -11,13 +11,17 @@ enregistrement confirmé par un administrateur seulement. Sans connecteur IA, ri
 -->
 
 <script setup lang="ts">
-defineProps<{
+const props = defineProps<{
   findingId: string
   projectId: string
   status?: string
   title?: string
   secret?: boolean
+  category?: string
 }>()
+// I4 : catégories qui reçoivent un correctif (les dépendances passent par Renovate, H8).
+const FIX_CATEGORIES = ['sast', 'iac', 'ci', 'lint', 'container']
+const fixable = computed(() => !!props.category && FIX_CATEGORIES.includes(props.category))
 // I7 : un tri commun fait depuis les semblables rafraîchit la page ; un semblable s'ouvre dans le panneau.
 const emit = defineEmits<{ triaged: [], open: [id: string] }>()
 </script>
@@ -46,6 +50,11 @@ const emit = defineEmits<{ triaged: [], open: [id: string] }>()
       :project-id="projectId"
       @triaged="emit('triaged')"
       @open="emit('open', $event)"
+    />
+    <!-- 0.9 (I4) : correctif proposé puis vérifié par le scanner, PR brouillon. -->
+    <FindingsFixPanel
+      v-if="!secret && fixable"
+      :finding-id="findingId"
     />
     <AiRuleGenerator
       :finding-id="findingId"

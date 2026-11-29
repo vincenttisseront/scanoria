@@ -43,6 +43,8 @@ export type ApiErrorCode
     | 'E_EXISTS' | 'E_INTEGRATION_STATE'
     // 0.9 (D) : module runner encore enregistré auprès d'une forge.
     | 'E_RUNNER_IN_USE'
+    // 0.9 (C) : remédiation (H8 Renovate, I4 correctif IA vérifié).
+    | 'E_REMEDIATION_UNAVAILABLE' | 'E_FIX_NOT_ELIGIBLE' | 'E_FIX_ACTIVE' | 'E_FIX_SOURCE' | 'E_FIX_FORGE' | 'E_FIX_AI_UNAVAILABLE'
 
 export function apiError(statusCode: number, code: ApiErrorCode, extra: Record<string, unknown> = {}) {
   return createError({ statusCode, statusMessage: code, data: { code, ...extra } })

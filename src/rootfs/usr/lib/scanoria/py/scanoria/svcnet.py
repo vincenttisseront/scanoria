@@ -54,7 +54,8 @@ def service_of(m):
     """Identifiant du service visé par scan.network, ou None (réseau « none », « target » ou « ai-relay »)."""
     net = (m.get("scan") or {}).get("network", "none")
     # « ai-relay » (0.7, contrat 31) : aucun réseau, relais IA par socket Unix (airelay).
-    if net in ("none", "target", "ai-relay"):
+    # « forge » (0.9, H8) : réseau de récupération loué par le runner (forgenet), pas un service.
+    if net in ("none", "target", "ai-relay", "forge"):
         return None
     mm = SERVICE_RE.match(net) if isinstance(net, str) else None
     if not mm:
