@@ -14,6 +14,13 @@ export type DastTargetKind = (typeof DAST_TARGET_KINDS)[number]
 export const DAST_CREATED_VIA = ['manual', 'surface', 'recette'] as const
 export type DastCreatedVia = (typeof DAST_CREATED_VIA)[number]
 
+/**
+ * Déclencheur d'une analyse DAST à la demande (migration 022), hors de
+ * SCAN_TRIGGERS comme trial ou verify ; priorité d'une analyse manuelle (G17).
+ */
+export const DAST_TRIGGER = 'dast' as const
+export const DAST_PRIORITY = 50
+
 /** Nom d'une cible (contrainte de la migration 022). */
 export const DAST_NAME_RE = /^[a-z0-9][a-z0-9-]{0,39}$/
 const LABEL_RE = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/
