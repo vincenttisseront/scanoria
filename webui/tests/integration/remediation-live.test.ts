@@ -196,7 +196,8 @@ describe.skipIf(!FORGEJO)('b43-live : remédiation contre un vrai Forgejo, le vr
     expect(got.state).toBe('open')
     expect(got.base.ref).toBe('main')
     expect(got.head.ref).toMatch(/^scanoria\/fix-[0-9a-f]{8}$/)
-    expect(got.body).toContain('modele-enregistre')
+    // Texte Markdown échappé par sanitizeForForge (« modele\\-enregistre\\:14b ») : comparé une fois rendu.
+    expect(String(got.body).replaceAll('\\', '')).toContain('modele-enregistre:14b (sha256:b43)')
     expect(got.body).toMatch(/jamais fusionnée|never merged/)
     const raw = await forgeHttps(`${FORGEJO}/api/v1/repos/equipe/app/raw/app/run.py?ref=${encodeURIComponent(got.head.ref)}`, { method: 'GET', headers: { authorization: `token ${tokens.admin}` } })
     const fixed = await raw.text()
@@ -245,7 +246,7 @@ describe.skipIf(!FORGEJO)('b43-live : remédiation contre un vrai Forgejo, le vr
     const comments = (await fj('GET', `/repos/equipe/app/issues/${renovatePr}/comments`)) as Json[]
     const mine = comments.filter(c => typeof c.body === 'string' && c.body.includes('proposée par IA'))
     expect(mine.length).toBe(1)
-    expect(mine[0]!.body).toContain('modele-enregistre')
+    expect(String(mine[0]!.body).replaceAll('\\', '')).toContain('modele-enregistre:14b (sha256:b43)')
     expect(mine[0]!.user.login).toBe('scanoria-bot')
     expect((await db.pool.query('SELECT pr_comment_id FROM remediations WHERE id = $1', [rid])).rows[0].pr_comment_id).toBe(String(mine[0]!.id))
     // Une seconde passe ne republie rien et ne fusionne rien.
