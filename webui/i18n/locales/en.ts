@@ -613,6 +613,7 @@ export default {
       upload: 'Upload a signed index',
       uploadTitle: 'Upload the signed index of {name}',
       uploadHelp: 'Tar archive produced by scanoria-sdk sign --tar (512 MiB at most). It is verified with this catalog key only, then published.',
+      uploadFile: 'Signed tar archive',
       uploadOnly: 'upload only',
       remove: 'Remove',
       removeTitle: 'Remove the private catalog {name}',

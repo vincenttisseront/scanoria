@@ -544,7 +544,12 @@ const urlOk = computed(() => !form.index_url.trim() || /^https:\/\/[A-Za-z0-9.-]
       :confirm-label="t('catalog.private.upload')"
       @confirm="upload"
     >
+      <label
+        for="private-catalog-upload"
+        class="block text-sm font-medium"
+      >{{ t('catalog.private.uploadFile') }}</label>
       <input
+        id="private-catalog-upload"
         type="file"
         accept=".tar,application/x-tar"
         class="text-sm"

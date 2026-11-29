@@ -613,6 +613,7 @@ export default {
       upload: 'Téléverser un index signé',
       uploadTitle: 'Téléverser l’index signé de {name}',
       uploadHelp: 'Archive tar produite par « scanoria-sdk sign --tar » (512 Mio au plus). Elle est vérifiée avec la clé de ce catalogue seulement, puis publiée.',
+      uploadFile: 'Archive tar signée',
       uploadOnly: 'téléversement seulement',
       remove: 'Retirer',
       removeTitle: 'Retirer le catalogue privé {name}',
