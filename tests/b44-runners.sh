@@ -304,7 +304,7 @@ expect "enregistrement Forgejo" "$(code)" OK
 USER=$(jq -r .output.user <<< "$R")
 expect "utilisateur dédié" "$USER" "scnr-0f1e2d3c4b5a"
 expect "adresses épinglées" "$(jq -c .output.addresses <<< "$R")" '["198.51.100.10"]'
-grep -q '"useradd","--system","--user-group"' "$CALLS" && ok "utilisateur système créé" || ko "useradd attendu"
+grep -q '"useradd","--system","--user-group","--groups","scanoria-runners"' "$CALLS" && ok "utilisateur système créé (groupe commun des runners)" || ko "useradd attendu"
 grep -q '"usermod","--add-subuids","1000000000-1000065535"' "$CALLS" && ok "plage subuid dédiée" || ko "subuid attendus"
 grep -q '"loginctl","enable-linger","scnr-0f1e2d3c4b5a"' "$CALLS" && ok "session persistante" || ko "linger attendu"
 grep -q '"enable","--now","podman.socket"' "$CALLS" && ok "socket Podman de l'utilisateur (pas de l'hôte)" || ko "podman.socket utilisateur attendu"

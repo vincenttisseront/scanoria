@@ -22,7 +22,9 @@ avant tout job (docs/MODULES.md § 10).
 Isolation d'un enregistrement (§ 8) :
   - un utilisateur système dédié par enregistrement (scnr-<12 hex>), sans
     groupe scanoria, avec ses propres plages subuid/subgid : Podman sans
-    privilège, sans le socket Podman de l'hôte ;
+    privilège, sans le socket Podman de l'hôte ; le groupe commun
+    scanoria-runners permet seulement de traverser les répertoires racines
+    (0710), rien n'y est lisible par les autres comptes ;
   - le runner et ses jobs sont des conteneurs de cet utilisateur (Quadlet
     sans privilège dans /etc/containers/systemd/users/<uid>/) ; chaque job
     Forgejo tourne dans un conteneur jetable qui ne reçoit pas le socket
@@ -66,6 +68,9 @@ SUBUID = common.p("/etc/subuid")
 SUBGID = common.p("/etc/subgid")
 CA_BUNDLE = "/etc/ssl/certs/ca-certificates.crt"
 UNIT = "scanoria-ci-runner"
+# Groupe commun des utilisateurs de runner : seul autorisé à traverser leurs
+# répertoires racines (aucun droit pour les autres comptes de l'appliance).
+RUNNERS_GROUP = "scanoria-runners"
 
 # Facturation GitHub vérifiée (modules/github-runner/README.md) : la console et
 # le helper exigent l'acceptation de cette version de la note.
@@ -317,19 +322,38 @@ def ensure_dir(path, mode, uid=0, gid=0):
         os.chown(path, uid, gid)
 
 
+def runners_gid(timeout=60):
+    """GID du groupe commun des runners, créé au premier enregistrement."""
+    if common.TEST_ROOT:
+        return 0
+    import grp
+    try:
+        return grp.getgrnam(RUNNERS_GROUP).gr_gid
+    except KeyError:
+        if common.run("groupadd", ["--system", RUNNERS_GROUP], timeout=timeout).returncode != 0:
+            raise Fail("E_INTERNAL", "cannot create the runners group")
+        return grp.getgrnam(RUNNERS_GROUP).gr_gid
+
+
+def shared_dir(path, timeout=60):
+    """Répertoire root traversable par les seuls utilisateurs de runner (0710)."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    ensure_dir(path, 0o710, 0, runners_gid(timeout))
+
+
 def ensure_user(reg_id, timeout, firewall=None):
     """Utilisateur système, groupe propre, sous-identifiants, session persistante.
     firewall(uid) pose la règle de sortie avant le démarrage de la session : le
     gestionnaire de l'utilisateur refuse de démarrer sans la table (échec fermé)."""
     name = user_name(reg_id)
     base = reg_dir(reg_id)
-    os.makedirs(REG_ROOT, exist_ok=True)
-    os.chmod(REG_ROOT, 0o711)
-    ensure_dir(base, 0o755)
+    shared_dir(REG_ROOT, timeout)
+    ensure_dir(base, 0o700)
     home = os.path.join(base, "home")
     uid = user_uid(name)
     if uid is None:
-        if common.run("useradd", ["--system", "--user-group", "--home-dir", home, "--create-home",
+        if common.run("useradd", ["--system", "--user-group", "--groups", RUNNERS_GROUP,
+                                  "--home-dir", home, "--create-home",
                                   "--shell", "/usr/sbin/nologin", "--comment", "Scanoria CI runner", name],
                       timeout=60).returncode != 0:
             raise Fail("E_INTERNAL", "cannot create the runner user")
@@ -344,6 +368,7 @@ def ensure_user(reg_id, timeout, firewall=None):
     if not common.TEST_ROOT:
         import pwd
         gid = pwd.getpwnam(name).pw_gid
+    ensure_dir(base, 0o750, 0, gid)
     ensure_dir(home, 0o700, uid, gid)
     # Fichiers écrits par root et lus par l'utilisateur : répertoire root non modifiable par lui.
     ensure_dir(os.path.join(base, "etc"), 0o750, 0, gid)
@@ -582,15 +607,18 @@ def resolve_entries(r):
     return out
 
 
-def install_github_scripts(etc_dir):
-    """Scripts du conteneur (lecture seule), dans un répertoire sans le jeton."""
+def install_github_scripts(etc_dir, gid):
+    """Scripts du conteneur (lecture seule), dans un répertoire sans le jeton :
+    root:<groupe de l'utilisateur>, lisibles et exécutables par lui seul."""
     d = os.path.join(etc_dir, "github")
-    ensure_dir(d, 0o755)
+    ensure_dir(d, 0o750, 0, gid)
     for src, dst in ((GITHUB_ENTRYPOINT, "entrypoint.sh"), (GITHUB_JOB_HOOK, "job-started.sh")):
-        tmp = os.path.join(d, "." + dst + ".tmp")
-        shutil.copyfile(src, tmp)
-        os.chmod(tmp, 0o755)
-        os.replace(tmp, os.path.join(d, dst))
+        with open(src, encoding="utf-8") as f:
+            text = f.read()
+        path = os.path.join(d, dst)
+        common.atomic_write(path, text, 0o750, group_scanoria=False)
+        if not common.TEST_ROOT:
+            os.chown(path, 0, gid)
 
 
 def unit_dir(uid):
@@ -598,10 +626,15 @@ def unit_dir(uid):
 
 
 def write_unit(r, image, uid):
+    """Unité lue par le générateur Quadlet de l'utilisateur, non modifiable par lui."""
+    gid = group_of(r)
+    shared_dir(USER_UNITS)
     d = unit_dir(uid)
-    os.makedirs(d, exist_ok=True)
-    os.chmod(USER_UNITS, 0o755)
-    common.atomic_write(os.path.join(d, UNIT + ".container"), unit_text(r, image, uid), 0o644, group_scanoria=False)
+    ensure_dir(d, 0o750, 0, gid)
+    path = os.path.join(d, UNIT + ".container")
+    common.atomic_write(path, unit_text(r, image, uid), 0o640, group_scanoria=False)
+    if not common.TEST_ROOT:
+        os.chown(path, 0, gid)
 
 
 def unit_active(r):
@@ -737,7 +770,7 @@ def act_register_runner(c):
             register_forgejo(entry, m, image, token, name, uid, gid, etc_dir, c.left())
         else:
             write_private(os.path.join(etc_dir, "token"), token, uid, gid)
-            install_github_scripts(etc_dir)
+            install_github_scripts(etc_dir, gid)
             ensure_dir(run_dir(rid), 0o700, uid, gid)
         common.set_step("runner-start")
         write_unit(entry, image, uid)
@@ -890,7 +923,7 @@ def reload_module(m, timeout):
             forgejo_jobs(r, m, r["user"], r["uid"], group_of(r), etc_dir, timeout, force=False)
             changed = changed or before != r.get("job_image")
         if r["forge"] == "github":
-            install_github_scripts(etc_dir)
+            install_github_scripts(etc_dir, group_of(r))
             ensure_dir(run_dir(r["id"]), 0o700, r["uid"], group_of(r))
         write_unit(r, image, r["uid"])
         user_systemctl(r["user"], ["daemon-reload"], timeout, check=False)
