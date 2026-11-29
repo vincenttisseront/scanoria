@@ -47,14 +47,20 @@ KINDS = ("permanent", "ephemeral")
 MODES = ("passive", "active")
 CREATED_VIA = ("manual", "surface", "recette")
 
-# Réseaux internes de l'appliance : jamais une cible.
-INTERNAL_NETWORKS = (
-    ipaddress.ip_network("10.88.0.0/16"),       # réseau Podman par défaut
-    ipaddress.ip_network("10.89.0.0/16"),       # réseaux Podman de l'appliance (récupération, DAST, modules)
-    ipaddress.ip_network("100.64.0.0/10"),      # espace partagé (CGNAT), jamais une application d'entreprise
-    ipaddress.ip_network("169.254.0.0/16"),     # lien local, services de métadonnées
-    ipaddress.ip_network("fe80::/10"),
-)
+# Réseaux internes de l'appliance : jamais une cible (runner/dast-forbidden.conf).
+def _internal_networks():
+    nets = []
+    with open(os.path.join(common.SHARE_DIR, "runner", "dast-forbidden.conf"), encoding="utf-8") as f:
+        for line in f:
+            text = line.partition("#")[0].strip()
+            if text:
+                nets.append(ipaddress.ip_network(text))
+    if not nets:
+        raise ValueError("dast-forbidden.conf lists no network")
+    return tuple(nets)
+
+
+INTERNAL_NETWORKS = _internal_networks()
 
 
 def _when(s):

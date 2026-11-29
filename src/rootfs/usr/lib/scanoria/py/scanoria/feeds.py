@@ -1196,7 +1196,7 @@ TREE_NAME_RE = re.compile(r"[A-Za-z0-9._@+~,=-][A-Za-z0-9._@+~,= ()&'!-]{0,254}\
 
 
 def _blob_sha(path):
-    h = hashlib.sha1()
+    h = hashlib.sha1(usedforsecurity=False)  # format des objets Git, pas une protection
     size = os.path.getsize(path)
     h.update(b"blob %d\0" % size)
     with open(path, "rb") as f:
@@ -1224,7 +1224,7 @@ def git_tree_sha(root):
     if not entries:
         return None
     body = b"".join(e for _, e in sorted(entries, key=lambda x: x[0].encode("utf-8")))
-    return hashlib.sha1(b"tree %d\0" % len(body) + body).hexdigest()
+    return hashlib.sha1(b"tree %d\0" % len(body) + body, usedforsecurity=False).hexdigest()
 
 
 def extract_tree(archive, dest):
