@@ -196,7 +196,14 @@
         "E_RUNNER_FORGE",
         "E_RUNNER_TOKEN",
         "E_RUNNER_BILLING",
-        "E_RUNNER_REGISTER"
+        "E_RUNNER_REGISTER",
+        "E_DAST_TARGET_NOT_FOUND",
+        "E_DAST_TARGET_STATE",
+        "E_DAST_MODE_NOT_CONFIRMED",
+        "E_DAST_URL",
+        "E_DAST_UNRESOLVED",
+        "E_DAST_FORBIDDEN_ADDRESS",
+        "E_DAST_RESOLUTION_CHANGED"
       ]
     },
     "message": {

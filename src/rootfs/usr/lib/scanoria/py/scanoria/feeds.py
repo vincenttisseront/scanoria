@@ -601,6 +601,8 @@ def fetch_any(m, options, work, deadline):
                         return dict(details, source=ref), data
                     if feed_format(m) in INTEL_FORMATS:
                         return dict(fetch_intel(m, ref, work, deadline), source=ref), os.path.join(work, "data")
+                    if feed_format(m) == GIT_TREE_FORMAT:
+                        return dict(fetch_git_tree(m, ref, work, deadline), source=ref), os.path.join(work, "data")
                     return dict(fetch_osv(m, ref, options, work, deadline), source=ref), work
                 return dict(fetch_oci(ref, work, deadline), source=ref), os.path.join(work, "data")
             except (TypeError, KeyError, ValueError, AttributeError) as e:
@@ -1171,3 +1173,116 @@ def remove_export(mid):
         os.unlink(export_path(mid))
     except FileNotFoundError:
         pass
+
+
+# --------------------------------------------------------------------------
+# Modèles épinglés par arbre Git (0.10, A : modèles Nuclei)
+# --------------------------------------------------------------------------
+# Format « git-tree » : archive tar.gz d'un commit publiée par la forge
+# (codeload), sans signature de l'éditeur. L'intégrité ne dépend pas de la
+# forme de l'archive (que la forge peut régénérer) : le helper recalcule
+# l'empreinte Git (SHA-1 de l'arbre, comme « git write-tree ») des fichiers
+# extraits et la compare à feed.source.tree, relevée dans le dépôt amont au
+# moment de l'intégration et signée avec l'index du catalogue. Fichiers
+# ordinaires et répertoires seulement : aucun lien, aucun chemin sortant.
+# Rien n'est exécuté ; les modèles sont lus en lecture seule par Nuclei.
+
+GIT_TREE_FORMAT = "git-tree"
+MAX_TREE_ARCHIVE = 256 << 20
+MAX_TREE_EXTRACTED = 1 << 30
+MAX_TREE_ENTRIES = 60000
+TREE_SHA_RE = re.compile(r"[0-9a-f]{40}\Z")
+TREE_NAME_RE = re.compile(r"[A-Za-z0-9._@+~,=-][A-Za-z0-9._@+~,= ()&'!-]{0,254}\Z")
+
+
+def _blob_sha(path):
+    h = hashlib.sha1()
+    size = os.path.getsize(path)
+    h.update(b"blob %d\0" % size)
+    with open(path, "rb") as f:
+        for b in iter(lambda: f.read(1 << 20), b""):
+            h.update(b)
+    return h.digest()
+
+
+def git_tree_sha(root):
+    """Empreinte Git de l'arbre root (fichiers ordinaires 100644/100755, répertoires 40000)."""
+    entries = []
+    for name in os.listdir(root):
+        path = os.path.join(root, name)
+        st = os.lstat(path)
+        if stat.S_ISDIR(st.st_mode):
+            sub_sha = git_tree_sha(path)
+            if sub_sha is None:
+                continue        # répertoire vide : absent d'un arbre Git
+            entries.append((name + "/", b"40000 %s\0" % name.encode("utf-8") + bytes.fromhex(sub_sha)))
+        elif stat.S_ISREG(st.st_mode):
+            mode = b"100755" if st.st_mode & 0o100 else b"100644"
+            entries.append((name, mode + b" " + name.encode("utf-8") + b"\0" + _blob_sha(path)))
+        else:
+            raise DownloadError("unexpected file type in the templates tree")
+    if not entries:
+        return None
+    body = b"".join(e for _, e in sorted(entries, key=lambda x: x[0].encode("utf-8")))
+    return hashlib.sha1(b"tree %d\0" % len(body) + body).hexdigest()
+
+
+def extract_tree(archive, dest):
+    """Extrait l'archive (un seul répertoire racine) dans dest ; date du fichier le plus récent."""
+    os.makedirs(dest, mode=0o700, exist_ok=False)
+    total, newest, top = 0, 0, None
+    try:
+        with tarfile.open(archive, "r:gz") as tf:
+            for i, mem in enumerate(tf):
+                if i >= MAX_TREE_ENTRIES:
+                    raise DownloadError("too many entries in the templates archive")
+                parts = mem.name.split("/")
+                if parts and parts[-1] == "":
+                    parts = parts[:-1]
+                if mem.name.startswith("/") or not parts or any(x in ("", ".", "..") for x in parts) \
+                        or not all(TREE_NAME_RE.match(x) for x in parts):
+                    raise DownloadError("unexpected entry in the templates archive: %r" % mem.name[:100])
+                if top is None:
+                    top = parts[0]
+                if parts[0] != top:
+                    raise DownloadError("templates archive has more than one root directory")
+                rel = parts[1:]
+                if mem.isdir():
+                    if rel:
+                        os.makedirs(os.path.join(dest, *rel), mode=0o700, exist_ok=True)
+                    continue
+                if not mem.isreg() or not rel:
+                    raise DownloadError("unexpected entry in the templates archive: %r" % mem.name[:100])
+                total += mem.size
+                if total > MAX_TREE_EXTRACTED:
+                    raise DownloadError("templates archive too large once extracted")
+                newest = max(newest, int(mem.mtime or 0))
+                target = os.path.join(dest, *rel)
+                os.makedirs(os.path.dirname(target), mode=0o700, exist_ok=True)
+                src = tf.extractfile(mem)
+                fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                             0o700 if mem.mode & 0o100 else 0o600)
+                with os.fdopen(fd, "wb") as out, src:
+                    shutil.copyfileobj(src, out, 1 << 20)
+    except (tarfile.TarError, gzip.BadGzipFile, EOFError, zlib_error()) as e:
+        raise DownloadError("templates archive unreadable (%s)" % type(e).__name__)
+    except FileExistsError:
+        raise DownloadError("duplicate entry in the templates archive")
+    return newest
+
+
+def fetch_git_tree(m, ref, work, deadline):
+    tree = ((m.get("feed") or {}).get("source") or {}).get("tree")
+    if not isinstance(tree, str) or not TREE_SHA_RE.match(tree):
+        raise DownloadError("feed declares no pinned tree")
+    archive = os.path.join(work, "tree.tar.gz")
+    _expect_200(curl(ref, archive, MAX_TREE_ARCHIVE, deadline.left()), "templates archive")
+    data = os.path.join(work, "data")
+    newest = extract_tree(archive, data)
+    os.unlink(archive)
+    got = git_tree_sha(data)
+    if got != tree:
+        raise DownloadError("templates tree digest mismatch (expected %s, got %s)" % (tree, got))
+    import datetime
+    when = datetime.datetime.fromtimestamp(newest, datetime.timezone.utc) if newest else None
+    return {"tree": tree, "upstream_updated_at": common.iso(when) if when else None}

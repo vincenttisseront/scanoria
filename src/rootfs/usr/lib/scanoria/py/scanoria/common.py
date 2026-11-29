@@ -76,6 +76,8 @@ REQUEST_TYPES = (
     "sign-release-report",
     # 0.9 (D, contrat 48) : runners CI.
     "register-runner", "unregister-runner",
+    # 0.10 (A, contrat 49) : cibles DAST autorisées.
+    "resolve-dast-target",
 )
 REJECT_CODES = frozenset((
     "E_INVALID_NAME", "E_NOT_REGULAR_FILE", "E_BAD_OWNER", "E_TOO_LARGE", "E_INVALID_JSON",
@@ -111,6 +113,9 @@ ERROR_CODES = frozenset((
     # 0.9 (D, contrat 48) : runners CI.
     "E_RUNNER_NOT_FOUND", "E_RUNNER_STATE", "E_RUNNER_MODULE", "E_RUNNER_FORGE",
     "E_RUNNER_TOKEN", "E_RUNNER_BILLING", "E_RUNNER_REGISTER",
+    # 0.10 (A, contrat 49) : cibles DAST autorisées.
+    "E_DAST_TARGET_NOT_FOUND", "E_DAST_TARGET_STATE", "E_DAST_MODE_NOT_CONFIRMED", "E_DAST_URL",
+    "E_DAST_UNRESOLVED", "E_DAST_FORBIDDEN_ADDRESS", "E_DAST_RESOLUTION_CHANGED",
 ))
 ALL_CODES = frozenset(("OK",)) | REJECT_CODES | ERROR_CODES
 

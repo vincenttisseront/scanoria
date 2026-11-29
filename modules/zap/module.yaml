@@ -1,0 +1,64 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Vincent Tisseront
+#
+# Module OWASP ZAP (0.10, chantier A, CLAUDE.md § 5.1 et § 6.5) : DAST d'une
+# application qui tourne, sur une cible autorisée seulement. Le conteneur ne
+# joint que les adresses épinglées et le port de la cible (réseau « target »,
+# contrat 50) ; aucune autre adresse, ni DNS, ni Internet. Mode passif par
+# défaut (exploration puis analyse passive) ; analyse active seulement si la
+# cible a été confirmée en mode actif par un administrateur et que l'analyse
+# l'a demandé (contrat 49). L'enveloppe de l'appliance (scan-tools/dast)
+# construit le plan d'automatisation de ZAP depuis la cible et convertit son
+# rapport JSON en SARIF, sans recopier requêtes, réponses ni preuves.
+#
+# Amont relevé le 2026-11-29 : ZAP 2.17.1 (dernière étiquette v2.17.1 du dépôt
+# zaproxy/zaproxy ; image ghcr.io/zaproxy/zaproxy:2.17.1, identique à
+# « stable », index multi-architecture épinglé), Apache-2.0 (LICENSE du tag,
+# étiquette org.opencontainers.image.licenses de l'image).
+id: zap
+name: OWASP ZAP
+description:
+  fr: Analyse dynamique (DAST) d'une application web autorisée, passive par défaut (exploration et analyse passive), active sur confirmation.
+  en: Dynamic analysis (DAST) of an authorized web application, passive by default (spider and passive scan), active upon confirmation.
+type: scanner
+categories: [dast]
+license:
+  spdx: Apache-2.0
+  url: https://github.com/zaproxy/zaproxy/blob/v2.17.1/LICENSE
+  restrictions: none
+  verified_at: "2026-11-29"
+  notes: ZAP (Apache-2.0), image officielle non modifiée ; extensions livrées dans l'image sous leurs licences (Apache-2.0 pour la plupart).
+upstream:
+  homepage: https://www.zaproxy.org
+  source: https://github.com/zaproxy/zaproxy
+image: ghcr.io/zaproxy/zaproxy@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c
+version: "2.17.1"
+resources: { min_ram_mb: 2048, min_cpu: 1, disk_mb: 2500 }
+hostname: null
+requires: { modules: [git-fetch], feeds: [], appliance: ">=0.10.0" }
+conflicts: []
+needs: { sysctl: {}, postgres: false }
+options:
+  type: object
+  additionalProperties: false
+  properties: {}
+scan:
+  inputs: [repo, archive]
+  command: ["python3", "-I", "/scanoria/dast_run.py", "zap", "--out=/out/zap.sarif"]
+  tool: dast
+  env:
+    PYTHONDONTWRITEBYTECODE: "1"
+  timeout_s: 3600
+  network: target
+  exit_codes_ok: [0]
+  severity_map: { high: high, medium: medium, low: low, info: info }
+outputs:
+  sarif: { path: /out/zap.sarif, version: "2.1.0" }
+testbed:
+  path: testbed/
+  expect:
+    # Application d'essai (testbed/site) servie sans en-tête de sécurité.
+    - { rule: zap/10021, category: dast, min: 1 }
+    - { rule: zap/10038, category: dast, min: 1 }
+health: { command: ["/zap/zap.sh", "-cmd", "-silent", "-dir", "/tmp/zap-home", "-version"] }
+upgrade: { policy: on-demand }
