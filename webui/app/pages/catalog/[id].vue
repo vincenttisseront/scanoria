@@ -511,6 +511,13 @@ const testbedDetails = computed(() => {
           @done="reload"
         />
 
+        <RunnerRegistrations
+          v-if="inst.type === 'runner'"
+          :module-id="inst.id"
+          :forge="inst.id === 'github-runner' ? 'github' : 'forgejo'"
+          :admin="isAdmin"
+        />
+
         <div
           v-if="isAdmin"
           class="mt-4 flex flex-wrap items-center gap-3"

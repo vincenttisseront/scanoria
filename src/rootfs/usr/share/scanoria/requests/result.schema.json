@@ -71,7 +71,9 @@
             "prefetch-images",
             "validate-ruleset",
             "sign-attestation",
-            "sign-release-report"
+            "sign-release-report",
+            "register-runner",
+            "unregister-runner"
           ]
         }
       ]
@@ -187,7 +189,14 @@
         "E_SIGN_CANONICAL",
         "E_SIGN_SCHEMA",
         "E_SIGN_SCAN",
-        "E_SIGN_KEY"
+        "E_SIGN_KEY",
+        "E_RUNNER_NOT_FOUND",
+        "E_RUNNER_STATE",
+        "E_RUNNER_MODULE",
+        "E_RUNNER_FORGE",
+        "E_RUNNER_TOKEN",
+        "E_RUNNER_BILLING",
+        "E_RUNNER_REGISTER"
       ]
     },
     "message": {

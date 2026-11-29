@@ -51,6 +51,7 @@ const project = computed(() => detail.value?.project ?? null)
 // 0.7 (G8, J5) : « aucun envoi à l'IA » imposé par un profil ; reprise de l'existant.
 const aiLocked = ref(false)
 const importOpen = ref(false)
+const devkitOpen = ref(false)
 const canEdit = computed(() => session.can('operator') && !!project.value && !project.value.archived_at)
 const isAdmin = computed(() => canEdit.value && session.can('admin'))
 const scheduleItems = computed(() => (['on-commit', 'daily', 'none'] as const).map(s => ({ label: label('schedule', s), value: s })))
@@ -154,7 +155,22 @@ async function remove() {
         variant="ghost"
         :label="t('projects.title')"
       />
+      <UButton
+        v-if="project"
+        icon="i-lucide-package"
+        color="neutral"
+        variant="outline"
+        :label="t('devkit.open')"
+        data-devkit-open
+        @click="devkitOpen = true"
+      />
     </template>
+
+    <DevkitModal
+      v-if="project"
+      v-model:open="devkitOpen"
+      :project-id="project.id"
+    />
 
     <UAlert
       v-if="loadError"
