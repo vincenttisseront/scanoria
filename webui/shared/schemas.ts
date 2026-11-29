@@ -61,6 +61,9 @@ export const REQUEST_TYPES = [
   'validate-ruleset',
   'sign-attestation',
   'sign-release-report',
+  // 0.9 (D, contrat 48) : runners CI.
+  'register-runner',
+  'unregister-runner',
 ] as const
 export type RequestType = (typeof REQUEST_TYPES)[number]
 
@@ -93,6 +96,8 @@ export const RESULT_CODES = [
   'E_ATTEST_SUBJECT', 'E_ATTEST_SCAN', 'E_ATTEST_VERDICT', 'E_ATTEST_KEY', 'E_ATTEST_REPORT',
   // 0.8 (A, contrat 37) : signature par la clé de l'appliance (communs avec D).
   'E_SIGN_TOO_LARGE', 'E_SIGN_ENCODING', 'E_SIGN_DIGEST', 'E_SIGN_CANONICAL', 'E_SIGN_SCHEMA', 'E_SIGN_SCAN', 'E_SIGN_KEY',
+  // 0.9 (D, contrat 48) : runners CI.
+  'E_RUNNER_NOT_FOUND', 'E_RUNNER_STATE', 'E_RUNNER_MODULE', 'E_RUNNER_FORGE', 'E_RUNNER_TOKEN', 'E_RUNNER_BILLING', 'E_RUNNER_REGISTER',
 ] as const
 export type ResultCode = (typeof RESULT_CODES)[number]
 
@@ -270,6 +275,9 @@ export const requestParamSchemas = {
     kind: z.literal('release-report'),
     content_b64: z.string().min(4).max(5592408).regex(/^[A-Za-z0-9+/]+={0,2}$/),
   }),
+  // 0.9 (D, contrat 48) : identifiants seulement ; le helper relit la ligne et déchiffre le jeton lui-même.
+  'register-runner': z.strictObject({ module_id: z.string().regex(MODULE_ID_RE), registration_id: uuidSchema }),
+  'unregister-runner': z.strictObject({ module_id: z.string().regex(MODULE_ID_RE), registration_id: uuidSchema }),
 } satisfies Record<RequestType, z.ZodType>
 
 export type RequestParams<T extends RequestType> = z.infer<(typeof requestParamSchemas)[T]>

@@ -28,7 +28,7 @@ import shutil
 import time
 import uuid
 
-from . import backup, catalogverify, common, feeds, pgadmin, quadlet, schema, services, testbed, variants, vigilance
+from . import backup, catalogverify, common, feeds, pgadmin, quadlet, runners, schema, services, testbed, variants, vigilance
 from .common import Fail
 
 MODULES_DIR = common.VARLIB + "/modules"
@@ -496,6 +496,10 @@ def route(reg):
 def start_service(m, entry, timeout):
     """Unités écrites, systemd rechargé, service démarré et sain."""
     mid = m["id"]
+    if m["type"] == "runner":
+        # 0.9 (D) : unités sans privilège, une par enregistrement (runners.py).
+        runners.start_module(mid, timeout)
+        return
     systemctl("daemon-reload")
     systemctl("start", quadlet.unit_name(mid), timeout=min(timeout, 900))
     if systemctl("is-active", "--quiet", quadlet.unit_name(mid), check=False) != 0:
@@ -524,6 +528,9 @@ def dtmirror_unregister(m):
 def write_units(m, entry, options):
     """Secrets Podman, fichier d'environnement et unités Quadlet du module."""
     mid = m["id"]
+    if m["type"] == "runner":
+        runners.reload_module(m, 1800)
+        return
     secs = services.secrets_of(m)
     if secs:
         services.register_podman_secrets(m)
@@ -546,6 +553,7 @@ def write_units(m, entry, options):
 
 def stop_service(mid):
     systemctl("stop", quadlet.unit_name(mid), check=False)
+    runners.stop_module(mid)
 
 
 def is_running(mid):
@@ -568,6 +576,9 @@ def check_permanent(m):
 def prepare_permanent(reg, m, entry):
     """Réseau, secrets, base et accès PostgreSQL d'un module permanent."""
     mid = m["id"]
+    if m["type"] == "runner":
+        # Ni réseau de module ni base : chaque enregistrement a son utilisateur (runners.py).
+        return
     entry["subnet"] = services.alloc_subnet(reg, mid)
     services.ensure_secrets(m)
     if uses_db(m):
@@ -706,6 +717,8 @@ def undo_install(reg, mid):
     if e is None:
         return
     m = e["manifest"]
+    if m["type"] == "runner":
+        runners.remove_module(mid)
     if is_permanent(m):
         stop_service(mid)
         quadlet.remove(mid)
@@ -842,6 +855,9 @@ def act_uninstall_module(c):
     op = Op(reg, "uninstall", mid, c.req["id"])
     try:
         e["status"] = "removing"
+        if m["type"] == "runner":
+            op.step("runners", 10)
+            runners.remove_module(mid)
         if is_permanent(m):
             op.step("units", 20)
             stop_service(mid)

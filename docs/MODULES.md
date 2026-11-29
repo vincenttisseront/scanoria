@@ -49,6 +49,8 @@ qui est risqué ou irréversible (licence restrictive, désinstallation).
 | `bandit` | scanner | sast | 1.9.4 | Apache-2.0 | — |
 | `zizmor` | scanner (image construite, § 8) | ci | 1.33.1 | MIT | — |
 | `scorecard` | scanner (image construite, § 8) | ci | 5.7.0 | Apache-2.0 | — |
+| `forgejo-runner` | runner (0.9) | ci | relevée par la CI (b44-live) | GPL-3.0-or-later | — |
+| `github-runner` | runner (0.9, dépôts privés seulement) | ci | 2.338.2 | MIT | — |
 
 `git-fetch` est un **module système** (catégorie `system`) : il n'analyse rien,
 n'entre dans aucun profil, et `scanoria-runner` l'utilise pour cloner les dépôts
@@ -660,3 +662,42 @@ ligne restent seuls.
 Tests : `tests/b36-ia.sh` (convertisseurs sur sorties enregistrées, entrées
 hostiles, sans conteneur) et `tests/b36-live.sh` (image construite, banc
 d'essai confiné, job CI `ia-modules-live`).
+
+## 10. Runners CI (0.9, chantier D, § 8 de `CLAUDE.md`)
+
+Deux modules `runner` : `forgejo-runner` (option entièrement on-prem,
+recommandée) et `github-runner` (dépôts **privés** seulement). L'installation
+ne démarre rien : chaque **enregistrement**, créé depuis la page du module dans
+la console (`/api/runners`), relie le runner à un dépôt ou une organisation.
+
+- **Demandes** (contrat 48) : `register-runner` et `unregister-runner`
+  `{module_id, registration_id}`. Le helper relit la ligne
+  `runner_registrations`, vérifie le module installé et la forge, déchiffre
+  lui-même le jeton (`unseal.mjs`, clé de la console), l'écrit dans un fichier
+  0600 et ouvre le pare-feu. Codes `E_RUNNER_NOT_FOUND`, `E_RUNNER_STATE`,
+  `E_RUNNER_MODULE`, `E_RUNNER_FORGE`, `E_RUNNER_TOKEN`, `E_RUNNER_BILLING`,
+  `E_RUNNER_REGISTER`.
+- **Isolation** : un utilisateur système `scnr-<12 hex>` par enregistrement,
+  hors du groupe `scanoria`, avec ses sous-identifiants ; Podman sans
+  privilège et Quadlet de l'utilisateur ; jamais le socket Podman de l'hôte ;
+  jobs Forgejo dans un conteneur jetable (`docker_host: "-"`, sans capacité,
+  mémoire, CPU et PID bornés), image des jobs préchargée et jamais tirée ;
+  runner GitHub éphémère (un job par conteneur).
+- **Réseau** : table nftables `inet scanoria_runners`, `meta skuid` de
+  l'utilisateur : sortie vers les adresses épinglées de la forge seulement
+  (pour GitHub, les noms de la documentation « Communication requirements »),
+  tout le reste refusé. La table est rechargée au démarrage par
+  `scanoria-firewall` ; le gestionnaire systemd de l'utilisateur ne démarre pas
+  sans elle.
+- **GitHub** : visibilité relue à l'enregistrement, tous les quarts d'heure
+  par la console et à chaque démarrage du conteneur ; une portée publique est
+  refusée (`public-repository`) et retirée. La note de facturation
+  (`modules/github-runner/README.md`, version datée) doit être acceptée par un
+  administrateur, sinon `billing-unverified`.
+- **Modèles CI (J3)** : quand un runner est enregistré pour le dépôt d'un
+  projet, les workflows GitHub et Forgejo proposés portent ses étiquettes dans
+  `runs-on`.
+
+Tests : `tests/b44-runners.sh` (sans root, demandes hostiles) et
+`tests/b44-live.sh` (vrai Forgejo, vrai helper hors mode test, job exécuté,
+sortie hors forge refusée, retrait ; job CI `ci-runners-live`).

@@ -1,0 +1,52 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Vincent Tisseront
+#
+# Module runner Forgejo Actions (0.9, chantier D, CLAUDE.md § 8) : option
+# entièrement on-prem, recommandée. Aucune dépendance à une facturation tierce.
+#
+# Fonctionnement (src/rootfs/usr/lib/scanoria/py/scanoria/runners.py) :
+#   - l'installation ne démarre rien : chaque enregistrement (page du module
+#     dans la console) reçoit son utilisateur système dédié, son Podman sans
+#     privilège et son unité Quadlet permanente (systemd de l'utilisateur) ;
+#   - chaque job tourne dans un conteneur jetable de cet utilisateur, sans le
+#     socket Podman (docker_host « - »), sans capacité, borné en mémoire, CPU
+#     et PID ; l'image des jobs est préchargée et jamais tirée pendant un job ;
+#   - sortie réseau limitée aux adresses épinglées de la forge (nftables, meta
+#     skuid de l'utilisateur) : ni PostgreSQL, ni la console, ni les autres
+#     modules, ni Internet.
+#
+# Amont relevé le 2026-11-29 : Forgejo Runner (code.forgejo.org/forgejo/runner),
+# licence GPL-3.0-or-later depuis la PR amont n° 773 ; image
+# data.forgejo.org/forgejo/runner, empreinte relevée par skopeo dans la CI
+# (b44-live). Image des jobs : node 24-bookworm-slim (Docker Hub, MIT).
+id: forgejo-runner
+name: Runner Forgejo Actions
+description:
+  fr: Exécuteur Forgejo Actions sur l'appliance, pour une CI entièrement interne. Chaque job tourne dans un conteneur jetable, sans privilège, qui ne joint que la forge.
+  en: Forgejo Actions runner on the appliance, for a fully internal CI. Each job runs in a disposable unprivileged container that can only reach the forge.
+type: runner
+categories: [ci]
+license:
+  spdx: GPL-3.0-or-later
+  url: https://code.forgejo.org/forgejo/runner/src/tag/v__VERSION__/LICENSE
+  restrictions: none
+  verified_at: "2026-11-29"
+  notes: Forgejo Runner (GPL-3.0-or-later), non modifié, dans son conteneur. Image des jobs node (MIT) et ses paquets Debian sous leurs propres licences.
+upstream:
+  homepage: https://forgejo.org/docs/latest/admin/actions/runner-installation/
+  source: https://code.forgejo.org/forgejo/runner
+image: data.forgejo.org/forgejo/runner@sha256:__DIGEST__
+version: "__VERSION__"
+resources: { min_ram_mb: 2048, min_cpu: 2, disk_mb: 10240 }
+requires: { modules: [], feeds: [], appliance: ">=0.9.0" }
+conflicts: []
+needs: { sysctl: {}, postgres: false }
+options:
+  type: object
+  additionalProperties: false
+  properties: {}
+runner:
+  forge: forgejo
+  job_image: docker.io/library/node@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530
+  job_image_version: 24-bookworm-slim
+upgrade: { policy: on-demand }

@@ -296,6 +296,18 @@ const CASES: Record<RequestType, { valid: unknown[], invalid: unknown[] }> = {
       { scan_id: ID, sha256: 'a'.repeat(64), kind: 'release-report', content_b64: 'e30=', signature: 'x' },
     ],
   },
+  'register-runner': {
+    valid: [{ module_id: 'forgejo-runner', registration_id: ID }, { module_id: 'github-runner', registration_id: ID }],
+    invalid: [
+      {}, { module_id: 'forgejo-runner' }, { module_id: '../etc', registration_id: ID },
+      { module_id: 'forgejo-runner', registration_id: '1 OR 1=1' },
+      { module_id: 'forgejo-runner', registration_id: ID, token: 'x' },
+    ],
+  },
+  'unregister-runner': {
+    valid: [{ module_id: 'forgejo-runner', registration_id: ID }],
+    invalid: [{}, { registration_id: ID }, { module_id: 'forgejo-runner', registration_id: ID, keep: true }],
+  },
 }
 
 describe('expressions régulières identiques au contrat', () => {
