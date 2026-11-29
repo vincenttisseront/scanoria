@@ -47,6 +47,8 @@ export type ApiErrorCode
     | 'E_REMEDIATION_UNAVAILABLE' | 'E_FIX_NOT_ELIGIBLE' | 'E_FIX_ACTIVE' | 'E_FIX_SOURCE' | 'E_FIX_FORGE' | 'E_FIX_AI_UNAVAILABLE'
     // 0.10 (B, H10) : registre injoignable ou refusé (code du registre dans data.reason).
     | 'E_REGISTRY'
+    // 0.10 (C, F15) : catalogue privé utilisé par un module installé, clé refusée.
+    | 'E_PRIVCAT_IN_USE' | 'E_PRIVCAT_KEY'
 
 export function apiError(statusCode: number, code: ApiErrorCode, extra: Record<string, unknown> = {}) {
   return createError({ statusCode, statusMessage: code, data: { code, ...extra } })

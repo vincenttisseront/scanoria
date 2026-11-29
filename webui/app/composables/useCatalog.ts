@@ -93,6 +93,8 @@ export interface ModuleSummary {
   sysctl: Record<string, string | number>
   postgres: boolean
   has_testbed: boolean
+  /** 0.10 (F15) : « official » ou « private:<nom> ». */
+  origin?: string
 }
 
 export interface CatalogEntry extends ModuleSummary {

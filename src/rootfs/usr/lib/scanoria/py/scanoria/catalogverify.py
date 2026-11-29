@@ -26,6 +26,10 @@ CATALOG_DIR = common.VARLIB + "/catalog"
 INDEX_FILE = CATALOG_DIR + "/catalog-index.json"
 SOURCE_FILE = CATALOG_DIR + "/source.json"
 OVERRIDE_FILE = common.ETC + "/catalog.json"
+# 0.10 (F15, contrat 52) : catalogues privés, publiés à côté de l'officiel par
+# privcatalog.py ; modules.json est leur vue fusionnée (origine « private:<nom> »).
+PRIVATE_DIR = CATALOG_DIR + "/private"
+PRIVATE_MODULES_FILE = PRIVATE_DIR + "/modules.json"
 
 MAX_SUMS = 64 * 1024
 MAX_INDEX = 8 << 20
@@ -155,14 +159,20 @@ def fetch(tmp, repo, n):
 # --------------------------------------------------------------------------
 
 def verify_signature(d):
-    sums, sig = os.path.join(d, "SHA256SUMS"), os.path.join(d, "SHA256SUMS.sig")
     if not os.path.isfile(common.PUBKEY):
         raise Fail("E_PRECONDITION", "pinned public key missing")
+    verify_signature_with(d, common.PUBKEY)
+
+
+def verify_signature_with(d, pubkey):
+    """Signature Ed25519 brute de d/SHA256SUMS par la clé pubkey, et elle seule
+    (0.10 : chaque index n'est vérifié que par sa propre clé)."""
+    sums, sig = os.path.join(d, "SHA256SUMS"), os.path.join(d, "SHA256SUMS.sig")
     if not os.path.isfile(sums) or os.path.getsize(sums) > MAX_SUMS:
         raise Fail("E_SIGNATURE", "SHA256SUMS missing or too large")
     if not os.path.isfile(sig) or os.path.getsize(sig) != SIG_SIZE:
         raise Fail("E_SIGNATURE", "SHA256SUMS.sig must be a raw 64-byte Ed25519 signature")
-    r = common.run("openssl", ["pkeyutl", "-verify", "-pubin", "-inkey", common.PUBKEY,
+    r = common.run("openssl", ["pkeyutl", "-verify", "-pubin", "-inkey", pubkey,
                                "-rawin", "-in", sums, "-sigfile", sig], timeout=30)
     if r.returncode != 0 or "Signature Verified Successfully" not in r.text:
         raise Fail("E_SIGNATURE", "invalid catalog signature")
@@ -198,6 +208,10 @@ def _index_validator():
         return schema.load("schemas", "catalog-index")
     except FileNotFoundError:
         raise Fail("E_PRECONDITION", "catalog index schema missing")
+
+
+def index_validator():
+    return _index_validator()
 
 
 def _check_command(cmd, what):
@@ -369,6 +383,34 @@ def installed_number():
     idx = installed_index()
     n = idx.get("version") if idx else None
     return n if isinstance(n, int) and not isinstance(n, bool) else 0
+
+
+def private_modules(official_ids):
+    """Modules des catalogues privés publiés (0.10, F15), chacun avec son origine.
+
+    Un identifiant du catalogue officiel n'est jamais remplacé : un module privé
+    qui en porte un (index officiel enrichi après la publication du privé) est
+    écarté ici, et la console le signale."""
+    try:
+        doc = common.load_json_file(PRIVATE_MODULES_FILE, 16 << 20)
+    except FileNotFoundError:
+        return []
+    except (OSError, common.JsonError):
+        common.log("private catalogs view unreadable: ignored")
+        return []
+    out = []
+    for m in (doc.get("modules") if isinstance(doc, dict) else None) or []:
+        if not isinstance(m, dict) or m.get("id") in official_ids:
+            continue
+        origin = m.get("origin")
+        if not isinstance(origin, str) or not re.fullmatch(r"private:[a-z0-9][a-z0-9-]{0,39}", origin):
+            continue
+        try:
+            check_module(m)
+        except Fail:
+            continue
+        out.append(m)
+    return out
 
 
 def source_info():

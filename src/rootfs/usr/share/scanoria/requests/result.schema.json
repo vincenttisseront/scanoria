@@ -73,7 +73,8 @@
             "sign-attestation",
             "sign-release-report",
             "register-runner",
-            "unregister-runner"
+            "unregister-runner",
+            "set-private-catalog"
           ]
         }
       ]
@@ -200,7 +201,20 @@
         "E_RUNNER_FORGE",
         "E_RUNNER_TOKEN",
         "E_RUNNER_BILLING",
-        "E_RUNNER_REGISTER"
+        "E_RUNNER_REGISTER",
+        "E_PRIVCAT_NOT_FOUND",
+        "E_PRIVCAT_KEY",
+        "E_PRIVCAT_SOURCE",
+        "E_PRIVCAT_ARCHIVE",
+        "E_PRIVCAT_SIGNATURE",
+        "E_PRIVCAT_CHECKSUM",
+        "E_PRIVCAT_SCHEMA",
+        "E_PRIVCAT_IMAGE",
+        "E_PRIVCAT_OFFICIAL_ID",
+        "E_PRIVCAT_CONFLICT",
+        "E_PRIVCAT_VERSION",
+        "E_PRIVCAT_TESTBED",
+        "E_PRIVCAT_IN_USE"
       ]
     },
     "message": {

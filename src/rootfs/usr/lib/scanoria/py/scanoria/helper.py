@@ -33,6 +33,7 @@ from . import rulesets
 from . import attest
 from . import release
 from . import runners
+from . import privcatalog
 from .common import Fail
 
 MAX_SIZE = 128 * 1024
@@ -61,6 +62,7 @@ TIMEOUTS = {
     "sign-attestation": 120,
     "sign-release-report": 120,
     "register-runner": 1200, "unregister-runner": 300,
+    "set-private-catalog": 900,
 }
 # Marge laissée entre l'échéance passée à scanoria-selfupdate et l'arrêt forcé
 # du helper : selfupdate ne franchit le point de non-retour (arrêt de la
@@ -535,6 +537,7 @@ ACTIONS = {
     "sign-release-report": release.act_sign_release_report,
     "register-runner": runners.act_register_runner,
     "unregister-runner": runners.act_unregister_runner,
+    "set-private-catalog": privcatalog.act_set_private_catalog,
 }
 
 

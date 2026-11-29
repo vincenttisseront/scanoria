@@ -4,6 +4,8 @@
 // Appels à l'API : en-tête CSRF, redirection vers la connexion sur 401,
 // messages d'erreur traduits à partir du code renvoyé par le serveur.
 
+import { rawFetch } from '~/utils/raw-fetch'
+
 interface FetchLikeError {
   statusCode?: number
   status?: number
@@ -38,7 +40,7 @@ export function useApi() {
     const headers: Record<string, string> = { ...opts.headers }
     if (method !== 'GET' && session.state.value.csrf) headers['x-csrf-token'] = session.state.value.csrf
     try {
-      const res: unknown = await $fetch(url, { method, body: opts.body ?? undefined, query: opts.query, headers })
+      const res: unknown = await rawFetch(url, { method, body: opts.body ?? undefined, query: opts.query, headers })
       return res as T
     }
     catch (err) {

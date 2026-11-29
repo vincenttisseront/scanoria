@@ -15,6 +15,7 @@
 //   Une image déjà analysée à cette empreinte n'est jamais relancée (V4) : une
 //   base de vulnérabilités plus récente ne relance que la re-corrélation (F3).
 
+import { trimEnd } from '../utils/text'
 import type pg from 'pg'
 import { createHash } from 'node:crypto'
 import type { Queryable } from '../utils/db'
@@ -82,7 +83,8 @@ export function normalizeSource(url: string): string | null {
     return null
   }
   if (u.protocol !== 'https:') return null
-  const path = u.pathname.replace(/\/+$/, '').replace(/\.git$/, '').toLowerCase()
+  const trimmed = trimEnd(u.pathname, '/')
+  const path = (trimmed.endsWith('.git') ? trimmed.slice(0, -4) : trimmed).toLowerCase()
   return path ? `https://${u.host.toLowerCase()}${path}` : null
 }
 
@@ -169,7 +171,7 @@ export async function inventory(client: RegistryClient, row: Pick<RegistryRow, '
 }
 
 /** Un passage de découverte d'un registre ; met à jour les lignes et met en file les analyses. */
-export async function discoverRegistry(db: Db, id: string, opts: { imagesDir: string, factory?: ClientFactory, stage?: typeof stageImage } = { imagesDir: '' }): Promise<DiscoveryOutcome> {
+export async function discoverRegistry(db: Db, id: string, opts: { imagesDir: string, factory?: ClientFactory, stage?: typeof stageImage }): Promise<DiscoveryOutcome> {
   const row = await loadRegistry(db, id)
   if (!row) throw new RegistryError('E_REGISTRY_NOT_FOUND')
   const out: DiscoveryOutcome = { repositories: 0, images: 0, added: 0, gone: 0, attached: 0, enqueued: 0, truncated: false }
