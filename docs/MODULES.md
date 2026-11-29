@@ -133,6 +133,27 @@ le reste en arguments. Le moteur lance le conteneur ainsi :
   PR, le diff unifié base → tête calculé par le runner est monté en lecture
   seule sur `/pr.diff` (`SCANORIA_PR_DIFF`) ; `required` : le module est
   `skipped` hors PR, `optional` : il tourne aussi sans diff (ARCHITECTURE § 14) ;
+- `scan.network: forge` (0.9, H8, module `renovate` seulement) : le module ne
+  tourne que pour une tâche de remédiation (bloc `remediation` de la tâche,
+  déclencheur `remediation`), seul, sans cache. Son conteneur reçoit le réseau
+  de récupération `scanoria-fetch` et les triplets nftables de `git-fetch`
+  (conteneur, adresse, port), limités à l'API de la forge du projet et aux
+  registres déclarés (option `registries`, sinon les registres publics de
+  l'écosystème), résolus par le runner et épinglés par `--add-host`, sans DNS
+  dans le conteneur ; le jeton de forge du projet est passé par nom
+  (`RENOVATE_TOKEN`), jamais dans l'argv ni le journal. La configuration de
+  Renovate est construite par le runner (`scanoria/forgenet.py`) : paquets
+  vulnérables seulement, une PR par dépendance, priorités H3, aucun script ni
+  commande après mise à jour, aucune fusion, configuration du dépôt ignorée.
+  Forge ou registre injoignable : le module est indisponible, rien d'autre ne
+  change (b43-remediation, b43-live) ;
+- tâche de vérification (0.9, I4, contrat 46 : `verify: true`, `patch`) : un
+  seul module, sans cache, source Git ; le runner revalide le diff
+  (`scanoria/patch.py`, mêmes règles que la console) puis l'applique au commit
+  analysé avant de lancer le module, sans suivre de lien symbolique ; un diff
+  refusé (suppression ou création de fichier, exception en ligne `# nosec`,
+  fichier d'exceptions, CI ou verrouillage hors du fichier visé…) rend
+  `E_PATCH_INVALID` ;
 - `--read-only`, `--cap-drop=ALL`, `--security-opt=no-new-privileges`,
   utilisateur 65534, limites mémoire, CPU et PIDs, délai `scan.timeout_s` ;
 - sources en lecture seule sur `/src`, `/out` écrivable, `/tmp` en tmpfs ;
