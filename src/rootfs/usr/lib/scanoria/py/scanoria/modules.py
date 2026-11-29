@@ -523,7 +523,10 @@ def wait_http(port, path, timeout):
 def scanner_health(m, timeout):
     cmd = (m.get("health") or {}).get("command")
     if cmd:
-        rc = testbed.run_confined(m, cmd, timeout=min(timeout, SCANNER_HEALTH_TIMEOUT))
+        # Même environnement que l'analyse (scan.env) : sans lui, « semgrep --version »
+        # tentait sa vérification de version en ligne, sans réseau, et durait 2 minutes.
+        env = dict((m.get("scan") or {}).get("env") or {})
+        rc = testbed.run_confined(m, cmd, timeout=min(timeout, SCANNER_HEALTH_TIMEOUT), env=env)
         if rc != 0:
             raise Fail("E_HEALTH_ROLLED_BACK", "health command of %s failed (exit %d)" % (m["id"], rc))
 

@@ -691,6 +691,22 @@ expect "installation groupée : module d'IA requis par un autre non déplacé" "
 expect "installation groupée : sans module d'IA, ordre inchangé" "$(cut -d'|' -f3 <<< "$order")" "a,b"
 expect "banc d'essai d'un module d'IA : 10 minutes au plus" "$(cut -d'|' -f4 <<< "$order")" 600
 
+# Santé d'un scanner : même environnement que l'analyse (0.9.3)
+henv=$(python3 -I -B - "$ROOT/src/rootfs/usr/lib/scanoria/py" <<-'EOF'
+	import sys
+	sys.path.insert(0, sys.argv[1])
+	from scanoria import modules, testbed
+	seen = []
+	testbed.run_confined = lambda m, cmd, **kw: seen.append((cmd, kw.get("env"))) or 0
+	modules.scanner_health({"id": "s", "health": {"command": ["semgrep", "--version"]},
+	                        "scan": {"env": {"SEMGREP_ENABLE_VERSION_CHECK": "0"}}}, 100)
+	modules.scanner_health({"id": "t", "health": {"command": ["t", "-v"]}, "scan": {}}, 100)
+	print(seen)
+EOF
+)
+expect "santé d'un scanner : scan.env transmis, vide sinon" "$henv" \
+	"[(['semgrep', '--version'], {'SEMGREP_ENABLE_VERSION_CHECK': '0'}), (['t', '-v'], {})]"
+
 # Installation groupée : délai presque épuisé → modules suivants reportés, les installés restent (0.9.2)
 budget=$(python3 -I -B - "$ROOT/src/rootfs/usr/lib/scanoria/py" <<-'EOF'
 	import sys
