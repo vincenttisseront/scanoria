@@ -325,8 +325,15 @@ describe.skipIf(!DATABASE_URL)('base de la console (PostgreSQL réel)', () => {
       await q.query(`INSERT INTO notification_subscriptions (channel_id, event, project_id) VALUES ($1, 'gate.blocked', $2)`, [ch, project])
       await expect(q.query(`INSERT INTO notification_subscriptions (channel_id, event) VALUES ($1, 'tout')`, [ch])).rejects.toThrow(/notification_subscriptions_event_check/)
       await q.query(`INSERT INTO notification_deliveries (channel_id, event, dedup_key, payload_sha256) VALUES ($1, 'gate.blocked', 'scan:1', $2)`, [ch, hash])
-      await expect(q.query(`INSERT INTO notification_deliveries (channel_id, event, dedup_key, payload_sha256) VALUES ($1, 'gate.blocked', 'scan:1', $2)`, [ch, hash])).rejects.toThrow(/notification_deliveries_channel_id_dedup_key_key/)
+      await expect(q.query(`INSERT INTO notification_deliveries (channel_id, event, dedup_key, payload_sha256) VALUES ($1, 'gate.blocked', 'scan:1', $2)`, [ch, hash])).rejects.toThrow(/notification_deliveries_unique/)
       await expect(q.query(`UPDATE notification_deliveries SET status = 'sent' WHERE channel_id = $1`, [ch])).rejects.toThrow(/notification_sent_at/)
+      // 021 : un envoi par destinataire, données effacées une fois l'envoi terminé.
+      const admin = (await q.query<{ id: number }>(`INSERT INTO users (username, password_hash) VALUES ('socle21', $1) RETURNING id`, [await hashPassword('x-long-password-for-tests')])).rows[0]!.id
+      await q.query(`INSERT INTO notification_deliveries (channel_id, event, dedup_key, payload_sha256, user_id, data) VALUES ($1, 'gate.blocked', 'scan:1', $2, $3, '{"scan":1}')`, [ch, hash, admin])
+      await expect(q.query(`UPDATE notification_deliveries SET status = 'sent', sent_at = now() WHERE user_id = $1`, [admin])).rejects.toThrow(/notification_data_cleared/)
+      await q.query(`UPDATE notification_deliveries SET status = 'sent', sent_at = now(), data = NULL WHERE user_id = $1`, [admin])
+      await expect(q.query(`INSERT INTO notification_deliveries (channel_id, event, dedup_key, payload_sha256, data) VALUES ($1, 'gate.blocked', 'scan:2', $2, '[]')`, [ch, hash])).rejects.toThrow(/notification_deliveries_data_check/)
+      await q.query('DELETE FROM users WHERE id = $1', [admin])
       await q.query('DELETE FROM notification_channels WHERE id = $1', [ch])
       await q.query('DELETE FROM projects WHERE id = $1', [project])
     })
@@ -402,7 +409,7 @@ describe.skipIf(!DATABASE_URL)('base de la console (PostgreSQL réel)', () => {
       ])
       const mig = await db.pool.query('SELECT version, name, checksum FROM schema_migrations ORDER BY version')
       const files = loadMigrationsFromDir(MIGRATIONS_DIR)
-      expect(files.map(f => f.name)).toEqual(['001_initial.sql', '002_modules.sql', '003_analyses.sql', '004_complements.sql', '005_upload_unique.sql', '006_modules_ia.sql', '007_reset_service_admin.sql', '008_refresh_feeds.sql', '009_sbom.sql', '010_ai_license.sql', '011_recorrelate_cascade.sql', '012_offline.sql', '013_triage_forges.sql', '014_profiles.sql', '015_forges.sql', '016_agent_inventories.sql', '017_validate_ruleset.sql', '018_release.sql', '019_oidc_repository_id.sql', '020_socle_09.sql'])
+      expect(files.map(f => f.name)).toEqual(['001_initial.sql', '002_modules.sql', '003_analyses.sql', '004_complements.sql', '005_upload_unique.sql', '006_modules_ia.sql', '007_reset_service_admin.sql', '008_refresh_feeds.sql', '009_sbom.sql', '010_ai_license.sql', '011_recorrelate_cascade.sql', '012_offline.sql', '013_triage_forges.sql', '014_profiles.sql', '015_forges.sql', '016_agent_inventories.sql', '017_validate_ruleset.sql', '018_release.sql', '019_oidc_repository_id.sql', '020_socle_09.sql', '021_notification_deliveries.sql'])
       expect(mig.rows).toEqual(files.map((f, i) => ({ version: i + 1, name: f.name, checksum: f.checksum })))
     })
 
