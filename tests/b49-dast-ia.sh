@@ -97,8 +97,10 @@ for id in garak promptfoo xalgorix; do
 	expect "$id : outil de l'appliance dast-ai, sortie SARIF 2.1.0" "$(jq -r '.scan.tool + " " + .outputs.sarif.version' "$TMP/$id.json")" "dast-ai 2.1.0"
 	[[ -f "$TOOLS/$(jq -r '.scan.command[2] | sub("^/scanoria/"; "")' "$TMP/$id.json")" ]] && ok "$id : adaptateur présent" || ko "$id : adaptateur absent"
 done
-expect "garak et promptfoo : cible déclarée application LLM exigée" "$(jq -s -c '[.[].scan.dast]' "$TMP/garak.json" "$TMP/promptfoo.json")" '[{"llm_app":true},{"llm_app":true}]'
-expect "xalgorix : cible éphémère de recette, mode actif seulement" "$(jq -S -c .scan.dast "$TMP/xalgorix.json")" '{"created_via":["recette"],"kinds":["ephemeral"],"modes":["active"]}'
+expect "garak et promptfoo : cible déclarée application LLM exigée" "$(jq -s -c '[.[].scan.dast.llm_app]' "$TMP/garak.json" "$TMP/promptfoo.json")" '[true,true]'
+expect "xalgorix : cible éphémère de recette, mode actif seulement" "$(jq -S -c .scan.dast "$TMP/xalgorix.json")" '{"created_via":["recette"],"kinds":["ephemeral"],"llm_app":false,"modes":["active"]}'
+errs=$(schema_errors "$(jq -c 'del(.scan.dast.created_via)' "$TMP/xalgorix.json")")
+[[ -n "$errs" ]] && ok "schéma : scan.dast partiel refusé" || ko "schéma : scan.dast partiel accepté"
 expect "promptfoo : scénarios G4 du moteur promptfoo" "$(jq -c .scan.rulesets "$TMP/promptfoo.json")" '{"engine":"promptfoo","mount":"/rules"}'
 errs=$(schema_errors "$(jq -c 'del(.scan.dast)' "$TMP/garak.json")")
 [[ "$errs" == *dast* ]] && ok "schéma : target+ai-relay sans scan.dast refusé" || ko "schéma : target+ai-relay sans scan.dast accepté ($errs)"
@@ -257,6 +259,10 @@ print(aidast.constraints({"scan": {"network": "target+ai-relay", "dast": {"kinds
 	"{'llm_app': True, 'kinds': [], 'created_via': [], 'modes': []}"
 expect "bloc scan.dast absent : le plus strict" "$(py 'from scanoria import aidast
 print(aidast.constraints({"scan": {"network": "target+ai-relay"}})["kinds"])')" "[]"
+expect "bloc scan.dast partiel : le plus strict" "$(py 'from scanoria import aidast
+print(aidast.constraints({"scan": {"network": "target+ai-relay", "dast": {"kinds": ["permanent"]}}}))')" \
+	"{'llm_app': True, 'kinds': [], 'created_via': [], 'modes': []}"
+[[ "$(refusal "$G_M" "absente-0000" passive)" == *"no target record"* ]] && ok "garak : cible sans enregistrement root refusée" || ko "garak : cible sans enregistrement root permise"
 expect "nom de la cible pour le hosts du relais" "$(py 'from scanoria import aidast
 print(aidast.target_hosts({"dast": {"target_id": sys.argv[1]}}))' "$TL")" "[('assistant.exemple.test', '192.0.2.20')]"
 expect "genre et origine de la cible relus dans l'enregistrement root" "$(py 'from scanoria import aidast

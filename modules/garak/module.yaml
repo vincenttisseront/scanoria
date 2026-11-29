@@ -86,7 +86,7 @@ scan:
     PYTHONDONTWRITEBYTECODE: "1"
   timeout_s: 3600
   network: target+ai-relay
-  dast: { llm_app: true }
+  dast: { llm_app: true, kinds: [permanent, ephemeral], created_via: [manual, surface, recette], modes: [passive, active] }
   exit_codes_ok: [0]
   severity_map: { high: high, medium: medium, low: low, info: info }
 outputs:

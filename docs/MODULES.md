@@ -766,8 +766,10 @@ emplacement de fichier, avec au plus trois exemples bornés et masqués.
   de la cible (`aidast.py`), jamais dans la tâche :
 
   ```yaml
-  dast: { llm_app: true }                                                # garak, promptfoo
-  dast: { kinds: [ephemeral], created_via: [recette], modes: [active] }  # xalgorix
+  # garak, promptfoo
+  dast: { llm_app: true, kinds: [permanent, ephemeral], created_via: [manual, surface, recette], modes: [passive, active] }
+  # xalgorix
+  dast: { llm_app: false, kinds: [ephemeral], created_via: [recette], modes: [active] }
   ```
 
   Une cible refusée laisse le module `skipped` (`E_DAST_AI_REFUSED`) sans
@@ -790,7 +792,10 @@ emplacement de fichier, avec au plus trois exemples bornés et masqués.
   (failles aveugles non confirmées) et teste sans authentification ; son
   banc d'essai dépend du modèle de l'appliance et n'est pas rejoué en CI
   avec un faux modèle. Le certificat de la cible n'est pas vérifié (comme
-  ZAP et Nuclei) ; celui du relais l'est toujours.
+  ZAP et Nuclei) ; celui du relais l'est toujours. L'agent de Xalgorix
+  reçoit le jeton éphémère du relais (lié à l'analyse, masqué dans les
+  journaux) : une cible hostile pourrait le lui faire renvoyer, sans autre
+  destination joignable que la cible elle-même.
 
 Tests : `tests/b49-dast-ia.sh` (sans root : manifestes, convertisseurs,
 garde réseau, refus de K11, runner en bouchons) et `tests/b49-live.sh` (vrai

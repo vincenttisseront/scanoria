@@ -531,6 +531,8 @@
         "dast": {
           "type": "object",
           "additionalProperties": false,
+          "required": ["llm_app", "kinds", "created_via", "modes"],
+          "description": "Cibles permises d'un module DAST par IA ; les quatre clés sont obligatoires (aucune valeur permissive implicite).",
           "properties": {
             "llm_app": {
               "type": "boolean",
@@ -541,21 +543,21 @@
               "minItems": 1,
               "uniqueItems": true,
               "items": { "enum": ["permanent", "ephemeral"] },
-              "description": "Genres de cible permis (défaut : tous)."
+              "description": "Genres de cible permis."
             },
             "created_via": {
               "type": "array",
               "minItems": 1,
               "uniqueItems": true,
               "items": { "enum": ["manual", "surface", "recette"] },
-              "description": "Origines de cible permises (défaut : toutes) ; K11 : recette seulement (J14)."
+              "description": "Origines de cible permises ; K11 : recette seulement (J14)."
             },
             "modes": {
               "type": "array",
               "minItems": 1,
               "uniqueItems": true,
               "items": { "enum": ["passive", "active"] },
-              "description": "Modes d'analyse permis (défaut : les deux) ; hors de cette liste, le module est « skipped »."
+              "description": "Modes d'analyse permis ; hors de cette liste, le module est « skipped »."
             }
           },
           "description": "0.10 (chantier D) : restrictions de cible d'un module « target+ai-relay », relues par le runner dans l'enregistrement root de la cible (aidast.py), jamais dans la tâche ; une cible refusée laisse le module « skipped » (E_DAST_AI_REFUSED)."
