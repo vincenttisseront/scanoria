@@ -333,7 +333,7 @@ class TestbedLease:
         self.allowed = False
 
     def __enter__(self):
-        import http.server
+        import socketserver
         import ssl
         try:
             ensure_table()
@@ -348,11 +348,13 @@ class TestbedLease:
             ctx.minimum_version = ssl.TLSVersion.TLSv1_2
             ctx.load_cert_chain(cert, key)
 
-            class Server(http.server.ThreadingHTTPServer):
+            class Server(socketserver.ThreadingTCPServer):
+                # Serveur TLS seulement (chaque connexion acceptée est enveloppée ci-dessous).
                 # Poignée de main TLS dans le fil de chaque connexion : un module qui ouvre
                 # plusieurs connexions à la fois (Nuclei) n'attend pas les autres, et un
                 # client lent ou interrompu ne bloque pas la boucle d'acceptation.
                 daemon_threads = True
+                allow_reuse_address = True
                 request_queue_size = 128
 
                 def server_bind(inner):

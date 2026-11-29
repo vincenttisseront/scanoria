@@ -39,10 +39,14 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import urllib.parse
 
 TOOL_VERSION = "1.0.0"
-TMP = "/tmp"
+TMP = None   # dossier privé (0700) créé par main() dans le /tmp du conteneur
+OUT_DIR = "/out"
+NUCLEI_TEMPLATES = "/feeds/nuclei-templates"
+ZAP_BIN = "/zap/zap.sh"
 MAX_RESULTS = 5000
 MAX_INSTANCES = 25
 MAX_TEXT = 2000
@@ -61,11 +65,10 @@ ACTIVE_EXCLUDED_TAGS = "dos"
 # Mode passif : seuls les modèles dont toutes les requêtes sont en GET ou HEAD (champ « method »
 # et lignes de requête brutes « raw ») ; un modèle à méthode variable (« {{…}} ») est écarté.
 PASSIVE_METHODS = ("GET", "HEAD")
-METHOD_FIELD_RE = re.compile(r"^\s*(?:-\s*)?method:\s*[\"']?([^\s\"'#]+)", re.M)
-RAW_LINE_RE = re.compile(r"^\s*([A-Z][A-Z-]{1,15}|\{\{[^}]*\}\})[ \t]+(?:(?=/|\*|\{\{|\u00a7|[a-z]+://)|.*\bHTTP/[0-9])", re.M)
+METHOD_TOKEN_RE = re.compile(r"[A-Z][A-Z-]{1,15}\Z")
 # Mode passif : aucun modèle à script (JavaScript, code, flow, headless) ni à socket brute
 # (network, tcp, websocket) : ils envoient ce qu'ils veulent, méthode comprise.
-SCRIPTED_BLOCK_RE = re.compile(r"^(?:javascript|code|flow|headless|network|tcp|websocket|multi|dns|whois|file)\s*:", re.M)
+SCRIPTED_BLOCKS = ("javascript", "code", "flow", "headless", "network", "tcp", "websocket", "multi", "dns", "whois", "file")
 MAX_TEMPLATE = 1 << 20
 
 
@@ -246,7 +249,7 @@ def run_zap(out):
     if auth:
         # Authentification par en-tête native de ZAP, limitée à l'hôte de la cible.
         env.update({"ZAP_AUTH_HEADER": auth[0], "ZAP_AUTH_HEADER_VALUE": auth[1], "ZAP_AUTH_HEADER_SITE": host})
-    cmd = [os.environ.get("SCANORIA_ZAP", "/zap/zap.sh"), "-cmd", "-silent", "-notel", "-dir", home,
+    cmd = [ZAP_BIN, "-cmd", "-silent", "-notel", "-dir", home,
            "-config", "start.checkForUpdates=false", "-config", "start.dayLastChecked=never",
            "-autorun", plan]
     rc = subprocess.call(cmd, env=env, stdin=subprocess.DEVNULL)
@@ -326,8 +329,8 @@ def convert_nuclei(lines, version="", secrets=()):
 def nuclei_version():
     try:
         out = subprocess.run(["nuclei", "-version"], capture_output=True, timeout=60, stdin=subprocess.DEVNULL)
-        m = re.search(r"v?([0-9]+\.[0-9]+\.[0-9]+)", (out.stdout + out.stderr).decode("utf-8", "replace"))
-        return m.group(1) if m else ""
+        m = re.search(r"[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}", (out.stdout + out.stderr).decode("utf-8", "replace"))
+        return m.group(0) if m else ""
     except (OSError, subprocess.SubprocessError):
         return ""
 
@@ -356,11 +359,33 @@ def passive_template(path):
         return False
     if len(text) > MAX_TEMPLATE:
         return False
-    text = text.decode("utf-8", "replace")
-    if SCRIPTED_BLOCK_RE.search(text):
-        return False
-    methods = METHOD_FIELD_RE.findall(text) + RAW_LINE_RE.findall(text)
-    return all(m.upper() in PASSIVE_METHODS for m in methods)
+    for line in text.decode("utf-8", "replace").splitlines():
+        if not line[:1].isspace() and line.partition(":")[0].strip() in SCRIPTED_BLOCKS and ":" in line:
+            return False
+        method = template_line_method(line.strip())
+        if method is not None and method.upper() not in PASSIVE_METHODS:
+            return False
+    return True
+
+
+def template_line_method(line):
+    """Méthode HTTP portée par une ligne de modèle (« method: X » ou ligne de requête brute), ou None."""
+    if line.startswith("- "):
+        line = line[2:].lstrip()
+    if line.startswith("method:"):
+        value = line[len("method:"):].strip().strip("\"'")
+        return value.split()[0] if value else ""
+    first, sep, rest = line.partition(" ")
+    if not sep:
+        return None
+    rest = rest.lstrip()
+    if first.startswith("{{") and first.endswith("}}"):
+        return first   # méthode variable : jamais en mode passif
+    if not METHOD_TOKEN_RE.match(first):
+        return None
+    if rest.startswith(("/", "*", "{{", "\u00a7", "http://", "https://")) or "HTTP/" in rest:
+        return first
+    return None
 
 
 def passive_templates(templates, dirs=("http", "ssl")):
@@ -379,7 +404,10 @@ def passive_templates(templates, dirs=("http", "ssl")):
 
 def run_nuclei(out):
     url, host, port, mode, auth = target()
-    templates = os.environ.get("SCANORIA_NUCLEI_TEMPLATES", "/feeds/nuclei-templates")
+    # Le manifeste déclare la base par SCANORIA_NUCLEI_TEMPLATES ; seul le montage connu est accepté.
+    if os.environ.get("SCANORIA_NUCLEI_TEMPLATES", NUCLEI_TEMPLATES) != NUCLEI_TEMPLATES:
+        raise ConfigError("unexpected templates location")
+    templates = NUCLEI_TEMPLATES
     if not os.path.isdir(os.path.join(templates, "http")):
         sys.stderr.write("dast_run: Nuclei templates missing in %s\n" % templates)
         return RC_CONFIG
@@ -433,19 +461,26 @@ def write(path, doc):
     os.replace(tmp, path)
 
 
+def output_path(arg):
+    """Chemin de sortie : un fichier .sarif directement sous /out, jamais ailleurs."""
+    if not arg.startswith("--out="):
+        return None
+    path = os.path.realpath(arg[len("--out="):])
+    if not path.startswith(OUT_DIR + "/"):
+        return None
+    name = path[len(OUT_DIR) + 1:]
+    if "/" in name or not name.endswith(".sarif"):
+        return None
+    return path
+
+
 def main(argv):
-    if len(argv) >= 3 and argv[0] in ("convert-zap", "convert-nuclei"):
-        if argv[0] == "convert-zap":
-            doc = convert_zap(load_json(argv[1]))
-        else:
-            with open(argv[1], encoding="utf-8", errors="replace") as f:
-                doc = convert_nuclei(f.read().splitlines())
-        write(argv[2], doc)
-        return RC_OK
-    if len(argv) != 2 or argv[0] not in ("zap", "nuclei") or not argv[1].startswith("--out=/out/"):
+    global TMP
+    out = output_path(argv[1]) if len(argv) == 2 and argv[0] in ("zap", "nuclei") else None
+    if out is None:
         sys.stderr.write("usage: dast_run.py zap|nuclei --out=/out/<name>.sarif\n")
         return RC_CONFIG
-    out = argv[1][len("--out="):]
+    TMP = tempfile.mkdtemp(prefix="scanoria-dast-")
     try:
         return run_zap(out) if argv[0] == "zap" else run_nuclei(out)
     except ConfigError as e:

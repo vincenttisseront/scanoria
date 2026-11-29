@@ -34,10 +34,15 @@ const IPV4_RE = /^(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])(\.(25[0-5]|2[0-4][
  */
 export function parseDastUrl(url: string): { scheme: 'http' | 'https', host: string, port: number } | null {
   if (typeof url !== 'string' || url.length > DAST_URL_MAX || !/^[!-~]+$/.test(url)) return null
-  const m = /^(https?):\/\/([^/?#]+)(.*)$/.exec(url)
-  if (!m) return null
-  const [, scheme, authority, rest] = m as unknown as [string, 'http' | 'https', string, string]
-  if (rest && !rest.startsWith('/')) return null
+  const sep = url.indexOf('://')
+  if (sep < 0) return null
+  const scheme = url.slice(0, sep)
+  if (scheme !== 'http' && scheme !== 'https') return null
+  const tail = url.slice(sep + 3)
+  const end = [...'/?#'].map(c => tail.indexOf(c)).filter(i => i >= 0).reduce((a, b) => Math.min(a, b), tail.length)
+  const authority = tail.slice(0, end)
+  const rest = tail.slice(end)
+  if (!authority || (rest && !rest.startsWith('/'))) return null
   if (authority.includes('@') || authority.startsWith('[')) return null
   const colon = authority.lastIndexOf(':')
   const host = (colon >= 0 ? authority.slice(0, colon) : authority).toLowerCase()
