@@ -158,8 +158,8 @@ def build_config(rem):
         "repositoryCache": "disabled",
         "gitAuthor": "Scanoria <scanoria@exemple.test>",
         "updateNotScheduled": True,
-        # Rapport, clones et cache : répertoire privé créé par renovate_scan.mjs (--report-path…).
-        "reportType": "file",
+        # Rapport (--report-type/--report-path), clones et cache : répertoire privé
+        # créé par renovate_scan.mjs, passés en ligne de commande.
     }
     return cfg
 

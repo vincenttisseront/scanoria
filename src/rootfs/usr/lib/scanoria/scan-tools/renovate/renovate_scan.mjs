@@ -8,7 +8,7 @@
 //   construite par le runner (scanoria/forgenet.py) ; le jeton arrive par
 //   RENOVATE_TOKEN (variable passée par nom, jamais en argument). Renovate
 //   ouvre au plus une PR par dépendance vulnérable ; son rapport
-//   (reportType « file ») est converti en SARIF 2.1.0 : un résultat
+//   (--report-type=file) est converti en SARIF 2.1.0 : un résultat
 //   « renovate/pull-request » par PR, avec la branche, le numéro et les
 //   montées de version. La console ne les range jamais parmi les résultats :
 //   elle les enregistre comme remédiations (table remediations).
@@ -127,7 +127,7 @@ function main() {
   const cache = join(work, 'cache')
   const reportPath = join(work, 'report.json')
   mkdirSync(cache, { recursive: true, mode: 0o700 })
-  const rc = run('renovate', [`--base-dir=${base}`, `--cache-dir=${cache}`, `--report-path=${reportPath}`], { HOME: work })
+  const rc = run('renovate', [`--base-dir=${base}`, `--cache-dir=${cache}`, '--report-type=file', `--report-path=${reportPath}`], { HOME: work })
   if (rc !== 0) return rc
   let report = null
   try {

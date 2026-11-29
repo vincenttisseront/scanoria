@@ -67,7 +67,6 @@
   "prHourlyLimit": 0,
   "rebaseWhen": "conflicted",
   "recreateWhen": "never",
-  "reportType": "file",
   "repositories": [
     "exemple/app"
   ],
