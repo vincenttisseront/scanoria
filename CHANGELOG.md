@@ -10,7 +10,14 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
-## 0.9.1 — non publiée
+## 0.9.2 — non publiée
+
+Correctif du banc d'essai des modules d'analyse par IA.
+
+### Corrigé
+- **Modules d'IA** : le banc d'essai d'un module d'analyse par IA est borné à 10 minutes et Fraim s'y limite au workflow « code », seul exigé (les trois workflows faisaient des dizaines d'appels au modèle). Dans une installation groupée, les modules d'IA que personne ne requiert s'installent en dernier : un banc d'essai long ne retarde plus les autres modules.
+
+## 0.9.1 — 2026-11-29
 
 Correctifs : suivi des installations de modules et modules d'analyse IA sur un serveur lent.
 
