@@ -166,7 +166,7 @@ describe.skipIf(!DATABASE_URL)('catalogues privés (PostgreSQL réel)', () => {
     expect(await json(priv)).toMatchObject({ data: { code: 'E_PRIVCAT_KEY', reason: 'private-key' } })
     const pv = await call('POST', '/api/catalog/private/fingerprint', 'admin', { public_key: k.privatePem })
     expect(await json(pv)).toMatchObject({ data: { code: 'E_PRIVCAT_KEY', reason: 'private-key' } })
-    const rsa = generateKeyPairSync('rsa', { modulusLength: 1024 }).publicKey.export({ type: 'spki', format: 'pem' }).toString()
+    const rsa = generateKeyPairSync('ec', { namedCurve: 'P-256' }).publicKey.export({ type: 'spki', format: 'pem' }).toString()
     expect(await json(await call('POST', '/api/catalog/private/fingerprint', 'admin', { public_key: rsa }))).toMatchObject({ data: { code: 'E_PRIVCAT_KEY', reason: 'not-ed25519' } })
     const off = await call('POST', '/api/catalog/private', 'admin', { name: 'officiel', public_key: official.pem, fingerprint: official.fingerprint })
     expect(await json(off)).toMatchObject({ data: { code: 'E_PRIVCAT_KEY', reason: 'official' } })
@@ -183,7 +183,9 @@ describe.skipIf(!DATABASE_URL)('catalogues privés (PostgreSQL réel)', () => {
     const res = await call('POST', '/api/catalog/private', 'admin', { name: 'entreprise', public_key: key.pem, fingerprint: key.fingerprint, index_url: 'https://catalogue.exemple.test/scanoria' })
     expect(res.status).toBe(202)
     const body = await json<{ id: string, request_id: string }>(res)
-    catalogId = body.id
+    // Identifiant relu en base (jamais repris tel quel de la réponse HTTP pour écrire un fichier).
+    catalogId = (await db.pool.query<{ id: string }>(`SELECT id::text FROM private_catalogs WHERE name = 'entreprise'`)).rows[0]!.id
+    expect(body.id).toBe(catalogId)
     expect(body.request_id).toMatch(/^[0-9a-f-]{36}$/)
     const reqs = await requestsOf(catalogId)
     expect(reqs).toHaveLength(1)

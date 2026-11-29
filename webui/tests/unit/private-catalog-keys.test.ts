@@ -49,8 +49,8 @@ describe('parseEnterpriseKey', () => {
     expect(parseEnterpriseKey(ed25519().privatePem)).toEqual({ problem: 'private-key' })
   })
 
-  it('autre algorithme refusé', () => {
-    const rsa = generateKeyPairSync('rsa', { modulusLength: 1024 }).publicKey.export({ type: 'spki', format: 'pem' }).toString()
+  it('autre algorithme (EC P-256) refusé', () => {
+    const rsa = generateKeyPairSync('ec', { namedCurve: 'P-256' }).publicKey.export({ type: 'spki', format: 'pem' }).toString()
     expect(parseEnterpriseKey(rsa)).toEqual({ problem: 'not-ed25519' })
   })
 
