@@ -505,7 +505,7 @@ def env_values(m, entry, options):
     return vals
 
 
-def wait_http(port, path, timeout):
+def wait_http(port, path, timeout, unit=None):
     if not isinstance(path, str) or not HEALTH_PATH_RE.match(path):
         raise Fail("E_INVALID_PARAM", "invalid health path")
     end = time.monotonic() + timeout
@@ -517,6 +517,9 @@ def wait_http(port, path, timeout):
             return
         if time.monotonic() > end:
             raise Fail("E_HEALTH_ROLLED_BACK", "service did not become healthy")
+        # Unité arrêtée entre-temps (conteneur planté) : inutile d'attendre le délai complet.
+        if unit and systemctl("is-active", "--quiet", unit, check=False) != 0:
+            raise Fail("E_HEALTH_ROLLED_BACK", "service stopped before becoming healthy")
         time.sleep(0.2 if common.TEST_ROOT else 3)
 
 
@@ -607,7 +610,8 @@ def start_service(m, entry, timeout):
             raise Fail("E_HEALTH_ROLLED_BACK", "unit of %s is not active" % mid)
         if m["type"] == "service":
             svc = m.get("service") or {}
-            wait_http(entry["host_port"], svc.get("health_path") or "/", min(timeout, HEALTH_TIMEOUT))
+            wait_http(entry["host_port"], svc.get("health_path") or "/", min(timeout, HEALTH_TIMEOUT),
+                      unit=quadlet.unit_name(mid))
     except Fail as f:
         # Le retour arrière efface le conteneur : sa dernière sortie est jointe à l'erreur
         # tant qu'elle existe, pour dire pourquoi le service n'est pas devenu sain.

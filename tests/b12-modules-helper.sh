@@ -731,6 +731,24 @@ EOF
 )
 expect "service pas sain : sortie du conteneur jointe, secret masqué" "$hint" "E_HEALTH_ROLLED_BACK True False True"
 
+# Attente de santé : unité arrêtée → échec immédiat, sans attendre le délai
+dead=$(python3 -I -B - "$ROOT/src/rootfs/usr/lib/scanoria/py" <<-'EOF'
+	import sys
+	sys.path.insert(0, sys.argv[1])
+	from scanoria import modules, common
+	from scanoria.common import Fail
+	class R:
+	    returncode, stdout, stderr, text = 7, b"", b"", ""
+	common.run = lambda *a, **k: R()
+	modules.systemctl = lambda *a, **k: 3
+	try:
+	    modules.wait_http(1, "/", 600, unit="scanoria-mod-x.service")
+	except Fail as f:
+	    print(f.code, f.message)
+EOF
+)
+expect "attente de santé : unité arrêtée, échec immédiat" "$dead" "E_HEALTH_ROLLED_BACK service stopped before becoming healthy"
+
 # Installation groupée : délai presque épuisé → modules suivants reportés, les installés restent (0.9.2)
 budget=$(python3 -I -B - "$ROOT/src/rootfs/usr/lib/scanoria/py" <<-'EOF'
 	import sys
