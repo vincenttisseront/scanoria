@@ -532,7 +532,6 @@
           "type": "object",
           "additionalProperties": false,
           "required": ["llm_app", "kinds", "created_via", "modes"],
-          "description": "Cibles permises d'un module DAST par IA ; les quatre clés sont obligatoires (aucune valeur permissive implicite).",
           "properties": {
             "llm_app": {
               "type": "boolean",
@@ -560,7 +559,7 @@
               "description": "Modes d'analyse permis ; hors de cette liste, le module est « skipped »."
             }
           },
-          "description": "0.10 (chantier D) : restrictions de cible d'un module « target+ai-relay », relues par le runner dans l'enregistrement root de la cible (aidast.py), jamais dans la tâche ; une cible refusée laisse le module « skipped » (E_DAST_AI_REFUSED)."
+          "description": "0.10 (chantier D) : restrictions de cible d'un module « target+ai-relay », relues par le runner dans l'enregistrement root de la cible (aidast.py), jamais dans la tâche ; les quatre clés sont obligatoires (aucune valeur permissive implicite) ; une cible refusée laisse le module « skipped » (E_DAST_AI_REFUSED)."
         },
         "exit_codes_ok": {
           "type": "array",
