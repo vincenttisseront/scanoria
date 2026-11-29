@@ -14,6 +14,7 @@ import { TRIAGE_OPS, triageSchemas } from '../findings/openapi-07'
 import { CI_OPS, ciSchemas } from '../ci/openapi'
 import { RELEASE_OPS, releaseSchemas } from '../release/openapi'
 import { GATE_VEX_OPS, gateVexSchemas } from '../gates/openapi-08'
+import { REMEDIATION_OPS, remediationSchemas } from '../remediation/openapi'
 
 type Role = 'public' | 'viewer' | 'operator' | 'admin'
 
@@ -153,6 +154,7 @@ const OPS: Record<string, Record<string, Op>> = {
   ...CI_OPS,
   ...RELEASE_OPS,
   ...GATE_VEX_OPS,
+  ...REMEDIATION_OPS,
   '/api/scans': {
     get: { summary: 'Scan queue (status=active, in worker order) or history (filters: project, status, verdict, trigger; paginated)', role: 'viewer' },
     post: { summary: 'Queue a manual scan {project_id, ref?, profile?}; 200 when merged into an identical queued scan', role: 'operator', body: 'ScanCreate', status: 202 },
@@ -424,6 +426,7 @@ export default defineEventHandler(async () => {
         ...ciSchemas(),
         ...releaseSchemas(),
         ...gateVexSchemas(),
+        ...remediationSchemas(),
         FindingStatus: {
           type: 'object', additionalProperties: false, required: ['status'],
           properties: {

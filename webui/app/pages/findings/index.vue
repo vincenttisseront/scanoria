@@ -786,6 +786,7 @@ const setSecret = (state: 'to-revoke' | 'false-positive') => post('secret', { st
             :status="detail.status"
             :title="detail.title"
             :secret="!!detail.secret_type"
+            :category="detail.category"
             @triaged="reloadAll"
             @open="openDetail"
           />

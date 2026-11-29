@@ -385,6 +385,11 @@ async function remove() {
 
       <VexProjectPanel :project-id="project.id" />
 
+      <RemediationProjectPanel
+        v-if="project.source_kind === 'git'"
+        :project-id="project.id"
+      />
+
       <UCard v-if="session.can('operator')">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <p class="text-sm text-muted">
