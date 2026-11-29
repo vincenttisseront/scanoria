@@ -23,7 +23,7 @@ import { copyModuleLog, jobPending, listIncomingJobs, readResult, readRunnerStat
 import { defaultIntegrations, pendingGate, type Integrations } from './integrations'
 import {
   PLAN_VERSION, incrementalFiles, parsePlan, prBase, planHistory, planTimeout, readPlanCatalog, replayAvailability, resolveProfile,
-  type PlannedModule, type ScanPlan,
+  DAST_CATEGORY, type PlannedModule, type ScanPlan,
 } from './plan'
 import { EFFECTIVE_PRIORITY_SQL, retryDelayS } from './priority'
 import { makeRedactor } from './redact'
@@ -46,6 +46,7 @@ import { mergeCoverageGaps } from '../findings/coverage'
 import { VERIFY_TRIGGER, concludeVerify, isVerifyScan, recordVerifyModule, verifyPatchFor } from '../remediation/verify'
 import { REMEDIATION_TRIGGER, concludeRemediation, isRemediationScan, recordRenovateModule, remediationJobFor } from '../remediation/renovate'
 import { notifyScan } from '../notify/scan'
+import { authorizeDastScan } from '../dast/authorize'
 
 export interface WorkerPaths {
   modulesStateFile: string
@@ -70,6 +71,9 @@ interface QueuedRow {
   /** 0.7 (D, contrat 33) : analyse de PR et analyse incrémentale (G18). */
   pull_request?: unknown
   incremental?: boolean
+  /** 0.10 (A, contrat 49) : cible DAST et mode demandés à la mise en file. */
+  dast_target_id?: string | null
+  dast_mode?: 'passive' | 'active' | null
 }
 
 interface ActiveRow {
@@ -182,7 +186,7 @@ export class ScanWorker {
       }
       const r = await client.query<QueuedRow>(
         `SELECT s.id, s.project_id, s.trigger, s.ref, s.commit_sha, s.upload_id, s.attempt, s.plan, s.profile_id, s.gate_id,
-                s.pull_request, s.incremental
+                s.pull_request, s.incremental, s.dast_target_id::text, s.dast_mode
            FROM scans s
           WHERE s.status = 'queued'
             AND (s.error ->> 'retry_at' IS NULL OR (s.error ->> 'retry_at')::timestamptz <= now())
@@ -313,6 +317,8 @@ export class ScanWorker {
           pins: await loadPins(client, scan.project_id),
           // 0.7 (A, contrat 34) : jeux de règles G4 du profil, versions résolues et figées dans le plan.
           rulesets: (await profileRulesets(client, profile.id)).map(({ content: _c, ...r }) => r),
+          // 0.10 (A, § 6.5) : sans cible, les modules dast sont « non applicables ».
+          dastTarget: !!scan.dast_target_id,
         })
     // 0.6 (V3, V5) : graphe SBOM et ordre par durée mesurée.
     const modules = orderModules(resolved.modules, catalog, await loadDurations(client, scan.project_id, resolved.modules.map(m => m.id)))
@@ -331,6 +337,7 @@ export class ScanWorker {
       modules,
       gaps,
       timeout_s: planTimeout(modules),
+      ...(scan.dast_target_id ? { dast: { target_id: scan.dast_target_id, mode: scan.dast_mode ?? 'passive' } } : {}),
     }
     // Version figée absente de la machine : « missing », classe infra (contrat 24).
     return { plan, missing: replayAvailability(plan, state.modules, retained).missing.filter(m => m.alternate), repoConfig }
@@ -378,6 +385,7 @@ export class ScanWorker {
       ? (modules.length === 1 && source.kind === 'git' ? await remediationJobFor(client, scan, modules[0]!.options ?? {}) : null)
       : null
     if (scan.trigger === REMEDIATION_TRIGGER && !remediation) throw new ScanFailure(err('E_REMEDIATION_UNAVAILABLE', 'input', 'no forge access or no vulnerable dependency to update'))
+    const dast = await this.dastBlock(client, scan, modules)
     const lostRulesets = await stageRulesets(client, this.cfg.scansDir, modules)
     if (lostRulesets.length) throw new ScanFailure(err('E_RULESET_MISSING', 'input', `ruleset version not found: ${lostRulesets.join(', ')}`))
     const job = {
@@ -401,11 +409,39 @@ export class ScanWorker {
       ...(plan.source.changed_files ? { changed_files: plan.source.changed_files } : {}),
       // 0.7 (K2, K4) : le runner en tire le diff de la PR pour les modules scan.pr_diff.
       ...(plan.source.pr_base && source.kind === 'git' ? { pr_base: plan.source.pr_base } : {}),
+      // 0.10 (A, contrats 49 et 50) : cible DAST autorisée ; le runner relit l'enregistrement root.
+      ...(dast ? { dast } : {}),
     }
     const parsed = scanJobSchema.safeParse(job)
     // Message générique : la tâche peut contenir un secret, jamais recopié.
     if (!parsed.success) throw new ScanFailure(err('E_SCAN_SOURCE', 'input', 'scan source rejected (URL, ref or credential)'))
     return parsed.data
+  }
+
+  /**
+   * Bloc dast de la tâche (contrat 49), réautorisé au dernier moment : une
+   * cible suspendue, expirée ou retirée depuis la mise en file n'est plus
+   * transmise, et le runner marque alors les modules dast « skipped »
+   * (E_DAST_NO_TARGET), donc un verdict non concluant (G13).
+   */
+  private async dastBlock(client: pg.PoolClient, scan: QueuedRow, modules: PlannedModule[]): Promise<ScanJob['dast'] | null> {
+    if (!scan.dast_target_id || !modules.some(m => m.categories.includes(DAST_CATEGORY))) return null
+    const auth = await authorizeDastScan(client, { scanId: scan.id })
+    if (!auth.ok) {
+      this.log(`scan ${scan.id}: DAST target refused (${auth.reason})`)
+      return null
+    }
+    let authHeader: string | undefined
+    if (auth.target.auth_credential_id) {
+      try {
+        const secret = await this.integrations.decryptSecret(client, auth.target.auth_credential_id)
+        if (secret.kind === 'target-auth') authHeader = secret.value
+      }
+      catch {
+        throw new ScanFailure(err('E_SCAN_CREDENTIAL', 'input', 'DAST target authentication cannot be decrypted'))
+      }
+    }
+    return { target_id: auth.target.id, url: auth.target.url, mode: auth.mode, ...(authHeader ? { auth_header: authHeader } : {}) }
   }
 
   private async credential(client: pg.PoolClient, credentialId: string | null, extra: Record<string, unknown>): Promise<JobCredential> {

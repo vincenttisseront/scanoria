@@ -101,6 +101,8 @@ function gapText(g: CoverageGap): string {
   if (g.kind === 'profile-category' || (!g.kind && g.category)) {
     return t('scans.gaps.category', { category: label('category', g.category), reason: label('gapReason', g.reason) })
   }
+  // 0.10 (A, § 6.5) : catégorie dast sans cible autorisée rattachée au projet.
+  if (g.kind === 'not-applicable' && g.category === 'dast') return t('scans.gaps.dastNotApplicable')
   // 0.6 (V6, V3) : module sans fichier concerné ; module qui a lu le dépôt faute de SBOM.
   if (g.kind === 'not-applicable' || g.kind === 'sbom-fallback') {
     return t(g.kind === 'not-applicable' ? 'scans.gaps.notApplicable' : 'scans.gaps.sbomFallback', { module: g.module ?? '?' })
