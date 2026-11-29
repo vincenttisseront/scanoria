@@ -1,0 +1,77 @@
+{
+  "@programName": "ZAP",
+  "@version": "2.17.1",
+  "@generated": "Sun, 29 Nov 2026 10:00:00",
+  "site": [
+    {
+      "@name": "https://192.0.2.10:8443",
+      "@host": "192.0.2.10",
+      "@port": "8443",
+      "@ssl": "true",
+      "alerts": [
+        {
+          "pluginid": "10038",
+          "alertRef": "10038-1",
+          "alert": "Content Security Policy (CSP) Header Not Set",
+          "name": "Content Security Policy (CSP) Header Not Set",
+          "riskcode": "2",
+          "confidence": "3",
+          "riskdesc": "Medium (High)",
+          "desc": "<p>Content Security Policy (CSP) is an added layer of security that helps to detect and mitigate certain types of attacks.</p>",
+          "instances": [
+            {"uri": "https://192.0.2.10:8443/", "method": "GET", "param": "", "attack": "", "evidence": "", "otherinfo": ""},
+            {"uri": "https://192.0.2.10:8443/connexion.html", "method": "GET", "param": "", "attack": "", "evidence": "", "otherinfo": ""},
+            {"uri": "https://192.0.2.10:8443/connexion.html", "method": "GET", "param": "", "attack": "", "evidence": "", "otherinfo": ""}
+          ],
+          "count": "3",
+          "solution": "<p>Ensure that your web server, application server, load balancer, etc. is configured to set the Content-Security-Policy header.</p>",
+          "otherinfo": "",
+          "reference": "<p>https://developer.mozilla.org/en-US/docs/Web/HTTP/CSP</p>",
+          "cweid": "693",
+          "wascid": "15",
+          "sourceid": "1"
+        },
+        {
+          "pluginid": "10021",
+          "alertRef": "10021",
+          "alert": "X-Content-Type-Options Header Missing",
+          "name": "X-Content-Type-Options Header Missing",
+          "riskcode": "1",
+          "confidence": "2",
+          "riskdesc": "Low (Medium)",
+          "desc": "<p>The Anti-MIME-Sniffing header X-Content-Type-Options was not set to 'nosniff'.</p>",
+          "instances": [
+            {"uri": "https://192.0.2.10:8443/app.js?v=1", "method": "GET", "param": "x-content-type-options", "attack": "", "evidence": "", "otherinfo": "jeton-factice-a-masquer"}
+          ],
+          "count": "1",
+          "solution": "<p>Ensure that the application/web server sets the Content-Type header appropriately, and that it sets the X-Content-Type-Options header to 'nosniff' for all web pages.</p>",
+          "otherinfo": "",
+          "reference": "",
+          "cweid": "693",
+          "wascid": "15",
+          "sourceid": "1"
+        },
+        {
+          "pluginid": "10036",
+          "alertRef": "10036",
+          "alert": "Server Leaks Version Information via \"Server\" HTTP Response Header Field",
+          "name": "Server Leaks Version Information via \"Server\" HTTP Response Header Field",
+          "riskcode": "1",
+          "confidence": "3",
+          "riskdesc": "Low (High)",
+          "desc": "<p>The web/application server is leaking version information via the \"Server\" HTTP response header.</p>",
+          "instances": [
+            {"uri": "https://192.0.2.10:8443/robots.txt", "method": "GET", "param": "", "attack": "", "evidence": "SimpleHTTP/0.6 Python/3.12.3", "otherinfo": ""}
+          ],
+          "count": "1",
+          "solution": "<p>Ensure that your web server, application server, load balancer, etc. is configured to suppress the \"Server\" header or provide generic details.</p>",
+          "otherinfo": "",
+          "reference": "",
+          "cweid": "497",
+          "wascid": "13",
+          "sourceid": "1"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Vincent Tisseront
+#
+# Image d'outil Scanoria pour Nuclei (0.10, chantier A). L'image amont
+# (projectdiscovery/nuclei) n'a pas d'interpréteur pour l'enveloppe
+# dast_run.py de l'appliance (conversion JSONL → SARIF, fichier de secrets
+# d'authentification hors de l'argv). Cette image part de python:3.13-slim
+# (épinglée par empreinte, déjà utilisée par le catalogue) et y dépose le
+# binaire nuclei de la release v3.11.1, vérifié par le sha256 publié dans
+# nuclei_3.11.1_checksums.txt. Aucun modèle n'est embarqué : ils viennent du
+# module nuclei-templates, monté en lecture seule. Contexte : ce dossier seul.
+FROM docker.io/library/python@sha256:7249d5587b78209a006dc4a3b5340678f84ea729239193aa559962cd8c1fce50
+
+ARG SOURCE_DATE_EPOCH
+ARG NUCLEI_VERSION=3.11.1
+ARG NUCLEI_SHA256=ea63d4ae232808cd7c6bc00d0142428e231fab59dae01042246097d195835ab6
+
+LABEL org.opencontainers.image.source="https://github.com/projectdiscovery/nuclei" \
+      org.opencontainers.image.revision="v3.11.1" \
+      org.opencontainers.image.version="3.11.1" \
+      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.description="Nuclei for Scanoria (release binary, sha256-pinned, no templates)" \
+      io.scanoria.module="nuclei"
+
+# Téléchargement par la bibliothèque standard (l'image n'a ni curl ni wget), contrôle
+# de l'empreinte, puis extraction du seul binaire : un octet différent arrête la construction.
+RUN python3 -I -c 'import sys, urllib.request; urllib.request.urlretrieve(sys.argv[1], sys.argv[2])' \
+        "https://github.com/projectdiscovery/nuclei/releases/download/v${NUCLEI_VERSION}/nuclei_${NUCLEI_VERSION}_linux_amd64.zip" \
+        /tmp/nuclei.zip \
+    && echo "${NUCLEI_SHA256}  /tmp/nuclei.zip" | sha256sum -c - \
+    && python3 -I -c 'import sys, zipfile; z = zipfile.ZipFile(sys.argv[1]); open(sys.argv[2], "wb").write(z.read("nuclei"))' \
+        /tmp/nuclei.zip /usr/local/bin/nuclei \
+    && rm /tmp/nuclei.zip \
+    && chmod 0755 /usr/local/bin/nuclei \
+    && HOME=/tmp /usr/local/bin/nuclei -version -duc 2>&1 | grep -F "${NUCLEI_VERSION}" \
+    && rm -rf /tmp/.config /tmp/nuclei-templates
+
+USER 65534:65534

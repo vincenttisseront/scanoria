@@ -33,6 +33,7 @@ from . import rulesets
 from . import attest
 from . import release
 from . import runners
+from . import dast
 from .common import Fail
 
 MAX_SIZE = 128 * 1024
@@ -61,6 +62,7 @@ TIMEOUTS = {
     "sign-attestation": 120,
     "sign-release-report": 120,
     "register-runner": 1200, "unregister-runner": 300,
+    "resolve-dast-target": 120,
 }
 # Marge laissée entre l'échéance passée à scanoria-selfupdate et l'arrêt forcé
 # du helper : selfupdate ne franchit le point de non-retour (arrêt de la
@@ -535,6 +537,8 @@ ACTIONS = {
     "sign-release-report": release.act_sign_release_report,
     "register-runner": runners.act_register_runner,
     "unregister-runner": runners.act_unregister_runner,
+    # 0.10 (A, contrat 49) : cibles DAST autorisées.
+    "resolve-dast-target": dast.act_resolve_dast_target,
 }
 
 
