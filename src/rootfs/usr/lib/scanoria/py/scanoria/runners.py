@@ -317,8 +317,10 @@ def ensure_dir(path, mode, uid=0, gid=0):
         os.chown(path, uid, gid)
 
 
-def ensure_user(reg_id, timeout):
-    """Utilisateur système, groupe propre, sous-identifiants, session persistante."""
+def ensure_user(reg_id, timeout, firewall=None):
+    """Utilisateur système, groupe propre, sous-identifiants, session persistante.
+    firewall(uid) pose la règle de sortie avant le démarrage de la session : le
+    gestionnaire de l'utilisateur refuse de démarrer sans la table (échec fermé)."""
     name = user_name(reg_id)
     base = reg_dir(reg_id)
     os.makedirs(REG_ROOT, exist_ok=True)
@@ -346,6 +348,8 @@ def ensure_user(reg_id, timeout):
     # Fichiers écrits par root et lus par l'utilisateur : répertoire root non modifiable par lui.
     ensure_dir(os.path.join(base, "etc"), 0o750, 0, gid)
     ensure_dir(os.path.join(home, "data"), 0o700, uid, gid)
+    if firewall is not None:
+        firewall(uid)
     write_dropin(uid)
     systemctl(["daemon-reload"], timeout)
     if common.run("loginctl", ["enable-linger", name], timeout=60).returncode != 0:
@@ -717,10 +721,13 @@ def act_register_runner(c):
     conf["registrations"][rid] = entry
     try:
         common.set_step("runner-user")
-        _, uid, gid = ensure_user(rid, c.left())
-        entry["uid"] = uid
-        common.set_step("runner-firewall")
-        apply_nft(conf)
+
+        def firewall(new_uid):
+            entry["uid"] = new_uid
+            common.set_step("runner-firewall")
+            apply_nft(conf)
+
+        _, uid, gid = ensure_user(rid, c.left(), firewall)
         common.set_step("runner-image")
         etc_dir = os.path.join(reg_dir(rid), "etc")
         image = local_image(mid, m["version"])
