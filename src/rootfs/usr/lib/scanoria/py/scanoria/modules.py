@@ -823,6 +823,7 @@ def act_install_modules(c):
     planned, options, skipped = plan_install(reg, mods, wanted, accepted)
     if not planned:
         return {"installed": [], "skipped": skipped}
+    planned = ai_modules_last(planned)
     op = Op(reg, "install", planned[0]["id"], c.req["id"], [m["id"] for m in planned])
     done, set_aside = [], []
     try:
@@ -870,6 +871,19 @@ def act_install_modules(c):
         x["id"] for x in set_aside) if set_aside else ""))
     return {"installed": [{"id": m["id"], "version": m["version"]} for m in planned if m["id"] in done],
             "skipped": skipped, "not_installed": set_aside, "operation": op.rec["id"]}
+
+
+def ai_modules_last(planned):
+    """Les modules d'analyse par IA, dont le banc d'essai dépend de la vitesse du serveur
+    Ollama, passent en dernier dans une installation groupée : un banc d'essai long ne
+    retarde pas les autres modules. Seuls ceux qu'aucun autre module de la demande ne
+    requiert sont déplacés ; l'ordre relatif est conservé."""
+    from . import airelay
+    required = {r for o in planned for r in requires_of(o)}
+    late = [m for m in planned if airelay.uses_relay(m) and m["id"] not in required]
+    if not late:
+        return planned
+    return [m for m in planned if m not in late] + late
 
 
 AI_SET_ASIDE_CODES = ("E_RELAY_UNAVAILABLE", "E_RELAY_TOKEN", "E_TESTBED")

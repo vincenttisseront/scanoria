@@ -736,6 +736,11 @@ expect "Fraim : fichiers modifiés seulement, diff lu dans le fichier, aucune UR
 	"$(jq -sc '[.[] | [.workflow, .args.globs, .args.diff, .args.pr_url, .args.slack_webhook_url, .args.no_gh_comment, .args.model]]' "$ESS/log.jsonl")" \
 	'[["code",["app.py"],false,"","",false,"openai/scanoria"],["iac",["infra/main.tf"],false,"","",false,"openai/scanoria"],["risk_flagger",null,true,"","",true,"openai/scanoria"]]'
 expect "Fraim : chemins relatifs aux sources" "$(jq -r '[.runs[0].results[].locations[0].physicalLocation.artifactLocation.uri] | unique | join(",")' "$ESS/fr.sarif")" app.py
+# Banc d'essai à l'installation (SCANORIA_TESTBED=1) : le workflow « code » seul, sans risque de PR.
+: > "$ESS/log.jsonl"; set +e
+SCANORIA_TESTBED=1 SCANORIA_PR_DIFF="$ROOT/modules/fraim/testbed/pr.diff" tool "$FR" "$ESS/src" "$ESS/fr5.sarif"; rct=$?
+set -e
+expect "Fraim au banc d'essai : workflow « code » seul, aucun diff de PR lu" "$rct $(jq -sc '[.[].workflow]' "$ESS/log.jsonl") $(jq -c '.runs[0].properties["scanoria/fraim"].workflows' "$ESS/fr5.sarif")" '0 ["code"] ["code"]'
 printf 'README.md\n' > "$ESS/changed.txt"; : > "$ESS/log.jsonl"; set +e
 SCANORIA_CHANGED_FILES="$ESS/changed.txt" tool "$FR" "$ESS/src" "$ESS/fr2.sarif"; rc1=$?
 set -e

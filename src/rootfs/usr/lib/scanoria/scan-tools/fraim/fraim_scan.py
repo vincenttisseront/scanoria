@@ -320,6 +320,11 @@ def main(argv):
         globs = globs_for(patterns, files)
         if globs != []:
             plan.append((name, dict(base, globs=globs)))
+    testbed = os.environ.get("SCANORIA_TESTBED") == "1"
+    if testbed:
+        # Banc d'essai à l'installation : le workflow « code » suffit à ce qu'il exige ; les
+        # autres (IaC, risque de PR) ajouteraient des dizaines d'appels sur un serveur lent.
+        plan = [(n, o) for n, o in plan if n == "code"]
     diff = None
     diff_path = os.environ.get("SCANORIA_PR_DIFF") or ""
     if diff_path:
@@ -328,7 +333,7 @@ def main(argv):
                 diff = f.read(MAX_DIFF_BYTES)
         except OSError:
             diff = None
-    if diff and diff.strip():
+    if diff and diff.strip() and not testbed:
         use_diff_file(diff)
         plan.append(("risk_flagger", dict(base, diff=True, pr_url="", approver="", slack_webhook_url="",
                                           no_gh_comment=True)))

@@ -30,6 +30,10 @@ MAX_EXTRACTED = 256 << 20
 MAX_MEMBERS = 20000
 MAX_OUTPUT = 64 << 20
 DEFAULT_TIMEOUT = 900
+# Module d'analyse par IA : chaque appel passe par le serveur Ollama de l'entreprise,
+# dont la vitesse n'est pas celle de l'appliance. Le banc d'essai est borné à 10 minutes
+# (le délai du manifeste vaut pour les vraies analyses) ; au-delà, il échoue avec un conseil.
+AI_TESTBED_TIMEOUT = 600
 # 128 + SIGKILL : délai dépassé (podman --timeout) ou limite mémoire atteinte.
 KILLED_RC = 137
 SCANNER_OK_RC = (0, 1)
@@ -480,6 +484,9 @@ def run(manifest, timeout=None):
         _prepare_out(out)
         t = scan.get("timeout_s") if isinstance(scan.get("timeout_s"), int) else DEFAULT_TIMEOUT
         t = max(10, min(t, timeout or DEFAULT_TIMEOUT))
+        from . import airelay as _airelay
+        if _airelay.uses_relay(manifest):
+            t = min(t, AI_TESTBED_TIMEOUT)
         cmd = render_command(scan["command"], option_defaults(manifest))
         mounts = [(src, "/src", "ro"), (out, "/out", "rw")] + tools
         if scan.get("requires_sbom") is True:
@@ -491,6 +498,9 @@ def run(manifest, timeout=None):
             # 0.7 (contrat 34) : /rules toujours monté ; vide au banc d'essai (règles par défaut).
             mounts.append((rulesets.stage([], os.path.join(work, "rules")), "/rules", "ro"))
         env = dict(scan.get("env") or {})
+        if _airelay.uses_relay(manifest):
+            # L'outil sait qu'il est au banc d'essai : il peut se limiter à ce que le banc exige.
+            env["SCANORIA_TESTBED"] = "1"
         diff = os.path.join(src, "pr.diff")
         if scan.get("pr_diff") in ("required", "optional") and os.path.isfile(diff) and not os.path.islink(diff):
             # 0.7 (K2, K4) : la PR du banc, montée comme le runner monte celle d'une analyse de PR.
