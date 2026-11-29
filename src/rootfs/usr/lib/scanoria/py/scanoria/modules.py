@@ -575,6 +575,7 @@ def route(reg):
             e["route"] = {"hostname": r.get("hostname"), "url": r.get("url")} if r else None
 
 
+ERROR_LINE_RE = re.compile(r"(?i)\b(error|fatal|exception|caused by|denied|cannot|unable|failed)\b")
 SECRET_RE = re.compile(r"(?i)((?:pass(?:word|wd)?|secret|token|key)[\"']?\s*[=:]\s*)\S+")
 
 
@@ -589,8 +590,12 @@ def service_failure_hint(mid, limit=700):
             j = common.run("journalctl", ["-u", quadlet.unit_name(mid), "-n", "20", "--no-pager", "-o", "cat"],
                            timeout=30, stdout_limit=64 << 10)
             raw = j.stdout or b""
-        text = SECRET_RE.sub(r"\1***", testbed.stderr_hint(raw, 4000))
-        return text[-limit:]
+        # Les lignes d'erreur d'abord (la cause est souvent loin de la fin, derrière une trace de pile).
+        lines = [l.strip() for l in raw.decode("utf-8", "replace").splitlines()]
+        key = [l for l in lines if ERROR_LINE_RE.search(l)][:6]
+        text = SECRET_RE.sub(r"\1***", testbed.stderr_hint(("\n".join(key) if key else raw).encode()
+                                                          if key else raw, 4000))
+        return text[:limit] if key else text[-limit:]
     except Exception as e:  # noqa: BLE001 — un diagnostic raté ne masque pas l'erreur d'origine
         common.log("service diagnostic of %s failed: %r" % (mid, e))
         return ""

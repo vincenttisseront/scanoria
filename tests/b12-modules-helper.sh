@@ -718,7 +718,7 @@ hint=$(python3 -I -B - "$ROOT/src/rootfs/usr/lib/scanoria/py" <<-'EOF'
 	calls = []
 	def run(name, args, **kw):
 	    calls.append(name)
-	    return R(0, b"", b"ERROR bootstrap checks failed\nmax virtual memory areas vm.max_map_count [65530] too low\npassword=hunter2\n")
+	    return R(0, b"", b"ERROR bootstrap checks failed\nERROR max virtual memory areas vm.max_map_count [65530] too low\nERROR password=hunter2\n")
 	common.run = run
 	modules.systemctl = lambda *a, **k: 0
 	def boom(*a, **k): raise Fail("E_HEALTH_ROLLED_BACK", "service did not become healthy")
