@@ -21,3 +21,9 @@ ALTER TABLE projects ADD CONSTRAINT projects_registry_image
 ALTER TABLE scans
     ADD COLUMN registry_image_id uuid REFERENCES registry_images (id) ON DELETE SET NULL;
 CREATE INDEX scans_registry_image_idx ON scans (registry_image_id) WHERE registry_image_id IS NOT NULL;
+
+-- 3. Profil « conteneur » (§ 5.2 : Trivy image, Grype ; Syft pour le SBOM de
+--    l'image, relu par la re-corrélation F3). Le plan ne retient de toute façon
+--    que les modules dont scan.inputs contient « image ».
+UPDATE profiles SET categories = '{container,sca,sbom}', updated_at = now()
+ WHERE slug = 'conteneur' AND builtin;

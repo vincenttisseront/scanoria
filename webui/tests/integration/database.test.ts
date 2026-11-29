@@ -452,6 +452,7 @@ describe.skipIf(!DATABASE_URL)('base de la console (PostgreSQL réel)', () => {
         `INSERT INTO projects (slug, name, source_kind, profile_id, gate_id, registry_id) VALUES ('img-reg', 'img', 'image', $1, $2, $3) RETURNING id`, [p, g, reg])).rows[0]!.id
       await expect(q.query(`INSERT INTO projects (slug, name, source_kind, profile_id, gate_id, registry_id) VALUES ('img-reg2', 'img', 'image', $1, $2, $3)`, [p, g, reg])).rejects.toThrow(/projects_registry_id_key/)
       await expect(q.query(`INSERT INTO projects (slug, name, source_kind, profile_id, gate_id) VALUES ('git-sans-url', 'g', 'git', $1, $2)`, [p, g])).rejects.toThrow(/projects_repo_required/)
+      expect((await q.query<{ categories: string[] }>(`SELECT categories FROM profiles WHERE slug = 'conteneur' AND builtin`)).rows[0]!.categories.sort((a, b) => a.localeCompare(b))).toEqual(['container', 'sbom', 'sca'])
       await q.query('DELETE FROM registries WHERE id = $1', [reg])
       expect((await q.query('SELECT 1 FROM projects WHERE id = $1', [project])).rowCount).toBe(0)
     })
