@@ -13,7 +13,7 @@ import {
 } from './pr-types'
 
 const PAGE = 50
-const EVENTS = ['push', 'pull_request', 'pull_request_sync', 'issue_comment']
+const EVENTS = ['push', 'pull_request', 'pull_request_sync', 'issue_comment', 'issues']
 
 export function forgejoPublisher(access: ForgeAccess): ForgePublisherImpl {
   const api = `${access.base_url}/api/v1`

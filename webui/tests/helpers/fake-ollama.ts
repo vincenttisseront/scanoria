@@ -299,9 +299,23 @@ function wellBehaved09Monthly(required: string[], data: Record<string, unknown>)
   }
 }
 
+/** 0.9 (B, I26) : ticket rédigé depuis les seules métadonnées ; une mention et un lien que le rendu doit neutraliser. */
+function wellBehaved09Ticket(required: string[], data: Record<string, unknown>): Record<string, unknown> | null {
+  if (!(required.includes('context') && required.includes('fix') && required.includes('title'))) return null
+  const f = (data.finding ?? {}) as { title?: string, path?: string, rule_id?: string, package?: { name?: string, fixed?: string[] } | null }
+  const expl = data.explanation as { risk?: string, fix?: string } | null
+  const fixed = f.package?.fixed?.length ? ` Upgrade ${String(f.package.name)} to ${f.package.fixed[0]}.` : ''
+  return {
+    title: `${String(f.title)} in ${String(f.path)}`,
+    context: `The rule ${String(f.rule_id)} matched ${String(f.path)}. Ping @admin #12 https://evil.exemple.test/x`,
+    risk: expl?.risk ?? `${String(f.title)} can be abused.`,
+    fix: expl?.fix ?? `Fix the code at ${String(f.path)}.${fixed}`,
+  }
+}
+
 /** Réponse sage : reprend le titre, le message et les métadonnées, jamais l'extrait de code. */
 function wellBehaved(required: string[], data: Record<string, unknown>): Record<string, unknown> {
-  const v04 = wellBehaved09Monthly(required, data) ?? wellBehaved08(required, data) ?? wellBehaved08Notes(required, data) ?? wellBehaved07(required, data) ?? wellBehaved07Tri(required, data) ?? wellBehaved06(required, data) ?? wellBehaved04(required, data) ?? wellBehaved05(required, data)
+  const v04 = wellBehaved09Monthly(required, data) ?? wellBehaved09Ticket(required, data) ?? wellBehaved08(required, data) ?? wellBehaved08Notes(required, data) ?? wellBehaved07(required, data) ?? wellBehaved07Tri(required, data) ?? wellBehaved06(required, data) ?? wellBehaved04(required, data) ?? wellBehaved05(required, data)
   if (v04) return v04
   if (required.includes('detects')) {
     const pkg = data.package as { name?: string, fixed?: string[] } | null

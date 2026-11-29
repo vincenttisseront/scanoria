@@ -90,7 +90,7 @@ watch(() => route.path, () => void pending.refreshIfStale())
 const sections = computed<NavigationMenuItem[][]>(() => {
   // Entrée active selon le chemin, sous-pages comprises (/scans/42 → Analyses).
   const under = (p: string) => route.path === p || route.path.startsWith(`${p}/`)
-  const systemPages = ['/system/tls', '/system/users', '/system/ai', '/system/audit', '/system/about', '/system/licenses', '/system/offline', '/system/config', '/system/oidc', '/system/notifications']
+  const systemPages = ['/system/tls', '/system/users', '/system/ai', '/system/audit', '/system/about', '/system/licenses', '/system/offline', '/system/config', '/system/oidc', '/system/notifications', '/system/tickets']
   const section = (label: string, items: (NavigationMenuItem | false)[]): NavigationMenuItem[] =>
     [{ label, type: 'label' }, ...items.filter((i): i is NavigationMenuItem => !!i)]
 
@@ -121,6 +121,7 @@ const sections = computed<NavigationMenuItem[][]>(() => {
       session.can('operator') && { label: t('nav.offline'), icon: 'i-lucide-package-open', to: '/system/offline', active: under('/system/offline') },
       session.can('operator') && { label: t('nav.audit'), icon: 'i-lucide-scroll-text', to: '/system/audit', active: under('/system/audit') },
       session.can('admin') && { label: t('oidcIssuers.nav'), icon: 'i-lucide-key-round', to: '/system/oidc', active: under('/system/oidc') },
+      session.can('admin') && { label: t('tickets.nav'), icon: 'i-lucide-ticket', to: '/system/tickets', active: under('/system/tickets') },
       session.can('admin') && { label: t('appconfig.nav'), icon: 'i-lucide-file-cog', to: '/system/config', active: under('/system/config') },
       session.can('admin') && { label: t('notify.nav'), icon: 'i-lucide-bell-ring', to: '/system/notifications', active: under('/system/notifications') },
       { label: t('nav.updates'), icon: 'i-lucide-refresh-cw', to: '/updates', active: under('/updates') },
