@@ -384,6 +384,7 @@ async function remove() {
       />
 
       <VexProjectPanel :project-id="project.id" />
+      <TicketsProjectTickets :project-id="project.id" />
 
       <RemediationProjectPanel
         v-if="project.source_kind === 'git'"

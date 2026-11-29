@@ -149,7 +149,7 @@ export function gitlabPublisher(access: ForgeAccess): ForgePublisherImpl {
       if (hooks.some(h => h?.url === url)) return 'exists'
       await forgeSendJson(`${proj(repo)}/hooks`, req, {
         method: 'POST',
-        json: { url, token: secret, push_events: true, merge_requests_events: true, note_events: true, enable_ssl_verification: true },
+        json: { url, token: secret, push_events: true, merge_requests_events: true, note_events: true, issues_events: true, enable_ssl_verification: true },
       })
       return 'created'
     },
