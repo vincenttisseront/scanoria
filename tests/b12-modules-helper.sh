@@ -254,7 +254,7 @@ SARIF_OK=$(jq -cn '{version: "2.1.0", runs: [{tool: {driver: {name: "fake", rule
 	results: [{ruleId: "fake-token", message: {text: "jeton factice"}}]}]}')
 printf '%s' "$SARIF_OK" > "$FIX/scan-output"
 
-# === 1. refresh-catalog ==============================================
+# === 1. refresh-catalog =====================================================
 GL1=$(module gitleaks 8.0.0 scanner)
 GL2=$(module gitleaks 8.1.0 scanner)
 TRIVY=$(module trivy 0.60.0 scanner '.requires.feeds = ["trivy-db"]')
@@ -706,7 +706,7 @@ EOF
 )
 expect "santé d'un scanner : scan.env transmis, vide sinon" "$henv" \
 	"[(['semgrep', '--version'], {'SEMGREP_ENABLE_VERSION_CHECK': '0'}), (['t', '-v'], {})]"
-=======
+
 # Installation groupée : délai presque épuisé → modules suivants reportés, les installés restent (0.9.2)
 budget=$(python3 -I -B - "$ROOT/src/rootfs/usr/lib/scanoria/py" <<-'EOF'
 	import sys
