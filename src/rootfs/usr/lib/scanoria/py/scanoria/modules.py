@@ -836,9 +836,17 @@ def act_install_modules(c):
     op = Op(reg, "install", planned[0]["id"], c.req["id"], [m["id"] for m in planned])
     done, set_aside = [], []
     try:
-        deferred = []
+        deferred, blocked = [], set()
         for i, m in enumerate(planned):
             n = len(planned)
+            blocker = next((d for d in requires_of(m) if d in blocked), None)
+            if blocker:
+                # Un module dont il dépend n'a pas pu être installé : celui-ci attend aussi.
+                blocked.add(m["id"])
+                msg = "not installed: it needs %s, which could not be installed" % blocker
+                set_aside.append({"id": m["id"], "code": "E_DEPENDENCY", "message": msg})
+                op.item_end(m["id"], "cancelled", "E_DEPENDENCY", msg)
+                continue
             if deferred or c.left() < (BUDGET_SERVICE_S if m["type"] in ("service", "runner") else BUDGET_OTHER_S):
                 # Délai de la demande presque épuisé : ce module et les suivants sont reportés,
                 # les modules déjà installés restent (une nouvelle demande les installera).
@@ -851,10 +859,11 @@ def act_install_modules(c):
             try:
                 install_one(c, reg, op, m, options[m["id"]], lambda f, i=i: 100.0 * (i + f) / n)
             except Fail as f:
-                if not ai_module_set_aside(reg, planned, m, f):
+                if not (ai_module_set_aside(reg, planned, m, f) or module_set_aside(reg, planned, m, f)):
                     op.item_end(m["id"], "failed", f.code, f.message)
                     raise
                 done.remove(m["id"])
+                blocked.add(m["id"])
                 set_aside.append({"id": m["id"], "code": f.code, "message": f.message[:500]})
                 op.item_end(m["id"], "set_aside", f.code, f.message)
                 continue
@@ -922,6 +931,21 @@ def ai_module_set_aside(reg, planned, m, err):
         return False
     common.log("install-modules: %s set aside (%s: %s)" % (mid, err.code, err.message))
     return rollback_installs(reg, [mid])
+
+
+NO_SET_ASIDE_CODES = ("E_ROLLBACK_FAILED", "E_INTERNAL")
+
+
+def module_set_aside(reg, planned, m, err):
+    """Un module dont l'installation échoue dans une demande groupée est retiré seul :
+    les modules déjà installés, sans lien avec lui, restent (installer 20 modules ne doit
+    pas être défait par le 21e). Ceux qui en dépendent sont reportés (« blocked » de
+    l'appelant). Faux, donc échec de toute la demande : module demandé seul, erreur interne,
+    ou retrait impossible (état incertain)."""
+    if len(planned) < 2 or err.code in NO_SET_ASIDE_CODES:
+        return False
+    common.log("install-modules: %s set aside (%s: %s)" % (m["id"], err.code, err.message))
+    return rollback_installs(reg, [m["id"]])
 
 
 def rollback_installs(reg, done):

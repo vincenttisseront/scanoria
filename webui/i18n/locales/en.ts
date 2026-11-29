@@ -176,6 +176,7 @@ export default {
     E_CERT_EXPIRED: 'Certificate expired, not yet valid or valid for less than a day.',
     E_NO_PREVIOUS: 'No previous version kept.',
     E_HEALTH_ROLLED_BACK: 'The new version did not start: automatically rolled back to the previous version.',
+    E_BUDGET: 'The time allowed for the request ran out: install this module again.',
     E_INTERRUPTED: 'Operation interrupted by a stop of the system service; start the installation again.',
     E_ROLLBACK_FAILED: 'Rollback failed: action needed on the appliance.',
     E_TIMEOUT: 'Timed out.',

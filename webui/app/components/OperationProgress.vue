@@ -91,7 +91,7 @@ const resultText = computed(() => {
   return props.operation.rollback === 'complete' ? t('catalog.progress.resultRolledBack') : t('catalog.progress.resultFailed')
 })
 
-const failedItems = computed(() => items.value.filter(i => (i.state === 'failed' || i.state === 'set_aside') && (i.code || i.message)))
+const failedItems = computed(() => items.value.filter(i => (i.state === 'failed' || i.state === 'set_aside' || (i.state === 'cancelled' && i.code)) && (i.code || i.message)))
 
 // --- Journal ---
 const showLog = ref(!!props.logOpen)
