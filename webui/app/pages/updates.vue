@@ -7,6 +7,7 @@ installation immédiate ou planifiée, retour à N-1, import hors ligne.
 -->
 
 <script setup lang="ts">
+import { rawFetch } from '~/utils/raw-fetch'
 import type { TableColumn } from '@nuxt/ui'
 import { ARCHIVE_NAME_RE, UPLOAD_FILE_NAMES, WEEK_DAYS, requestParamSchemas } from '#shared/schemas'
 
@@ -173,7 +174,7 @@ async function uploadAndInstall() {
     for (const name of wanted) {
       const file = uploadFiles.value.find(f => f.name === name)!
       uploading.value = name
-      await $fetch(`/api/system/updates/uploads/${upload_id}/${encodeURIComponent(name)}`, {
+      await rawFetch(`/api/system/updates/uploads/${upload_id}/${encodeURIComponent(name)}`, {
         method: 'PUT',
         body: file,
         headers: { 'x-csrf-token': csrf, 'content-type': 'application/octet-stream' },

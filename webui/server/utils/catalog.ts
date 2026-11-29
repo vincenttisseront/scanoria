@@ -11,6 +11,7 @@
 import { readFile } from 'node:fs/promises'
 import { z } from 'zod'
 import { BACKUP_ID_RE, MODULE_ID_RE, MODULE_VERSION_RE, TIMESTAMP_RE } from '#shared/schemas'
+import { mergeModules, readPrivateView } from '../catalog-private/view'
 
 export const MODULE_TYPES = ['scanner', 'service', 'feed', 'runner'] as const
 export const RESTRICTIONS = ['none', 'private-code-forbidden', 'no-redistribution', 'other'] as const
@@ -69,6 +70,8 @@ const moduleSchema = z.object({
   outputs: z.record(z.string(), z.unknown()).optional(),
   testbed: z.record(z.string(), z.unknown()).nullable().optional(),
   service: z.record(z.string(), z.unknown()).nullable().optional(),
+  // 0.10 (F15) : « private:<nom> » pour un module d'un catalogue privé ; absent = officiel.
+  origin: z.string().regex(/^private:[a-z0-9][a-z0-9-]{0,39}$/).optional(),
   // 0.9 (D, § 8) : forge desservie par un module runner.
   runner: z.object({ forge: z.enum(['forgejo', 'github']) }).passthrough().nullable().optional(),
 })
@@ -90,6 +93,8 @@ export interface CatalogIndex {
   packs: CatalogPack[]
   /** Entrées écartées car mal formées (nombre seulement). */
   rejected: number
+  /** 0.10 (F15) : modules privés écartés parce que leur identifiant est officiel. */
+  shadowed?: string[]
 }
 
 const testbedSchema = z.object({
@@ -109,6 +114,8 @@ const installedSchema = z.object({
   testbed: testbedSchema,
   route: z.object({ hostname: text(253).nullable(), url: httpsUrl.nullable() }).nullable().optional(),
   last_error: z.union([text(2000), z.object({ code: text(64).optional(), message: text(2000).optional() })]).nullable().optional(),
+  // 0.10 (F15) : module installé depuis un catalogue privé.
+  origin: z.string().regex(/^private:[a-z0-9][a-z0-9-]{0,39}$/).optional(),
   // Fonctions optionnelles d'un service (variantes : plugin de branches de SonarQube).
   features: z.record(z.string().regex(/^[a-z][a-z0-9_]{0,30}$/), z.object({
     active: z.boolean(),
@@ -237,12 +244,17 @@ export async function readCatalogIndex(path: string): Promise<CatalogIndex | nul
   if (doc.schema !== 1 || !Number.isInteger(doc.version)) return null
   const modules = keepValid(moduleSchema, doc.modules)
   const packs = keepValid(packSchema, doc.packs)
+  // 0.10 (F15) : modules des catalogues privés publiés par le helper, chacun avec
+  // son origine ; un identifiant officiel n'est jamais remplacé.
+  const priv = keepValid(moduleSchema, (await readPrivateView(path)).modules)
+  const merged = mergeModules(modules.ok, priv.ok.filter(m => m.origin !== undefined))
   return {
     version: doc.version as number,
     generated_at: typeof doc.generated_at === 'string' && TIMESTAMP_RE.test(doc.generated_at) ? doc.generated_at : null,
-    modules: modules.ok,
+    modules: merged.modules,
     packs: packs.ok,
-    rejected: modules.rejected + packs.rejected,
+    rejected: modules.rejected + packs.rejected + priv.rejected,
+    shadowed: merged.shadowed,
   }
 }
 

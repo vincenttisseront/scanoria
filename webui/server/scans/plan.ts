@@ -8,6 +8,7 @@
 // faut pour rejouer l'analyse à l'identique : modules, versions, empreintes,
 // options, bases, règles du quality gate et commit.
 
+import { mergeModules, readPrivateView } from '../catalog-private/view'
 import { readFile } from 'node:fs/promises'
 import { z } from 'zod'
 import { CATEGORIES, GateRules, ProfileLocks, type Category } from '#shared/analysis'
@@ -139,7 +140,10 @@ export async function readPlanCatalog(path: string): Promise<Map<string, PlanCat
     return out
   }
   const modules = (raw as { modules?: unknown })?.modules
-  for (const m of Array.isArray(modules) ? modules.slice(0, 1000) : []) {
+  const official = (Array.isArray(modules) ? modules.slice(0, 1000) : []) as { id?: unknown }[]
+  // 0.10 (F15) : modules des catalogues privés publiés, jamais à la place d'un officiel.
+  const merged = mergeModules(official, (await readPrivateView(path)).modules)
+  for (const m of merged.modules) {
     const entry = catalogEntry(m)
     if (entry) out.set(`${entry.id}@${entry.version}`, entry)
   }

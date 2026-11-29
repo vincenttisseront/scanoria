@@ -74,7 +74,8 @@
             "sign-release-report",
             "register-runner",
             "unregister-runner",
-            "resolve-dast-target"
+            "resolve-dast-target",
+            "set-private-catalog"
           ]
         }
       ]
@@ -204,7 +205,20 @@
         "E_DAST_URL",
         "E_DAST_UNRESOLVED",
         "E_DAST_FORBIDDEN_ADDRESS",
-        "E_DAST_RESOLUTION_CHANGED"
+        "E_DAST_RESOLUTION_CHANGED",
+        "E_PRIVCAT_NOT_FOUND",
+        "E_PRIVCAT_KEY",
+        "E_PRIVCAT_SOURCE",
+        "E_PRIVCAT_ARCHIVE",
+        "E_PRIVCAT_SIGNATURE",
+        "E_PRIVCAT_CHECKSUM",
+        "E_PRIVCAT_SCHEMA",
+        "E_PRIVCAT_IMAGE",
+        "E_PRIVCAT_OFFICIAL_ID",
+        "E_PRIVCAT_CONFLICT",
+        "E_PRIVCAT_VERSION",
+        "E_PRIVCAT_TESTBED",
+        "E_PRIVCAT_IN_USE"
       ]
     },
     "message": {
