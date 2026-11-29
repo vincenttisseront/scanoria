@@ -389,6 +389,7 @@ SYSTEM_CMDS = {
     "mount": "/usr/bin/mount",
     "umount": "/usr/bin/umount",
     # 0.9 (D) : utilisateurs dédiés des runners CI (Podman sans privilège).
+    "groupadd": "/usr/sbin/groupadd",
     "useradd": "/usr/sbin/useradd",
     "usermod": "/usr/sbin/usermod",
     "userdel": "/usr/sbin/userdel",

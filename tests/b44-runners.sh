@@ -59,6 +59,11 @@ cat > "$STUBS/nft" <<-EOF
 	exit 0
 EOF
 # useradd / userdel : passwd de la racine de test.
+cat > "$STUBS/groupadd" <<-EOF
+	#!/bin/bash
+	$(log_call groupadd)
+	exit 0
+EOF
 cat > "$STUBS/useradd" <<-EOF
 	#!/bin/bash
 	$(log_call useradd)
@@ -304,6 +309,7 @@ expect "enregistrement Forgejo" "$(code)" OK
 USER=$(jq -r .output.user <<< "$R")
 expect "utilisateur dédié" "$USER" "scnr-0f1e2d3c4b5a"
 expect "adresses épinglées" "$(jq -c .output.addresses <<< "$R")" '["198.51.100.10"]'
+grep -q '"groupadd","--system","--force","scanoria-runners"' "$CALLS" && ok "groupe commun des runners créé" || ko "groupadd attendu"
 grep -q '"useradd","--system","--user-group","--groups","scanoria-runners"' "$CALLS" && ok "utilisateur système créé (groupe commun des runners)" || ko "useradd attendu"
 grep -q '"usermod","--add-subuids","1000000000-1000065535"' "$CALLS" && ok "plage subuid dédiée" || ko "subuid attendus"
 grep -q '"loginctl","enable-linger","scnr-0f1e2d3c4b5a"' "$CALLS" && ok "session persistante" || ko "linger attendu"

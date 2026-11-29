@@ -325,6 +325,9 @@ def ensure_dir(path, mode, uid=0, gid=0):
 def runners_gid(timeout=60):
     """GID du groupe commun des runners, créé au premier enregistrement."""
     if common.TEST_ROOT:
+        # Commande exercée aussi en mode test (liste des binaires autorisés).
+        if common.run("groupadd", ["--system", "--force", RUNNERS_GROUP], timeout=timeout).returncode != 0:
+            raise Fail("E_INTERNAL", "cannot create the runners group")
         return 0
     import grp
     try:
