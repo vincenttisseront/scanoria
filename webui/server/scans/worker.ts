@@ -43,6 +43,8 @@ import { prepareRepoConfigs } from '../config/refresh'
 import { profileRulesets } from '../rulesets/store'
 import { stageRulesets } from '../rulesets/files'
 import { mergeCoverageGaps } from '../findings/coverage'
+import { VERIFY_TRIGGER, concludeVerify, isVerifyScan, recordVerifyModule, verifyPatchFor } from '../remediation/verify'
+import { REMEDIATION_TRIGGER, concludeRemediation, isRemediationScan, recordRenovateModule, remediationJobFor } from '../remediation/renovate'
 
 export interface WorkerPaths {
   modulesStateFile: string
@@ -367,6 +369,14 @@ export class ScanWorker {
         ...(plan.source.commit ? { commit: plan.source.commit } : {}),
       }
     }
+    // 0.9 (C, contrat 46) : diff d'une vérification de correctif ; tâche Renovate (H8).
+    const verify = scan.trigger === VERIFY_TRIGGER
+    const patch = verify ? await verifyPatchFor(client, scan.id) : null
+    if (verify && (!patch || source.kind !== 'git' || modules.length !== 1)) throw new ScanFailure(err('E_PATCH_INVALID', 'input', 'the fix to verify is not available'))
+    const remediation = scan.trigger === REMEDIATION_TRIGGER
+      ? (modules.length === 1 && source.kind === 'git' ? await remediationJobFor(client, scan, modules[0]!.options ?? {}) : null)
+      : null
+    if (scan.trigger === REMEDIATION_TRIGGER && !remediation) throw new ScanFailure(err('E_REMEDIATION_UNAVAILABLE', 'input', 'no forge access or no vulnerable dependency to update'))
     const lostRulesets = await stageRulesets(client, this.cfg.scansDir, modules)
     if (lostRulesets.length) throw new ScanFailure(err('E_RULESET_MISSING', 'input', `ruleset version not found: ${lostRulesets.join(', ')}`))
     const job = {
@@ -383,7 +393,9 @@ export class ScanWorker {
         // 0.7 (A, contrat 34) : jeux de règles du plan, contenus déposés dans jobs/rulesets/<sha256>.
         ...(m.rulesets?.length ? { rulesets: m.rulesets } : {}) })),
       ...(scan.trigger === TRIAL_TRIGGER ? { trial: true } : {}),
-      cache: scan.trigger !== TRIAL_TRIGGER,
+      cache: scan.trigger !== TRIAL_TRIGGER && !verify && !remediation,
+      ...(patch ? { verify: true, patch } : {}),
+      ...(remediation ? { remediation } : {}),
       // 0.7 (D, contrat 33) : le runner les passe aux modules scan.incremental (G18).
       ...(plan.source.changed_files ? { changed_files: plan.source.changed_files } : {}),
       // 0.7 (K2, K4) : le runner en tire le diff de la PR pour les modules scan.pr_diff.
@@ -553,6 +565,9 @@ export class ScanWorker {
     let complete = result.status === 'ok'
     // 0.6 (B, contrat 25) : une analyse d'essai n'ingère rien, elle compare (G19).
     const trial = await isTrialScan(this.pool, scan.id)
+    // 0.9 (C) : vérification d'un correctif (contrat 46) et exécution Renovate (H8) n'ingèrent rien non plus.
+    const verify = !trial && await isVerifyScan(this.pool, scan.id)
+    const remediation = !trial && !verify && await isRemediationScan(this.pool, scan.id)
     for (const row of rows.rows) {
       const m = result.modules.find(x => x.id === row.module_id)
       if (!m) {
@@ -572,6 +587,22 @@ export class ScanWorker {
         this.log(`scan ${scan.id} module ${m.id}: image digest differs from the plan`)
         status = 'error'
         errorClass = 'infra'
+      }
+      else if (m.status === 'ok' && (verify || remediation)) {
+        const outputs = Object.fromEntries(Object.entries(m.outputs).filter((e): e is [string, string] => typeof e[1] === 'string'))
+        const dir = resultDir(this.cfg.scansDir, scan.job_id)
+        const out = await (verify
+          ? recordVerifyModule(this.pool, { scanId: scan.id, moduleId: m.id, resultDir: dir, outputs, imageDigest: m.image_digest ?? null })
+          : recordRenovateModule(this.pool, { scanId: scan.id, resultDir: dir, outputs }).then(r => r.count))
+          .catch((e: unknown) => {
+            this.log(`scan ${scan.id} module ${m.id}: ${verify ? 'verification' : 'remediation'} failed: ${(e as Error).message}`)
+            return null
+          })
+        if (out === null) {
+          status = 'invalid-output'
+          errorClass = 'tool'
+        }
+        else count = out
       }
       else if (m.status === 'ok' && trial) {
         const outputs = Object.fromEntries(Object.entries(m.outputs).filter((e): e is [string, string] => typeof e[1] === 'string'))
@@ -758,6 +789,15 @@ export class ScanWorker {
     // 0.6 (B, contrat 25) : analyse d'essai, ni résultats, ni verdict, ni IA, ni statut.
     if (await isTrialScan(this.pool, scanId)) {
       await concludeTrial(this.pool, scanId, outcome).catch((e: unknown) => this.log(`scan ${scanId}: trial: ${(e as Error).message}`))
+      return
+    }
+    // 0.9 (C) : vérification de correctif et exécution Renovate, ni verdict, ni IA, ni statut.
+    if (await isVerifyScan(this.pool, scanId)) {
+      await concludeVerify(this.pool, scanId, outcome).catch((e: unknown) => this.log(`scan ${scanId}: verify: ${(e as Error).message}`))
+      return
+    }
+    if (await isRemediationScan(this.pool, scanId)) {
+      await concludeRemediation(this.pool, scanId, outcome).catch((e: unknown) => this.log(`scan ${scanId}: remediation: ${(e as Error).message}`))
       return
     }
     // 0.5 (B) : une re-corrélation ne déclare jamais un résultat corrigé (contrat 16) ;

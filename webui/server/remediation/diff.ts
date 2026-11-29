@@ -260,3 +260,61 @@ export function diffSha256(diff: string): string {
 export function changedPaths(diff: string): string[] {
   return parseDiff(diff).map(f => f.path)
 }
+
+export interface LineEdit {
+  /** Lignes d'origine remplacées, 1-indexées, bornes incluses. */
+  start: number
+  end: number
+  /** Nouvelles lignes (sans fin de ligne). */
+  lines: string[]
+}
+
+/**
+ * Diff unifié d'un fichier, construit par la console à partir du vrai
+ * contenu et de remplacements de lignes (I4 : le modèle ne rédige jamais de
+ * diff). Trois lignes de contexte ; blocs voisins fusionnés.
+ */
+export function buildUnifiedDiff(path: string, text: string, edits: LineEdit[], context = 3): string {
+  safePath(path)
+  const { lines, eol } = split(text)
+  const sorted = [...edits].sort((a, b) => a.start - b.start)
+  let prev = 0
+  for (const e of sorted) {
+    if (e.start < 1 || e.end < e.start || e.end > lines.length || e.start <= prev) bad('edit outside the file or overlapping')
+    if (!e.lines.length && e.end === lines.length && !eol) bad('cannot delete the last line of a file without final newline')
+    prev = e.end
+  }
+  if (!sorted.length) bad('no edit')
+  // Groupes d'éditions dont les contextes se touchent.
+  const groups: LineEdit[][] = []
+  for (const e of sorted) {
+    const g = groups[groups.length - 1]
+    if (g && e.start - g[g.length - 1]!.end - 1 <= 2 * context) g.push(e)
+    else groups.push([e])
+  }
+  const out = [`--- a/${path}`, `+++ b/${path}`]
+  let shift = 0
+  for (const g of groups) {
+    const from = Math.max(1, g[0]!.start - context)
+    const to = Math.min(lines.length, g[g.length - 1]!.end + context)
+    const body: { tag: ' ' | '-' | '+', text: string, last: boolean }[] = []
+    let cur = from
+    for (const e of g) {
+      for (; cur < e.start; cur++) body.push({ tag: ' ', text: lines[cur - 1]!, last: cur === lines.length })
+      for (let k = e.start; k <= e.end; k++) body.push({ tag: '-', text: lines[k - 1]!, last: k === lines.length })
+      e.lines.forEach((l, k) => body.push({ tag: '+', text: l, last: e.end === lines.length && k === e.lines.length - 1 }))
+      cur = e.end + 1
+    }
+    for (; cur <= to; cur++) body.push({ tag: ' ', text: lines[cur - 1]!, last: cur === lines.length })
+    const oldN = body.filter(b => b.tag !== '+').length
+    const newN = body.filter(b => b.tag !== '-').length
+    const newStart = newN ? from + shift : from + shift - 1
+    out.push(`@@ -${from},${oldN} +${newStart},${newN} @@`)
+    for (const b of body) {
+      out.push(b.tag + b.text)
+      if (b.last && !eol) out.push(NO_EOL)
+    }
+    shift += newN - oldN
+  }
+  return out.join('\n') + '\n'
+}

@@ -47,7 +47,29 @@ needs: { sysctl: {}, postgres: false }
 options:
   type: object
   additionalProperties: false
-  properties: {}
+  properties:
+    registries:
+      type: array
+      default: []
+      maxItems: 10
+      uniqueItems: true
+      items: { type: string, pattern: "^(npm|pypi|go|maven|crate|nuget|packagist)=https://[A-Za-z0-9.-]{1,200}(:[0-9]{1,5})?(/[A-Za-z0-9._~/-]{0,200})?$" }
+      title: Registres internes
+      description: "Registre à utiliser par type de paquet, sous la forme type=https://adresse (ex. npm=https://npm.exemple.test). Un type déclaré n'utilise plus le registre public."
+    max_prs:
+      type: integer
+      default: 10
+      minimum: 1
+      maximum: 20
+      title: PR ouvertes au plus
+      description: Nombre maximal de PR de remédiation ouvertes en même temps par projet.
+options_i18n:
+  registries:
+    fr: { title: Registres internes, description: "Registre à utiliser par type de paquet (type=https://adresse). Un type déclaré n'utilise plus le registre public." }
+    en: { title: Internal registries, description: "Registry to use per package type (type=https://address). A declared type no longer uses the public registry." }
+  max_prs:
+    fr: { title: PR ouvertes au plus, description: Nombre maximal de PR de remédiation ouvertes en même temps par projet. }
+    en: { title: Open PRs at most, description: Maximum number of remediation PRs open at the same time per project. }
 scan:
   inputs: [repo]
   command: ["node", "/scanoria/renovate_scan.mjs", "/out/renovate.sarif"]

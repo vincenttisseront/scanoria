@@ -30,7 +30,7 @@ export async function pullRequestBaseScan(db: Queryable, scanId: string): Promis
   const base = await db.query<{ id: string }>(
     `SELECT id FROM scans
       WHERE project_id = $1 AND id <> $2 AND status = 'done' AND pull_request IS NULL
-        AND trigger NOT IN ('trial', 'external', 'recorrelate')
+        AND trigger NOT IN ('trial', 'external', 'recorrelate', 'verify', 'remediation')
         AND (commit_sha = $3 OR (commit_sha IS DISTINCT FROM $3 AND ref = $4 AND queued_at <= $5))
       ORDER BY (commit_sha = $3) DESC NULLS LAST, finished_at DESC NULLS LAST LIMIT 1`,
     [scan.project_id, scanId, pr.base_sha, typeof pr.base_ref === 'string' ? pr.base_ref : '', scan.queued_at])

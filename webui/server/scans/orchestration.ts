@@ -71,10 +71,11 @@ export async function recordOrchestration(db: Queryable, result: ScanResult, inp
     try {
       if (m.reused_from) {
         // Contrat 21 : un résultat réutilisé est ingéré comme neuf ; seule la provenance est notée.
-        const key = trigger === 'trial' ? null : await recordCacheHit(db, m.reused_from)
+        const key = trigger === 'trial' || trigger === 'verify' || trigger === 'remediation' ? null : await recordCacheHit(db, m.reused_from)
         await db.query('UPDATE scan_modules SET reused_from = $3 WHERE scan_id = $1 AND module_id = $2', [input.scanId, m.id, key])
       }
-      else if (m.cache_key && trigger !== 'trial' && trigger !== 'external') {
+      // 0.9 (C) : une sortie sur code corrigé (verify) ou de Renovate n'entre jamais dans le cache V4.
+      else if (m.cache_key && !['trial', 'external', 'verify', 'remediation'].includes(trigger)) {
         await storeCachedOutputs(db, {
           cacheDir: input.cacheDir ?? resultCacheDir(), scansDir: input.scansDir, jobId: input.jobId, scanId: input.scanId,
           key: m.cache_key, moduleId: m.id, imageDigest: row.image_digest ?? m.image_digest,

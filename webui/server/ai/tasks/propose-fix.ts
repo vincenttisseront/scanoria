@@ -30,7 +30,7 @@ export const MAX_EXCERPT_BYTES = 12_000
 export const MAX_EDITS = 5
 export const MAX_REPLACEMENT = 4_000
 // eslint-disable-next-line no-control-regex
-const FORBIDDEN_CHARS_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F​-‏‪-‮⁦-⁩﻿]/
+const FORBIDDEN_CHARS_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/
 
 export const FixContext = z.strictObject({
   path: z.string().min(1).max(1024),
@@ -39,6 +39,8 @@ export const FixContext = z.strictObject({
   /** Empreinte de l'extrait NON masqué : la console vérifie que le fichier n'a pas changé. */
   excerpt_sha256: z.string().regex(/^[0-9a-f]{64}$/),
   language: z.string().regex(/^[a-z][a-z0-9+#-]{0,31}$/).nullable(),
+  /** Analyse dont le commit a été lu (jamais envoyée au modèle) : base de la vérification. */
+  scan_id: z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/),
 })
 export type FixContext = z.infer<typeof FixContext>
 
