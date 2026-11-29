@@ -77,6 +77,8 @@ export async function startAiConsole(prefix: string): Promise<AiConsole> {
     clearConnectorCache()
   }
   process.env.NUXT_AI_ENDPOINT_FILE = endpointFile
+  // Secrets chiffrés (jetons de forge) : clé de test, jamais /var/lib/scanoria.
+  process.env.NUXT_SECRET_KEY_FILE = join(root, 'secret.key')
   await setConnector(false)
   setConfig(loadConfig({
     NUXT_DATABASE_URL: db.url,
@@ -153,6 +155,7 @@ export async function startAiConsole(prefix: string): Promise<AiConsole> {
 
   const close = async () => {
     delete process.env.NUXT_AI_ENDPOINT_FILE
+    delete process.env.NUXT_SECRET_KEY_FILE
     clearConnectorCache()
     await new Promise(resolve => server.close(resolve))
     await fake.close()

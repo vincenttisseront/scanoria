@@ -37,6 +37,7 @@ import { createHttpsTransport, setForgeTransport } from '../../server/forges/htt
 import { setConsoleUrl } from '../../server/forges/context'
 import { createForge } from '../../server/projects/forges'
 import { createProject } from '../../server/projects/service'
+import { prepareRepoConfigs } from '../../server/config/refresh'
 import { excerptSha256 } from '../../server/ai/tasks/propose-fix'
 import { materializeFix } from '../../server/remediation/fix'
 import { openRemediationPr } from '../../server/remediation/pr'
@@ -78,11 +79,16 @@ describe.skipIf(!FORGEJO)('b43-live : remédiation contre un vrai Forgejo, le vr
     if (!res.ok && res.status !== 404) throw new Error(`Forgejo ${method} ${path} : HTTP ${res.status} ${text.slice(0, 300)}`)
     return res.status === 404 ? null : text ? JSON.parse(text) : {}
   }
-  const worker = () => new ScanWorker(db.pool, cfg, paths, integrations, () => {})
+  const workerLog = (m: string): void => console.error(`[worker] ${m}`)
+  const worker = () => new ScanWorker(db.pool, cfg, paths, integrations, workerLog)
 
   /** Une tâche : la console la dépose, le vrai runner l'exécute (conteneurs jetables), la console relève. */
   async function cycle(): Promise<void> {
-    expect(await worker().dispatch()).toBe(1)
+    // Comme tick() : .scanoria.yml du commit lu dans le vrai Forgejo avant le dépôt de la tâche (J8).
+    await prepareRepoConfigs(db.pool, { log: workerLog })
+    const n = await worker().dispatch()
+    if (n !== 1) console.error(JSON.stringify((await db.pool.query('SELECT trigger, status, error FROM scans ORDER BY queued_at')).rows))
+    expect(n).toBe(1)
     const queued = await readdir(join(cfg.scansDir, 'jobs', 'incoming'))
     expect(queued.length).toBe(1)
     try {

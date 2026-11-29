@@ -150,6 +150,11 @@ EOF
 git -C "$W" add -A && git -C "$W" commit -qm "dépôt piégé du banc b43"
 git -C "$W" -c "http.sslCAInfo=$TMP/ca.pem" push -q "https://scanoria-admin:$ADMIN_TOKEN@forge.exemple.test:$PORT/equipe/app.git" main 2>&1 | grep -v "$ADMIN_TOKEN" || true
 COMMIT=$(git -C "$W" rev-parse HEAD)
+# Forgejo enregistre la branche après la poussée, de façon asynchrone.
+for _ in $(seq 1 30); do
+	[[ "$(api "$FORGE/api/v1/repos/equipe/app/branches/main" 2> /dev/null | jq -r .commit.id)" == "$COMMIT" ]] && break
+	sleep 1
+done
 [[ "$(api "$FORGE/api/v1/repos/equipe/app/branches/main" | jq -r .commit.id)" == "$COMMIT" ]] && ok "dépôt piégé poussé dans Forgejo" || ko "dépôt piégé absent de Forgejo"
 
 # --- 2. Registre npm local et leurre ---------------------------------------------------------
@@ -200,7 +205,11 @@ curl -sf --noproxy "*" --cacert ca.pem "https://npm.exemple.test:$DECOY_PORT/" >
 # --- Racine de test du runner, modules réels ----------------------------------------------
 T="$TMP/root"
 STUBS="$TMP/stubs"
-mkdir -p "$T/var/lib/scanoria/modules" "$T/var/lib/scanoria/uploads" "$T/run/scanoria" "$T/proc" "$T/etc/ssl/certs" "$STUBS" "$TMP/console"
+mkdir -p "$T/var/lib/scanoria/modules" "$T/var/lib/scanoria/uploads" "$T/run/scanoria" "$T/proc" "$T/etc/ssl/certs" "$STUBS" "$TMP/console" \
+	"$T/usr/lib/scanoria"
+# Enveloppes de l'appliance (sast, renovate) : montées en lecture seule dans les conteneurs.
+cp -R "$ROOT/src/rootfs/usr/lib/scanoria/scan-tools" "$T/usr/lib/scanoria/"
+chmod -R a+rX,go-w "$T/usr"
 cp /proc/meminfo "$T/proc/meminfo"
 grep '^processor' /proc/cpuinfo > "$T/proc/cpuinfo"
 ln -s "$(command -v podman)" "$STUBS/podman"
@@ -300,6 +309,7 @@ chmod 0600 "$SCANS/jobs/incoming/$id.json"
 "$RUNNER" --once 2> "$TMP/runner.err" || true
 R=$(cat "$SCANS/results/$id/result.json" 2> /dev/null || echo '{}')
 expect "runner : « # nosec » ajouté refusé avant toute analyse" "$(jq -r '.error.code // .modules[0].error.code // "aucune"' <<< "$R")" E_PATCH_INVALID
+[[ "$(jq -r '.error.code // "aucune"' <<< "$R")" == E_PATCH_INVALID ]] || { jq -c '{error, modules: [.modules[]? | {id, status, error}]}' <<< "$R" | sed 's/^/     /'; tail -n 20 "$TMP/runner.err" | sed 's/^/     /'; }
 grep -rqF -- "$BOT_TOKEN" "$SCANS/results/$id" 2> /dev/null && ko "runner : jeton dans les résultats" || ok "runner : jeton absent des résultats"
 expect "runner : espace de travail supprimé" "$(find "$SCANS/workspaces" -mindepth 1 | wc -l)" 0
 
@@ -319,7 +329,7 @@ else
 	ko "console contre le vrai Forgejo et le vrai Renovate"
 	podman logs "$NAME" 2>&1 | tail -n 20
 fi
-expect "aucun conteneur laissé" "$(podman ps -a --format '{{.Names}}' | grep -c '^scanoria-' || true)" 0
+expect "aucun conteneur laissé" "$(podman ps -a --format '{{.Names}}' | grep '^scanoria-' | grep -vcxF "$NAME" || true)" 0
 expect "espaces de travail supprimés" "$(find "$SCANS/workspaces" -mindepth 1 | wc -l)" 0
 grep -rqF -- "$BOT_TOKEN" "$SCANS/results" 2> /dev/null && ko "jeton de forge dans un résultat" || ok "jeton de forge absent de tous les résultats"
 MERGED=$(api "$FORGE/api/v1/repos/equipe/app/pulls?state=all&limit=50" | jq '[.[] | select(.merged)] | length')
