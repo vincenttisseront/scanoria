@@ -7,7 +7,7 @@
 // classement par embeddings, quand un modèle d'embedding existe, est fait
 // ensuite par scanoria-ai sur les candidates retenues ici. Aucun appel réseau.
 
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { closeSync, constants, existsSync, fstatSync, openSync, statSync, readdirSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
 export interface DocSection {
@@ -85,15 +85,36 @@ export function docsDir(env: NodeJS.ProcessEnv = process.env): string | null {
   return candidates.find((d): d is string => !!d && existsSync(d) && statSync(d).isDirectory()) ?? null
 }
 
+/**
+ * Un fichier de documentation lu par un seul descripteur (contrôle et lecture
+ * portent sur le même fichier, sans course), sans suivre de lien symbolique ;
+ * null si ce n'est pas un fichier ordinaire ou s'il est trop gros.
+ */
+function readDoc(path: string): string | null {
+  let fd: number
+  try {
+    fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW)
+  }
+  catch {
+    return null
+  }
+  try {
+    const st = fstatSync(fd)
+    if (!st.isFile() || st.size > MAX_FILE_BYTES) return null
+    return readFileSync(fd, 'utf8')
+  }
+  finally {
+    closeSync(fd)
+  }
+}
+
 export function buildIndex(dir: string | null): DocIndex {
   const sections: DocSection[] = []
   if (dir) {
     const files = readdirSync(dir).filter(f => DOC_FILE_RE.test(f)).sort((a, b) => (a < b ? -1 : Number(a > b)))
     for (const f of files) {
-      const path = join(dir, f)
-      const st = statSync(path)
-      if (!st.isFile() || st.size > MAX_FILE_BYTES) continue
-      sections.push(...splitMarkdown(f, readFileSync(path, 'utf8')))
+      const text = readDoc(join(dir, f))
+      if (text !== null) sections.push(...splitMarkdown(f, text))
     }
   }
   const terms = sections.map((s) => {
