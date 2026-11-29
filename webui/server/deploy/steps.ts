@@ -8,6 +8,8 @@
 //   3. J13 : copie par empreinte vers le dépôt « validé », attestation jointe ;
 //   4. J12 : PR GitOps qui porte la nouvelle empreinte ;
 //   5. J11 : déclenchement de la CD existante, puis suivi borné.
+// 0.10 (E, J14) : une CD qui porte une politique de recette passe AVANT tout
+// le reste ; la suite attend l'issue du DAST de la recette (recette.ts).
 // Une étape ne commence que si les précédentes ont réussi : à la première
 // étape en échec, les suivantes échouent avec E_DEPLOY_PREVIOUS (« arrêt
 // net », J16). L'appliance ne détient aucun accès à la production, ne lance
@@ -27,6 +29,7 @@ import { parseConfig, fillTemplate, type CdTriggerConfig, type DeployKind, type 
 import { claimDeployment, finishDeployment, safeUrl, setExternal, type DeploymentStatus } from './runs'
 import { RegistryClient, RegistryError, copyImage, imageRevisions, parseRepository, pushAttestation } from './registry'
 import { GitopsError, promotionBranch, replaceImageDigest } from './gitops'
+import { advanceRecette, isRecetteRun } from './recette'
 
 export const CD_TIMEOUT_MS = 6 * 3600_000
 export const ATTEST_TIMEOUT_MS = 15 * 60_000
@@ -81,7 +84,9 @@ async function loadRuns(db: Queryable, scanId: string): Promise<Run[]> {
     `SELECT d.id::text, d.target_id::text, t.kind, t.environment, d.status, t.config, t.credential_id::text, t.auto_merge,
             d.external_id, d.error, d.created_at
        FROM deployments d JOIN deploy_targets t ON t.id = d.target_id
-      WHERE d.scan_id = $1 AND d.status <> 'refused'
+      WHERE d.scan_id = $1
+        -- 0.10 (E) : une recette refusée reste visible, pour fermer la porte (cd-refused).
+        AND (d.status <> 'refused' OR (t.kind = 'cd-trigger' AND t.config ? 'recette'))
       ORDER BY t.environment, t.kind`, [scanId])
   return r.rows
 }
@@ -353,13 +358,31 @@ async function advanceCd(db: Queryable, run: Run, scan: ScanInfo, digests: Map<s
 export async function advanceScan(db: Queryable, scanId: string): Promise<void> {
   const scan = await loadScan(db, scanId)
   if (!scan) return
-  const runs = await loadRuns(db, scanId)
-  if (!runs.some(r => !terminal(r.status))) return
+  const all = await loadRuns(db, scanId)
+  const recette = all.filter(isRecetteRun)
+  if (!all.some(r => !terminal(r.status)) && !recette.length) return
   if (scan.verdict !== 'passed') {
     // Contrat 40 : jamais d'action sans verdict favorable (verdict changé depuis).
-    for (const r of runs.filter(x => !terminal(x.status))) await finishDeployment(db, r.id, 'failed', { error: 'verdict-not-passed' })
+    for (const r of all.filter(x => !terminal(x.status))) await finishDeployment(db, r.id, 'failed', { error: 'verdict-not-passed' })
     return
   }
+  // 0.10 (E, J14) : recette d'abord. Sa CD est avancée comme une autre ; tant
+  // que son issue (DAST de la cible éphémère) n'est pas connue, rien d'autre
+  // ne part ; défavorable, tout le reste échoue (« arrêt net », J16).
+  if (recette.length) {
+    for (const run of recette.filter(r => !terminal(r.status))) await advanceOne(db, run, scan, new Map())
+    const outcome = await advanceRecette(db, scanId)
+    if (outcome.state === 'pending') return
+    if (outcome.state === 'failed') {
+      for (const r of all.filter(x => !isRecetteRun(x) && !terminal(x.status))) {
+        await finishDeployment(db, r.id, 'failed', { error: `E_DEPLOY_RECETTE ${outcome.reason ?? ''}`.trim() })
+        await audit(db, 'deploy.recette.blocked', r, scan, { reason: outcome.reason, dast_scan_id: outcome.dast_scan_id }, 'failure')
+      }
+      return
+    }
+  }
+  const runs = all.filter(r => !isRecetteRun(r))
+  if (!runs.some(r => !terminal(r.status))) return
   await collectSignatures(db)
   const url = await consoleUrl()
   for (const kind of ORDER) {
@@ -375,23 +398,26 @@ export async function advanceScan(db: Queryable, scanId: string): Promise<void> 
       continue
     }
     const digests = await promotedDigests(db, scanId)
-    for (const run of mine) {
-      try {
-        if (kind === 'registry-promotion') await advancePromotion(db, run, scan, url)
-        else if (kind === 'gitops-pr') await advanceGitops(db, run, scan, digests)
-        else await advanceCd(db, run, scan, digests)
-      }
-      catch (err) {
-        const code = errorCode(err)
-        // Erreur passagère pendant un suivi : on réessaie à la passe suivante.
-        if (run.status === 'running' && kind === 'cd-trigger' && /E_FORGE_(TIMEOUT|UNREACHABLE|RATE_LIMITED)/.test(code)) continue
-        await finishDeployment(db, run.id, 'failed', { error: code })
-        await audit(db, `deploy.${kind === 'registry-promotion' ? 'registry' : kind === 'gitops-pr' ? 'gitops' : 'cd'}.error`, run, scan, { error: code }, 'failure')
-      }
-    }
-    const refreshed = await loadRuns(db, scanId)
+    for (const run of mine) await advanceOne(db, run, scan, digests, url)
+    const refreshed = (await loadRuns(db, scanId)).filter(r => !isRecetteRun(r))
     runs.splice(0, runs.length, ...refreshed)
     if (runs.some(r => r.kind === kind && !terminal(r.status))) return
+  }
+}
+
+/** Avance une exécution d'un pas ; une erreur la fait échouer avec son code (jamais un texte libre). */
+async function advanceOne(db: Queryable, run: Run, scan: ScanInfo, digests: Map<string, string>, url?: string | null): Promise<void> {
+  try {
+    if (run.kind === 'registry-promotion') await advancePromotion(db, run, scan, url ?? await consoleUrl())
+    else if (run.kind === 'gitops-pr') await advanceGitops(db, run, scan, digests)
+    else await advanceCd(db, run, scan, digests)
+  }
+  catch (err) {
+    const code = errorCode(err)
+    // Erreur passagère pendant un suivi : on réessaie à la passe suivante.
+    if (run.status === 'running' && run.kind === 'cd-trigger' && /E_FORGE_(TIMEOUT|UNREACHABLE|RATE_LIMITED)/.test(code)) return
+    await finishDeployment(db, run.id, 'failed', { error: code })
+    await audit(db, `deploy.${run.kind === 'registry-promotion' ? 'registry' : run.kind === 'gitops-pr' ? 'gitops' : 'cd'}.error`, run, scan, { error: code }, 'failure')
   }
 }
 

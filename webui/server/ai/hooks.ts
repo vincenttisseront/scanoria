@@ -10,7 +10,9 @@
 // - I7 (0.5) : embedding de chaque nouveau résultat, à basse priorité.
 // Et après le verdict d'une analyse (enqueueAfterVerdict, 0.5) :
 // - I11 : atteignabilité des vulnérabilités de dépendances critical / high ;
-// - I18 : explication des licences « à revoir » ou inhabituelles du SBOM.
+// - I18 : explication des licences « à revoir » ou inhabituelles du SBOM ;
+// - I22 (0.10) : cartographie de la surface d'attaque du commit, enregistrée
+//   même sans connecteur (elle est statique), puis tâche map-surface.
 // Tout passe par enqueueAiTask : sans connecteur, ou pour un projet « aucun
 // envoi à l'IA », rien n'est déposé. Ne lève jamais d'erreur.
 
@@ -20,6 +22,7 @@ import { isGenericSecret } from './tasks/secret'
 import { ruleKey } from './tasks/translate'
 import { COMMON_LICENSES, licenseKey } from './tasks/license'
 import { enqueueReachability } from './reach'
+import { recordAttackSurface } from '../surface'
 
 export interface IngestedFinding {
   id: string
@@ -136,9 +139,11 @@ export async function enqueueLicenseTasks(db: Queryable, scanId: string, project
   return n
 }
 
-/** Après le verdict (file d'analyses) : I11 puis I18. Ne lève jamais d'erreur. */
+/** Après le verdict (file d'analyses) : I22, puis I11 et I18. Ne lève jamais d'erreur. */
 export async function enqueueAfterVerdict(db: Queryable, input: { scanId: string, projectId: string, scansDir: string }): Promise<void> {
   try {
+    // Cartographie statique d'abord : elle ne dépend pas du connecteur.
+    await recordAttackSurface(db, input)
     if (!(await connectorEnabled())) return
     await enqueueReachability(db, input)
     await enqueueLicenseTasks(db, input.scanId, input.projectId)

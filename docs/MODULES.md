@@ -54,6 +54,14 @@ qui est risqué ou irréversible (licence restrictive, désinstallation).
 | `zap` | scanner (DAST, 0.10) | dast | 2.17.1 | Apache-2.0 | cible DAST autorisée |
 | `nuclei` | scanner (DAST, image construite, 0.10) | dast | 3.11.1 | MIT | `nuclei-templates`, cible DAST autorisée |
 | `nuclei-templates` | feed (0.10) | dast | 10.5.3 | MIT | — |
+| `surface-index` | scanner compagnon (0.10, I22) | sast | 1.0.0 | AGPL-3.0-or-later | — |
+
+`surface-index` est un **compagnon informatif** : son outil (bibliothèque
+standard Python, `scan-tools/surface-index`) relève statiquement routes HTTP,
+points d'écoute, formulaires (noms de champ seulement, jamais les valeurs) et
+opérations OpenAPI, sans exécuter le code ni suivre de lien symbolique. Ses
+résultats n'entrent pas dans les résultats ni dans le verdict : ils alimentent
+la carte « Surface d'attaque » du projet et la tâche IA I22.
 
 `git-fetch` est un **module système** (catégorie `system`) : il n'analyse rien,
 n'entre dans aucun profil, et `scanoria-runner` l'utilise pour cloner les dépôts

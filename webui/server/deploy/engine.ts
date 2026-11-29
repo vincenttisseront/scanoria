@@ -13,6 +13,7 @@ import { createDeployments } from './runs'
 import { advanceScan } from './steps'
 import { autonomousPass } from './autonomous'
 import { collectSignatures } from '../attest'
+import { expireEphemeralTargets, RECETTE_OUTCOME_ACTION } from './recette'
 
 export const DEPLOY_LOCK = 0x5ca4_0d40
 
@@ -32,9 +33,16 @@ export async function deployPass(pool: pg.Pool, opts: { scanId?: string, log?: (
     try {
       const created = await createDeployments(client, opts.scanId)
       await collectSignatures(client)
+      await expireEphemeralTargets(client)
+      // 0.10 (E) : une recette ouverte s'avance aussi quand sa CD est terminée (attente de l'URL, du DAST).
       const active = await client.query<{ scan_id: string }>(
-        `SELECT DISTINCT d.scan_id::text FROM deployments d WHERE d.status IN ('pending', 'running')
-            AND ($1::uuid IS NULL OR d.scan_id = $1::uuid) LIMIT 50`, [opts.scanId ?? null])
+        `SELECT DISTINCT d.scan_id::text FROM deployments d JOIN deploy_targets t ON t.id = d.target_id
+          WHERE ($1::uuid IS NULL OR d.scan_id = $1::uuid)
+            AND (d.status IN ('pending', 'running')
+              OR (t.kind = 'cd-trigger' AND t.config ? 'recette' AND d.created_at > now() - interval '9 hours'
+                  AND EXISTS (SELECT 1 FROM scans s WHERE s.id = d.scan_id AND s.verdict = 'passed')
+                  AND NOT EXISTS (SELECT 1 FROM audit_log a WHERE a.action = $2 AND a.target_type = 'scan' AND a.target_id = d.scan_id::text)))
+          LIMIT 50`, [opts.scanId ?? null, RECETTE_OUTCOME_ACTION])
       for (const x of active.rows) {
         try {
           await advanceScan(client, x.scan_id)

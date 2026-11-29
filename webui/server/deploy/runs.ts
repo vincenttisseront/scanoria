@@ -8,6 +8,7 @@
 
 import type { Queryable } from '../utils/db'
 import { parseConfig, type DeployKind } from './config'
+import { hasRecette, RECETTE_OUTCOME_ACTION } from './recette'
 
 export type RefusedReason = 'verdict-not-passed' | 'target-disabled' | 'project-suspended'
 export type DeploymentStatus = 'pending' | 'running' | 'succeeded' | 'failed' | 'refused'
@@ -57,6 +58,7 @@ interface CandidateRow {
   on_trigger: string
   report_status: string | null
   report_age_s: number | null
+  recette_open: boolean
 }
 
 /** Raison d'un refus, ou null si l'exécution peut partir. */
@@ -77,11 +79,20 @@ export async function createDeployments(db: Queryable, scanId?: string): Promise
   const r = await db.query<CandidateRow>(
     `SELECT t.id::text AS target_id, s.id::text AS scan_id, t.kind, t.config, t.enabled,
             (p.suspended_at IS NOT NULL OR p.archived_at IS NOT NULL) AS suspended, s.verdict, t.on_trigger,
-            rr.status AS report_status, extract(epoch FROM now() - s.finished_at)::int AS report_age_s
+            rr.status AS report_status,
+            -- 0.10 (E) : avec une recette, le rapport n'est construit qu'après son issue ; le délai part de là.
+            extract(epoch FROM now() - GREATEST(s.finished_at, COALESCE(ro.at, s.finished_at)))::int AS report_age_s,
+            (rc_pol.id IS NOT NULL AND ro.at IS NULL) AS recette_open
        FROM deploy_targets t
        JOIN projects p ON p.id = t.project_id
        JOIN scans s ON ${SCAN_MATCH}
        LEFT JOIN release_reports rr ON rr.scan_id = s.id
+       -- La recette est attendue dès qu'une politique existe (même avant que sa CD soit créée, même désactivée).
+       LEFT JOIN LATERAL (SELECT t2.id FROM deploy_targets t2
+                           WHERE t2.project_id = s.project_id AND t2.kind = 'cd-trigger' AND t2.on_trigger = 'release'
+                             AND t2.config ? 'recette' AND s.queued_at >= t2.created_at AND s.verdict = 'passed' LIMIT 1) rc_pol ON true
+       LEFT JOIN LATERAL (SELECT min(a.occurred_at) AS at FROM audit_log a
+                           WHERE a.action = '${RECETTE_OUTCOME_ACTION}' AND a.target_type = 'scan' AND a.target_id = s.id::text) ro ON true
       WHERE ($1::uuid IS NULL OR s.id = $1::uuid)
         AND s.finished_at > now() - interval '7 days'
         AND NOT EXISTS (SELECT 1 FROM deployments d WHERE d.target_id = t.id AND d.scan_id = s.id)
@@ -92,9 +103,11 @@ export async function createDeployments(db: Queryable, scanId?: string): Promise
     const refused = refusalOf({ verdict: x.verdict, enabled: x.enabled, suspended: x.suspended })
     let status: DeploymentStatus = refused ? 'refused' : 'pending'
     let error: string | null = null
-    if (!refused && x.on_trigger === 'release' && x.report_status !== 'signed') {
-      // Rapport pas encore signé : on attend (1 h au plus), sans rien créer.
-      if (x.report_status !== 'error' && (x.report_age_s ?? 0) < 3600) continue
+    // 0.10 (E, J14) : la recette part AVANT la signature du rapport, qui attend son issue
+    // (section « recette » du rapport signé) ; la production attend le rapport signé.
+    if (!refused && x.on_trigger === 'release' && x.report_status !== 'signed' && !(x.kind === 'cd-trigger' && hasRecette(x.config))) {
+      // Rapport pas encore signé : on attend (1 h au plus après la recette éventuelle), sans rien créer.
+      if (x.recette_open || (x.report_status !== 'error' && (x.report_age_s ?? 0) < 3600)) continue
       status = 'failed'
       error = 'E_DEPLOY_REPORT'
     }
