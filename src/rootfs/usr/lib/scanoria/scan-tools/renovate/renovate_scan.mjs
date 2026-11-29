@@ -21,11 +21,13 @@
 // du dépôt (requireConfig « ignored ») et les scripts d'installation.
 
 import { spawnSync } from 'node:child_process'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
-const OUT = process.argv[2] || '/out/renovate.sarif'
+// Sortie fixée par le manifeste : aucun chemin lu en argument n'est écrit.
+const OUT = '/out/renovate.sarif'
 const CONFIG = '/renovate/config.json'
-const REPORT = '/tmp/renovate-report.json'
 const MAX_RESULTS = 200
 const SAFE = /^[\x20-\x7e]{0,300}$/
 
@@ -118,11 +120,18 @@ function main() {
     writeFileSync(OUT, JSON.stringify(sarif(results)))
     return rc === 0 ? 0 : 1
   }
-  const rc = run('renovate', [], {})
+  // Répertoire de travail privé (0700) dans le /tmp jetable du conteneur : HOME, clones,
+  // cache et rapport de Renovate ; l'utilisateur 65534 n'a pas de répertoire personnel.
+  const work = mkdtempSync(join(tmpdir(), 'renovate-'))
+  const base = join(work, 'base')
+  const cache = join(work, 'cache')
+  const reportPath = join(work, 'report.json')
+  mkdirSync(cache, { recursive: true, mode: 0o700 })
+  const rc = run('renovate', [`--base-dir=${base}`, `--cache-dir=${cache}`, `--report-path=${reportPath}`], { HOME: work })
   if (rc !== 0) return rc
   let report = null
   try {
-    report = JSON.parse(readFileSync(REPORT, 'utf8'))
+    report = JSON.parse(readFileSync(reportPath, 'utf8'))
   }
   catch (e) {
     console.error(`renovate_scan: report unreadable (${e.code || e.name})`)
@@ -132,4 +141,10 @@ function main() {
   return 0
 }
 
-if (process.argv[1] && process.argv[1].endsWith('renovate_scan.mjs')) process.exit(main())
+if (process.argv[1] && process.argv[1].endsWith('renovate_scan.mjs')) {
+  if (process.argv[2] !== undefined && process.argv[2] !== OUT) {
+    console.error('renovate_scan: unexpected output path')
+    process.exit(2)
+  }
+  process.exit(main())
+}

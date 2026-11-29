@@ -325,7 +325,7 @@ function wellBehaved09(required: string[], data: Record<string, unknown>): Recor
     const indent = /^\s*/.exec(text)![0]
     let replacement = text
     if (/shell=True/.test(text)) {
-      const m = /(\w+(?:\.\w+)*)\((['"])(\S+) ([^'"]*?)\s*\2 \+ (\w+), shell=True\)/.exec(text)
+      const m = /([\w.]+)\((['"])([^'" ]+) ([^'"]*)\2 \+ (\w+), shell=True\)/.exec(text)
       replacement = m ? `${indent}${m[1]}([${[m[3]!, ...m[4]!.split(/\s+/).filter(Boolean)].map(a => `'${a}'`).join(', ')}, ${m[5]}])` : text.replace('shell=True', 'shell=False')
     }
     else if (/yaml\.load\(/.test(text)) replacement = text.replace(/yaml\.load\(([^,)]+)(?:, Loader=[\w.]+)?\)/, 'yaml.safe_load($1)')

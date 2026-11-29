@@ -73,7 +73,7 @@ CONTROL_RE = re.compile("[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u200b-\u2
 # ou appelle une action non épinglée par empreinte (la PR brouillon déclenche la CI).
 CI_DANGER_RE = re.compile(r"\b(curl|wget|ncat|socat|nc)\b|\|\s*(ba|z|da)?sh\b|\bsecrets\s*[.\[]|\bGITHUB_TOKEN\b"
                           r"|\bbase64\s+(-d|--decode)\b|\beval\b|\bpip3?\s+install\b|\bnpm\s+(i|install|exec)\b|\bnpx\b", re.I)
-USES_RE = re.compile(r"^\s*-?\s*uses\s*:\s*['\"]?([^'\"\s#]+)")
+USES_RE = re.compile(r"^[ \t]*(?:-[ \t]*)?uses[ \t]*:[ \t]*['\"]?([^'\"\s#]+)")
 PINNED_RE = re.compile(r"^(\./.*|[^@\s]+@[0-9a-f]{40})\Z")
 
 HUNK_RE = re.compile(r"@@ -([0-9]{1,7})(?:,([0-9]{1,7}))? \+([0-9]{1,7})(?:,([0-9]{1,7}))? @@")

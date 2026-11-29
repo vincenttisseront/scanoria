@@ -18,7 +18,7 @@ import { codeBlock, escapeInline, inertPlainText } from '../forges/sanitize'
 import { statusDescription } from '../forges/client'
 import { AI_LABEL, remediationWriter, type RemediationWriter } from '../forges/remediation'
 import { applyText, checkDiff, CI_RE, diffSha256, MAX_FILE_BYTES } from './diff'
-import { projectRemediationAccess } from './renovate'
+import { projectRemediationAccess, trimSlashes } from './renovate'
 import { consoleUrl } from '../forges/context'
 
 export const FIX_BRANCH_PREFIX = 'scanoria/fix-'
@@ -147,7 +147,7 @@ export async function openRemediationPr(db: Queryable, remediationId: string, de
     base: baseBranch,
     title,
     body: fixPrBody({ ...r, verifyScanId: (r.verification?.verify_scan_id as string | undefined) ?? null, commit: r.commit_sha, locale: lang,
-      link: url ? `${url.replace(/\/+$/, '')}/projects/${r.project_id}?remediation=${r.id}` : null }),
+      link: url ? `${trimSlashes(url)}/projects/${r.project_id}?remediation=${r.id}` : null }),
     labels: [AI_LABEL],
   })
   await db.query(

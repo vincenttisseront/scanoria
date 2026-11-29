@@ -207,7 +207,7 @@
   },
   {
    "id": "bidi-control",
-   "diff": "--- a/app/run.py\n+++ b/app/run.py\n@@ -1 +1 @@\n-a\n+b = 1  # ‮\n",
+   "diff": "--- a/app/run.py\n+++ b/app/run.py\n@@ -1 +1 @@\n-a\n+b = 1  # \u202e\n",
    "target": "app/run.py",
    "ok": false
   }

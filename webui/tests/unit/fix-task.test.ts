@@ -27,7 +27,7 @@ describe('editsAcceptable', () => {
     ['hors extrait', [{ start_line: 9, end_line: 9, replacement: 'x' }]],
     ['chevauchement', [{ start_line: 2, end_line: 3, replacement: 'x' }, { start_line: 3, end_line: 3, replacement: 'y' }]],
     ['ligne masquée réécrite', [{ start_line: 4, end_line: 4, replacement: 'TOKEN = env()' }]],
-    ['caractère de sens d\'écriture', [{ start_line: 3, end_line: 3, replacement: 'x = 1 ‮' }]],
+    ['caractère de sens d\'écriture', [{ start_line: 3, end_line: 3, replacement: 'x = 1 \u202E' }]],
     ['remplacement identique', [{ start_line: 3, end_line: 3, replacement: 'os.system(cmd)' }]],
   ])('refuse : %s', (_n, edits) => {
     expect(editsAcceptable(out(edits), input)).toBe(false)

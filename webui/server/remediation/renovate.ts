@@ -158,11 +158,18 @@ export function parseRegistries(values: unknown): { datasource: Datasource, url:
   return out
 }
 
+/** Barres obliques finales retirées, sans expression régulière (aucun retour arrière). */
+export function trimSlashes(url: string): string {
+  let end = url.length
+  while (end > 0 && url[end - 1] === '/') end--
+  return url.slice(0, end)
+}
+
 /** Adresse de l'API de la forge pour Renovate, et hôte de clonage. */
 export function platformEndpoint(access: Pick<ForgeAccess, 'kind' | 'base_url'>): { endpoint: string, cloneHost: string } {
-  const base = access.base_url.replace(/\/+$/, '')
+  const base = trimSlashes(access.base_url)
   const endpoint = access.kind === 'forgejo' ? `${base}/api/v1` : access.kind === 'gitlab' ? gitlabApiBase(base) : githubApiBase(base)
-  return { endpoint: `${endpoint.replace(/\/+$/, '')}/`, cloneHost: new URL(base).hostname.toLowerCase() }
+  return { endpoint: `${trimSlashes(endpoint)}/`, cloneHost: new URL(base).hostname.toLowerCase() }
 }
 
 /** Bloc « remediation » de la tâche du runner (contrat de scan-job.schema.json). */
@@ -183,7 +190,7 @@ export function buildRemediationJob(input: {
     if (h !== apiHost && !hosts.includes(h)) hosts.push(h)
   }
   add(cloneHost)
-  for (const ds of [...new Set(input.packages.map(p => p.datasource))].sort()) {
+  for (const ds of [...new Set(input.packages.map(p => p.datasource))].sort((a, b) => a.localeCompare(b))) {
     if (!declared.has(ds)) PUBLIC_HOSTS[ds].forEach(add)
   }
   const maxPrs = typeof input.options.max_prs === 'number' ? input.options.max_prs : undefined

@@ -71,7 +71,7 @@ export interface FilePatch {
 export const CONTROL_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/
 /** Fichier de CI corrigé : rien qui télécharge ou exécute du code, lise un secret (la PR brouillon déclenche la CI). */
 export const CI_DANGER_RE = /\b(curl|wget|ncat|socat|nc)\b|\|\s*(ba|z|da)?sh\b|\bsecrets\s*[.[]|\bGITHUB_TOKEN\b|\bbase64\s+(-d|--decode)\b|\beval\b|\bpip3?\s+install\b|\bnpm\s+(i|install|exec)\b|\bnpx\b/i
-const USES_RE = /^\s*-?\s*uses\s*:\s*['"]?([^'"\s#]+)/
+const USES_RE = /^[ \t]*(?:-[ \t]*)?uses[ \t]*:[ \t]*['"]?([^'"\s#]+)/
 const PINNED_RE = /^(\.\/.*|[^@\s]+@[0-9a-f]{40})$/
 
 /** Chemin relatif sûr du dépôt, sinon DiffError. */
@@ -252,35 +252,8 @@ export function applyText(text: string, hunks: Hunk[]): string {
   return out.join('\n') + (eol ? '\n' : '')
 }
 
-/**
- * Correspondance d'une ligne d'origine (1-indexée) dans le fichier corrigé :
- * décalée par les blocs qui la précèdent ; une ligne remplacée par un bloc
- * renvoie l'étendue du bloc corrigé.
- */
-export function mapLine(text: string, hunks: Hunk[], line: number): { from: number, to: number } {
-  const { lines } = split(text)
-  const at = locate(lines, hunks)
-  let shift = 0
-  for (let k = 0; k < hunks.length; k++) {
-    const h = hunks[k]!
-    const start = at[k]! + 1
-    const end = start + h.oldLines.length - 1
-    if (line < start) break
-    if (line <= end) {
-      const ns = start + shift
-      return { from: ns, to: ns + Math.max(0, h.newLines.length - 1) }
-    }
-    shift += h.newLines.length - h.oldLines.length
-  }
-  return { from: line + shift, to: line + shift }
-}
-
 export function diffSha256(diff: string): string {
   return createHash('sha256').update(diff, 'utf8').digest('hex')
-}
-
-export function changedPaths(diff: string): string[] {
-  return parseDiff(diff).map(f => f.path)
 }
 
 export interface LineEdit {

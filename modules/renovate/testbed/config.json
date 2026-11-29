@@ -7,11 +7,9 @@
   "baseBranches": [
     "main"
   ],
-  "baseDir": "/tmp/renovate",
   "binarySource": "global",
   "branchPrefix": "scanoria/renovate-",
   "branchTopic": "{{{depNameSanitized}}}",
-  "cacheDir": "/tmp/renovate/cache",
   "commitMessagePrefix": "fix(deps):",
   "configMigration": false,
   "dependencyDashboard": false,
@@ -69,7 +67,6 @@
   "prHourlyLimit": 0,
   "rebaseWhen": "conflicted",
   "recreateWhen": "never",
-  "reportPath": "/tmp/renovate-report.json",
   "reportType": "file",
   "repositories": [
     "exemple/app"

@@ -50,6 +50,10 @@ const RUNNER = process.env.SCANORIA_REMEDIATION_RUNNER ?? ''
 const CONSOLE = process.env.SCANORIA_REMEDIATION_CONSOLE ?? ''
 const COMMIT = process.env.SCANORIA_REMEDIATION_COMMIT ?? ''
 const SHELL_LINE = '    subprocess.call("tar czf out.tgz " + name, shell=True)'
+const TARFILE_EDITS = [
+  { start_line: 1, end_line: 1, replacement: 'import tarfile' },
+  { start_line: 5, end_line: 5, replacement: '    with tarfile.open("out.tgz", "w:gz") as out:\n        out.add(name)' },
+]
 
 describe.skipIf(!FORGEJO)('b43-live : remédiation contre un vrai Forgejo, le vrai runner et le vrai Renovate', () => {
   type Json = Record<string, any> // eslint-disable-line @typescript-eslint/no-explicit-any -- réponses de l'API Forgejo lues librement
@@ -166,7 +170,8 @@ describe.skipIf(!FORGEJO)('b43-live : remédiation contre un vrai Forgejo, le vr
     expect(await readdir(join(cfg.scansDir, 'jobs', 'incoming'))).toEqual([])
 
     // Correctif réel : relu dans Forgejo au commit analysé, diff construit par la console, vérifié par bandit rejoué.
-    fixRemediation = (await materializeFix(db.pool, await proposeTask([{ start_line: 5, end_line: 5, replacement: '    subprocess.call(["tar", "czf", "out.tgz", name])' }])))!
+    // Sans sous-processus : la forme en liste ferait apparaître B603 et B607 sur la ligne modifiée (refusée).
+    fixRemediation = (await materializeFix(db.pool, await proposeTask(TARFILE_EDITS)))!
     const rem = (await db.pool.query('SELECT state, diff, verify_scan_id::text FROM remediations WHERE id = $1', [fixRemediation])).rows[0]
     expect(rem.state).toBe('verifying')
     expect(rem.diff).toContain(`-${SHELL_LINE}`)
@@ -195,7 +200,7 @@ describe.skipIf(!FORGEJO)('b43-live : remédiation contre un vrai Forgejo, le vr
     expect(got.body).toMatch(/jamais fusionnée|never merged/)
     const raw = await forgeHttps(`${FORGEJO}/api/v1/repos/equipe/app/raw/app/run.py?ref=${encodeURIComponent(got.head.ref)}`, { method: 'GET', headers: { authorization: `token ${tokens.admin}` } })
     const fixed = await raw.text()
-    expect(fixed).toBe([...fileLines.slice(0, 4), '    subprocess.call(["tar", "czf", "out.tgz", name])', ...fileLines.slice(5), ''].join('\n'))
+    expect(fixed).toBe(['import tarfile', ...fileLines.slice(1, 4), ...TARFILE_EDITS[1]!.replacement.split('\n'), ...fileLines.slice(5), ''].join('\n'))
     const files = (await fj('GET', `/repos/equipe/app/pulls/${fixPr}/files`)) as Json[]
     expect(files.map(x => x.filename)).toEqual(['app/run.py'])
     expect((await db.pool.query('SELECT state, pr_external_id FROM remediations WHERE id = $1', [fixRemediation])).rows[0]).toEqual({ state: 'open', pr_external_id: String(fixPr) })

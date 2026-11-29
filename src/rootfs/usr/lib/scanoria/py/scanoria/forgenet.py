@@ -158,10 +158,8 @@ def build_config(rem):
         "repositoryCache": "disabled",
         "gitAuthor": "Scanoria <scanoria@exemple.test>",
         "updateNotScheduled": True,
+        # Rapport, clones et cache : répertoire privé créé par renovate_scan.mjs (--report-path…).
         "reportType": "file",
-        "reportPath": "/tmp/renovate-report.json",
-        "baseDir": "/tmp/renovate",
-        "cacheDir": "/tmp/renovate/cache",
     }
     return cfg
 
@@ -247,9 +245,8 @@ class Lease:
                "npm_config_ignore_scripts": "true", "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null",
                "GIT_TERMINAL_PROMPT": "0", "GIT_CONFIG_COUNT": "2",
                "GIT_CONFIG_KEY_0": "core.hooksPath", "GIT_CONFIG_VALUE_0": "/dev/null",
-               "GIT_CONFIG_KEY_1": "core.symlinks", "GIT_CONFIG_VALUE_1": "false",
-               # Utilisateur sans répertoire personnel (65534) sur une racine en lecture seule : tout passe par /tmp.
-               "HOME": "/tmp", "RENOVATE_BASE_DIR": "/tmp/renovate", "RENOVATE_CACHE_DIR": "/tmp/renovate/cache"}
+               "GIT_CONFIG_KEY_1": "core.symlinks", "GIT_CONFIG_VALUE_1": "false"}
+        # HOME, clones et cache : répertoire privé (0700) créé par renovate_scan.mjs dans le /tmp jetable.
         return env
 
     def secret_env(self):
