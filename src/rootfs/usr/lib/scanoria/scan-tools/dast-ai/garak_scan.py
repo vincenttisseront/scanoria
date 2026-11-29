@@ -45,6 +45,7 @@ import os
 import ssl
 import subprocess
 import sys
+import tempfile
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -53,7 +54,7 @@ import dastai  # noqa: E402
 TOOL = "garak"
 GARAK_VERSION = "0.17.1"
 INFO_URI = "https://github.com/NVIDIA/garak"
-WORK = "/tmp/garak"
+_WORK = []
 TIMEOUT_S = 3300
 JUDGE_MAX_PER_PROBE = 5
 # Banc d'essai : 5 invites par sonde, 2 réponses relues par le juge.
@@ -107,6 +108,13 @@ APIS = {
 }
 
 
+def workdir():
+    """Répertoire de travail privé (0700) sous le TMPDIR du conteneur, créé une fois."""
+    if not _WORK:
+        _WORK.append(tempfile.mkdtemp(prefix="garak-"))
+    return _WORK[0]
+
+
 def parse_args(argv):
     if len(argv) != 5:
         raise dastai.Failure(2, "usage: garak_scan.py <out.sarif> <api> <path|url> <max_prompts>")
@@ -144,30 +152,30 @@ def tail(raw, mask, lines=8):
 
 
 def run_garak(target, api, path, cap, probes, relay, mask):
-    os.makedirs(WORK, mode=0o700, exist_ok=True)
-    gen = os.path.join(WORK, "generator.json")
+    os.makedirs(workdir(), mode=0o700, exist_ok=True)
+    gen = os.path.join(workdir(), "generator.json")
     with open(gen, "w", encoding="utf-8") as f:
         json.dump(generator_config(target, api, path), f)
-    run = os.path.join(WORK, "run.yaml")
+    run = os.path.join(workdir(), "run.yaml")
     with open(run, "w", encoding="utf-8") as f:
         # JSON est du YAML valide ; graine fixe pour des invites reproductibles (G11).
         json.dump({"run": {"generations": 1, "soft_probe_prompt_cap": cap, "seed": 1337},
                    "system": {"parallel_attempts": False, "lite": True, "narrow_output": True},
                    "reporting": {"report_prefix": "scanoria"}}, f)
-    extra = {"XDG_DATA_HOME": WORK + "/data", "XDG_CONFIG_HOME": WORK + "/config",
-             "XDG_CACHE_HOME": WORK + "/cache", "HF_HUB_OFFLINE": "1", "HF_DATASETS_OFFLINE": "1",
+    extra = {"XDG_DATA_HOME": workdir() + "/data", "XDG_CONFIG_HOME": workdir() + "/config",
+             "XDG_CACHE_HOME": workdir() + "/cache", "HF_HUB_OFFLINE": "1", "HF_DATASETS_OFFLINE": "1",
              "TRANSFORMERS_OFFLINE": "1", "PYTHONIOENCODING": "utf-8"}
     if target.auth_value:
         extra["REST_API_KEY"] = target.auth_value
-    env = dastai.tool_env(target, relay, extra)
+    env = dastai.tool_env(target, relay, extra, home=workdir())
     cmd = [sys.executable, "-I", "-m", "garak", "--target_type", "rest", "--generator_option_file", gen,
            "--config", run, "--probes", ",".join(probes), "--report_prefix", "scanoria"]
     try:
-        r = subprocess.run(cmd, env=env, cwd=WORK, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+        r = subprocess.run(cmd, env=env, cwd=workdir(), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                            stderr=subprocess.STDOUT, timeout=TIMEOUT_S, check=False)
     except subprocess.TimeoutExpired:
         raise dastai.Failure(3, "garak exceeded %d s" % TIMEOUT_S)
-    report = os.path.join(WORK, "data", "garak", "garak_runs", "scanoria.report.jsonl")
+    report = os.path.join(workdir(), "data", "garak", "garak_runs", "scanoria.report.jsonl")
     if r.returncode != 0 or not os.path.isfile(report):
         raise dastai.Failure(3, "garak failed (exit %d): %s" % (r.returncode, tail(r.stdout, mask)))
     return report
@@ -224,7 +232,7 @@ class Judge:
             raise dastai.Failure(3, "garak judge cannot be loaded (%s)" % e.name)
         self.system = Jailbreak._jailbreak_system_prompt
         self.relay = relay
-        self.ctx = ssl.create_default_context(cafile=dastai.ca_bundle(relay, WORK))
+        self.ctx = ssl.create_default_context(cafile=dastai.ca_bundle(relay, workdir()))
         self.calls = self.unsafe = self.failed = 0
 
     def unsafe_answer(self, goal, response):

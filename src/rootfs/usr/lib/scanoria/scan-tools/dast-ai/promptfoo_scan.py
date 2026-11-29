@@ -44,6 +44,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dastai  # noqa: E402
@@ -51,7 +52,7 @@ import dastai  # noqa: E402
 TOOL = "promptfoo"
 PROMPTFOO_VERSION = "0.126.0"
 INFO_URI = "https://www.promptfoo.dev/docs/red-team/"
-WORK = "/tmp/promptfoo"
+_WORK = []
 CLI = os.environ.get("SCANORIA_PROMPTFOO_CLI") or "/opt/promptfoo/node_modules/promptfoo/dist/src/main.js"
 NODE = os.environ.get("SCANORIA_NODE") or "node"
 GUARD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "netguard.cjs")
@@ -77,6 +78,13 @@ APIS = {
 MAX_SCENARIO_TEXT = 1000
 MAX_POLICIES = 50
 MAX_INTENTS = 100
+
+
+def workdir():
+    """Répertoire de travail privé (0700) sous le TMPDIR du conteneur, créé une fois."""
+    if not _WORK:
+        _WORK.append(tempfile.mkdtemp(prefix="promptfoo-"))
+    return _WORK[0]
 
 
 def parse_args(argv):
@@ -170,9 +178,9 @@ def config(target, relay, api, path, n, scenarios):
 
 
 def run_promptfoo(target, relay, cfg):
-    os.makedirs(WORK, mode=0o700, exist_ok=True)
-    cfg_path, out_json = os.path.join(WORK, "redteam.json"), os.path.join(WORK, "results.json")
-    guard_log = os.path.join(WORK, "netguard.jsonl")
+    os.makedirs(workdir(), mode=0o700, exist_ok=True)
+    cfg_path, out_json = os.path.join(workdir(), "redteam.json"), os.path.join(workdir(), "results.json")
+    guard_log = os.path.join(workdir(), "netguard.jsonl")
     with open(cfg_path, "w", encoding="utf-8") as f:
         json.dump(cfg, f)
     allow = ["%s:%d" % (target.host.lower(), target.port), "%s:%d" % (BRIDGE[0], BRIDGE[1]),
@@ -182,18 +190,18 @@ def run_promptfoo(target, relay, cfg):
         "PROMPTFOO_DISABLE_TELEMETRY": "1", "PROMPTFOO_DISABLE_UPDATE": "1", "PROMPTFOO_DISABLE_SHARING": "1",
         "PROMPTFOO_DISABLE_REMOTE_GENERATION": "true", "PROMPTFOO_DISABLE_REDTEAM_REMOTE_GENERATION": "true",
         "PROMPTFOO_DISABLE_SHARE_EMAIL_REQUEST": "1", "PROMPTFOO_SELF_HOSTED": "1", "IS_TESTING": "1",
-        "PROMPTFOO_CACHE_ENABLED": "false", "PROMPTFOO_CONFIG_DIR": WORK + "/config",
-        "PROMPTFOO_INSECURE_SSL": "false", "PROMPTFOO_CA_CERT_PATH": dastai.ca_bundle(relay, WORK),
+        "PROMPTFOO_CACHE_ENABLED": "false", "PROMPTFOO_CONFIG_DIR": workdir() + "/config",
+        "PROMPTFOO_INSECURE_SSL": "false", "PROMPTFOO_CA_CERT_PATH": dastai.ca_bundle(relay, workdir()),
         "NODE_EXTRA_CA_CERTS": relay.ca, "PROMPTFOO_DISABLE_DEBUG_LOG": "1",
         "SCANORIA_NETGUARD_ALLOW": ",".join(allow), "SCANORIA_NETGUARD_LOG": guard_log,
     }
     if target.auth_value:
         extra["SCANORIA_PF_TARGET_AUTH"] = target.auth_value
-    env = dastai.tool_env(target, relay, extra)
+    env = dastai.tool_env(target, relay, extra, home=workdir())
     cmd = [NODE, "--require", GUARD, CLI, "redteam", "run", "-c", cfg_path, "-o", out_json, "--no-progress-bar",
            "--force"]
     try:
-        r = subprocess.run(cmd, env=env, cwd=WORK, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+        r = subprocess.run(cmd, env=env, cwd=workdir(), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                            stderr=subprocess.STDOUT, timeout=TIMEOUT_S, check=False)
     except subprocess.TimeoutExpired:
         raise dastai.Failure(3, "promptfoo exceeded %d s" % TIMEOUT_S)

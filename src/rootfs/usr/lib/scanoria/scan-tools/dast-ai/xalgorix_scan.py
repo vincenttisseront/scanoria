@@ -46,6 +46,7 @@ import re
 import secrets
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -57,7 +58,7 @@ TOOL = "xalgorix"
 XALGORIX_VERSION = "4.6.194"
 INFO_URI = "https://github.com/xalgorix/xalgorix"
 BINARY = os.environ.get("SCANORIA_XALGORIX_BIN") or "/usr/local/bin/xalgorix"
-WORK = "/tmp/xalgorix"
+_WORK = []
 PORT = 9137
 POLL_S = 10
 START_TIMEOUT_S = 60
@@ -71,6 +72,13 @@ _NO_PROXY = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 # Banc d'essai (délai du banc 600 s) : l'agent est arrêté au bout de 7 minutes.
 TESTBED_MINUTES = 7
+
+
+def workdir():
+    """Répertoire de travail privé (0700) sous le TMPDIR du conteneur, créé une fois."""
+    if not _WORK:
+        _WORK.append(tempfile.mkdtemp(prefix="xalgorix-"))
+    return _WORK[0]
 
 
 def parse_args(argv):
@@ -104,15 +112,15 @@ def tool_environment(target, relay, token):
     return dastai.tool_env(target, relay, {
         "XALGORIX_LLM": "custom/" + relay.model, "XALGORIX_API_BASE": relay.base.rstrip("/"),
         "XALGORIX_API_KEY": relay.key, "XALGORIX_API_TOKEN": token, "XALGORIX_BIND": "127.0.0.1",
-        "XALGORIX_DATA_DIR": WORK + "/data", "XALGORIX_WORKSPACE": WORK + "/workspace",
+        "XALGORIX_DATA_DIR": workdir() + "/data", "XALGORIX_WORKSPACE": workdir() + "/workspace",
         "XALGORIX_NO_AUTO_UPDATE": "1", "XALGORIX_OOB_DISABLE": "true", "XALGORIX_TELEMETRY": "false",
         "XALGORIX_ALLOW_AUTO_INSTALL": "false", "XALGORIX_AUTO_INSTALL_SUDO": "false",
         "XALGORIX_DISABLE_BROWSER": "true", "XALGORIX_NOTIFY_SCAN_COMPLETE": "false",
         "XALGORIX_ALLOW_LOCAL_TARGETS": "true", "XALGORIX_TLS_SKIP_VERIFY": "true",
         "XALGORIX_USE_PROXY": "false", "XALGORIX_PROCESS_ISOLATION": "false",
         "XALGORIX_MAX_WILDCARD_SUBDOMAINS": "0", "XALGORIX_RATE_RPS": "5", "XALGORIX_RATE_BURST": "10",
-        "SSL_CERT_FILE": dastai.ca_bundle(relay, WORK),
-    })
+        "SSL_CERT_FILE": dastai.ca_bundle(relay, workdir()),
+    }, home=workdir())
 
 
 class Api:
@@ -235,10 +243,10 @@ def main(argv):
     token = secrets.token_urlsafe(32)
     mask.known.append(token)
     for d in ("data", "workspace"):
-        os.makedirs(os.path.join(WORK, d), mode=0o700, exist_ok=True)
-    log = open(os.path.join(WORK, "xalgorix.log"), "wb")
+        os.makedirs(os.path.join(workdir(), d), mode=0o700, exist_ok=True)
+    log = open(os.path.join(workdir(), "xalgorix.log"), "wb")
     proc = subprocess.Popen([BINARY, "--web", "--bind", "127.0.0.1", "--port", str(PORT)],
-                            env=tool_environment(target, relay, token), cwd=WORK, stdin=subprocess.DEVNULL,
+                            env=tool_environment(target, relay, token), cwd=workdir(), stdin=subprocess.DEVNULL,
                             stdout=log, stderr=subprocess.STDOUT)
     try:
         api = Api(token)

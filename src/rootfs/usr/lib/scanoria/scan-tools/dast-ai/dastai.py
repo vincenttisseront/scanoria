@@ -31,6 +31,7 @@ import hashlib
 import json
 import os
 import re
+import tempfile
 import urllib.parse
 
 VERSION = "1.0.0"
@@ -162,11 +163,15 @@ class Relay:
         self.host = u.hostname
 
 
-def tool_env(target, relay, extra=None):
-    """Environnement d'un outil : système minimal, jamais une clé tierce ni un mandataire."""
+def tool_env(target, relay, extra=None, home=None):
+    """Environnement d'un outil : système minimal, jamais une clé tierce ni un mandataire.
+
+    HOME et TMPDIR : le répertoire de travail privé de l'enveloppe (home), sinon
+    le répertoire temporaire du conteneur (tmpfs propre à l'analyse)."""
     keep = {k: v for k, v in os.environ.items()
             if k in ("PATH", "LANG", "LC_ALL", "TZ", "PYTHONDONTWRITEBYTECODE", "NODE_PATH")}
-    keep.update({"HOME": "/tmp", "TMPDIR": "/tmp", "NO_COLOR": "1", "TERM": "dumb"})
+    home = home or tempfile.gettempdir()
+    keep.update({"HOME": home, "TMPDIR": home, "NO_COLOR": "1", "TERM": "dumb"})
     for k in list(keep):
         if FORBIDDEN_ENV_RE.match(k):
             keep.pop(k)
