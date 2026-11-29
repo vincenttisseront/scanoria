@@ -84,10 +84,12 @@ export interface PlannedModule {
 export interface CoverageGap {
   /** Origine du trou (le chantier D ajoute les siens avec d'autres kind). */
   kind: 'profile-category' | 'profile-module'
+    // 0.10 (A, § 6.5) : catégorie dast sans cible rattachée au projet ; jamais comptée comme absente (G13).
+    | 'not-applicable'
   /** Catégorie du profil sans module, ou module demandé indisponible. */
   category: string | null
   module: string | null
-  reason: 'no-module' | 'not-installed' | 'unhealthy' | 'disabled' | 'input' | 'license' | 'no-ruleset'
+  reason: 'no-module' | 'not-installed' | 'unhealthy' | 'disabled' | 'input' | 'license' | 'no-ruleset' | 'no-dast-target'
 }
 
 export interface ScanPlan {
@@ -110,6 +112,8 @@ export interface ScanPlan {
   gaps: CoverageGap[]
   /** Somme des délais des modules (le runner les enchaîne). */
   timeout_s: number
+  /** 0.10 (A, contrat 49, G11) : cible DAST et mode effectif retenus pour l'analyse. */
+  dast?: { target_id: string, mode: 'passive' | 'active' }
 }
 
 export interface ProfileInput {
@@ -184,7 +188,16 @@ export interface ResolveInput {
   pins?: Map<string, ModulePin>
   /** 0.7 (A, contrat 34) : jeux de règles rattachés au profil (profile_rulesets), versions résolues. */
   rulesets?: PlannedRuleset[]
+  /**
+   * 0.10 (A, § 6.5) : true quand l'analyse a une cible DAST autorisée. Sans
+   * cible, les modules dast ne sont pas planifiés et la catégorie est notée
+   * « non applicable », jamais absente.
+   */
+  dastTarget?: boolean
 }
+
+/** Catégorie des modules qui visent une cible DAST (réseau « target », contrat 50). */
+export const DAST_CATEGORY = 'dast'
 
 /**
  * Résolution du profil (G7) : catégories + include_modules − exclude_modules,
@@ -212,6 +225,7 @@ export function resolveProfile(input: ResolveInput): { modules: PlannedModule[],
     return engine ? (input.rulesets ?? []).filter(r => r.engine === engine).map(({ slug, engine, version, sha256 }) => ({ slug, engine, version, sha256 })) : []
   }
   const companions: InstalledModule[] = []
+  const noTarget = new Set<string>()
   for (const m of [...input.installed].sort((a, b) => a.id.localeCompare(b.id))) {
     if (m.type !== 'scanner' || exclude.has(m.id)) continue
     const entry = input.catalog.get(`${m.id}@${m.version}`)
@@ -224,6 +238,10 @@ export function resolveProfile(input: ResolveInput): { modules: PlannedModule[],
     }
     const matching = entry ? entry.categories.filter(c => categories.has(c)) : []
     if (!explicit && matching.length === 0) continue
+    if (entry?.categories.includes(DAST_CATEGORY) && !input.dastTarget) {
+      noTarget.add(m.id)
+      continue
+    }
     const problem = usable(m)
       ?? (!entry || !entry.scan ? 'not-installed' : null)
       ?? (!entry!.scan!.inputs.includes(want) ? 'input' : null)
@@ -273,12 +291,20 @@ export function resolveProfile(input: ResolveInput): { modules: PlannedModule[],
     })
   }
   for (const id of include) {
-    if (!modules.some(m => m.id === id) && !gaps.some(g => g.module === id)) {
+    if (!modules.some(m => m.id === id) && !gaps.some(g => g.module === id) && !noTarget.has(id)) {
       gaps.push({ kind: 'profile-module', category: null, module: id, reason: 'not-installed' })
     }
   }
   for (const c of profile.categories) {
-    if (!covered.has(c)) gaps.push({ kind: 'profile-category', category: c as Category, module: null, reason: 'no-module' })
+    if (covered.has(c)) continue
+    if (c === DAST_CATEGORY && !input.dastTarget) {
+      gaps.push({ kind: 'not-applicable', category: c, module: null, reason: 'no-dast-target' })
+      continue
+    }
+    gaps.push({ kind: 'profile-category', category: c as Category, module: null, reason: 'no-module' })
+  }
+  if (noTarget.size && !profile.categories.includes(DAST_CATEGORY)) {
+    gaps.push({ kind: 'not-applicable', category: DAST_CATEGORY, module: null, reason: 'no-dast-target' })
   }
   return { modules: input.pins ? applyPins(modules, input.pins) : modules, gaps }
 }
@@ -358,12 +384,16 @@ export const scanPlanSchema = z.object({
   gate: z.object({ id: z.string(), slug: z.string(), rules: GateRules }),
   modules: z.array(plannedModuleSchema).max(64),
   gaps: z.array(z.object({
-    kind: z.enum(['profile-category', 'profile-module']),
+    kind: z.enum(['profile-category', 'profile-module', 'not-applicable']),
     category: z.string().nullable(),
     module: z.string().nullable(),
-    reason: z.enum(['no-module', 'not-installed', 'unhealthy', 'disabled', 'input', 'license', 'no-ruleset']),
+    reason: z.enum(['no-module', 'not-installed', 'unhealthy', 'disabled', 'input', 'license', 'no-ruleset', 'no-dast-target']),
   })),
   timeout_s: z.number().int().min(0),
+  dast: z.object({
+    target_id: z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/),
+    mode: z.enum(['passive', 'active']),
+  }).optional(),
 })
 
 /** Relit un plan enregistré ; null s'il est absent ou mal formé. */

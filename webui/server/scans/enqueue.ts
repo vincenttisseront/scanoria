@@ -11,6 +11,9 @@ import { COMMIT_RE, SCAN_PRIORITY, SLUG_RE, type ScanTrigger } from '#shared/ana
 import { UUID_V4_RE } from '#shared/schemas'
 import { gitRef } from './contract'
 import { profileForSlot, slotFor, type ProjectProfiles, type PullRequestRef } from '../profiles/resolve'
+import { authorizeDastScan } from '../dast/authorize'
+import { projectDastTarget } from '../dast/targets'
+import type { DastMode, DastRefusal } from '#shared/dast'
 
 export interface EnqueueScanInput {
   projectId: string
@@ -28,6 +31,12 @@ export interface EnqueueScanInput {
   pullRequest?: (PullRequestRef & Record<string, unknown>) | null
   /** 0.7 (D, G18) : analyse limitée aux fichiers modifiés (exige pullRequest). */
   incremental?: boolean
+  /**
+   * 0.10 (A, contrat 49) : cible DAST visée et mode demandé, autorisés par
+   * authorizeDastScan dans la même transaction. Sans ce champ, un profil qui
+   * couvre la catégorie dast prend la cible active du projet, en mode passif.
+   */
+  dast?: { targetId: string, mode: DastMode } | null
 }
 
 export interface EnqueueScanResult {
@@ -40,10 +49,12 @@ export interface EnqueueScanResult {
 export type EnqueueErrorCode
   = | 'E_SCAN_PROJECT_NOT_FOUND' | 'E_SCAN_PROJECT_ARCHIVED' | 'E_SCAN_PROFILE' | 'E_SCAN_REF'
     | 'E_SCAN_REPLAY' | 'E_SCAN_SOURCE'
+    // 0.10 (A) : cible DAST refusée (raison dans dastReason).
+    | 'E_SCAN_DAST'
 
 export class EnqueueScanError extends Error {
-  constructor(readonly code: EnqueueErrorCode) {
-    super(code)
+  constructor(readonly code: EnqueueErrorCode, readonly dastReason?: DastRefusal) {
+    super(dastReason ? `${code}: ${dastReason}` : code)
     this.name = 'EnqueueScanError'
   }
 }
@@ -62,12 +73,43 @@ interface ProjectRow {
 /** Référence d'une archive téléversée : aucune ref Git, une étiquette fixe. */
 export const ARCHIVE_REF = 'archive'
 
+/** Déclencheurs qui ne lancent jamais de DAST (essai F13, vérification I4, remédiation H8, re-corrélation). */
+const NO_DAST_TRIGGERS = new Set<string>(['trial', 'verify', 'remediation', 'recorrelate'])
+
+type DastChoice = { targetId: string, mode: DastMode } | null
+
+/**
+ * Cible DAST de l'analyse (contrat 49) : celle demandée, refusée si
+ * authorizeDastScan la refuse ; sinon la cible active du projet, en passif,
+ * quand le profil couvre la catégorie dast (release, dast). Rejeu : la cible
+ * d'origine, réautorisée (G11).
+ */
+async function chooseDast(client: pg.PoolClient, input: EnqueueScanInput, projectId: string, profileId: string, replayed: DastChoice): Promise<DastChoice> {
+  const explicit = input.dast ?? replayed
+  if (explicit) {
+    const auth = await authorizeDastScan(client, { targetId: explicit.targetId, mode: explicit.mode, projectId })
+    if (!auth.ok) throw new EnqueueScanError('E_SCAN_DAST', auth.reason)
+    return { targetId: auth.target.id, mode: auth.mode }
+  }
+  if (NO_DAST_TRIGGERS.has(input.trigger) || input.trigger === 'replay') return null
+  const p = await client.query<{ dast: boolean }>(
+    `SELECT ('dast' = ANY (categories)) AS dast FROM profiles WHERE id = $1`, [profileId])
+  if (!p.rows[0]?.dast) return null
+  const target = await projectDastTarget(client, projectId)
+  if (!target) return null
+  const auth = await authorizeDastScan(client, { targetId: target.id, mode: 'passive', projectId })
+  return auth.ok ? { targetId: auth.target.id, mode: 'passive' } : null
+}
+
 export async function enqueueScan(db: Db, input: EnqueueScanInput): Promise<EnqueueScanResult> {
   if (!UUID_V4_RE.test(input.projectId)) throw new EnqueueScanError('E_SCAN_PROJECT_NOT_FOUND')
   if (input.commit != null && !COMMIT_RE.test(input.commit)) throw new EnqueueScanError('E_SCAN_REF')
   if (input.profileSlug != null && !SLUG_RE.test(input.profileSlug)) throw new EnqueueScanError('E_SCAN_PROFILE')
   if (input.replayOf != null && (!UUID_V4_RE.test(input.replayOf) || input.trigger !== 'replay')) throw new EnqueueScanError('E_SCAN_REPLAY')
   if (input.trigger === 'replay' && input.replayOf == null) throw new EnqueueScanError('E_SCAN_REPLAY')
+  if (input.dast && (!UUID_V4_RE.test(input.dast.targetId) || NO_DAST_TRIGGERS.has(input.trigger) || input.trigger === 'replay')) {
+    throw new EnqueueScanError('E_SCAN_DAST', 'target-missing')
+  }
 
   const client = await db.connect()
   try {
@@ -86,13 +128,14 @@ export async function enqueueScan(db: Db, input: EnqueueScanInput): Promise<Enqu
     let profileId = project.profile_id
     let gateId = project.gate_id
     let plan: unknown = null
+    let replayedDast: DastChoice = null
     // Archive : la dernière téléversée du projet (projects.upload_id, migration 004).
     const projectUpload = typeof project.extra.upload_id === 'string' ? project.extra.upload_id : null
     let uploadId: string | null = project.source_kind === 'archive' ? projectUpload : null
 
     if (input.trigger === 'replay') {
-      const o = await client.query<{ commit_sha: string | null, ref: string, profile_id: string, gate_id: string, plan: unknown, upload_id: string | null }>(
-        `SELECT commit_sha, ref, profile_id, gate_id, plan, upload_id FROM scans
+      const o = await client.query<{ commit_sha: string | null, ref: string, profile_id: string, gate_id: string, plan: unknown, upload_id: string | null, dast_target_id: string | null, dast_mode: DastMode | null }>(
+        `SELECT commit_sha, ref, profile_id, gate_id, plan, upload_id, dast_target_id::text, dast_mode FROM scans
           WHERE id = $1 AND project_id = $2 AND trigger NOT IN ('trial', 'verify', 'remediation')`,
         [input.replayOf, project.id])
       const orig = o.rows[0]
@@ -104,6 +147,7 @@ export async function enqueueScan(db: Db, input: EnqueueScanInput): Promise<Enqu
       gateId = orig.gate_id
       plan = orig.plan
       uploadId = orig.upload_id
+      if (orig.dast_target_id) replayedDast = { targetId: orig.dast_target_id, mode: orig.dast_mode ?? 'passive' }
     }
     else {
       if (project.source_kind === 'archive') {
@@ -124,16 +168,20 @@ export async function enqueueScan(db: Db, input: EnqueueScanInput): Promise<Enqu
       }
     }
 
+    const dast = await chooseDast(client, input, project.id, profileId, replayedDast)
     const priority = SCAN_PRIORITY[input.trigger]
-    if (input.trigger !== 'replay') {
+    // Une analyse DAST n'est jamais fusionnée : sa cible et son mode lui sont propres.
+    if (input.trigger !== 'replay' && input.trigger !== 'dast' && !input.dast) {
       const dup = await client.query<{ id: string, number: number }>(
         `SELECT id, number FROM scans
           WHERE project_id = $1 AND status = 'queued' AND profile_id = $2 AND gate_id = $6 AND trigger NOT IN ('replay', 'trial', 'verify', 'remediation')
             AND ($3::text IS NULL AND commit_sha IS NULL AND ref = $4 OR commit_sha = $3)
             AND upload_id IS NOT DISTINCT FROM $5
             AND ($7::bigint IS NULL OR pull_request IS NULL OR (pull_request ->> 'number')::bigint = $7)
+            AND trigger <> 'dast' AND dast_target_id IS NOT DISTINCT FROM $8::uuid AND dast_mode IS NOT DISTINCT FROM $9::text
           ORDER BY queued_at LIMIT 1`,
-        [project.id, profileId, commit, ref, uploadId, gateId, typeof input.pullRequest?.number === 'number' ? input.pullRequest.number : null])
+        [project.id, profileId, commit, ref, uploadId, gateId, typeof input.pullRequest?.number === 'number' ? input.pullRequest.number : null,
+          dast?.targetId ?? null, dast?.mode ?? null])
       if (dup.rows[0]) {
         // La demande la plus urgente l'emporte ; l'ancienneté est conservée.
         await client.query('UPDATE scans SET priority = GREATEST(priority, $2) WHERE id = $1', [dup.rows[0].id, priority])
@@ -150,13 +198,14 @@ export async function enqueueScan(db: Db, input: EnqueueScanInput): Promise<Enqu
 
     const ins = await client.query<{ id: string, number: number }>(
       `INSERT INTO scans (project_id, number, trigger, priority, ref, commit_sha, upload_id, profile_id, gate_id,
-                          plan, replay_of, requested_by, api_token_id, pull_request, incremental)
+                          plan, replay_of, requested_by, api_token_id, pull_request, incremental, dast_target_id, dast_mode)
        VALUES ($1, (SELECT COALESCE(max(number), 0) + 1 FROM scans WHERE project_id = $1),
-               $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+               $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
        RETURNING id, number`,
       [project.id, input.trigger, priority, ref, commit, uploadId, profileId, gateId,
         plan === null ? null : JSON.stringify(plan), input.replayOf ?? null, input.requestedBy ?? null, input.apiTokenId ?? null,
-        input.pullRequest ? JSON.stringify(input.pullRequest) : null, !!input.pullRequest && input.incremental === true])
+        input.pullRequest ? JSON.stringify(input.pullRequest) : null, !!input.pullRequest && input.incremental === true,
+        dast?.targetId ?? null, dast?.mode ?? null])
     await client.query('COMMIT')
     return { scanId: ins.rows[0]!.id, number: ins.rows[0]!.number, merged: false }
   }
