@@ -10,7 +10,14 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
-## 0.9.2 — non publiée
+## 0.9.3 — non publiée
+
+Correctif de diagnostic de Fraim.
+
+### Corrigé
+- **Fraim** : toute fin anormale de l'outil (SystemExit d'une bibliothèque, exception non prévue) est écrite sur stderr avec sa classe et sa ligne, sans le message, et rendue en code 3 (module écarté) au lieu d'un code 255 sans explication.
+
+## 0.9.2 — 2026-11-29
 
 Correctif du banc d'essai des modules d'analyse par IA.
 
