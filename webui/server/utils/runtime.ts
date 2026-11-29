@@ -50,14 +50,37 @@ export async function waitReady(timeoutMs = 10_000): Promise<boolean> {
 
 const memory = new IngestMemory()
 let ingestTimer: NodeJS.Timeout | undefined
-let ingestRunning = false
+let ingestCurrent: Promise<void> | null = null
 let stopped = false
 let ticks = 0
 
-/** Une passe d'ingestion (aussi appelée au retour de chaque demande). */
+/**
+ * Une passe d'ingestion, appelée au retour de chaque demande. Une demande qui
+ * arrive pendant une passe attend sa fin puis passe à son tour : une passe déjà
+ * commencée n'a pas lu ce qui a été écrit après elle, et rendre la main sans
+ * rien lire donnerait un état périmé.
+ */
 export async function ingestNow(): Promise<void> {
-  if (ingestRunning || !isReady) return
-  ingestRunning = true
+  while (ingestCurrent) await ingestCurrent
+  await ingestPass()
+}
+
+/** Passe périodique : ignorée si une passe est déjà en cours. */
+async function ingestTick(): Promise<void> {
+  if (ingestCurrent) return
+  await ingestPass()
+}
+
+function ingestPass(): Promise<void> {
+  if (!isReady) return Promise.resolve()
+  const pass = ingestPassBody().finally(() => {
+    ingestCurrent = null
+  })
+  ingestCurrent = pass
+  return pass
+}
+
+async function ingestPassBody(): Promise<void> {
   try {
     const cfg = getConfig()
     const pool = getPool()
@@ -87,9 +110,6 @@ export async function ingestNow(): Promise<void> {
   }
   catch (err) {
     console.error('[ingest] error:', (err as Error).message)
-  }
-  finally {
-    ingestRunning = false
   }
 }
 
@@ -173,9 +193,9 @@ export async function startConsole(loadMigrations: () => Promise<Migration[]>): 
       if (r.scanned) console.log(`[correlation] backfill: ${r.scanned} findings scanned, ${r.updated} keys set`)
     })
     .catch(err => console.error('[correlation] backfill error:', (err as Error).message))
-  ingestTimer = setInterval(() => void ingestNow(), cfg.ingestIntervalMs)
+  ingestTimer = setInterval(() => void ingestTick(), cfg.ingestIntervalMs)
   ingestTimer.unref()
-  void ingestNow()
+  void ingestTick()
 }
 
 export function stopConsole(): void {

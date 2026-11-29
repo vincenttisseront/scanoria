@@ -254,7 +254,7 @@ SARIF_OK=$(jq -cn '{version: "2.1.0", runs: [{tool: {driver: {name: "fake", rule
 	results: [{ruleId: "fake-token", message: {text: "jeton factice"}}]}]}')
 printf '%s' "$SARIF_OK" > "$FIX/scan-output"
 
-# === 1. refresh-catalog =====================================================
+# === 1. refresh-catalog ==============================================
 GL1=$(module gitleaks 8.0.0 scanner)
 GL2=$(module gitleaks 8.1.0 scanner)
 TRIVY=$(module trivy 0.60.0 scanner '.requires.feeds = ["trivy-db"]')
@@ -706,6 +706,43 @@ EOF
 )
 expect "santé d'un scanner : scan.env transmis, vide sinon" "$henv" \
 	"[(['semgrep', '--version'], {'SEMGREP_ENABLE_VERSION_CHECK': '0'}), (['t', '-v'], {})]"
+=======
+# Installation groupée : délai presque épuisé → modules suivants reportés, les installés restent (0.9.2)
+budget=$(python3 -I -B - "$ROOT/src/rootfs/usr/lib/scanoria/py" <<-'EOF'
+	import sys
+	sys.path.insert(0, sys.argv[1])
+	from scanoria import modules
+	class Op:
+	    def __init__(self, *a): self.rec = {"id": "op1", "items": [], "progress": 0}; self.ev = []
+	    def step(self, *a): pass
+	    def item_end(self, mid, state, code=None, msg=None): self.ev.append((mid, state, code))
+	    def finish(self, ok, msg, code=None): self.ev.append(("finish", ok, msg))
+	ops = []
+	def mk(*a):
+	    o = Op(); ops.append(o); return o
+	left = iter([3000, 3000, 200])      # secondes restantes avant chaque module
+	class Ctx:
+	    params = {"modules": [{"id": "a"}, {"id": "b"}, {"id": "svc"}, {"id": "c"}], "accept_licenses": []}
+	    req = {"id": "r"}
+	    def left(self): return next(left)
+	mods = [{"id": "a", "type": "scanner", "version": "1"}, {"id": "b", "type": "scanner", "version": "1"},
+	        {"id": "svc", "type": "service", "version": "1"}, {"id": "c", "type": "scanner", "version": "1"}]
+	installed = []
+	modules.load_registry = lambda: {"modules": {}}
+	modules.fresh_catalog = lambda: None
+	modules.catalog = lambda: {}
+	modules.plan_install = lambda reg, cat, wanted, acc: (list(mods), {m["id"]: {} for m in mods}, [])
+	modules.Op = mk
+	modules.install_one = lambda c, reg, op, m, opts, frac: installed.append(m["id"])
+	modules.route = lambda reg: None
+	out = modules.act_install_modules(Ctx())
+	print("%s|%s|%s" % (installed, [(x["id"], x["code"]) for x in out["not_installed"]], ops[0].ev))
+EOF
+)
+expect "installation groupée : délai épuisé, service et modules suivants reportés, installés conservés" \
+	"$(cut -d'|' -f1,2 <<< "$budget")" "['a', 'b']|[('svc', 'E_BUDGET'), ('c', 'E_BUDGET')]"
+expect "installation groupée : modules reportés marqués annulés, demande réussie" \
+	"$(cut -d'|' -f3 <<< "$budget" | grep -o "('svc', 'cancelled', 'E_BUDGET')\|('c', 'cancelled', 'E_BUDGET')\|('finish', True" | tr '\n' ' ')" "('svc', 'cancelled', 'E_BUDGET') ('c', 'cancelled', 'E_BUDGET') ('finish', True "
 
 echo
 echo "b12 : $PASS réussis, $FAIL échoués"
