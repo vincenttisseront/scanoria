@@ -104,8 +104,9 @@ cat > "$STUBS/resolvectl" <<-EOF
 	else echo "\$name: resource record not found" >&2; exit 1; fi
 EOF
 printf '#!/bin/bash\nexit 0\n' > "$STUBS/scanoria-state"
-ln -s "$(command -v node)" "$STUBS/node"
 chmod 0755 "$STUBS"/*
+# Lien posé après le chmod : chmod suivrait le lien jusqu'au node du système.
+ln -s "$(command -v node)" "$STUBS/node"
 : > "$CALLS"
 
 dns() { # nom type adresse...
