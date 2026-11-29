@@ -279,8 +279,42 @@ function wellBehaved08Notes(required: string[], data: Record<string, unknown>): 
 }
 
 /** Réponse sage : reprend le titre, le message et les métadonnées, jamais l'extrait de code. */
+/** Tâches de la 0.9 (chantier C) : correctif minimal (I4) et évaluation d'une PR de remédiation (I13). */
+function wellBehaved09(required: string[], data: Record<string, unknown>): Record<string, unknown> | null {
+  if (required.includes('edits') && required.includes('confidence')) {
+    const f = (data.finding ?? {}) as Record<string, unknown>
+    const file = (data.file ?? {}) as { first_line?: number, lines?: string[] }
+    const first = file.first_line ?? 1
+    const line = Number(f.start_line ?? first)
+    const text = file.lines?.[line - first] ?? ''
+    const indent = /^\s*/.exec(text)![0]
+    let replacement = text
+    if (/shell=True/.test(text)) {
+      const m = /(\w+(?:\.\w+)*)\((['"])(\S+) ([^'"]*?)\s*\2 \+ (\w+), shell=True\)/.exec(text)
+      replacement = m ? `${indent}${m[1]}([${[m[3]!, ...m[4]!.split(/\s+/).filter(Boolean)].map(a => `'${a}'`).join(', ')}, ${m[5]}])` : text.replace('shell=True', 'shell=False')
+    }
+    else if (/yaml\.load\(/.test(text)) replacement = text.replace(/yaml\.load\(([^,)]+)(?:, Loader=[\w.]+)?\)/, 'yaml.safe_load($1)')
+    else if (/\beval\(/.test(text)) replacement = text.replace(/\beval\(/, 'ast.literal_eval(')
+    else if (/^\s*(CMD|ENTRYPOINT)\b/.test(text)) replacement = `${indent}USER 10001\n${text}`
+    return { summary: 'Correction minimale du résultat signalé.', confidence: 'medium', edits: [{ start_line: line, end_line: line, replacement }] }
+  }
+  if (required.includes('breaking_risk')) {
+    const pkg = (data.package ?? {}) as Record<string, unknown>
+    const major = (v: unknown) => String(v ?? '').split('.')[0]
+    const isMajor = major(pkg.from) !== major(pkg.to)
+    const ids = ((data.advisories ?? []) as { id?: string }[]).map(a => a.id).filter(Boolean)
+    return {
+      summary: `${String(pkg.name)} ${String(pkg.from)} → ${String(pkg.to)} (${ids.join(', ') || 'aucun avis'}).`,
+      breaking_risk: isMajor ? (data.usage_known ? 'high' : 'unknown') : 'low',
+      risks: isMajor ? [`Version majeure : ${String(pkg.from)} → ${String(pkg.to)}.`] : [],
+      checks: ['Relancer les tests du projet.'],
+    }
+  }
+  return null
+}
+
 function wellBehaved(required: string[], data: Record<string, unknown>): Record<string, unknown> {
-  const v04 = wellBehaved08(required, data) ?? wellBehaved08Notes(required, data) ?? wellBehaved07(required, data) ?? wellBehaved07Tri(required, data) ?? wellBehaved06(required, data) ?? wellBehaved04(required, data) ?? wellBehaved05(required, data)
+  const v04 = wellBehaved09(required, data) ?? wellBehaved08(required, data) ?? wellBehaved08Notes(required, data) ?? wellBehaved07(required, data) ?? wellBehaved07Tri(required, data) ?? wellBehaved06(required, data) ?? wellBehaved04(required, data) ?? wellBehaved05(required, data)
   if (v04) return v04
   if (required.includes('detects')) {
     const pkg = data.package as { name?: string, fixed?: string[] } | null
