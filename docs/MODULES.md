@@ -772,8 +772,9 @@ couverture, jamais « absente » (G13).
   cible qui ne répond pas rend le module en erreur d'infrastructure
   (`E_DAST_UNREACHABLE`, G12) : verdict non concluant.
 - **Mode** : passif par défaut (ZAP : exploration et analyse passive ;
-  Nuclei : modèles HTTP et TLS sans les étiquettes `intrusive`, `dos`,
-  `fuzz`, `bruteforce`, `oast`). Le mode actif demande une modale de
+  Nuclei : modèles HTTP et TLS dont toutes les requêtes sont en GET ou HEAD,
+  sans modèle à script ni à socket brute, ni les étiquettes `intrusive`,
+  `dos`, `fuzz`, `bruteforce`, `oast`, `default-login`). Le mode actif demande une modale de
   confirmation d'un administrateur, tracée dans l'audit, puis une analyse
   qui le demande ; sinon le runner refuse (`E_DAST_TARGET_REFUSED`).
 - **Sorties** : l'enveloppe `scan-tools/dast/dast_run.py` construit le plan
