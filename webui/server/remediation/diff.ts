@@ -26,8 +26,11 @@ export const MAX_FILE_BYTES = 1 << 20
 export type DiffErrorCode = 'E_PATCH_INVALID' | 'E_PATCH_APPLY'
 
 export class DiffError extends Error {
-  constructor(readonly code: DiffErrorCode, message: string) {
+  readonly code: DiffErrorCode
+  // Sans propriété de paramètre : le module se charge aussi sous node --experimental-strip-types (b43).
+  constructor(code: DiffErrorCode, message: string) {
     super(message.slice(0, 500))
+    this.code = code
     this.name = 'DiffError'
   }
 }

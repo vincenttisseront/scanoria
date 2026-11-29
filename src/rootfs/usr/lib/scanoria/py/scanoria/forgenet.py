@@ -225,7 +225,9 @@ class Lease:
                "npm_config_ignore_scripts": "true", "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null",
                "GIT_TERMINAL_PROMPT": "0", "GIT_CONFIG_COUNT": "2",
                "GIT_CONFIG_KEY_0": "core.hooksPath", "GIT_CONFIG_VALUE_0": "/dev/null",
-               "GIT_CONFIG_KEY_1": "core.symlinks", "GIT_CONFIG_VALUE_1": "false"}
+               "GIT_CONFIG_KEY_1": "core.symlinks", "GIT_CONFIG_VALUE_1": "false",
+               # Utilisateur sans répertoire personnel (65534) sur une racine en lecture seule : tout passe par /tmp.
+               "HOME": "/tmp", "RENOVATE_BASE_DIR": "/tmp/renovate", "RENOVATE_CACHE_DIR": "/tmp/renovate/cache"}
         return env
 
     def secret_env(self):
