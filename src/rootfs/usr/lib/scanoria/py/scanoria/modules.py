@@ -47,6 +47,12 @@ HEALTH_TIMEOUT = 600
 if common.TEST_ROOT and os.environ.get("SCANORIA_TEST_HEALTH_TIMEOUT", "").isdigit():
     HEALTH_TIMEOUT = int(os.environ["SCANORIA_TEST_HEALTH_TIMEOUT"])
 SCANNER_HEALTH_TIMEOUT = 120
+# Temps restant minimal pour commencer un module dans une installation groupée : un
+# service attend sa santé (HEALTH_TIMEOUT) puis son banc d'essai ; un scanner, son
+# banc d'essai. En dessous, le module est reporté plutôt que lancé avec un délai
+# trop court, ce qui annulerait tous les modules déjà installés.
+BUDGET_SERVICE_S = HEALTH_TIMEOUT + 300
+BUDGET_OTHER_S = 300
 OPTION_NAME_RE = re.compile(r"[a-z][a-z0-9_]{0,40}\Z")
 HEALTH_PATH_RE = re.compile(r"/[A-Za-z0-9._~/?=&%-]{0,200}\Z")
 APPLIANCE_REQ_RE = re.compile(r"(>=|<=|==|=|>|<)?\s*((?:0|[1-9][0-9]{0,3})\.(?:0|[1-9][0-9]{0,3})\.(?:0|[1-9][0-9]{0,3}))\Z")
@@ -827,8 +833,17 @@ def act_install_modules(c):
     op = Op(reg, "install", planned[0]["id"], c.req["id"], [m["id"] for m in planned])
     done, set_aside = [], []
     try:
+        deferred = []
         for i, m in enumerate(planned):
             n = len(planned)
+            if deferred or c.left() < (BUDGET_SERVICE_S if m["type"] in ("service", "runner") else BUDGET_OTHER_S):
+                # Délai de la demande presque épuisé : ce module et les suivants sont reportés,
+                # les modules déjà installés restent (une nouvelle demande les installera).
+                deferred.append(m["id"])
+                msg = "the time allowed for this request ran out before the module could start: install it again"
+                set_aside.append({"id": m["id"], "code": "E_BUDGET", "message": msg})
+                op.item_end(m["id"], "cancelled", "E_BUDGET", msg)
+                continue
             done.append(m["id"])
             try:
                 install_one(c, reg, op, m, options[m["id"]], lambda f, i=i: 100.0 * (i + f) / n)
@@ -867,7 +882,7 @@ def act_install_modules(c):
         if not rb_ok:
             raise Fail("E_ROLLBACK_FAILED", "%s; rollback incomplete" % err.message)
         raise err
-    op.finish(True, "installed: %s%s" % (", ".join(done), "; not installed (AI testbed): %s" % ", ".join(
+    op.finish(True, "installed: %s%s" % (", ".join(done), "; not installed: %s" % ", ".join(
         x["id"] for x in set_aside) if set_aside else ""))
     return {"installed": [{"id": m["id"], "version": m["version"]} for m in planned if m["id"] in done],
             "skipped": skipped, "not_installed": set_aside, "operation": op.rec["id"]}
