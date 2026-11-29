@@ -812,7 +812,7 @@ refusé, cible injoignable ; job CI `dast-live`).
 | `promptfoo` (K10) | 0.126.0 | MIT (promptfoo/promptfoo) | application LLM déclarée | passif ; injections d'outils en actif |
 | `xalgorix` (K11, facultatif) | 4.6.194 | Apache-2.0 (xalgorix/xalgorix) | recette éphémère (J14) seulement | actif confirmé seulement |
 
-Images construites par la CI (§ 8, `image_pending`). Les adaptateurs de
+Images construites par la CI (§ 8) et épinglées par empreinte. Les adaptateurs de
 l'appliance (`scan-tools/dast-ai/`) lancent l'outil, le relient à la cible et
 au relais, puis convertissent sa sortie en SARIF : un résultat par famille
 d'attaque (garak), par greffon (promptfoo) ou par constat (Xalgorix), sans

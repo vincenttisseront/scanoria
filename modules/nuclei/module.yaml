@@ -33,7 +33,7 @@ license:
 upstream:
   homepage: https://docs.projectdiscovery.io/tools/nuclei
   source: https://github.com/projectdiscovery/nuclei
-image_pending: true
+image: ghcr.io/vincenttisseront/scanoria-nuclei@sha256:16e17ee9683bc8a1ec6d473e2c1d00803a08b384da0a44509d38da50c102cdef
 version: "3.11.1"
 resources: { min_ram_mb: 1024, min_cpu: 1, disk_mb: 300 }
 hostname: null
