@@ -44,8 +44,9 @@ describe('contrats des analyses', () => {
   // 0.9 : la contrainte de 020 porte les sujets de tous les chantiers (remediation,
   // report, conversation, ticket) ; chacun ajoute le sien au code. Tout sujet du
   // code doit être permis par la dernière contrainte.
-  it('sujets des tâches IA permis par la dernière contrainte (020_socle_09.sql)', () => {
-    const sql020 = readFileSync(root('webui/server/db/migrations/020_socle_09.sql'), 'utf8').replace(/\s+/g, ' ').replace(/\( /g, '(')
+  // 0.10 : 022 reprend la contrainte et ajoute « surface » (I22).
+  it('sujets des tâches IA permis par la dernière contrainte (022_socle_010.sql)', () => {
+    const sql020 = readFileSync(root('webui/server/db/migrations/022_socle_010.sql'), 'utf8').replace(/\s+/g, ' ').replace(/\( /g, '(')
     const allowed = /ai_tasks_subject_type_check CHECK \(subject_type IN \(([^)]*)\)\)/.exec(sql020)?.[1]?.split(',').map(x => x.trim().replace(/'/g, '')) ?? []
     expect(allowed).toContain('ticket')
     for (const t of AI_SUBJECT_TYPES) expect(allowed).toContain(t)
