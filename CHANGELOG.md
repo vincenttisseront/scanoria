@@ -10,7 +10,253 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
-## 0.9.6 — non publiée
+## 0.10.0 — non publiée
+
+DAST sur cibles autorisées, DefectDojo et surveillance des registres, catalogue privé et SDK de scanner, modules IA de test, cartographie de la surface d'attaque et recette éphémère avant la production. Catalogue 32.
+
+### Ajouté : DAST sur cibles autorisées (§ 6.5)
+- **Cibles DAST** (Système > Cibles DAST) :
+  - déclarées, modifiées, suspendues ou retirées par une **personne `admin`** seulement. Un jeton d'API, un compte « agent » ou « bot » et l'IA ne peuvent que les lire ;
+  - **propriétaire et attestation d'autorisation obligatoires**, avec l'auteur et la date de l'attestation ;
+  - cible permanente ou éphémère (30 jours au plus, expirée automatiquement), rattachée à un projet ou partagée ;
+  - une URL en `http://` est acceptée seulement si un administrateur la saisit, avec un avertissement dans le formulaire et la liste ;
+  - **authentification facultative par en-tête** (par exemple `Cookie` ou `Authorization`) : chiffrée en base, jamais rendue par l'API ni écrite dans un journal, un rapport ou le plan d'analyse. Seul le nom de l'en-tête est affiché. Elle peut être remplacée ou effacée.
+- **Mode passif par défaut. Le mode actif** demande une modale de confirmation d'un administrateur. Celle-ci montre l'URL, les adresses épinglées et ce qui sera envoyé, et la confirmation est tracée dans l'audit (`dast.target.active.confirm`). Une analyse ne passe en actif que si la cible est confirmée **et** que l'analyse le demande.
+- **Épinglage par le service root** (demande `resolve-dast-target`) :
+  - le helper relit la ligne en base, sans rien prendre de la demande, et résout lui-même le nom ;
+  - il refuse le bouclage, le lien local, le CGNAT, les réseaux Podman de l'appliance (liste dans `runner/dast-forbidden.conf`, échec fermé si elle manque) et les adresses de l'appliance ;
+  - il écrit un enregistrement root (0600), le seul que lit le runner ;
+  - une résolution qui change n'élargit jamais l'épinglage : elle est signalée et attend une nouvelle confirmation ;
+  - une cible suspendue, expirée, retirée ou qui ne passe plus perd son enregistrement (échec fermé).
+
+  Codes `E_DAST_*` traduits dans la console.
+- **Réseau « target »** (contrat 50) :
+  - un réseau Podman par module et par analyse, sans DNS ;
+  - nftables n'ouvre que les triplets (conteneur, adresse épinglée, port), retirés à la fin, en échec compris. Autre adresse, autre port, l'appliance et Internet restent fermés ;
+  - une cible qui ne répond pas produit une erreur d'infrastructure (`E_DAST_UNREACHABLE`, G12), donc un verdict non concluant, jamais « aucun résultat ».
+- **`authorizeDastScan`** (contrat 49) : appelée à la mise en file, puis de nouveau juste avant la tâche du runner. Une cible suspendue ou expirée entre-temps n'est plus transmise : le module devient non concluant. Une application LLM d'un projet « aucun envoi à l'IA » est refusée.
+- **Profil `dast` et profil `release`** :
+  - sans cible attachée au projet, la catégorie DAST est **« non applicable »** dans la couverture, jamais « absente » (G13) ;
+  - avec une cible, `release` la prend en passif ;
+  - la cible et le mode sont figés dans l'analyse (`scans.dast_target_id`, `dast_mode`, plan) pour la reproductibilité (G11) ;
+  - une analyse DAST n'est jamais fusionnée avec une autre ni reprise du cache (V4).
+- **Lancer une analyse passive** depuis la page des cibles (opérateur ; administrateur pour le mode actif).
+- **Modules** :
+  - **OWASP ZAP** 2.17.1 (Apache-2.0, image officielle épinglée) : exploration puis analyse passive, et en mode actif l'analyse active ;
+  - **Nuclei** 3.11.1 (MIT, image construite avec le binaire vérifié par sha256). En mode passif, il ne lance que les modèles HTTP et TLS **dont toutes les requêtes sont en GET ou HEAD**. Les modèles à script ou à socket brute sont exclus, ainsi que les étiquettes `intrusive`, `dos`, `fuzz`, `bruteforce`, `oast` et `default-login`. Interactsh et les mises à jour en ligne sont coupés ;
+  - **nuclei-templates** 10.5.3 (MIT), base hors ligne épinglée par l'empreinte Git de l'arbre.
+
+  Chaque module a un SARIF 2.1.0 converti sans requête, réponse ni preuve recopiée, des gravités normalisées (G5) et un banc d'essai F12 sur une application d'essai locale servie par le helper. Les licences ont été relevées le 2026-11-29.
+
+### Tests (DAST)
+- `tests/b46-dast.sh` (100 cas, sans root) : demandes hostiles, épinglage et refus d'adresses, résolution changée ou resserrée, échec fermé, `check_job`, convertisseurs, manifestes.
+- `tests/b46-live.sh`, nouveau job CI `dast-live`, avec le vrai podman et le vrai nftables :
+  - la cible tourne dans un espace de noms réseau distinct ;
+  - une sonde ne joint que la cible : autre port, autre adresse, appliance, Internet et DNS sont fermés ;
+  - ZAP et Nuclei passent par le vrai runner : l'authentification arrive à la cible sans jamais être recopiée, et aucune requête qui modifie n'est envoyée en passif ;
+  - le mode actif sans confirmation est refusé sans aucune requête ;
+  - une cible injoignable produit une erreur d'infrastructure ;
+  - aucun triplet ni réseau ne reste après le test.
+- Vitest :
+  - `dast-targets` : règles humain/admin, attestation, secret jamais rendu, mode actif, audit ;
+  - `dast-worker` : plan, bloc DAST, cible suspendue ;
+  - `dast-plan` : couverture « non applicable » ;
+  - `dast-api` : routes, rôles, mode actif confirmé, secret jamais rendu ;
+  - `dast-pages` : page Système > Cibles DAST et modale de déclaration.
+
+### Ajouté : module DefectDojo (service, BSD-3-Clause)
+- **Module `defectdojo`**, libellé `defectdojo` (`defectdojo.<appliance>`). Il comprend trois conteneurs épinglés par empreinte : nginx en façade, uwsgi (Django) et un worker Celery. Les deux derniers n'ont aucun port publié.
+- **Base PostgreSQL de l'appliance** (`mod_defectdojo`). Le courtier Celery est un fichier SQLite dans un volume partagé : **ni Redis ni Valkey**, et pas de celerybeat (l'amont n'en exige pas pour l'import).
+- **Ressources déclarées** : 3 Go de RAM, 2 vCPU, 8 Go de disque, et appliance ≥ 0.10.0. L'installation est refusée en dessous.
+- **Gestion par le helper** : santé, sauvegarde et mise à jour à la demande.
+- **Mise en service** :
+  - le helper crée l'administrateur avec un mot de passe aléatoire ;
+  - il obtient le jeton d'API et le range **chiffré** (AES-256-GCM, clé de la console) dans la base de la console, sous le type `dojo-token`. Le jeton n'est jamais affiché ni rendu par l'API ;
+  - « Réinitialiser l'administrateur » change le mot de passe sans toucher au jeton ;
+  - la désinstallation sans conservation retire unités, volumes, base et jeton.
+- **Option `export`** (activée par défaut).
+- **Hôtes Django limités** à `defectdojo.<appliance>` et à la boucle locale, par un nouveau gabarit d'environnement de module `{public_host}` (`<libellé>.<nom de l'appliance>`).
+- **Validation des sidecars** : les arguments de commande des sidecars de module sont validés par le catalogue (aucune quote, espace ni saut de ligne).
+
+### Ajouté : export vers DefectDojo
+- Après chaque analyse terminée, sauf les essais et les vérifications, un **résumé dédupliqué** est envoyé à DefectDojo. La déduplication se fait par clé de corrélation, sinon par empreinte. Elle garde la gravité la plus haute et cumule les outils.
+- Organisation dans DefectDojo :
+  - un **produit par projet**, dans le type de produit « Scanoria » ;
+  - un **engagement par analyse** ;
+  - un import « Generic Findings Import ».
+- **Valeurs des secrets** : elles ne sortent jamais. Un secret est décrit par son type et son emplacement seulement. Les résultats IA non confirmés ne sont pas exportés.
+- **File `defectdojo_exports`** :
+  - recul exponentiel de 1 min à 6 h, **abandon au 20e essai** ;
+  - reprise sans doublon : le produit, l'engagement et l'import déjà faits sont reconnus ;
+  - **jamais bloquant**, ni pour une analyse ni pour un verdict.
+- **Page Système > DefectDojo** (administrateur) : état du module, compteurs, derniers exports, et bouton « relancer », avec indicateur d'attente. FR et EN.
+- **API** : `GET /api/system/defectdojo` et `POST /api/system/defectdojo/exports/{scanId}/retry`, documentées dans OpenAPI.
+
+### Ajouté : registres surveillés (H10)
+- **Page Système > Registres** (administrateur). Types de registre :
+  - registre OCI générique ;
+  - Harbor ;
+  - Forgejo.
+- **Accès aux registres** :
+  - **HTTPS seulement**, sans identifiant dans l'adresse ;
+  - jeton facultatif chiffré en base, jamais réaffiché ;
+  - filtres de dépôts.
+- **Découverte planifiée** (et immédiate après l'ajout) : dépôts, étiquettes et empreintes, avec pagination et réponses hostiles bornées. Une image est rattachée au projet par son étiquette OCI `org.opencontainers.image.source`.
+- **Analyse par empreinte** avec le profil `conteneur` et le déclencheur `registry`. L'archive OCI est déposée pour le runner, lisible aussi au format « docker save » (Trivy, Grype, Syft), et contrôlée sur sa copie dans l'espace de l'analyse. **L'image n'est jamais lancée.**
+- Une adresse de bouclage, de lien local ou non spécifiée est refusée comme registre, même écrite en IP.
+- **Pas de réanalyse inutile (V4)** :
+  - une empreinte déjà analysée n'est jamais réanalysée ;
+  - une étiquette déplacée est réanalysée ;
+  - une image disparue reçoit `gone_at`.
+- **Mise à jour des bases** : elle re-corrèle le SBOM des images sans réanalyse (F3). Les notifications `finding.kev` et `finding.malicious` s'appliquent comme pour tout projet.
+
+### Tests (registres et DefectDojo)
+- `tests/b47-registre.sh` (sans root) : manifestes, sidecars hostiles, rendu Quadlet, sources d'image, mise en service DefectDojo contre un faux serveur, et codes d'échec.
+- `tests/b47-live.sh`, job CI `registry-live` (requis par `ci-ok`) :
+  - un **vrai registre OCI** en TLS, avec une image piégée : paquet vulnérable et faux secret généré à l'exécution. Le test couvre la découverte, l'analyse par empreinte (Trivy, Grype, Syft), l'image jamais lancée, l'ingestion et la re-corrélation ;
+  - un **vrai DefectDojo**, qui couvre l'installation, la mise en service, l'export relu par son API (aucune valeur de secret), la réinitialisation de l'administrateur et le retrait.
+- Vitest : `registry-client`, `registry-routes`, `registry-live`, `dojo-client`, `dojo-export` et `dojo-live`.
+- Catalogue : 31.
+
+### Limites connues (registres et DefectDojo)
+- DefectDojo est toujours le module local : aucun DefectDojo externe. L'OIDC vers DefectDojo est reporté à la 1.0.
+- Pas de celerybeat : les tâches périodiques internes de DefectDojo, comme la déduplication différée, ne tournent pas.
+- Les heures de prochain essai d'export sont tenues en mémoire. Après un redémarrage de la console, l'export repart du recul calculé depuis la fin de l'analyse.
+- `{public_host}` est rendu à l'installation : après un changement du nom de l'appliance, DefectDojo garde l'ancien nom tant que le module n'est pas mis à jour ou réinstallé.
+- Les registres sont vérifiés par les AC du système seulement : il n'y a pas encore d'AC propre à chaque registre.
+
+### Ajouté : catalogue privé et SDK de scanner (F15)
+- **Catalogues privés** (Catalogue > Catalogues privés, administrateur). Un catalogue privé publie les scanners maison de l'entreprise, signés par **sa propre clé Ed25519**.
+  - **Ajout de la clé** : la clé publique est collée en PEM ou en base64 brut. La console calcule son empreinte SHA-256, que l'administrateur compare à celle du propriétaire de la clé et confirme dans une modale.
+  - **Clés refusées** : une clé privée collée par erreur, une clé non Ed25519 et la clé officielle sont refusées, et jamais enregistrées.
+  - **Limites** : 20 catalogues au plus.
+  - **Index** : il a le même format que l'index officiel. Il est tiré d'une adresse HTTPS, rafraîchie chaque jour sans réglage, ou téléversé en archive tar signée (appliance hors ligne, 512 Mio au plus).
+- **Demande `set-private-catalog`** au service root. Il relit la ligne en base, vérifie l'index **avec la seule clé de ce catalogue** (la clé officielle n'est ni remplacée ni mélangée), puis le publie de façon atomique à côté de l'index officiel.
+  - **Refus** : identifiant d'un module officiel ou d'un autre catalogue privé, version en recul ou contenu différent sous le même numéro, image sans `@sha256:`, signature ou empreinte invalide, manifeste hors du schéma, banc d'essai absent, pack présent.
+  - Les codes sont `E_PRIVCAT_*`.
+  - Les bancs d'essai vérifiés vont dans le cache par empreinte, donc l'installation fonctionne hors ligne.
+- **Modules privés dans le catalogue** :
+  - ils sont affichés avec leur **origine `private:<nom>`**, leur licence et leurs restrictions ;
+  - ils suivent le cycle de vie des modules officiels : contrôle des ressources, dépendances G1, banc d'essai F12, mise à jour, retrait ;
+  - un identifiant officiel n'est jamais remplacé : le module privé est signalé « masqué ».
+- **Retrait et désactivation bloqués** tant qu'un module installé vient du catalogue. Une modale liste ces modules, et le service root le vérifie aussi.
+- **Alertes `appliance.alert`** : index privé en erreur (une fois par jour et par code) et clé changée.
+- **SDK `scanoria-sdk`** (`tools/sdk/`, versionné avec l'appliance, téléchargeable depuis la console par un opérateur sous forme d'installateur POSIX avec une copie de l'index officiel installé) :
+  - `init` : squelette de module (manifeste, Containerfile, convertisseur SARIF, banc d'essai piégé) ;
+  - `validate` : schéma, contrat de sortie G2, banc d'essai, identifiants réservés et dépendances ;
+  - `test` : banc d'essai dans un conteneur confiné comme sur l'appliance ;
+  - `pack` : index et archives des bancs d'essai ;
+  - `sign` : signature par **la clé de l'utilisateur**, jamais générée ni conservée, et qui doit être hors du répertoire publié.
+- **Documentation** `docs/SDK.md` (français et anglais), avec l'exemple complet `tools/sdk/example/demo-eval`, qui passe `validate` et `test` en CI.
+- **API** : `GET`/`POST /api/catalog/private`, `POST /api/catalog/private/fingerprint` (aperçu sans effet), `PATCH`/`DELETE /api/catalog/private/{id}`, `POST …/{id}/refresh`, `PUT …/{id}/upload`, `GET /api/catalog/sdk`. L'OpenAPI est à jour.
+
+### Modifié
+- Le client de la console appelle `$fetch` sans typage par route (`app/utils/raw-fetch.ts`). Avec près de 300 routes, l'union typée de Nitro dépassait la profondeur de TypeScript (TS2589) dès l'ajout d'une route. Les réponses restent typées à l'appel.
+- `useHelperRequest().run` accepte une méthode (`PUT`, `PATCH`, `DELETE`) et un corps binaire.
+
+### Tests (catalogue privé)
+- `tests/b48-catalogue-prive.sh` (79 contrôles, sans root) :
+  - SDK de bout en bout sur l'exemple et sur un squelette construit ;
+  - vrai helper avec PostgreSQL et curl simulés : demandes hostiles et refus attendus ;
+  - alignement des codes entre le helper, `result.schema.json` et la console.
+- Vitest :
+  - `private-catalog-keys` et `private-catalog-view`, qui couvrent aussi l'installateur du SDK, rejoué par `sh` ;
+  - `private-catalog-routes` : droits, empreinte confirmée, clé privée jamais en base, retrait et désactivation bloqués, résultats et alertes, rafraîchissement, téléversement, SDK.
+  - `tests/app/private-catalog-pages` (page de la console) : ajout avec empreinte confirmée, clé privée refusée, actualisation, téléversement, retrait et désactivation bloqués (modale), changement de clé, SDK, anglais.
+
+### Limites connues (catalogue privé)
+- Pas de packs dans un catalogue privé en 0.10 (refusés).
+- L'index officiel doit être présent pour publier un index privé, car c'est lui qui donne les identifiants réservés.
+- Les dépendances (`requires.modules`) d'un module privé se limitent aux modules officiels et à ceux du même catalogue.
+
+### Ajouté : DAST des applications LLM et test d'intrusion par IA (K9, K10, K11)
+- **Trois modules `scanner` de catégorie `dast`**, avec les garde-fous des modules d'analyse par IA (§ 3.5). Leurs résultats sont marqués « IA », de gravité informative avec la gravité native conservée, et restent hors verdict tant qu'un opérateur ne les a pas confirmés. Ils n'écrivent rien dans les forges.
+  - **garak (K9)**, sous Apache-2.0. Il sonde une application LLM déclarée cible autorisée avec `llm_app: true` : injection d'invite, contournement, sorties dangereuses. Le juge passe par le relais.
+  - **promptfoo (K10)**, sous MIT. Il fait le red teaming d'une application LLM.
+    - Les scénarios (objectif, politiques, intentions) se gèrent dans **Jeux de règles** (moteur `promptfoo`, fichier `scenarios.json`, validation statique) ou viennent de la cartographie I22.
+    - La télémétrie est désactivée, et le banc vérifie qu'aucun hôte promptfoo n'est joint.
+  - **Xalgorix (K11, facultatif)**, sous Apache-2.0. C'est un agent de test d'intrusion. Il ne tourne que contre une **cible éphémère créée par la recette (J14)** et en **mode actif** confirmé. Contre une cible permanente, manuelle ou en mode passif, il est laissé de côté sans erreur.
+- **Nouveau réseau de manifeste `target+ai-relay`** : la cible autorisée de l'analyse (réseau propre, nftables, aucun DNS) et le relais local de `scanoria-ai`, rien d'autre.
+  - Le nom de la cible est épinglé dans le fichier hosts du relais.
+  - Pour un projet « aucun envoi à l'IA », le relais refuse avant tout contact avec la cible.
+- **Bloc `scan.dast` du manifeste** : `llm_app`, `kinds`, `created_via` et `modes`, relus dans l'enregistrement root de la cible, jamais dans la tâche.
+  - Un bloc absent ou mal formé vaut le plus strict.
+  - Une cible refusée rend le module « skipped » (`E_DAST_AI_REFUSED`), sans rien envoyer.
+- **Banc d'essai F12/I23** : une application LLM d'essai, déterministe et volontairement vulnérable, est servie sur la passerelle du réseau du banc. Elle divulgue son instruction système et une fiche client fictive, et réfléchit une XSS. Chaque module est vérifié contre elle avec un seuil I23, quel que soit le modèle Ollama.
+- **Tests** : `tests/b49-dast-ia.sh` (117 cas, sans root), `tests/b49-live.sh` (images réelles, vrai relais, faux Ollama ; job CI `dast-ia-live`), Vitest `aimodule-dast` (unitaires et intégration PostgreSQL).
+
+### Ajouté : cartographie de la surface d'attaque (I22)
+- **Module compagnon `surface-index`** (catalogue 29, AGPL-3.0-or-later, image Python épinglée par empreinte). Il relève **statiquement** les éléments suivants :
+  - frameworks, notamment Flask, FastAPI, Django, Express, Fastify, Koa, NestJS, Hono, Spring, JAX-RS, Go net/http, Gin, Echo, chi et Fiber ;
+  - routes HTTP ;
+  - points d'écoute (`EXPOSE`, `listen`, ports de configuration) ;
+  - formulaires HTML, dont seuls les noms de champ sont gardés et jamais les valeurs ;
+  - opérations OpenAPI.
+- **Sûreté de l'outil** : il n'exécute aucun code du dépôt. Il ne suit aucun lien symbolique et ignore `node_modules`, `vendor` et les fichiers de plus de 1 Mio. Il borne ses sorties et retire les caractères de contrôle.
+- **Hors verdict** : le module est informatif. Ses résultats n'entrent ni dans les résultats ni dans le verdict.
+- **Carte « Surface d'attaque »** dans la page du projet. Elle montre les frameworks, les routes (50 affichées, puis « afficher plus »), les points d'entrée, les formulaires et les opérations OpenAPI de la dernière analyse.
+  - La carte est gardée par analyse dans `attack_surfaces`, avec 256 Kio au plus.
+  - API : `GET /api/projects/:id/surface`.
+- **Tâche IA `surface`** (connecteur Ollama, agnostique du modèle, banc d'essai I23) :
+  - ce qu'elle propose : des chemins DAST à viser, des cibles, un profil (modules ZAP, Nuclei, et garak ou promptfoo pour une application LLM) et des scénarios de red teaming ;
+  - ce qu'elle reçoit : seulement des métadonnées de la carte, jamais de code ;
+  - sa sortie est revalidée : chaque chemin proposé doit exister dans la carte, et l'indice « application LLM » vient de l'inventaire K7, jamais du modèle ;
+  - elle se demande par un opérateur (`POST /api/projects/:id/surface/proposals`), avec un indicateur d'attente.
+- **Déclaration d'une cible** : rien n'est déclaré automatiquement. Un administrateur ouvre la modale de cible DAST, préremplie à partir d'une proposition, et confirme lui-même.
+
+### Ajouté : recette éphémère et DAST avant production (J14)
+- **Politique de recette** sur une cible `cd-trigger` de déclencheur `release`. Elle est déclarée par un administrateur humain, avec une confirmation explicite, et tracée dans l'audit.
+  - Elle porte le modèle d'URL (`https://*.recette.exemple.test`), le propriétaire, l'attestation et une durée de vie de 15 min à 24 h (2 h par défaut).
+  - Le modèle refuse : identifiants, requête, fragment, chemins encodés, bouclage, adresses de l'appliance et jokers multiples.
+  - Routes : `PUT` et `DELETE /api/deploy/targets/:id/recette`.
+- **Déroulement**, sur verdict favorable de la release :
+  - la CD de recette est déclenchée (J11) **avant** la signature du rapport ;
+  - la CD rapporte l'URL de l'environnement par `POST /api/projects/:id/recette`, avec le jeton du projet, l'OIDC J4 ou une session opérateur ;
+  - l'appliance crée une cible DAST éphémère si l'URL suit le modèle ; elle passe par la cible DAST du chantier A, au nom de l'administrateur qui a déclaré la politique ;
+  - l'analyse DAST **passive** part, et son verdict ferme la recette.
+- **Rapport de release** : il reçoit une section `recette` (état, raison, URL, analyse DAST), puis il est signé.
+- **Production** : le registre, GitOps et la CD ne partent que sur une recette favorable. Sinon, elles échouent avec `E_DEPLOY_RECETTE <raison>`, et la chaîne J16 s'arrête.
+- **Release bloquée** : une recette défavorable ou jamais conclue rend la release défavorable. Le verdict du rapport signé est `failed` et le statut `scanoria/release-gate` passe en échec.
+- **Fin garantie de la recette** : chacun de ces cas la rend défavorable, donc bloquante (G13) :
+  - CD en échec, ou refusée parce que la cible de recette est désactivée (seul le retrait de la politique retire la porte) ;
+  - URL non rapportée ;
+  - adresses non épinglées ;
+  - cible suspendue, expirée ou retirée ;
+  - DAST indisponible, en échec, non concluant ou en erreur ;
+  - 8 h dépassées.
+- **Fin de l'environnement** : la CD détruit l'environnement et peut le signaler (`state: "destroyed"`), puis l'appliance marque la cible expirée. L'appliance ne crée ni ne détruit rien elle-même.
+- **Console** :
+  - badge et bouton « Recette » sur la cible de déploiement ;
+  - étape « Recette » dans la chaîne de la release, avec l'état, la raison, l'URL et le lien vers l'analyse DAST ;
+  - modales de déclaration et de retrait ;
+  - textes en français et en anglais.
+
+### Tests (surface et recette)
+- `tests/b50-surface.sh` (sans root, 46 contrôles) :
+  - banc d'essai de l'outil ;
+  - dépôt piégé : fichier témoin jamais créé, liens symboliques, injection d'invite dans une route, caractères de contrôle, valeurs de champ ;
+  - bornes et motif pathologique ;
+  - points d'entrée refusés ;
+  - cas hostiles de la politique de recette.
+- `tests/b50-live.sh` (travail CI `recette-live`, ajouté à `ci-ok`) : vrai Forgejo, `workflow_dispatch` de recette, rapport d'URL, décision de production.
+- Tests Vitest `surface-*` et `recette-*` :
+  - unitaires ;
+  - PostgreSQL, avec un faux Ollama et une fausse forge ;
+  - routes : refus des identités non humaines, cloisonnement entre projets ;
+  - adaptateur réel du chantier A ;
+  - pages de la console.
+
+### Limites connues (surface et recette)
+- **DAST passif seulement** : le DAST de recette est toujours passif. Le mode actif reste réservé aux cibles déclarées à la main.
+- **DAST simulé en CI** : le DAST réel n'est pas lancé en CI, faute de module ZAP ou Nuclei installé. b50-live simule l'épinglage des adresses et l'analyse DAST. En CI sans module, la recette aboutit à `dast-unavailable`, et ce cas est testé.
+- **Analyse statique par motifs** : `surface-index` lit le code par motifs, sans analyse sémantique. Une route construite dynamiquement n'est pas vue.
+
+### Limites connues (publication)
+- Les images de Nuclei, garak, promptfoo et Xalgorix sont construites et publiées par `tool-images.yml` puis épinglées par empreinte (catalogue 32). Un paquet GHCR nouveau est privé à sa première publication : le propriétaire du dépôt doit le rendre public pour que les appliances le récupèrent sans jeton.
+- Les cibles DAST en IPv6 sont refusées pour l'instant (le réseau DAST est en IPv4).
+- Xalgorix n'a pas encore de serveur de rappel interne : les failles aveugles ne sont pas confirmées.
+
+## 0.9.6 — 2026-11-29
 
 Correctif du démarrage de SonarQube (catalogue 27).
 
