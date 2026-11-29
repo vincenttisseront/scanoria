@@ -308,6 +308,13 @@ const CASES: Record<RequestType, { valid: unknown[], invalid: unknown[] }> = {
     valid: [{ module_id: 'forgejo-runner', registration_id: ID }],
     invalid: [{}, { registration_id: ID }, { module_id: 'forgejo-runner', registration_id: ID, keep: true }],
   },
+  'resolve-dast-target': {
+    valid: [{ target_id: ID }, { target_id: ID, accept_change: true }],
+    invalid: [
+      {}, { target_id: '../x' }, { target_id: ID, accept_change: 'yes' },
+      { target_id: ID, url: 'https://cible.exemple.test' }, { target_id: ID, addresses: ['192.0.2.10'] },
+    ],
+  },
   'set-private-catalog': {
     valid: [{ catalog_id: ID }, { catalog_id: ID, upload_id: '0f1e2d3c-4b5a-4968-8776-a5b4c3d2e1f0' }],
     invalid: [

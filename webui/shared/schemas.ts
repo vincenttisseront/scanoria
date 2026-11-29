@@ -64,6 +64,8 @@ export const REQUEST_TYPES = [
   // 0.9 (D, contrat 48) : runners CI.
   'register-runner',
   'unregister-runner',
+  // 0.10 (A, contrat 49) : cibles DAST autorisées.
+  'resolve-dast-target',
   // 0.10 (C, contrat 52) : catalogues privés.
   'set-private-catalog',
 ] as const
@@ -100,6 +102,9 @@ export const RESULT_CODES = [
   'E_SIGN_TOO_LARGE', 'E_SIGN_ENCODING', 'E_SIGN_DIGEST', 'E_SIGN_CANONICAL', 'E_SIGN_SCHEMA', 'E_SIGN_SCAN', 'E_SIGN_KEY',
   // 0.9 (D, contrat 48) : runners CI.
   'E_RUNNER_NOT_FOUND', 'E_RUNNER_STATE', 'E_RUNNER_MODULE', 'E_RUNNER_FORGE', 'E_RUNNER_TOKEN', 'E_RUNNER_BILLING', 'E_RUNNER_REGISTER',
+  // 0.10 (A, contrat 49) : cibles DAST autorisées.
+  'E_DAST_TARGET_NOT_FOUND', 'E_DAST_TARGET_STATE', 'E_DAST_MODE_NOT_CONFIRMED', 'E_DAST_URL',
+  'E_DAST_UNRESOLVED', 'E_DAST_FORBIDDEN_ADDRESS', 'E_DAST_RESOLUTION_CHANGED',
   // 0.10 (C, contrat 52) : catalogues privés.
   'E_PRIVCAT_NOT_FOUND', 'E_PRIVCAT_KEY', 'E_PRIVCAT_SOURCE', 'E_PRIVCAT_ARCHIVE', 'E_PRIVCAT_SIGNATURE',
   'E_PRIVCAT_CHECKSUM', 'E_PRIVCAT_SCHEMA', 'E_PRIVCAT_IMAGE', 'E_PRIVCAT_OFFICIAL_ID', 'E_PRIVCAT_CONFLICT',
@@ -284,6 +289,9 @@ export const requestParamSchemas = {
   // 0.9 (D, contrat 48) : identifiants seulement ; le helper relit la ligne et déchiffre le jeton lui-même.
   'register-runner': z.strictObject({ module_id: z.string().regex(MODULE_ID_RE), registration_id: uuidSchema }),
   'unregister-runner': z.strictObject({ module_id: z.string().regex(MODULE_ID_RE), registration_id: uuidSchema }),
+  // 0.10 (A, contrat 49) : identifiant seulement ; le helper relit la ligne et résout le nom lui-même.
+  // accept_change : déposé seulement après la confirmation d'un administrateur (nouvelle résolution).
+  'resolve-dast-target': z.strictObject({ target_id: uuidSchema, accept_change: z.boolean().optional() }),
   // 0.10 (C, contrat 52) : identifiants seulement ; le helper relit la ligne private_catalogs.
   'set-private-catalog': z.strictObject({ catalog_id: uuidSchema, upload_id: z.string().regex(UUID_V4_RE).optional() }),
 } satisfies Record<RequestType, z.ZodType>

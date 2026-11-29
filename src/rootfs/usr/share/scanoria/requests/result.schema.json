@@ -74,6 +74,7 @@
             "sign-release-report",
             "register-runner",
             "unregister-runner",
+            "resolve-dast-target",
             "set-private-catalog"
           ]
         }
@@ -198,6 +199,13 @@
         "E_RUNNER_TOKEN",
         "E_RUNNER_BILLING",
         "E_RUNNER_REGISTER",
+        "E_DAST_TARGET_NOT_FOUND",
+        "E_DAST_TARGET_STATE",
+        "E_DAST_MODE_NOT_CONFIRMED",
+        "E_DAST_URL",
+        "E_DAST_UNRESOLVED",
+        "E_DAST_FORBIDDEN_ADDRESS",
+        "E_DAST_RESOLUTION_CHANGED",
         "E_PRIVCAT_NOT_FOUND",
         "E_PRIVCAT_KEY",
         "E_PRIVCAT_SOURCE",
