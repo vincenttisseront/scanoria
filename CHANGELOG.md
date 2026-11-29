@@ -10,7 +10,16 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
-## 0.9.3 — non publiée
+## 0.9.4 — non publiée
+
+Correctifs : installation groupée de modules, santé des scanners et suivi des demandes.
+
+### Corrigé
+- **Installation groupée de modules** : quand le délai de la demande est presque épuisé (moins de 15 min avant un service, 5 min avant un scanner), le module et les suivants sont reportés (code E_BUDGET) au lieu d'être lancés avec un délai trop court ; les modules déjà installés restent, et une nouvelle demande installe le reste. Auparavant, l'échec d'un service tardif annulait tous les modules de la demande.
+- **Santé des scanners** : le contrôle de santé d'un scanner utilise l'environnement de son analyse (scan.env). La santé de Semgrep durait 2 minutes, près de sa limite de 120 s, faute de désactiver sa vérification de version en ligne.
+- **Suivi d'une demande** : une demande qui arrive pendant une passe d'ingestion attend sa fin puis passe à son tour, au lieu de répondre « en attente » pour un résultat déjà écrit par le helper.
+
+## 0.9.3 — 2026-11-29
 
 Correctif de diagnostic de Fraim.
 
