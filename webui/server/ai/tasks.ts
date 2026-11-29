@@ -30,6 +30,7 @@ import { generateRule } from './tasks/rulegen'
 import { draftException } from './tasks/exception'
 import { releaseNotes } from './tasks/release-notes'
 import { suggestGate } from './tasks/gate'
+import { commentMonthlyReport } from './tasks/monthly-report'
 
 export type { FindingInput, TaskContext, TaskDefinition } from './task-kit'
 
@@ -157,7 +158,9 @@ export const explainVerdict: TaskDefinition<VerdictInput, ExplainVerdictOutput> 
 export const TASKS: Record<string, TaskDefinition> = Object.fromEntries(
   [explainFinding, explainVerdict, triageFinding, summarizeScan, classifySecret, diagnoseScan, translateRule,
     embedFinding, assessReachability, explainLicense, diagnoseAppliance, draftException, nlSearch, generateRule, suggestGate,
-    releaseNotes]
+    releaseNotes,
+    // 0.9 (A) : I20, rapport mensuel commenté.
+    commentMonthlyReport]
     .map(d => [d.kind, d as unknown as TaskDefinition]),
 )
 export const TASK_KINDS = Object.keys(TASKS)
