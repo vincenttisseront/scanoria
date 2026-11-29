@@ -14,7 +14,6 @@
 
 import { randomUUID } from 'node:crypto'
 import { writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { DATABASE_URL } from '../helpers/db'
 import { startAiConsole, type AiConsole, type Client } from '../helpers/ai-console'
