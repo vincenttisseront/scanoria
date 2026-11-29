@@ -63,6 +63,8 @@ export function moduleSummary(m: CatalogModule) {
     description: m.description ?? null,
     categories: m.categories,
     license: m.license,
+    // 0.10 (F15) : origine affichée (catalogue officiel ou privé « private:<nom> »).
+    origin: m.origin ?? 'official',
     upstream: m.upstream ?? null,
     resources: m.resources,
     hostname: m.type === 'service' ? m.hostname ?? null : null,
@@ -155,8 +157,8 @@ export function buildCatalogView(ctx: CatalogContext) {
   const recommendedIds = RECOMMENDED_IDS.filter(id => latest.has(id) && !installedById.has(id))
   return {
     index: ctx.index
-      ? { available: true, version: ctx.index.version, generated_at: ctx.index.generated_at, rejected: ctx.index.rejected }
-      : { available: false, version: null, generated_at: null, rejected: 0 },
+      ? { available: true, version: ctx.index.version, generated_at: ctx.index.generated_at, rejected: ctx.index.rejected, shadowed: ctx.index.shadowed ?? [] }
+      : { available: false, version: null, generated_at: null, rejected: 0, shadowed: [] },
     state_available: ctx.stateAvailable,
     machine: ctx.machine,
     appliance_version: ctx.applianceVersion,

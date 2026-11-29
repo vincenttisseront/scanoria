@@ -76,6 +76,8 @@ REQUEST_TYPES = (
     "sign-release-report",
     # 0.9 (D, contrat 48) : runners CI.
     "register-runner", "unregister-runner",
+    # 0.10 (C, contrat 52) : catalogues privés.
+    "set-private-catalog",
 )
 REJECT_CODES = frozenset((
     "E_INVALID_NAME", "E_NOT_REGULAR_FILE", "E_BAD_OWNER", "E_TOO_LARGE", "E_INVALID_JSON",
@@ -111,6 +113,11 @@ ERROR_CODES = frozenset((
     # 0.9 (D, contrat 48) : runners CI.
     "E_RUNNER_NOT_FOUND", "E_RUNNER_STATE", "E_RUNNER_MODULE", "E_RUNNER_FORGE",
     "E_RUNNER_TOKEN", "E_RUNNER_BILLING", "E_RUNNER_REGISTER",
+    # 0.10 (C, contrat 52) : catalogues privés.
+    "E_PRIVCAT_NOT_FOUND", "E_PRIVCAT_KEY", "E_PRIVCAT_SOURCE", "E_PRIVCAT_ARCHIVE",
+    "E_PRIVCAT_SIGNATURE", "E_PRIVCAT_CHECKSUM", "E_PRIVCAT_SCHEMA", "E_PRIVCAT_IMAGE",
+    "E_PRIVCAT_OFFICIAL_ID", "E_PRIVCAT_CONFLICT", "E_PRIVCAT_VERSION", "E_PRIVCAT_TESTBED",
+    "E_PRIVCAT_IN_USE",
 ))
 ALL_CODES = frozenset(("OK",)) | REJECT_CODES | ERROR_CODES
 

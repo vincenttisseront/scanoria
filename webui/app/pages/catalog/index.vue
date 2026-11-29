@@ -171,6 +171,14 @@ const packResourcesOk = (p: CatalogPack) => !p.plan || p.plan.checks.every(c => 
       />
       <UButton
         v-if="isAdmin"
+        to="/catalog/private"
+        icon="i-lucide-building-2"
+        color="neutral"
+        variant="ghost"
+        :label="t('catalog.private.link')"
+      />
+      <UButton
+        v-if="isAdmin"
         icon="i-lucide-refresh-cw"
         color="neutral"
         variant="outline"
@@ -421,6 +429,13 @@ const packResourcesOk = (p: CatalogPack) => !p.plan || p.plan.checks.every(c => 
               {{ row.original.name }}
             </NuxtLink>
             <span class="text-muted"> {{ row.original.version }}</span>
+            <UBadge
+              v-if="row.original.origin && row.original.origin !== 'official'"
+              color="info"
+              variant="subtle"
+              class="ml-1"
+              :label="row.original.origin"
+            />
             <p
               v-if="row.original.description"
               class="max-w-md truncate text-sm text-muted"

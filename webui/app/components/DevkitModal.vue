@@ -8,6 +8,8 @@ l'installation en trois commandes. Le kit ne contient aucun secret.
 -->
 
 <script setup lang="ts">
+import { rawFetch } from '~/utils/raw-fetch'
+
 const props = defineProps<{ projectId: string }>()
 const open = defineModel<boolean>('open', { default: false })
 const { t } = useI18n()
@@ -26,7 +28,7 @@ async function download() {
   downloading.value = true
   failed.value = ''
   try {
-    const blob = await $fetch<Blob>(href.value, { responseType: 'blob' })
+    const blob = await rawFetch<Blob>(href.value, { responseType: 'blob' })
     const url = URL.createObjectURL(blob instanceof Blob ? blob : new Blob([String(blob)], { type: 'text/x-shellscript' }))
     const a = document.createElement('a')
     a.href = url
