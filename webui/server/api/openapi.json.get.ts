@@ -18,6 +18,7 @@ import { RUNNER_OPS, runnerSchemas } from '../runners/openapi'
 import { REMEDIATION_OPS, remediationSchemas } from '../remediation/openapi'
 import { NOTIFY_OPS } from '../notify/openapi'
 import { TICKET_OPS, ticketSchemas } from '../tickets/openapi'
+import { REGISTRY_OPS } from '../registries/openapi'
 import { DAST_OPS, dastSchemas } from '../dast/openapi'
 import { PRIVATE_CATALOG_OPS, privateCatalogSchemas } from '../catalog-private/openapi'
 import { SURFACE_OPS, surfaceSchemas } from '../surface/openapi'
@@ -164,6 +165,7 @@ const OPS: Record<string, Record<string, Op>> = {
   ...REMEDIATION_OPS,
   ...NOTIFY_OPS,
   ...TICKET_OPS,
+  ...REGISTRY_OPS,
   ...DAST_OPS,
   ...PRIVATE_CATALOG_OPS,
   ...SURFACE_OPS,

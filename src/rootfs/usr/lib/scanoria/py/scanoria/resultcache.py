@@ -133,7 +133,10 @@ def key_for(job, m, spec, feeds, tree, sbom_file, sbom_mounted):
         if not f.get("version") or not f.get("updated_at"):
             return None
         fv.append({"id": f["id"], "version": "%s@%s" % (f["version"], f["updated_at"])})
-    if job["source"]["kind"] == "sbom":
+    if job["source"]["kind"] == "image":
+        # 0.10 (B, H10) : l'image est identifiée par son empreinte (archive vérifiée par le runner).
+        input_ = {"kind": "image", "digest": job["source"]["digest"]}
+    elif job["source"]["kind"] == "sbom":
         if not sbom_file:
             return None
         input_ = {"kind": "sbom", "sbom_sha256": file_sha256(sbom_file)}

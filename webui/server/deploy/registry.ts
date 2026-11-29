@@ -16,6 +16,7 @@
 
 import { createHash } from 'node:crypto'
 import { request as httpsRequest } from 'node:https'
+import { isIP } from 'node:net'
 import type { IncomingHttpHeaders } from 'node:http'
 import { Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
@@ -52,10 +53,14 @@ export interface TransportOptions {
 }
 
 export function createRegistryTransport(opts: TransportOptions = {}): RegistryTransport {
-  const lookup = forgeGuardedLookup(opts.refuseAddress ?? forbiddenResolvedAddress)
+  const refuse = opts.refuseAddress ?? forbiddenResolvedAddress
+  const lookup = forgeGuardedLookup(refuse)
   return (url, init) => new Promise((resolve, reject) => {
     const target = new URL(url)
     if (target.protocol !== 'https:' || target.username || target.password) return reject(new RegistryError('E_REGISTRY_REF'))
+    // Une adresse littérale ne passe pas par lookup : elle est contrôlée ici.
+    const literal = target.hostname.replace(/^\[|\]$/g, '')
+    if (isIP(literal) && refuse(literal)) return reject(new RegistryError('E_REGISTRY_REF'))
     const req = httpsRequest(target, {
       method: init.method,
       headers: { 'user-agent': 'scanoria-console', 'accept-encoding': 'identity', ...init.headers },
@@ -127,7 +132,7 @@ export interface Credentials {
   password: string | null
 }
 
-async function readAll(body: Readable, max: number): Promise<Buffer> {
+export async function readAll(body: Readable, max: number): Promise<Buffer> {
   const chunks: Buffer[] = []
   let total = 0
   for await (const chunk of body) {
@@ -141,7 +146,7 @@ async function readAll(body: Readable, max: number): Promise<Buffer> {
   return Buffer.concat(chunks)
 }
 
-function drain(res: RegistryResponse): void {
+export function drain(res: RegistryResponse): void {
   res.body.resume()
 }
 
@@ -226,7 +231,20 @@ export class RegistryClient {
    */
   async request(repo: string, path: string, init: Omit<RegistryRequestInit, 'timeoutMs'> & { timeoutMs?: number, push?: boolean, location?: string }): Promise<RegistryResponse> {
     const scope = `repository:${repo}:${init.push ? 'pull,push' : 'pull'}`
-    const url = init.location ?? `${this.base}/v2/${repo}${path}`
+    return this.scoped(scope, init.location ?? `${this.base}/v2/${repo}${path}`, init)
+  }
+
+  /**
+   * 0.10 (B, H10) : GET en lecture hors d'un dépôt, par exemple le catalogue
+   * (/v2/_catalog, portée registry:catalog:*). Chemin relatif à /v2/ seulement.
+   */
+  async getScoped(scope: string, pathAndQuery: string): Promise<RegistryResponse> {
+    if (!pathAndQuery.startsWith('/v2/') || pathAndQuery.includes('..') || pathAndQuery.length > 2048) throw new RegistryError('E_REGISTRY_REF')
+    return this.scoped(scope, `${this.base}${pathAndQuery}`, { method: 'GET', headers: { accept: 'application/json' } })
+  }
+
+  private async scoped(scope: string, url: string, init: Omit<RegistryRequestInit, 'timeoutMs'> & { timeoutMs?: number }): Promise<RegistryResponse> {
+    const repo = scope.split(':')[1] ?? ''
     const auth = (): Record<string, string> => {
       const tok = this.tokens.get(scope)
       return tok ? { authorization: `Bearer ${tok}` } : this.tokens.has('basic') ? { authorization: this.basic()! } : {}

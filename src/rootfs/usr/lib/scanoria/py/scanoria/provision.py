@@ -288,17 +288,34 @@ def _provision_dtrack(m, info):
     return dtrack.provision(m, info)
 
 
-PROVISIONERS = {"sonarqube": provision_sonarqube, "dependency-track": _provision_dtrack}
+def _provision_dojo(m, info):
+    from . import dojo
+    return dojo.provision(m, info)
+
+
+PROVISIONERS = {"sonarqube": provision_sonarqube, "dependency-track": _provision_dtrack,
+                "defectdojo": _provision_dojo}
 
 # Secrets créés par la mise en service et liés au contenu de la base du
 # service (mot de passe admin, jeton) : sauvegardés et restaurés avec elle.
 # Le mot de passe de la base (db-password) n'y est pas : il suit le rôle
 # PostgreSQL, que pg_restore ne change pas.
-DATA_SECRETS = {"sonarqube": (ADMIN_FILE, SCAN_TOKEN_FILE), "dependency-track": (ADMIN_FILE, SCAN_TOKEN_FILE)}
+# DefectDojo : le compte admin, la clé de session et la clé de chiffrement des
+# identifiants rangés par l'amont vivent avec sa base.
+DATA_SECRETS = {"sonarqube": (ADMIN_FILE, SCAN_TOKEN_FILE), "dependency-track": (ADMIN_FILE, SCAN_TOKEN_FILE),
+                "defectdojo": (ADMIN_FILE, "secret-key", "credential-key")}
 
 
 def data_secrets(mid):
     return DATA_SECRETS.get(mid, ())
+
+
+def forget(m):
+    """Désinstallation sans conservation des données : ce que la mise en service a rangé ailleurs."""
+    mid = m.get("id") if isinstance(m, dict) else None
+    if mid == "defectdojo":
+        from . import dojo
+        dojo.forget(m)
 
 
 # --------------------------------------------------------------------------
@@ -382,5 +399,10 @@ def _reset_dtrack(port, sdir, deadline):
     return dtrack.reset_admin(dtrack.Http(port), sdir, deadline)
 
 
+def _reset_dojo(port, sdir, deadline):
+    from . import dojo
+    return dojo.reset_admin(dojo.Http(port), sdir, deadline)
+
+
 # Réinitialisation du mot de passe admin, par module mis en service.
-RESETTERS = {"sonarqube": _reset_sonar, "dependency-track": _reset_dtrack}
+RESETTERS = {"sonarqube": _reset_sonar, "dependency-track": _reset_dtrack, "defectdojo": _reset_dojo}

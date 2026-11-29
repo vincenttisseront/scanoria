@@ -101,14 +101,19 @@ export function feedsToRecorrelate(feeds: { id: string, updated_at?: string | nu
   return { due, marks: next }
 }
 
-/** Dernière analyse terminée qui a un SBOM, par projet actif. */
+/**
+ * Dernière analyse terminée qui a un SBOM, par projet actif ; 0.10 (B, H10) :
+ * et par image de registre encore présente (une image n'efface pas le SBOM du dépôt).
+ */
 async function latestSbomScans(db: Queryable): Promise<{ project_id: string, scan_id: string, ref: string, commit_sha: string | null }[]> {
   const r = await db.query<{ project_id: string, scan_id: string, ref: string, commit_sha: string | null }>(
-    `SELECT DISTINCT ON (s.project_id) s.project_id::text, s.id::text AS scan_id, s.ref, s.commit_sha
+    `SELECT DISTINCT ON (s.project_id, s.registry_image_id) s.project_id::text, s.id::text AS scan_id, s.ref, s.commit_sha
        FROM scans s JOIN projects p ON p.id = s.project_id
+       LEFT JOIN registry_images ri ON ri.id = s.registry_image_id
       WHERE s.status = 'done' AND p.archived_at IS NULL AND s.trigger <> 'recorrelate'
+        AND (s.registry_image_id IS NULL OR (ri.gone_at IS NULL AND ri.digest = ri.scanned_digest))
         AND EXISTS (SELECT 1 FROM sbom_components c WHERE c.scan_id = s.id)
-      ORDER BY s.project_id, s.finished_at DESC NULLS LAST, s.queued_at DESC`)
+      ORDER BY s.project_id, s.registry_image_id, s.finished_at DESC NULLS LAST, s.queued_at DESC`)
   return r.rows
 }
 
@@ -120,20 +125,22 @@ export async function enqueueRecorrelation(db: Pick<pg.Pool, 'connect'>, input: 
     const p = await client.query<{ profile_id: string, gate_id: string }>(
       'SELECT profile_id, gate_id FROM projects WHERE id = $1 AND archived_at IS NULL FOR UPDATE', [input.projectId])
     const project = p.rows[0]
-    const src = await client.query<{ ref: string, commit_sha: string | null }>(
-      'SELECT ref, commit_sha FROM scans WHERE id = $1 AND project_id = $2', [input.sourceScanId, input.projectId])
+    const src = await client.query<{ ref: string, commit_sha: string | null, registry_image_id: string | null }>(
+      'SELECT ref, commit_sha, registry_image_id FROM scans WHERE id = $1 AND project_id = $2', [input.sourceScanId, input.projectId])
+    // 0.10 (B, H10) : une re-corrélation en file par projet, et par image de registre.
     const dup = await client.query(
-      `SELECT 1 FROM scans WHERE project_id = $1 AND trigger = 'recorrelate' AND status IN ('queued', 'dispatched', 'running', 'ingesting') LIMIT 1`, [input.projectId])
+      `SELECT 1 FROM scans WHERE project_id = $1 AND trigger = 'recorrelate' AND status IN ('queued', 'dispatched', 'running', 'ingesting')
+          AND registry_image_id IS NOT DISTINCT FROM $2 LIMIT 1`, [input.projectId, src.rows[0]?.registry_image_id ?? null])
     if (!project || !src.rows[0] || dup.rowCount) {
       await client.query('COMMIT')
       return null
     }
     const ref = (REF_PREFIX + src.rows[0].ref).slice(0, 255)
     const ins = await client.query<{ id: string }>(
-      `INSERT INTO scans (project_id, number, trigger, priority, ref, commit_sha, profile_id, gate_id, sbom_source)
-       VALUES ($1, (SELECT COALESCE(max(number), 0) + 1 FROM scans WHERE project_id = $1), 'recorrelate', $2, $3, $4, $5, $6, $7)
+      `INSERT INTO scans (project_id, number, trigger, priority, ref, commit_sha, profile_id, gate_id, sbom_source, registry_image_id)
+       VALUES ($1, (SELECT COALESCE(max(number), 0) + 1 FROM scans WHERE project_id = $1), 'recorrelate', $2, $3, $4, $5, $6, $7, $8)
        RETURNING id::text`,
-      [input.projectId, RECORRELATE_PRIORITY, ref, src.rows[0].commit_sha, project.profile_id, project.gate_id, input.sourceScanId])
+      [input.projectId, RECORRELATE_PRIORITY, ref, src.rows[0].commit_sha, project.profile_id, project.gate_id, input.sourceScanId, src.rows[0].registry_image_id])
     await client.query('COMMIT')
     return ins.rows[0]!.id
   }

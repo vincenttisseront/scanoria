@@ -19,6 +19,10 @@ export interface FakeRegistry {
   addImage: (repo: string, tag: string, labels?: Record<string, string>) => string
   addIndex: (repo: string, tag: string) => string
   corruptBlobs: boolean
+  /** Taille des pages de _catalog et tags/list (0.10, H10). */
+  pageSize: number
+  /** Réponse imposée (réponses hostiles, 0.10) ; null : comportement normal. */
+  override: ((u: URL) => RegistryResponse | null) | null
 }
 
 const sha = (b: Buffer) => `sha256:${createHash('sha256').update(b).digest('hex')}`
@@ -37,7 +41,7 @@ function res(status: number, headers: Record<string, string> = {}, data: Buffer 
 
 export function fakeRegistry(host: string, opts: { token?: string, basic?: string } = {}): FakeRegistry {
   const reg: FakeRegistry = {
-    blobs: new Map(), manifests: new Map(), log: [], readOnly: new Set(), corruptBlobs: false,
+    blobs: new Map(), manifests: new Map(), log: [], readOnly: new Set(), corruptBlobs: false, pageSize: 100, override: null,
     transport: async () => res(500),
     addImage(repo, tag, labels) {
       const layer = Buffer.from(`couche ${repo} ${tag}`)
@@ -84,6 +88,25 @@ export function fakeRegistry(host: string, opts: { token?: string, basic?: strin
       return res(401, { 'www-authenticate': `Bearer realm="https://${host}/token",service="${host}"` })
     }
     if (u.pathname === '/v2/') return res(200)
+    const forced = reg.override?.(u)
+    if (forced) return forced
+    // 0.10 (H10) : listes paginées de l'API distribution (n, last, en-tête Link).
+    const tagsList = /^\/v2\/(.+)\/tags\/list$/.exec(u.pathname)
+    if (u.pathname === '/v2/_catalog' || tagsList) {
+      const all = tagsList
+        ? [...(reg.manifests.get(tagsList[1]!)?.keys() ?? [])].filter(k => !k.startsWith('sha256:'))
+        : [...reg.manifests.keys()]
+      if (tagsList && !reg.manifests.has(tagsList[1]!)) return res(404)
+      all.sort((a, b) => a.localeCompare(b))
+      const n = Math.min(Number(u.searchParams.get('n') ?? reg.pageSize) || reg.pageSize, reg.pageSize)
+      const last = u.searchParams.get('last')
+      const from = last ? all.findIndex(x => x.localeCompare(last) > 0) : 0
+      const page = from < 0 ? [] : all.slice(from, from + n)
+      const more = from >= 0 && from + n < all.length
+      const headers: Record<string, string> = { 'content-type': 'application/json' }
+      if (more) headers.link = `<${u.pathname}?n=${n}&last=${encodeURIComponent(page[page.length - 1]!)}>; rel="next"`
+      return res(200, headers, JSON.stringify(tagsList ? { name: tagsList[1], tags: page } : { repositories: page }))
+    }
     const m = /^\/v2\/(.+)\/(manifests|blobs)\/(.+)$/.exec(u.pathname)
     const up = /^\/v2\/(.+)\/blobs\/uploads\/(.*)$/.exec(u.pathname)
     if (up) {

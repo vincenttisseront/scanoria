@@ -38,7 +38,8 @@ export class RepoConfigPending extends Error {
 }
 
 /** Déclencheurs qui ne lisent pas .scanoria.yml (mêmes que config/refresh.ts). */
-const NO_CONFIG_TRIGGERS = new Set(['replay', 'trial', 'recorrelate'])
+// 0.10 (B, H10) : une image de registre n'a pas de .scanoria.yml ; son profil est « conteneur », sans plancher.
+const NO_CONFIG_TRIGGERS = new Set(['replay', 'trial', 'recorrelate', 'registry'])
 
 /** Profil effectif de l'analyse, configuration du dépôt comprise ; scans.profile_id suit un profil demandé par le dépôt. */
 export async function planProfile(db: Queryable, scan: ScanRef): Promise<{ profile: PlanProfile, config: AppliedConfig['coverage'] }> {
@@ -73,7 +74,7 @@ export async function planProfile(db: Queryable, scan: ScanRef): Promise<{ profi
   // Un profil choisi par le dépôt ou par un appel non humain (jeton d'API, CI) ne peut qu'ajouter au profil
   // de l'emplacement ; pour une release, même un choix humain. Seul un utilisateur de la console réduit le
   // périmètre d'une analyse manuelle (choix tracé, verdict de cette analyse seulement).
-  const additive = source === 'config' || project.requested_by === null || slot === 'release'
+  const additive = scan.trigger !== 'registry' && (source === 'config' || project.requested_by === null || slot === 'release')
   const r = await resolveProfile(db, scan.project_id, scan.trigger, { pullRequest, profileId, source, additive })
   const e = r.effective
   // « Aucun envoi à l'IA » du profil effectif : imposé au projet avant tout envoi lié à cette analyse.

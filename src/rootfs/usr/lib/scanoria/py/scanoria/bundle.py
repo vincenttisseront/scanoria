@@ -602,15 +602,16 @@ def verify_staged(work, man, sel, deadline):
         if not sel.has("image", im["module"]):
             continue
         m = by_key.get((im["module"], im["version"]))
-        if m is None or not isinstance(m.get("image"), str) or image_ref(m["image"]) != image_ref(im["image"]) \
-                or image_ref(m["image"])[1] != im["digest"]:
+        # 0.10 (B) : l'image du module ou celle d'un de ses conteneurs annexes, à la même empreinte.
+        known = [img for img in catalogverify.module_images(m or {}) if image_ref(img) == image_ref(im["image"])]
+        if m is None or not known or image_ref(known[0])[1] != im["digest"]:
             raise Fail("E_BUNDLE_IMAGE", "image of %s %s is not in the official catalog with this digest"
                        % (im["module"], im["version"]), {"module": im["module"]})
         deadline_check(deadline)
-        dest = os.path.join(work, "layout-%s" % im["module"])
+        dest = os.path.join(work, "layout-%s-%d" % (im["module"], len(plan["images"])))
         blobs = extract_layout(os.path.join(work, im["path"]), dest)
         check_layout(dest, blobs, im["digest"])
-        plan["images"].append((im, m["image"], dest))
+        plan["images"].append((im, known[0], dest))
     for fe in man["feeds"]:
         if not sel.has("feed", fe["id"]):
             continue
@@ -939,7 +940,7 @@ def estimate(wanted, timeout):
                           "present": st.get("status") != "missing", "updated_at": st.get("updated_at"),
                           "reason": why})
     for m, why in plan["images"]:
-        _, _, b = remote_plan(m["image"], timeout=min(120, timeout))
+        b = sum(remote_plan(img, timeout=min(120, timeout))[2] for img in catalogverify.module_images(m))
         total += b
         images.append({"module": m["id"], "version": m["version"], "estimated_bytes": b, "reason": why})
     total += len(plan["testbeds"]) * (1 << 20)
@@ -991,11 +992,13 @@ def build_bundle(wanted, c, scheduled=False):
                                     details=json.loads(json.dumps(details))))
         os.mkdir(os.path.join(work, "images"), 0o700)
         for m, _ in plan["images"]:
-            set_step("export-image")
-            rel = "images/%s-%s.oci.tar" % (m["id"], m["version"])
-            export_image(m["image"], os.path.join(work, rel), work, timeout=c.left())
-            man_images.append(_entry(work, rel, module=m["id"], version=m["version"], image=m["image"],
-                                     digest=image_ref(m["image"])[1]))
+            # 0.10 (B) : conteneurs annexes d'un service (service.sidecars) à la suite de l'image du module.
+            for n, img in enumerate(catalogverify.module_images(m)):
+                set_step("export-image")
+                rel = "images/%s-%s%s.oci.tar" % (m["id"], m["version"], "-%d" % n if n else "")
+                export_image(img, os.path.join(work, rel), work, timeout=c.left())
+                man_images.append(_entry(work, rel, module=m["id"], version=m["version"], image=img,
+                                         digest=image_ref(img)[1]))
         info = offline.appliance_key_info()
         if info is None:
             offline.ensure_key()

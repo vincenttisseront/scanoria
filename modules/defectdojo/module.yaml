@@ -1,0 +1,117 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Vincent Tisseront
+#
+# Module DefectDojo (service permanent, facultatif, CLAUDE.md § 5.1 et § 6.3).
+# Version, empreintes d'images et licence relevées en amont le 2026-11-29 :
+# images docker.io/defectdojo/defectdojo-nginx et defectdojo-django, étiquette
+# 3.5.300 (index OCI multi-architecture, Docker Hub plutôt que le registre de
+# l'éditeur, qui journalise chaque téléchargement) ; LICENSE.md BSD-3-Clause
+# de DefectDojo/django-DefectDojo.
+#
+# Conteneurs (0.10, service.sidecars) : le nginx de l'amont (conteneur
+# principal, fichiers statiques et proxy) devant l'application Django (uwsgi,
+# initialisation et migrations au démarrage) et un worker Celery. Aucun Redis
+# ni Valkey : le courtier Celery est la base SQLite de l'amont, dans un volume
+# partagé ; le cache Django reste en mémoire. Celery beat (tâches périodiques
+# de l'amont : rappels SLA, nettoyages) n'est pas lancé : la console fait déjà
+# le suivi des échéances.
+# PostgreSQL de l'appliance (base mod_defectdojo). Mise en service automatique
+# par le helper (dojo.py) : mot de passe admin aléatoire, jeton d'API de
+# l'export rangé chiffré pour la console (credentials « dojo-token »).
+# Connexion unique OIDC : 1.0.
+id: defectdojo
+name: DefectDojo
+description:
+  fr: Gestion des vulnérabilités (produits, engagements, suivi et exports avancés), alimentée par les analyses de l'appliance.
+  en: Vulnerability management (products, engagements, advanced tracking and exports), fed by the appliance's scans.
+type: service
+categories: [vuln-management]
+license:
+  spdx: BSD-3-Clause
+  url: https://github.com/DefectDojo/django-DefectDojo/blob/3.5.300/LICENSE.md
+  restrictions: none
+  verified_at: "2026-11-29"
+upstream:
+  homepage: https://defectdojo.com
+  source: https://github.com/DefectDojo/django-DefectDojo
+image: docker.io/defectdojo/defectdojo-nginx@sha256:7dfd466466de9f927050416acdf54498e8afc7015c5de2a9e064eaec6991e86a
+version: "3.5.300"
+resources: { min_ram_mb: 3072, min_cpu: 2, disk_mb: 8192 }
+hostname: defectdojo
+requires: { modules: [], feeds: [], appliance: ">=0.10.0" }
+conflicts: []
+needs: { sysctl: {}, postgres: true }
+options:
+  type: object
+  additionalProperties: false
+  properties:
+    export:
+      type: boolean
+      default: true
+      title: Export des analyses
+      description: Envoie à DefectDojo le résumé dédupliqué de chaque analyse terminée (produit par projet, engagement par analyse).
+options_i18n:
+  export:
+    fr:
+      title: Export des analyses
+      description: "Envoie le résumé dédupliqué de chaque analyse terminée (produit par projet, engagement par analyse)."
+    en:
+      title: Scan export
+      description: "Sends the deduplicated summary of each finished scan (one product per project, one engagement per scan)."
+service:
+  port: 8080
+  health_path: /uwsgi_health
+  units:
+    - { name: defectdojo }
+  volumes:
+    - { name: media, path: /app/media }
+    - { name: broker, path: /broker }
+  backup: [media]
+  sidecars:
+    # Application Django : initialisation (migrations, compte admin) puis uwsgi.
+    - name: uwsgi
+      image: docker.io/defectdojo/defectdojo-django@sha256:42b6b4aab33fd8cefd6ae953413cd3463d78eff1ae995559fa07c475f88eed9a
+      entrypoint: /entrypoint-initializer.sh
+      command: ["/entrypoint-uwsgi.sh"]
+      memory_mb: 2048
+      volumes: [media, broker]
+    - name: celery
+      image: docker.io/defectdojo/defectdojo-django@sha256:42b6b4aab33fd8cefd6ae953413cd3463d78eff1ae995559fa07c475f88eed9a
+      entrypoint: /entrypoint-celery-worker.sh
+      memory_mb: 1024
+      volumes: [media, broker]
+  env:
+    # nginx de l'amont : application jointe par son nom sur le réseau du module.
+    DD_UWSGI_HOST: scanoria-mod-defectdojo_uwsgi
+    DD_UWSGI_PORT: "3031"
+    NGINX_METRICS_ENABLED: "false"
+    # Django : PostgreSQL de l'appliance, mot de passe par secret.
+    DD_DATABASE_ENGINE: django.db.backends.postgresql
+    DD_DATABASE_HOST: "{db_host}"
+    DD_DATABASE_PORT: "{db_port}"
+    DD_DATABASE_NAME: "{db_name}"
+    DD_DATABASE_USER: "{db_user}"
+    DD_DATABASE_READINESS_TIMEOUT: "120"
+    # Chemin absolu (quatre barres) : l'URL composée par l'amont à partir du schéma
+    # et du chemin est relative au répertoire de travail, où rien n'est écrivable.
+    DD_CELERY_BROKER_URL: sqla+sqlite:////broker/dojo.celerydb.sqlite
+    DD_BROKER_READINESS_TIMEOUT: "60"
+    DD_ADMIN_USER: admin
+    DD_ADMIN_MAIL: admin@exemple.test
+    DD_INITIALIZE: "true"
+    DD_DEBUG: "False"
+    # Derrière le proxy TLS de l'appliance (seul accès ; le port est publié sur 127.0.0.1).
+    # Nom de l'application derrière le proxy, et la boucle locale (santé et mise en service du helper).
+    DD_ALLOWED_HOSTS: "{public_host},127.0.0.1"
+    DD_SECURE_PROXY_SSL_HEADER: "true"
+    DD_SESSION_COOKIE_SECURE: "true"
+    DD_CSRF_COOKIE_SECURE: "true"
+    DD_UWSGI_NUM_OF_PROCESSES: "2"
+    DD_UWSGI_NUM_OF_THREADS: "2"
+  secrets:
+    - { name: db-password, env: DD_DATABASE_PASSWORD }
+    - { name: secret-key, env: DD_SECRET_KEY }
+    - { name: credential-key, env: DD_CREDENTIAL_AES_256_KEY }
+    - { name: admin-password, env: DD_ADMIN_PASSWORD }
+health: { command: ["/bin/true"] }
+upgrade: { policy: on-demand }

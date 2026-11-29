@@ -46,6 +46,7 @@ import { mergeCoverageGaps } from '../findings/coverage'
 import { VERIFY_TRIGGER, concludeVerify, isVerifyScan, recordVerifyModule, verifyPatchFor } from '../remediation/verify'
 import { REMEDIATION_TRIGGER, concludeRemediation, isRemediationScan, recordRenovateModule, remediationJobFor } from '../remediation/renovate'
 import { notifyScan } from '../notify/scan'
+import { enqueueDojoExport } from '../dojo/export'
 import { authorizeDastScan } from '../dast/authorize'
 
 export interface WorkerPaths {
@@ -71,6 +72,9 @@ interface QueuedRow {
   /** 0.7 (D, contrat 33) : analyse de PR et analyse incrémentale (G18). */
   pull_request?: unknown
   incremental?: boolean
+  /** 0.10 (B, H10) : image de registre analysée par empreinte (source « image »). */
+  registry_image_id?: string | null
+  image_digest?: string | null
   /** 0.10 (A, contrat 49) : cible DAST et mode demandés à la mise en file. */
   dast_target_id?: string | null
   dast_mode?: 'passive' | 'active' | null
@@ -186,7 +190,9 @@ export class ScanWorker {
       }
       const r = await client.query<QueuedRow>(
         `SELECT s.id, s.project_id, s.trigger, s.ref, s.commit_sha, s.upload_id, s.attempt, s.plan, s.profile_id, s.gate_id,
-                s.pull_request, s.incremental, s.dast_target_id::text, s.dast_mode
+                s.pull_request, s.incremental, s.registry_image_id,
+                (SELECT ri.digest FROM registry_images ri WHERE ri.id = s.registry_image_id) AS image_digest,
+                s.dast_target_id::text, s.dast_mode
            FROM scans s
           WHERE s.status = 'queued'
             AND (s.error ->> 'retry_at' IS NULL OR (s.error ->> 'retry_at')::timestamptz <= now())
@@ -289,7 +295,7 @@ export class ScanWorker {
       const { missing } = replayAvailability(existing, state.modules, retained)
       return { plan: existing, missing }
     }
-    const pr = await client.query<{ source_kind: 'git' | 'archive', spdx_license: string | null }>(
+    const pr = await client.query<{ source_kind: 'git' | 'archive' | 'image', spdx_license: string | null }>(
       'SELECT source_kind, spdx_license FROM projects WHERE id = $1', [scan.project_id])
     const project = pr.rows[0]!
     // 0.7 (G8, G9, J8, contrat 29) : profil effectif (héritage, verrous, configuration du dépôt), figé dans le plan.
@@ -308,7 +314,7 @@ export class ScanWorker {
       ? recorrelationPlan({ installed: state.modules, catalog })
       : resolveProfile({
           profile,
-          sourceKind: project.source_kind,
+          sourceKind: scan.registry_image_id ? 'image' : project.source_kind,
           projectLicense: project.spdx_license,
           installed: state.modules,
           catalog,
@@ -327,7 +333,9 @@ export class ScanWorker {
       version: PLAN_VERSION,
       created_at: new Date().toISOString(),
       source: {
-        kind: recorrelate ? 'sbom' : project.source_kind, ref: scan.ref, commit: scan.commit_sha, history: recorrelate ? 'shallow' : planHistory(modules),
+        kind: recorrelate ? 'sbom' : scan.registry_image_id ? 'image' : project.source_kind, ref: scan.ref,
+        // 0.10 (B, H10) : empreinte de l'image figée dans le plan (G11).
+        ...(scan.registry_image_id && scan.image_digest && !recorrelate ? { image_digest: scan.image_digest } : {}), commit: scan.commit_sha, history: recorrelate ? 'shallow' : planHistory(modules),
         // 0.7 (D, contrat 33) : fichiers modifiés d'une PR, figés dans le plan (G11, G18).
         ...(incrementalFiles(scan) && !recorrelate ? { changed_files: incrementalFiles(scan) } : {}),
         ...(prBase(scan) && !recorrelate ? { pr_base: prBase(scan) } : {}),
@@ -359,6 +367,11 @@ export class ScanWorker {
       const sbom = await recorrelationSource(client, scan.id)
       if (!sbom) throw new ScanFailure(err('E_SCAN_SOURCE', 'input', 'the SBOM to recorrelate is missing or too large'))
       source = sbom
+    }
+    else if (plan.source.kind === 'image') {
+      // 0.10 (B, H10) : archive OCI déposée par la surveillance des registres (images/<id>/image.tar).
+      if (!scan.registry_image_id || !plan.source.image_digest) throw new ScanFailure(err('E_SCAN_SOURCE', 'input', 'the registry image of this scan is gone'))
+      source = { kind: 'image', stage_id: scan.registry_image_id, digest: plan.source.image_digest }
     }
     else if (plan.source.kind === 'archive') {
       if (!scan.upload_id) throw new ScanFailure(err('E_SCAN_SOURCE', 'input', 'no uploaded archive for this project'))
@@ -893,6 +906,8 @@ export class ScanWorker {
     await reportRecorrelation(this.pool, scanId).catch((e: unknown) => this.log(`scan ${scanId}: recorrelation report: ${(e as Error).message}`))
     // 0.9 (A, contrat 43) : notifications de fin d'analyse (échec, gate, résumé, secrets, KEV, MAL-) ; ne lève jamais.
     await notifyScan(this.pool, scanId)
+    // 0.10 (B) : export vers DefectDojo mis en file (envoi par le plugin dojo) ; ne lève jamais.
+    await enqueueDojoExport(this.pool, scanId).catch((e: unknown) => this.log(`scan ${scanId}: DefectDojo export: ${(e as Error).message}`))
   }
 
   /**
