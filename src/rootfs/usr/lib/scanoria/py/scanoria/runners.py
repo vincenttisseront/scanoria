@@ -451,7 +451,10 @@ def transfer_image(name, uid, gid, image, local, etc_dir, timeout):
         raise Fail("E_RUNNER_REGISTER", "runner image is not available")
     tar = os.path.join(etc_dir, "image.tar")
     try:
-        if common.run("podman", ["save", "--format", "oci-archive", "-o", tar, image], timeout=timeout).returncode != 0:
+        # Par identifiant : une référence @sha256 ne survit pas à la réécriture
+        # du manifeste par save (load refuserait l'archive).
+        src = want if re.fullmatch(r"[0-9a-f]{64}", want or "") else image
+        if common.run("podman", ["save", "--format", "oci-archive", "-o", tar, src], timeout=timeout).returncode != 0:
             raise Fail("E_RUNNER_REGISTER", "cannot export the runner image")
         if not common.TEST_ROOT:
             os.chown(tar, 0, gid)
@@ -861,7 +864,11 @@ def cleanup(r, conf, timeout):
             shutil.rmtree(dropin, ignore_errors=True)
     common.run("loginctl", ["disable-linger", r["user"]], timeout=60)
     common.run("loginctl", ["terminate-user", r["user"]], timeout=60)
-    common.run("userdel", ["--remove", r["user"]], timeout=120)
+    # terminate-user est asynchrone : userdel attend la fin des processus.
+    for _ in range(30):
+        if common.run("userdel", ["--remove", r["user"]], timeout=120).returncode == 0 or user_uid(r["user"]) is None:
+            break
+        time.sleep(1)
     base = reg_dir(r["id"])
     if os.path.isdir(base) and not os.path.islink(base):
         shutil.rmtree(base, ignore_errors=True)
