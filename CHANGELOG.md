@@ -10,7 +10,14 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
-## 0.9.4 — non publiée
+## 0.9.5 — non publiée
+
+Correctif de l'installation groupée de modules.
+
+### Corrigé
+- **Installation groupée de modules** : un module dont l'installation échoue (par exemple un service qui ne devient pas sain) est retiré seul ; les modules déjà installés restent, ceux qui en dépendent sont reportés (code E_DEPENDENCY), et l'opération réussit en listant ce qui n'est pas installé. Auparavant, un seul échec défaisait tous les modules de la demande. La console affiche la raison des modules reportés.
+
+## 0.9.4 — 2026-11-29
 
 Correctifs : installation groupée de modules, santé des scanners et suivi des demandes.
 
