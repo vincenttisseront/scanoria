@@ -16,7 +16,7 @@
 import { z } from 'zod'
 import { sanitizeText } from '../sanitize'
 import { text, UUID_RE, type TaskDefinition } from '../task-kit'
-import type { MonthlyAiInput } from '../../reports/monthly'
+import { aiInputOf, buildMonthlyData, type MonthlyAiInput } from '../../reports/monthly'
 
 export const MonthlyCommentOutput = z.strictObject({
   headline: z.string().min(1).max(300),
@@ -32,13 +32,16 @@ export const commentMonthlyReport: TaskDefinition<MonthlyAiInput, MonthlyComment
   timeoutMs: 180_000,
   async load(db, ctx) {
     if (!UUID_RE.test(ctx.subjectId)) return null
-    const { rows } = await db.query<{ ai_input: MonthlyAiInput | null, opt_out: boolean | null }>(
-      `SELECT r.data -> 'ai_input' AS ai_input, p.ai_opt_out AS opt_out
+    const { rows } = await db.query<{ period: string, project_id: string | null, locale: string | null, opt_out: boolean | null }>(
+      `SELECT to_char(r.period, 'YYYY-MM-DD') AS period, r.project_id::text, r.data ->> 'locale' AS locale, p.ai_opt_out AS opt_out
          FROM monthly_reports r LEFT JOIN projects p ON p.id = r.project_id
         WHERE r.id = $1 AND r.data IS NOT NULL`, [ctx.subjectId])
     const row = rows[0]
-    if (!row?.ai_input || row.opt_out) return null
-    return row.ai_input
+    if (!row || row.opt_out) return null
+    // Vue recalculée au moment de l'envoi : un projet passé en « aucun envoi à
+    // l'IA » depuis la préparation du rapport n'y figure plus.
+    const locale = row.locale === 'en' ? 'en' : 'fr'
+    return aiInputOf(await buildMonthlyData(db, row.period, row.project_id, locale, { aiOnly: !row.project_id }))
   },
   instruction: locale => locale === 'fr'
     ? 'Commente le rapport mensuel de sécurité à partir de ces agrégats seulement, sans rien inventer et sans rien décider : headline (une phrase), trends (tendances du mois comparées au mois précédent : nouveaux, corrigés, dette ouverte et son âge, délais de correction, santé des analyses, bases), attention (au plus 5 points d\'attention concrets : projets qui se dégradent, dette qui vieillit, exceptions qui expirent, trous de couverture, bases anciennes).'

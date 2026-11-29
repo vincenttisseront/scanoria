@@ -17,6 +17,9 @@ export default defineEventHandler(async (event) => {
   const b = await readValidated(event, RegenerateBody)
   const pool = getPool()
   if (b.period >= new Date().toISOString().slice(0, 7)) throw apiError(400, 'E_VALIDATION', { reason: 'period-not-finished' })
+  // Aucun rapport avant la mise en service de l'appliance (premier compte créé).
+  const first = (await pool.query<{ m: string | null }>(`SELECT to_char(date_trunc('month', min(created_at)), 'YYYY-MM-DD') AS m FROM users`)).rows[0]?.m
+  if (first && b.period < first) throw apiError(400, 'E_VALIDATION', { reason: 'period-before-install' })
   if (b.project_id && !(await pool.query(`SELECT 1 FROM projects WHERE id = $1`, [b.project_id])).rows.length) throw apiError(404, 'E_NOT_FOUND')
   const id = await regenerateReport(pool, b.period, b.project_id)
   await writeAudit(pool, { actor: actorOf(event, auth), action: 'report.monthly-generate', outcome: 'success', targetType: 'monthly-report', targetId: id, details: { period: b.period, project_id: b.project_id } })

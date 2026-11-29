@@ -29,6 +29,8 @@ export const SmtpConfig = z.strictObject({
   ca_pem: caPem,
   locale,
 }).refine(c => c.security !== 'none' || c.allow_insecure, { message: 'plaintext SMTP needs allow_insecure', path: ['allow_insecure'] })
+  // Jamais de mot de passe en clair sur le réseau : pas d'authentification sans TLS.
+  .refine(c => c.security !== 'none' || !c.username, { message: 'plaintext SMTP cannot authenticate', path: ['username'] })
 export type SmtpConfig = z.infer<typeof SmtpConfig>
 
 export const WebhookConfig = z.strictObject({

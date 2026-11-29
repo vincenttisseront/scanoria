@@ -144,9 +144,9 @@ describe('SMTP', () => {
 
   it('mot de passe faux ou AC absente : erreur sans le mot de passe', async () => {
     const wrong = `${PASSWORD}-faux`
-    const err = await sendEmail(cfg(), wrong, ['secu@exemple.test'], renderTestEmail('en')).catch(e => e as TransportError)
+    const err = await sendEmail(cfg(), wrong, ['secu@exemple.test'], renderTestEmail('en')).then(() => null, (e: unknown) => e as TransportError)
     expect(err).toBeInstanceOf(TransportError)
-    expect(err.message).not.toContain(wrong)
+    expect(err!.message).not.toContain(wrong)
     await expect(sendEmail(cfg({ ca_pem: null }), PASSWORD, ['secu@exemple.test'], renderTestEmail('en'))).rejects.toMatchObject({ code: 'E_SMTP_SEND' })
   })
 

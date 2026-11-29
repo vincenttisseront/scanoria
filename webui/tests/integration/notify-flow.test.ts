@@ -209,17 +209,21 @@ describe.skipIf(!DATABASE_URL)('notifications (F10, PostgreSQL réel)', () => {
     expect(JSON.parse(sent.find(s => s.kind === 'webhook')!.body!).items).toHaveLength(2)
   })
 
-  it('canal désactivé ou destinataire déchu : abandon sans envoi', async () => {
+  it('canal désactivé : envoi en attente ; destinataire déchu : abandon', async () => {
     sent.length = 0
     await notify(h.db.pool, { event: 'scan.failed', projectId, dedupKey: 'test:off', data: { title: 'x' } })
-    await h.db.pool.query(`UPDATE users SET role = 'viewer' WHERE id = $1`, [ids['n-viewer']])
+    await notify(h.db.pool, { event: 'scan.failed', projectId, dedupKey: 'test:off-old', data: { title: 'y' } })
+    await h.db.pool.query(`UPDATE notification_deliveries SET created_at = now() - interval '8 days' WHERE dedup_key = 'test:off-old' AND channel_id = $1`, [hookId])
     await h.db.pool.query(`UPDATE users SET is_active = false WHERE id = $1`, [ids['n-viewer']])
     expect((await h.call(`/api/notifications/channels/${hookId}`, { method: 'PATCH', client: admin, json: { enabled: false } })).status).toBe(200)
     const r = await drain()
-    expect(r.dead).toBe(2)
+    expect(r).toMatchObject({ dead: 1, postponed: 1, sent: 0 }) // rafales : courriels du compte désactivé, webhooks en attente
     expect(sent).toHaveLength(0)
     await h.db.pool.query(`UPDATE users SET is_active = true WHERE id = $1`, [ids['n-viewer']])
     expect((await h.call(`/api/notifications/channels/${hookId}`, { method: 'PATCH', client: admin, json: { enabled: true } })).status).toBe(200)
+    expect((await q(`SELECT status FROM notification_deliveries WHERE dedup_key = 'test:off-old' AND channel_id = $1`, [hookId]))[0]!.status).toBe('dead')
+    expect((await drain()).sent).toBe(1)
+    expect(JSON.parse(sent[0]!.body!).items.map((i: { title: string }) => i.title)).toEqual(['x'])
   })
 
   it('points d\'appel : fin d\'analyse (échec, gate, résumé, secret nouveau)', async () => {

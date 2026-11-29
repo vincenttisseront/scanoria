@@ -56,6 +56,8 @@ describe.skipIf(!DATABASE_URL)('rapport mensuel (F10, I20, PostgreSQL réel)', (
     process.env.NUXT_REPORTS_DIR = dir
     admin = await c.login('r-admin', 'admin')
     viewer = await c.login('r-viewer', 'viewer')
+    // Appliance en service depuis un an : les mois écoulés peuvent être produits.
+    await c.db.pool.query(`UPDATE users SET created_at = now() - interval '1 year'`)
     portail = await project('portail', false)
     secret = await project('projet-secret', true)
     await finding(portail, { severity: 'critical', created: inMonth, path: 'src/chemin-confidentiel.js', title: 'titre-confidentiel' })
@@ -131,11 +133,16 @@ describe.skipIf(!DATABASE_URL)('rapport mensuel (F10, I20, PostgreSQL réel)', (
     expect((await c.call('/api/reports/monthly', { method: 'POST', client: viewer, json: { period } })).status).toBe(403)
     expect((await c.call('/api/reports/monthly', { method: 'POST', client: admin, json: { period: `${new Date().toISOString().slice(0, 7)}-01` } })).status).toBe(400)
     expect((await c.call('/api/reports/monthly', { method: 'POST', client: admin, json: { period, project_id: '00000000-0000-4000-8000-000000000000' } })).status).toBe(404)
+    expect((await c.call('/api/reports/monthly', { method: 'POST', client: admin, json: { period: '1990-01-01' } })).status).toBe(400)
     const gen = await c.call('/api/reports/monthly', { method: 'POST', client: admin, json: { period } })
     expect(gen.status).toBe(202)
     const optOut = await c.call('/api/reports/monthly', { method: 'POST', client: admin, json: { period, project_id: secret } })
     expect(optOut.status).toBe(202)
+    // Un projet préparé puis passé en « aucun envoi à l'IA » avant l'envoi n'est pas transmis.
+    const late = await project('projet-tardif', false)
+    await finding(late, { severity: 'low', created: inMonth, path: 'l.js', title: 'l' })
     await monthlyReportTick(c.db.pool, new Date(), dir) // préparation, tâche IA demandée
+    await c.db.pool.query(`UPDATE projects SET ai_opt_out = true WHERE id = $1`, [late])
     expect((await c.db.pool.query(`SELECT subject_id FROM ai_tasks WHERE kind = 'comment-monthly-report'`)).rows.map(x => x.subject_id)).toEqual([gen.data.id])
     await c.drain()
     await monthlyReportTick(c.db.pool, new Date(), dir)
@@ -145,6 +152,7 @@ describe.skipIf(!DATABASE_URL)('rapport mensuel (F10, I20, PostgreSQL réel)', (
     const sentToAi = c.fake.requests.filter(r => r.path === '/api/chat').map(r => r.body).join('\n')
     expect(sentToAi).toContain('portail')
     expect(sentToAi).not.toContain('projet-secret')
+    expect(sentToAi).not.toContain('projet-tardif')
     expect(sentToAi).not.toContain('chemin-confidentiel')
     expect(sentToAi).not.toContain('titre-confidentiel')
     const audit = await c.db.pool.query(`SELECT 1 FROM audit_log WHERE action = 'report.monthly-generate'`)

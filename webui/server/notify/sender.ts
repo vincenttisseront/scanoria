@@ -6,7 +6,9 @@
 // relit le destinataire (actif, rôle, langue, courriel), rend le message et
 // l'envoie. Échec : relance avec recul exponentiel ; au 20e essai, l'envoi est
 // abandonné (« dead »). Envoyé ou abandonné, son contenu est effacé : seule
-// son empreinte reste. Aucune requête de la console n'attend ce processus.
+// son empreinte reste. Livraison « au moins une fois » : si la base tombe
+// juste après un envoi réussi, l'envoi est repris à la fin du bail (le
+// récepteur dédoublonne par X-Scanoria-Delivery). Aucune requête de la console n'attend ce processus.
 
 import type { Queryable } from '../utils/db'
 import { decryptSecret } from '../utils/secrets'
@@ -21,6 +23,8 @@ export const MAX_ATTEMPTS = 20
 /** Attente maximale du résumé IA (I5) avant d'envoyer sans lui. */
 export const AI_WAIT_MS = 5 * 60_000
 const CLAIM_LEASE = '5 minutes'
+/** Envois d'un canal désactivé gardés en attente au plus 7 jours. */
+export const DISABLED_KEEP_MS = 7 * 86_400_000
 
 /** Recul : 30 s, 1 min, 2 min… plafonné à 6 h, avec ±10 % d'aléa. */
 export function backoffMs(attempts: number, random = Math.random): number {
@@ -136,9 +140,17 @@ async function sendGroup(db: Queryable, group: DueRow[], deps: SenderDeps): Prom
   const first = group[0]!
   const ch = (await db.query<ChannelRow>(
     `SELECT id::text, kind, config, credential_id::text, enabled FROM notification_channels WHERE id = $1`, [first.channel_id])).rows[0]
-  if (!ch || !ch.enabled) {
-    await drop(db, ids, 'channel disabled')
+  if (!ch) {
+    await drop(db, ids, 'channel deleted')
     return 'dead'
+  }
+  if (!ch.enabled) {
+    // Canal suspendu : l'envoi attend sa réactivation, 7 jours au plus.
+    const expired = group.filter(r => deps.now() - r.created_at.getTime() > DISABLED_KEEP_MS).map(r => r.id)
+    if (expired.length) await drop(db, expired, 'channel disabled')
+    if (expired.length === ids.length) return 'dead'
+    await postpone(db, ids.filter(id => !expired.includes(id)), 15 * 60_000, deps)
+    return 'postponed'
   }
   let user: UserRow | undefined
   if (first.user_id) {
@@ -192,7 +204,7 @@ async function sendGroup(db: Queryable, group: DueRow[], deps: SenderDeps): Prom
 }
 
 function scanIdsOf(data: NotifyData[], event: NotifyEvent): string[] {
-  return SUMMARY_EVENTS.has(event) ? data.map(d => d.scan?.id).filter((x): x is string => typeof x === 'string' && /^[0-9a-f-]{36}$/i.test(x)) : []
+  return SUMMARY_EVENTS.has(event) ? data.map(d => d.scan?.id).filter((x): x is string => typeof x === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x)) : []
 }
 
 /** Une passe : jusqu'à `limit` envois échus, regroupés par rafale. */

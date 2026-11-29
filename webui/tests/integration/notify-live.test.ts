@@ -53,7 +53,7 @@ describe.skipIf(!SMTP || !HOOK || !OUT)('b41-live : envois réels (SMTP STARTTLS
     const plain = await h.call('/api/notifications/channels', { method: 'POST', client: admin, json: { kind: 'smtp', name: 'Clair', config: { ...config, security: 'none' }, password: creds.password } })
     expect(plain.status).toBe(400)
     // Case cochée : le serveur exige STARTTLS, l'envoi en clair échoue.
-    const insecure = await h.call('/api/notifications/channels', { method: 'POST', client: admin, json: { kind: 'smtp', name: 'Clair consenti', config: { ...config, security: 'none', allow_insecure: true }, password: creds.password } })
+    const insecure = await h.call('/api/notifications/channels', { method: 'POST', client: admin, json: { kind: 'smtp', name: 'Clair consenti', config: { ...config, security: 'none', allow_insecure: true, username: null } } })
     expect(insecure.status).toBe(201)
     const t1 = await h.call(`/api/notifications/channels/${insecure.data.id}/test`, { method: 'POST', client: admin })
     expect(t1.data.ok).toBe(false)

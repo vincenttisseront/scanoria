@@ -137,6 +137,13 @@ export async function buildMonthlyData(db: Queryable, period: string, projectId:
               WHERE jsonb_typeof(last.coverage->'gaps') = 'array' AND jsonb_array_length(last.coverage->'gaps') > 0) AS scans
        FROM last, jsonb_array_elements(CASE WHEN jsonb_typeof(last.coverage->'gaps') = 'array' THEN last.coverage->'gaps' ELSE '[]'::jsonb END) g
       WHERE g->>'kind' ~ '^[a-z0-9-]{1,40}$' GROUP BY 1 ORDER BY 1`)
+  // Analyses avec trous, comptées à part : un trou d'un type illisible compte aussi.
+  const withGaps = (await q<{ n: number }>(
+    `SELECT count(*)::int AS n FROM (
+       SELECT DISTINCT ON (s.project_id) s.coverage FROM scans s
+        WHERE ${sscope} AND s.trigger <> 'trial' AND s.status = 'done' AND s.queued_at < $3
+        ORDER BY s.project_id, s.queued_at DESC) last
+      WHERE jsonb_typeof(last.coverage->'gaps') = 'array' AND jsonb_array_length(last.coverage->'gaps') > 0`))[0]?.n ?? 0
   const projects = projectId
     ? []
     : await q<MonthlyProjectRow>(
@@ -167,9 +174,9 @@ export async function buildMonthlyData(db: Queryable, period: string, projectId:
     },
     fix_delay_days: { count: delay.count, median: delay.median, p90: delay.p90 },
     exceptions: { active: exc.active, expiring_30d: exc.expiring, requested: exc.requested },
-    coverage: { scans_with_gaps: gaps[0]?.scans ?? 0, gaps_by_kind: Object.fromEntries(gaps.map(g => [g.kind, g.n])) },
+    coverage: { scans_with_gaps: withGaps, gaps_by_kind: Object.fromEntries(gaps.map(g => [g.kind, g.n])) },
     scans: { total: scans.total, done: scans.done, error: scans.error, cancelled: scans.cancelled, avg_duration_s: scans.avg, failed_modules: failedModules },
-    feeds: (modules?.feeds ?? []).slice(0, 30).map(f => ({ id: f.id, status: f.status, updated_at: f.updated_at ?? null })).sort((a, b) => (a.id < b.id ? -1 : 1)),
+    feeds: (modules?.feeds ?? []).slice(0, 30).map(f => ({ id: f.id, status: f.status, updated_at: f.updated_at ?? null })).sort((a, b) => a.id.localeCompare(b.id)),
     projects,
   }
 }

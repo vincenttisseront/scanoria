@@ -11,6 +11,6 @@ import { listSubscriptions } from '../../../notify/channels'
 export default defineEventHandler(async (event) => {
   requireRole(event, 'admin')
   const q = getQuery(event)
-  const channelId = typeof q.channel_id === 'string' && /^[0-9a-f-]{36}$/i.test(q.channel_id) ? q.channel_id : undefined
+  const channelId = typeof q.channel_id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(q.channel_id) ? q.channel_id : undefined
   return { subscriptions: await listSubscriptions(getPool(), { channelId }) }
 })

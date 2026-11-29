@@ -59,7 +59,7 @@ export async function listChannels(db: Queryable): Promise<ChannelView[]> {
 }
 
 export async function getChannel(db: Queryable, id: string): Promise<{ id: string, kind: 'smtp' | 'webhook', name: string, config: unknown, credential_id: string | null, enabled: boolean } | null> {
-  if (!/^[0-9a-f-]{36}$/i.test(id)) return null
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return null
   const { rows } = await db.query(`SELECT id::text, kind, name, config, credential_id::text, enabled FROM notification_channels WHERE id = $1`, [id])
   return rows[0] ?? null
 }
@@ -230,7 +230,7 @@ export async function addSubscriptions(db: Queryable, args: { channelId: string,
 
 /** Retire un abonnement ; un utilisateur non administrateur ne retire que les siens. */
 export async function removeSubscription(db: Queryable, id: string, actor: AuditActor, ownerOnly: number | null): Promise<void> {
-  if (!/^[0-9a-f-]{36}$/i.test(id)) throw new NotifyError('E_NOT_FOUND', 404)
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) throw new NotifyError('E_NOT_FOUND', 404)
   const r = await db.query<{ channel_id: string, event: string, user_id: string | null }>(
     `DELETE FROM notification_subscriptions WHERE id = $1 AND ($2::bigint IS NULL OR user_id = $2) RETURNING channel_id::text, event, user_id::text`, [id, ownerOnly])
   if (!r.rows[0]) throw new NotifyError('E_NOT_FOUND', 404)

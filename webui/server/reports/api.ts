@@ -16,7 +16,7 @@ export const RegenerateBody = z.strictObject({
 })
 
 export const ReportsQuery = z.strictObject({
-  project_id: z.string().regex(/^[0-9a-f-]{36}$/i).optional(),
+  project_id: z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i).optional(),
   limit: z.coerce.number().int().min(1).max(200).default(36),
 })
 
@@ -51,7 +51,7 @@ export async function listReports(db: Queryable, q: z.infer<typeof ReportsQuery>
 
 /** PDF d'un rapport terminé, relu sur disque et contrôlé contre son empreinte ; null sinon. */
 export async function readReportPdf(db: Queryable, id: string, dir = reportsDir()): Promise<{ pdf: Buffer, period: string, slug: string | null } | null> {
-  if (!/^[0-9a-f-]{36}$/i.test(id)) return null
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return null
   const r = (await db.query<{ pdf_sha256: string, period: string, slug: string | null }>(
     `SELECT r.pdf_sha256, to_char(r.period, 'YYYY-MM') AS period, p.slug FROM monthly_reports r LEFT JOIN projects p ON p.id = r.project_id
       WHERE r.id = $1 AND r.status = 'done'`, [id])).rows[0]

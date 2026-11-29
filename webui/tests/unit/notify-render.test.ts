@@ -185,6 +185,8 @@ describe('configuration des canaux', () => {
     expect(c).toMatchObject({ port: 587, security: 'starttls', allow_insecure: false, to: [] })
     expect(SmtpConfig.safeParse({ host: 'smtp.exemple.test', from: 'scanoria@exemple.test', security: 'none' }).success).toBe(false)
     expect(SmtpConfig.safeParse({ host: 'smtp.exemple.test', from: 'scanoria@exemple.test', security: 'none', allow_insecure: true }).success).toBe(true)
+    // Pas d'authentification en clair, même consentie.
+    expect(SmtpConfig.safeParse({ host: 'smtp.exemple.test', from: 'scanoria@exemple.test', security: 'none', allow_insecure: true, username: 'u' }).success).toBe(false)
     expect(SmtpConfig.safeParse({ host: 'smtp.exemple.test\r\nX', from: 'scanoria@exemple.test' }).success).toBe(false)
     expect(SmtpConfig.safeParse({ host: 'smtp.exemple.test', from: 'a@exemple.test\r\nBcc: b@exemple.test' }).success).toBe(false)
     expect(SmtpConfig.safeParse({ host: 'smtp.exemple.test', from: 'a@exemple.test', username: 'u\r\nx' }).success).toBe(false)

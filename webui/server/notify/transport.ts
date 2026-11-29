@@ -40,7 +40,7 @@ export async function sendEmail(cfg: SmtpConfig, password: string | null, to: st
     secure: cfg.security === 'tls',
     requireTLS: cfg.security === 'starttls',
     ignoreTLS: plain,
-    auth: cfg.username && password ? { user: cfg.username, pass: password } : undefined,
+    auth: !plain && cfg.username && password ? { user: cfg.username, pass: password } : undefined,
     connectionTimeout: SEND_TIMEOUT_MS,
     greetingTimeout: SEND_TIMEOUT_MS,
     socketTimeout: SEND_TIMEOUT_MS,

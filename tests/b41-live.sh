@@ -121,8 +121,9 @@ curl -s -o /dev/null --noproxy '*' --cacert "$TMP/ca.pem" "https://hooks.exemple
 # --- 4. Console : envois réels ----------------------------------------------------------------
 if [[ -z "${DATABASE_URL:-}" ]]; then
 	systemctl start postgresql.service
-	runuser -u postgres -- psql -X -q -c "ALTER USER postgres PASSWORD 'b41-live-postgres'" > /dev/null
-	DATABASE_URL="postgres://postgres:b41-live-postgres@127.0.0.1:5432/postgres"
+	PG_PASSWORD=$(openssl rand -hex 16)
+	runuser -u postgres -- psql -X -q -c "ALTER USER postgres PASSWORD '$PG_PASSWORD'" > /dev/null
+	DATABASE_URL="postgres://postgres:$PG_PASSWORD@127.0.0.1:5432/postgres"
 fi
 if (cd "$ROOT/webui" && DATABASE_URL="$DATABASE_URL" \
 	SCANORIA_NOTIFY_SMTP="smtp.exemple.test:$SMTP_PORT" SCANORIA_NOTIFY_HOOK="https://hooks.exemple.test:$HOOK_PORT/scanoria" \

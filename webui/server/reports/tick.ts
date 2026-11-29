@@ -14,7 +14,8 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { Queryable } from '../utils/db'
+import type pg from 'pg'
+import { withTransaction, type Queryable } from '../utils/db'
 import { enqueueAiTask, connectorEnabled } from '../ai/enqueue'
 import { notify } from '../notify/index'
 import { aiInputOf, buildMonthlyData, previousPeriod, type MonthlyData } from './monthly'
@@ -28,7 +29,7 @@ export function reportsDir(env: NodeJS.ProcessEnv = process.env): string {
 }
 
 export function reportPath(id: string, dir = reportsDir()): string {
-  if (!/^[0-9a-f-]{36}$/i.test(id)) throw new Error('invalid report id')
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) throw new Error('invalid report id')
   return join(dir, `${id.toLowerCase()}.pdf`)
 }
 
@@ -84,7 +85,11 @@ async function finish(db: Queryable, row: ReportRow & { data: MonthlyData }, c: 
   await rename(tmp, final)
   const r = await db.query(
     `UPDATE monthly_reports SET status = 'done', pdf_sha256 = $2, pdf_size = $3, error = NULL WHERE id = $1 AND status = 'pending'`, [row.id, sha, pdf.length])
-  if (!r.rowCount) return
+  if (!r.rowCount) {
+    // Rapport refait ou supprimé entre-temps : le fichier écrit ne sert plus.
+    await rm(final, { force: true })
+    return
+  }
   const d = row.data
   await notify(db, {
     event: 'report.monthly', projectId: row.project_id, dedupKey: `report.monthly:${row.id}`,
@@ -135,10 +140,14 @@ export async function monthlyReportTick(db: Queryable, now = new Date(), dir = r
 }
 
 /** À la demande (administrateur) : le rapport d'une période et d'une portée est refait. */
-export async function regenerateReport(db: Queryable, period: string, projectId: string | null, dir = reportsDir()): Promise<string> {
-  const old = await db.query<{ id: string }>(
-    `DELETE FROM monthly_reports WHERE period = $1 AND COALESCE(project_id, '${NIL}'::uuid) = COALESCE($2::uuid, '${NIL}'::uuid) RETURNING id::text`, [period, projectId])
-  for (const r of old.rows) await rm(reportPath(r.id, dir), { force: true })
-  const { rows } = await db.query<{ id: string }>(`INSERT INTO monthly_reports (period, project_id) VALUES ($1, $2) RETURNING id::text`, [period, projectId])
-  return rows[0]!.id
+export async function regenerateReport(pool: pg.Pool, period: string, projectId: string | null, dir = reportsDir()): Promise<string> {
+  // Une transaction : l'ancien rapport n'est retiré que si le nouveau est créé.
+  const { id, old } = await withTransaction(pool, async (c) => {
+    const del = await c.query<{ id: string }>(
+      `DELETE FROM monthly_reports WHERE period = $1 AND COALESCE(project_id, '${NIL}'::uuid) = COALESCE($2::uuid, '${NIL}'::uuid) RETURNING id::text`, [period, projectId])
+    const ins = await c.query<{ id: string }>(`INSERT INTO monthly_reports (period, project_id) VALUES ($1, $2) RETURNING id::text`, [period, projectId])
+    return { id: ins.rows[0]!.id, old: del.rows.map(r => r.id) }
+  })
+  for (const r of old) await rm(reportPath(r, dir), { force: true })
+  return id
 }
