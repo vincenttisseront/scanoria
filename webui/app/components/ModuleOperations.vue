@@ -4,12 +4,13 @@ Copyright (C) 2026 Vincent Tisseront
 
 Opérations du moteur de modules (installation, mise à jour, retrait…) :
 étape courante, avancement et résultat, d'après l'état publié par le helper.
+Une installation groupée montre en plus le suivi par module et son journal.
 -->
 
 <script setup lang="ts">
 import { isRunningOperation, type ModuleOperation } from '~/composables/useCatalog'
 
-const props = defineProps<{ operations: ModuleOperation[], limit?: number }>()
+const props = defineProps<{ operations: ModuleOperation[], limit?: number, names?: Record<string, string> }>()
 const { t } = useI18n()
 const fmt = useFormat()
 const text = useModuleText()
@@ -59,17 +60,24 @@ function resultLabel(op: ModuleOperation): string {
         </span>
         <span class="text-muted">{{ resultLabel(op) }} · {{ fmt.date(op.finished_at ?? op.started_at) }}</span>
       </div>
-      <p
-        v-if="op.message"
-        class="text-muted"
-      >
-        {{ op.message }}
-      </p>
-      <UProgress
-        v-if="isRunningOperation(op)"
-        :model-value="op.progress ?? null"
-        size="sm"
+      <OperationProgress
+        v-if="op.items?.length"
+        :operation="op"
+        :names="names"
       />
+      <template v-else>
+        <p
+          v-if="op.message"
+          class="text-muted"
+        >
+          {{ op.message }}
+        </p>
+        <UProgress
+          v-if="isRunningOperation(op)"
+          :model-value="op.progress ?? null"
+          size="sm"
+        />
+      </template>
     </li>
   </ul>
 </template>

@@ -52,9 +52,26 @@ function safeAppUrl(r: { hostname: string, url: string } | null | undefined): st
   }
 }
 const serviceApps = ref<{ id: string, name: string, url: string }[]>([])
+// Installation de modules en cours : avancement « n/N » sur l'entrée Catalogue,
+// relu toutes les 5 s tant qu'elle dure, où que l'on soit dans la console.
+const installBadge = ref<string | undefined>(undefined)
+let installTimer: ReturnType<typeof setTimeout> | undefined
+const DONE_STATES = new Set(['ok', 'failed', 'set_aside', 'rolled_back', 'cancelled'])
+function trackInstall(view: CatalogView) {
+  const op = (view.operations ?? []).find(o => !o.finished_at && o.kind === 'install')
+  const items = op?.items ?? []
+  installBadge.value = op ? (items.length ? `${items.filter(i => DONE_STATES.has(i.state)).length}/${items.length}` : '…') : undefined
+  if (installTimer) clearTimeout(installTimer)
+  installTimer = op ? setTimeout(() => void loadServiceApps(), 5000) : undefined
+}
+onBeforeUnmount(() => installTimer && clearTimeout(installTimer))
+// Installation lancée depuis une boîte d'installation : suivie aussitôt.
+const installStarted = useState<number>('scanoria.installStarted', () => 0)
+watch(installStarted, () => void loadServiceApps())
 async function loadServiceApps() {
   try {
     const view = await api<CatalogView>('/api/catalog')
+    trackInstall(view)
     serviceApps.value = view.modules
       .filter(m => m.installed?.type === 'service' && m.installed.enabled && m.installed.status === 'healthy')
       .flatMap((m) => {
@@ -64,7 +81,12 @@ async function loadServiceApps() {
       .sort((a, b) => a.name.localeCompare(b.name))
   }
   catch {
-    // menu sans les applications : sans conséquence
+    // menu sans les applications : sans conséquence ; une installation suivie
+    // continue d'être relue (console redémarrée pendant une mise à jour…).
+    if (installBadge.value) {
+      if (installTimer) clearTimeout(installTimer)
+      installTimer = setTimeout(() => void loadServiceApps(), 5000)
+    }
   }
 }
 let loadedAt = 0
@@ -110,7 +132,7 @@ const sections = computed<NavigationMenuItem[][]>(() => {
       { label: t('reports.nav'), icon: 'i-lucide-file-chart-column', to: '/reports', active: under('/reports') },
     ]),
     section(t('nav.groups.modules'), [
-      { label: t('nav.catalog'), icon: 'i-lucide-layout-grid', to: '/catalog', active: under('/catalog') || under('/modules') },
+      { label: t('nav.catalog'), icon: 'i-lucide-layout-grid', to: '/catalog', active: under('/catalog') || under('/modules'), badge: installBadge.value },
       ...serviceApps.value.map(app => ({ label: app.name, icon: 'i-lucide-app-window', to: app.url, target: '_blank' })),
     ]),
     section(t('nav.groups.admin'), [

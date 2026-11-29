@@ -129,6 +129,10 @@ const installedSchema = z.object({
 })
 export type InstalledModule = z.infer<typeof installedSchema>
 
+// Motifs de modules-state.schema.json (suivi des installations).
+const STEP_RE = /^[a-z][a-z-]{0,31}$/
+const EVENT_RE = /^[a-z][a-z_-]{0,31}$/
+const CODE_RE = /^E_[A-Z0-9_]{1,62}$/
 const operationSchema = z.object({
   id: text(64),
   request_id: text(64).nullable().optional(),
@@ -140,6 +144,25 @@ const operationSchema = z.object({
   finished_at: nullableTimestamp,
   result: z.unknown().optional(),
   message: text(500).nullable().optional(),
+  // Visibilité des installations : état par module, début de l'étape courante, journal.
+  step_started_at: nullableTimestamp,
+  items: z.array(z.object({
+    id,
+    state: z.enum(['pending', 'running', 'ok', 'failed', 'set_aside', 'rolled_back', 'cancelled']),
+    step: z.string().regex(STEP_RE).nullable().optional(),
+    started_at: nullableTimestamp,
+    finished_at: nullableTimestamp,
+    code: z.string().regex(CODE_RE).nullable().optional(),
+    message: text(300).nullable().optional(),
+  })).max(200).optional(),
+  log: z.array(z.object({
+    at: z.string().regex(TIMESTAMP_RE),
+    module: id.nullable().optional(),
+    event: z.string().regex(EVENT_RE),
+    code: z.string().regex(CODE_RE).nullable().optional(),
+    message: text(300).nullable().optional(),
+  })).max(250).optional(),
+  rollback: z.enum(['complete', 'incomplete']).optional(),
 })
 export type ModuleOperation = z.infer<typeof operationSchema>
 

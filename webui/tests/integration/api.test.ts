@@ -625,8 +625,19 @@ describe.skipIf(!DATABASE_URL)('API de la console (h3 dans le processus, Postgre
       state.operations[0]!.request_id = id
       await writeFile(join(root, 'modules-state.json'), JSON.stringify(state))
       expect((await call(`/api/requests/${id}`, { client: admin })).data).toMatchObject({ step: 'pull', progress: 40 })
+      // Visibilité des installations : état par module et journal, gardés après la fin.
+      Object.assign(state.operations[0]!, {
+        finished_at: '2026-11-29T10:05:00Z', result: 'failed', step_started_at: '2026-11-29T10:04:00Z',
+        items: [{ id: 'trivy', state: 'failed', step: 'testbed', started_at: '2026-11-29T10:01:00Z', finished_at: '2026-11-29T10:05:00Z', code: 'E_TESTBED', message: 'x' }],
+        log: [{ at: '2026-11-29T10:05:00Z', module: 'trivy', event: 'failed', code: 'E_TESTBED', message: 'x' }],
+      })
+      await writeFile(join(root, 'modules-state.json'), JSON.stringify(state))
+      expect((await call(`/api/requests/${id}`, { client: admin })).data).toMatchObject({
+        progress: null,
+        operation: { result: 'failed', items: [{ id: 'trivy', state: 'failed', code: 'E_TESTBED' }], log: [{ event: 'failed', module: 'trivy' }] },
+      })
       await unlink(join(root, 'modules-state.json'))
-      expect((await call(`/api/requests/${id}`, { client: admin })).data).toMatchObject({ progress: null })
+      expect((await call(`/api/requests/${id}`, { client: admin })).data).toMatchObject({ progress: null, operation: null })
     })
   })
 })

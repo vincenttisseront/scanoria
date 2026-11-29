@@ -628,6 +628,10 @@ def cmd_run():
     # la fin d'une mise à jour : attendre plutôt qu'échouer et être relancé en boucle.
     with Lock(wait=3300):
         recover_work()
+        try:
+            modules.close_interrupted()   # opérations de modules laissées ouvertes par un arrêt brutal
+        except Exception as e:  # noqa: BLE001 — sans effet sur le traitement des demandes
+            common.log("cannot close interrupted module operations: %r" % e)
         provision.purge_oneshot()   # valeurs à lecture unique échues (mot de passe admin d'un service)
         ensure_appliance_key()
         for _ in range(10000):
