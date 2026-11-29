@@ -110,7 +110,8 @@ describe('raisonnement coupé seulement quand le modèle le déclare', () => {
     script = [{ waitMs: 5, line: { message: { role: 'assistant', content: 'ok' }, done: true } }]
     await client().chat({ ...req, think: false }, 5000, { firstMs: 500, betweenMs: 500 })
     expect(bodies.at(-1)!.think).toBe(false)
-    await client().chat({ ...req, think: false }, 5000).catch(() => undefined)
+    // Réponse complète : le faux serveur rend une seule ligne JSON, lue comme telle.
+    expect((await client().chat({ ...req, think: false }, 5000)).content).toBe('ok')
     expect(bodies.at(-1)!.think).toBe(false)
     expect(bodies.at(-1)!.stream).toBe(false)
   })

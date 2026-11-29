@@ -32,7 +32,10 @@ COMMAND = "/run/scanoria-relay/command.json"
 MAX_ARGS = 256
 MAX_CONNECTIONS = 32
 # Connexion sans aucun octet échangé pendant ce délai : refermée (emplacement rendu).
-IDLE_TIMEOUT_S = 960
+# Le relais ne répond qu'à la fin d'un appel (15 min au plus) et traite les appels
+# un par un : une demande en file attend aussi les précédentes. Le délai de
+# l'analyse (scan.timeout_s) borne le tout.
+IDLE_TIMEOUT_S = 3600
 EX_SOFTWARE = 70
 
 
