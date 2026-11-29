@@ -22,6 +22,7 @@ import { projectForge } from './context'
 import { enqueuePullRequestScan, handlePrComment, projectForRepo } from './pr'
 import { enqueueScan } from '../scans/enqueue'
 import { loginOf } from './pr-types'
+import { handleIssueEvent } from '../tickets/sync'
 
 type Db = Queryable & Pick<pg.Pool, 'connect'>
 
@@ -162,6 +163,9 @@ async function handleEvent(db: Db, forgeId: string, event: WebhookEvent, payload
 
   const repo = repoOf(p)
   if (!repo) return 'no-repository'
+
+  // 0.9 (B, H9) : ticket fermé ou rouvert, relu tout de suite dans la forge.
+  if (event === 'issues') return handleIssueEvent(db, forgeId, repo, p)
 
   if (event === 'repository') {
     // Archivage ou désarchivage : repris par la découverte (suspension, J1).
