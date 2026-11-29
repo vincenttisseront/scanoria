@@ -213,6 +213,11 @@ assemble_stage() { # srcroot webui_output dest repo
 		mkdir -p "$stage/rootfs/usr/share/scanoria/sbom"
 		mv "$stage/webui/console.cdx.json" "$stage/rootfs/usr/share/scanoria/sbom/console.cdx.json"
 	fi
+	# I21 (0.9) : documentation embarquée, lue par l'assistant de la console (hors ligne).
+	if compgen -G "$src/docs/*.md" > /dev/null; then
+		mkdir -p "$stage/rootfs/usr/share/scanoria/docs"
+		cp "$src"/docs/*.md "$stage/rootfs/usr/share/scanoria/docs/"
+	fi
 	# Liste des fichiers déployés (chemins absolus sur l'appliance), MANIFEST compris.
 	(
 		cd "$stage/rootfs"

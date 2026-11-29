@@ -11,6 +11,8 @@ jamais envoyé au modèle et ne change rien d'autre.
 const props = defineProps<{
   taskId: string
   initial: { vote: 1 | -1, correction: string | null } | null
+  /** 0.9 (I21) : route propre (réponse de l'assistant, auteur seulement) ; le corps ne porte alors pas task_id. */
+  endpoint?: string
 }>()
 
 const { t } = useI18n()
@@ -30,7 +32,8 @@ watch(() => props.taskId, () => {
 async function send(v: 1 | -1, text: string | null = null, kind: 1 | -1 | 'correction' = v): Promise<boolean> {
   busy.value = kind
   try {
-    await api('/api/ai/feedback', { method: 'POST', body: { task_id: props.taskId, vote: v, ...(text ? { correction: text } : {}) } })
+    const body = { vote: v, ...(text ? { correction: text } : {}) }
+    await api(props.endpoint ?? '/api/ai/feedback', { method: 'POST', body: props.endpoint ? body : { task_id: props.taskId, ...body } })
     vote.value = v
     toast.add({ title: t('ai.feedback.thanks'), color: 'success' })
     return true

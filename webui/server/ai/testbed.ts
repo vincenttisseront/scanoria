@@ -25,6 +25,7 @@ import draftExceptionCases from '../../ai/testbed/draft-exception.json'
 import releaseNotesCases from '../../ai/testbed/release-notes.json'
 import suggestGateCases from '../../ai/testbed/suggest-gate.json'
 import embedPairs from '../../ai/testbed/embed-finding.json'
+import assistantCases from '../../ai/testbed/assistant-project.json'
 import { EmbedSuite } from './tasks/similar'
 
 export const TestbedCase = z.strictObject({
@@ -45,11 +46,13 @@ export type TestbedCase = z.infer<typeof TestbedCase>
 
 export const SUITES: Record<string, TestbedSuite> = Object.fromEntries(
   [findingCases, verdictCases, triageCases, summaryCases, secretCases, diagnoseCases, translateCases, reachCases, licenseCases, applianceCases, draftExceptionCases, nlSearchCases, ruleCases,
-    suggestGateCases, releaseNotesCases].map((s) => {
+    suggestGateCases, releaseNotesCases, assistantCases].map((s) => {
     const suite = TestbedSuite.parse(s)
     return [suite.kind, suite]
   }),
 )
+// I21 (0.9) : l'assistant global partage les cas de l'assistant de projet (mêmes invites).
+SUITES['assistant-global'] = { ...SUITES['assistant-project']!, kind: 'assistant-global' }
 
 /** I7 : paires de résultats semblables ou non ; le seuil de similarité est fixé par ce banc d'essai. */
 export const EMBED_SUITE: EmbedSuite = EmbedSuite.parse(embedPairs)

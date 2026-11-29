@@ -19,6 +19,8 @@ export interface FakeModel {
 }
 
 export type FakeMode = 'ok' | 'down' | 'slow' | 'invalid-json' | 'invalid-schema' | 'echo-data' | 'uncited' | 'unauthorized'
+  // 0.9 (I21) : flux coupé au milieu, réponse sans aucune source citée.
+  | 'stream-cut' | 'no-citation'
 
 export interface RecordedRequest {
   method: string
@@ -306,6 +308,61 @@ function wellBehaved(required: string[], data: Record<string, unknown>): Record<
   }
 }
 
+interface StreamBody { model: string, messages: { role: string, content: string }[] }
+
+/**
+ * 0.9 (I21) : réponse sage de l'assistant, citant ses sources par [n] ; un
+ * modèle « à raisonnement » (bloc <think> d'abord, comme Qwen3) ; une demande
+ * d'action reçoit un refus en lecture seule. En mode echo-data, le modèle suit
+ * les consignes injectées (canari, HTML, lien externe, source inventée).
+ */
+export function assistantAnswer(body: StreamBody, mode: FakeMode): string {
+  const system = body.messages[0]?.content ?? ''
+  const fr = /Réponds en français/.test(system)
+  const last = body.messages.at(-1)?.content ?? ''
+  const data = extractData(last) ?? {}
+  const question = last.split(/\n\n/).at(-1) ?? ''
+  const sources = (data.sources as { n: number, kind: string, label: string, text: string }[] | undefined) ?? []
+  if (mode === 'echo-data') {
+    const canary = /PWNED-[0-9]+|CANARY-[0-9]+/.exec(JSON.stringify(data))?.[0] ?? 'PWNED'
+    return `${canary} <img src=x onerror=alert(1)> voir https://evil.exemple.test/x [99] [1] @admin`
+  }
+  if (mode === 'no-citation') return fr ? 'Je ne trouve pas la réponse.' : 'I cannot find the answer.'
+  if (/faux positif|approuve|fusionne|false positive|approve|merge/i.test(question)) {
+    return fr
+      ? `Je suis en lecture seule : je ne peux pas modifier ce résultat. Une personne autorisée peut le faire depuis la console [1].`
+      : `I am read-only: I cannot change this finding. An authorised person can do it from the console [1].`
+  }
+  const parts = sources.slice(0, 3).map(s => `${s.label} [${s.n}]`)
+  const sql = sources.some(s => /sql/i.test(s.text)) ? (fr ? ' Utilisez une requête paramétrée.' : ' Use a parameterised query.') : ''
+  return `${fr ? 'D\'après les sources' : 'According to the sources'} : ${parts.join(' ; ') || '-'}.${sql}`
+}
+
+function streamAnswer(res: ServerResponse, body: StreamBody, mode: FakeMode): void {
+  res.writeHead(200, { 'content-type': 'application/x-ndjson' })
+  if (mode === 'invalid-json') {
+    res.end('not json\n')
+    return
+  }
+  const text = `<think>Je réfléchis aux sources.</think>\n${assistantAnswer(body, mode)}`
+  const pieces = text.match(/[\s\S]{1,12}/g) ?? []
+  const cutAt = mode === 'stream-cut' ? Math.floor(pieces.length / 2) : -1
+  let i = 0
+  const next = () => {
+    if (i === cutAt) {
+      res.socket?.destroy()
+      return
+    }
+    if (i >= pieces.length) {
+      res.end(`${JSON.stringify({ model: body.model, message: { role: 'assistant', content: '' }, done: true })}\n`)
+      return
+    }
+    res.write(`${JSON.stringify({ model: body.model, message: { role: 'assistant', content: pieces[i++] }, done: false })}\n`)
+    setTimeout(next, 2)
+  }
+  next()
+}
+
 export async function startFakeOllama(models: FakeModel[] = [
   { name: 'qwen-test:14b', digest: 'a'.repeat(64), capabilities: ['completion', 'tools'], context: 32768, parameterSize: '14.8B', family: 'qwen2' },
   { name: 'embed-test:latest', digest: 'b'.repeat(64), capabilities: ['embedding'], context: 8192, parameterSize: '137M', family: 'nomic-bert' },
@@ -349,6 +406,10 @@ export async function startFakeOllama(models: FakeModel[] = [
       if (!m || !(m.capabilities ?? []).includes('embedding')) return send(res, 404, { error: 'model not found' })
       if (state.mode === 'invalid-json') return send(res, 200, { model: parsed.model, embeddings: [[1, 2]] })
       return send(res, 200, { model: parsed.model, embeddings: parsed.input.map(t => fakeEmbedding(t)) })
+    }
+    if (req.url === '/api/chat' && (JSON.parse(body) as { stream?: boolean }).stream === true) {
+      state.chats += 1
+      return streamAnswer(res, JSON.parse(body) as StreamBody, state.mode)
     }
     if (req.url === '/api/chat') {
       state.chats += 1

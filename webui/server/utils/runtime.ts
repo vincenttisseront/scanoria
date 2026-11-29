@@ -19,6 +19,7 @@ import { packageDatesTick } from '../sbom/dates'
 import { vigilanceTick } from '../vigilance/tick'
 import { triageTick } from '../findings/tick'
 import { releaseTick } from '../release/tick'
+import { purgeConversations } from '../assistant/conversations'
 import { UUID_V4_RE } from '#shared/schemas'
 
 let readyResolve: () => void
@@ -76,6 +77,8 @@ export async function ingestNow(): Promise<void> {
     if (ticks % 720 === 1) await triageTick(pool).catch((e: unknown) => console.error('[triage] tick error:', (e as Error).message))
     if (ticks % 720 === 1) {
       await purgeSessions(pool)
+      // 0.9 (E, I21) : conversations de l'assistant effacées après la rétention (30 jours par défaut).
+      await purgeConversations(pool).catch((e: unknown) => console.error('[assistant] purge error:', (e as Error).message))
       await purgeOldUploads(cfg.uploadsDir, await referencedUploads(pool))
     }
   }
