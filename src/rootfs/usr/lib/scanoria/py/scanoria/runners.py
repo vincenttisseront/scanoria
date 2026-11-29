@@ -47,6 +47,7 @@ import os
 import re
 import shutil
 import stat
+import struct
 import time
 
 from . import common
@@ -344,6 +345,53 @@ def shared_dir(path, timeout=60):
     ensure_dir(path, 0o710, 0, runners_gid(timeout))
 
 
+_ACL_XATTR = "system.posix_acl_access"
+_ACL_USER_OBJ, _ACL_USER, _ACL_GROUP_OBJ, _ACL_GROUP, _ACL_MASK, _ACL_OTHER = 0x01, 0x02, 0x04, 0x08, 0x10, 0x20
+
+
+def grant_traverse(path, uid, allow=True):
+    """Droit de traverser path (x seul) pour un UID, par ACL POSIX.
+
+    Podman sans privilège retire les groupes supplémentaires dans le conteneur
+    (crun) : l'appartenance à scanoria-runners ne suffit pas pour atteindre le
+    stockage et les montages de l'utilisateur. Chaque UID de runner reçoit donc
+    une entrée ACL « --x » sur la racine, retirée avec l'enregistrement ; les
+    autres comptes n'ont toujours aucun droit."""
+    if common.TEST_ROOT:
+        return
+    try:
+        raw = os.getxattr(path, _ACL_XATTR)
+    except OSError:
+        raw = b""
+    mode = os.stat(path).st_mode
+    users = {}
+    if len(raw) >= 4 and struct.unpack_from("<I", raw, 0)[0] == 2:
+        for off in range(4, len(raw) - 7, 8):
+            tag, perm, ident = struct.unpack_from("<HHI", raw, off)
+            if tag == _ACL_USER:
+                users[ident] = perm
+    if allow:
+        users[uid] = 1
+    else:
+        users.pop(uid, None)
+    if not users:
+        try:
+            os.removexattr(path, _ACL_XATTR)
+        except OSError:
+            pass
+        return
+    group = (mode >> 3) & 7
+    out = [struct.pack("<I", 2), struct.pack("<HHI", _ACL_USER_OBJ, (mode >> 6) & 7, 0xFFFFFFFF)]
+    out += [struct.pack("<HHI", _ACL_USER, perm, ident) for ident, perm in sorted(users.items())]
+    out += [struct.pack("<HHI", _ACL_GROUP_OBJ, group, 0xFFFFFFFF),
+            struct.pack("<HHI", _ACL_MASK, group | 1, 0xFFFFFFFF),
+            struct.pack("<HHI", _ACL_OTHER, mode & 7, 0xFFFFFFFF)]
+    try:
+        os.setxattr(path, _ACL_XATTR, b"".join(out))
+    except OSError as e:
+        raise Fail("E_INTERNAL", "cannot grant the runner user access to its directory (%s)" % e.strerror)
+
+
 def ensure_user(reg_id, timeout, firewall=None):
     """Utilisateur système, groupe propre, sous-identifiants, session persistante.
     firewall(uid) pose la règle de sortie avant le démarrage de la session : le
@@ -371,6 +419,7 @@ def ensure_user(reg_id, timeout, firewall=None):
     if not common.TEST_ROOT:
         import pwd
         gid = pwd.getpwnam(name).pw_gid
+    grant_traverse(REG_ROOT, uid)
     ensure_dir(base, 0o750, 0, gid)
     ensure_dir(home, 0o700, uid, gid)
     # Fichiers écrits par root et lus par l'utilisateur : répertoire root non modifiable par lui.
@@ -872,6 +921,8 @@ def cleanup(r, conf, timeout):
     base = reg_dir(r["id"])
     if os.path.isdir(base) and not os.path.islink(base):
         shutil.rmtree(base, ignore_errors=True)
+    if isinstance(uid, int):
+        grant_traverse(REG_ROOT, uid, allow=False)
     conf["registrations"].pop(r["id"], None)
     apply_nft(conf)
     systemctl(["daemon-reload"], timeout, check=False)
