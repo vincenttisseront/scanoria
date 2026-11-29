@@ -107,8 +107,8 @@ def stage(src, ws):
         raise SourceError("E_IMAGE_DIGEST", "input", "invalid image digest")
     f = _open_image(src.get("stage_id"))
     with f:
-        check_layout(f, digest)
-        f.seek(0)
+        # Copie d'abord, contrôle ensuite sur la copie : le dépôt de la console
+        # ne peut plus changer entre la vérification et l'analyse.
         dest = os.path.join(ws, "src")
         os.makedirs(dest, mode=0o700, exist_ok=True)
         out_fd = os.open(os.path.join(dest, FILE), os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
@@ -119,6 +119,12 @@ def stage(src, ws):
                 if size > MAX_IMAGE:
                     raise SourceError("E_IMAGE_SOURCE_INVALID", "input", "staged image grew while being copied")
                 out.write(block)
+    try:
+        with open(os.path.join(dest, FILE), "rb") as copy:
+            check_layout(copy, digest)
+    except BaseException:
+        os.unlink(os.path.join(dest, FILE))
+        raise
     from . import testbed
     testbed._give_to_container(dest)
     return 1, size, []

@@ -23,7 +23,7 @@ import { readModulesState } from '../utils/catalog'
 import { decryptSecret } from '../utils/secrets'
 import { writeAudit, type AuditActor } from '../utils/audit'
 import { DojoClient, DojoError, loopbackTransport, type DojoTransport } from './client'
-import { buildReport } from './payload'
+import { buildReport, MAX_EXPORTED_FINDINGS } from './payload'
 
 export const DOJO_MODULE = 'defectdojo'
 export const DOJO_SETTING = 'defectdojo.credential_id'
@@ -148,18 +148,19 @@ export async function sendExport(db: Queryable, target: DojoTarget, row: Pending
   let engagement = row.engagement_id ? Number(row.engagement_id) : 0
   const date = dateOf(row.finished_at)
   if (engagement && await client.testCount(engagement) > 0) return // import déjà fait, réponse perdue
+  const report = await buildReport(db, row.scan_id, date)
   if (!engagement) {
     engagement = await client.createEngagement({
       name: `Scanoria #${row.number}`,
       product,
       date,
-      description: `Scanoria scan #${row.number} (${row.trigger}), verdict ${row.verdict ?? 'none'}, ref ${row.ref}`.slice(0, 2000),
+      description: (`Scanoria scan #${row.number} (${row.trigger}), verdict ${row.verdict ?? 'none'}, ref ${row.ref}`
+        + (report.truncated ? `. Partial export: the ${MAX_EXPORTED_FINDINGS} most severe findings only, see the console for the rest.` : '')).slice(0, 2000),
       commit: row.commit_sha && /^[0-9a-f]{40}$/.test(row.commit_sha) ? row.commit_sha : null,
       branch: row.ref.slice(0, 150),
     })
     await db.query('UPDATE defectdojo_exports SET engagement_id = $2 WHERE scan_id = $1', [row.scan_id, engagement])
   }
-  const report = await buildReport(db, row.scan_id, date)
   await client.importFindings(engagement, date, Buffer.from(JSON.stringify({ findings: report.findings }), 'utf8'))
 }
 
@@ -177,7 +178,11 @@ export async function exportPass(db: Queryable, opts: { target?: DojoTarget | nu
             s.commit_sha, s.verdict, s.trigger, p.slug, p.name AS project_name
        FROM defectdojo_exports e JOIN scans s ON s.id = e.scan_id JOIN projects p ON p.id = s.project_id
       WHERE e.status = 'pending' AND s.finished_at IS NOT NULL
-      ORDER BY s.finished_at LIMIT 200`)
+        -- Condition nécessaire (un seul recul ≤ leur somme) : les exports qui ne sont
+        -- pas dus n'occupent pas la fenêtre, même pendant une longue panne.
+        AND s.finished_at + make_interval(secs => CASE WHEN e.attempts = 0 THEN 0
+              ELSE least($2::float8 * power(2, e.attempts - 1), $3::float8) END) <= to_timestamp($1::float8 / 1000)
+      ORDER BY e.attempts, s.finished_at LIMIT 200`, [now, BASE_DELAY_MS / 1000, MAX_DELAY_MS / 1000])
   const due = rows.filter(r => dueAt(r) <= now).slice(0, EXPORT_BATCH)
   let sent = 0
   let failed = 0

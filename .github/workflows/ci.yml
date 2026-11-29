@@ -888,7 +888,7 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends jq podman netavark aardvark-dns postgresql-16 \
-            python3-yaml python3-jsonschema curl openssl zstd
+            python3-yaml python3-jsonschema curl openssl zstd nftables
           sudo podman --version
           free -m
           cd webui && npm ci --ignore-scripts && npm run postinstall

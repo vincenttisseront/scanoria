@@ -26,6 +26,7 @@ import re
 import secrets
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 
@@ -53,7 +54,8 @@ class Http:
     def __init__(self, port):
         if not isinstance(port, int) or isinstance(port, bool) or not 1 <= port <= 65535:
             raise Fail("E_INVALID_PARAM", "invalid service port")
-        self.base = "http://127.0.0.1:%d/" % port
+        # Boucle locale seulement (port publié sur 127.0.0.1) : le proxy TLS n'est pas sur ce chemin.
+        self.base = urllib.parse.urlunsplit(("http", "127.0.0.1:%d" % port, "/", "", ""))
         self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
     def call(self, method, path, body=None, token=None):

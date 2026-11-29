@@ -10,8 +10,9 @@
 // bornées, redirections suivies seulement vers la même origine (API) ; le jeton
 // n'apparaît dans aucune erreur. Une image est toujours désignée PAR EMPREINTE.
 
+import { isIP } from 'node:net'
 import { checkDigest, checkTag, drain, readAll, RegistryClient as OciHttp, RegistryError } from '../deploy/registry'
-import { ForgeError, forgeGetJson } from '../forges/http'
+import { ForgeError, forbiddenResolvedAddress, forgeGetJson } from '../forges/http'
 
 export { RegistryError }
 export const REGISTRY_KINDS = ['harbor', 'oci', 'forgejo'] as const
@@ -54,6 +55,10 @@ export function registryHost(baseUrl: string): string {
     throw new RegistryError('E_REGISTRY_REF')
   }
   if (u.protocol !== 'https:' || u.username || u.password || u.search || u.hash || (u.pathname !== '/' && u.pathname !== '')) {
+    throw new RegistryError('E_REGISTRY_REF')
+  }
+  const name = u.hostname.replace(/^\[|\]$/g, '').replace(/\.$/, '')
+  if (!name || /^(localhost|.+\.localhost)$/i.test(name) || (isIP(name) && forbiddenResolvedAddress(name))) {
     throw new RegistryError('E_REGISTRY_REF')
   }
   return u.host

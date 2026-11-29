@@ -254,6 +254,7 @@ async function enqueueImages(db: Db, row: RegistryRow, client: RegistryClient, o
        FROM registry_images ri LEFT JOIN scans s ON s.id = ri.last_scan_id
       WHERE ri.registry_id = $1 AND ri.gone_at IS NULL
         AND ri.scanned_digest IS DISTINCT FROM ri.digest
+        AND (ri.project_id IS NULL OR EXISTS (SELECT 1 FROM projects p WHERE p.id = ri.project_id AND p.archived_at IS NULL))
         AND (s.id IS NULL OR (s.status NOT IN (${ACTIVE.map(a => `'${a}'`).join(', ')})
              AND (s.status = 'done' OR s.finished_at IS NULL OR s.finished_at < now() - $2::interval)))
       ORDER BY ri.first_seen_at LIMIT $3`,
@@ -261,6 +262,9 @@ async function enqueueImages(db: Db, row: RegistryRow, client: RegistryClient, o
   const stage = opts.stage ?? stageImage
   let n = 0
   for (const img of due.rows) {
+    // Projet archivé : rien n'est téléchargé (l'analyse serait refusée).
+    const projectId = img.project_id ?? await ensureRegistryProject(db, row)
+    if (!(await db.query('SELECT 1 FROM projects WHERE id = $1 AND archived_at IS NULL', [projectId])).rowCount) continue
     try {
       await stage(client.oci, img.repository, img.digest, opts.imagesDir, img.id)
     }
@@ -269,7 +273,6 @@ async function enqueueImages(db: Db, row: RegistryRow, client: RegistryClient, o
       await db.query('UPDATE registries SET last_error = $2 WHERE id = $1', [row.id, (e instanceof RegistryError ? e.message : 'E_REGISTRY_UNREACHABLE').slice(0, 200)])
       continue
     }
-    const projectId = img.project_id ?? await ensureRegistryProject(db, row)
     if (await enqueueImageScan(db, { projectId, imageId: img.id, ref: `image:${row.name}/${img.repository}` })) n++
   }
   return n

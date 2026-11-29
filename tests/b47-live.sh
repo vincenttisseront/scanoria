@@ -31,7 +31,7 @@ set -euo pipefail
 export PYTHONDONTWRITEBYTECODE=1
 
 [[ "$(id -u)" -eq 0 ]] || { echo "b47-live : root requis" >&2; exit 2; }
-for t in python3 jq openssl zstd tar curl podman systemctl systemd-run node; do
+for t in python3 jq openssl zstd tar curl podman systemctl systemd-run node nft runuser; do
 	command -v "$t" > /dev/null || { echo "outil manquant : $t" >&2; exit 2; }
 done
 [[ -d /etc/postgresql/16/main ]] || { echo "PostgreSQL 16 absent" >&2; exit 2; }
@@ -210,7 +210,8 @@ expect "registre OCI en TLS" "$(curl -s -o /dev/null -w '%{http_code}' --cacert 
 # Image piégée : paquet npm vulnérable (minimist 1.2.5) et faux secret généré ici.
 cp "$ROOT/modules/grype/testbed/package.json" "$TMP/piege/app/package.json"
 printf '{"name": "minimist", "version": "1.2.5", "main": "index.js", "license": "MIT"}\n' > "$TMP/piege/app/node_modules/minimist/package.json"
-FAKE_KEY="AKIA$(head -c 64 /dev/urandom | tr -dc 'A-Z2-7' | head -c 16)"
+FAKE_KEY="AKIA$(python3 -c 'import secrets, string; print("".join(secrets.choice(string.ascii_uppercase + "234567") for _ in range(16)))')"
+[[ ${#FAKE_KEY} -eq 20 ]] || { ko "faux secret de 20 caractères"; exit 1; }
 printf 'aws_access_key_id = %s\n' "$FAKE_KEY" > "$TMP/piege/app/config.ini"
 printf 'FROM scratch\nCOPY app /app\nLABEL org.opencontainers.image.source="https://forge.exemple.test/equipe/piege"\n' > "$TMP/piege/Containerfile"
 podman build --quiet -t "$RHOST:$RPORT/equipe/piege:v1" "$TMP/piege" > /dev/null && \

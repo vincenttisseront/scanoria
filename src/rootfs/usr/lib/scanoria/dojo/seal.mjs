@@ -9,7 +9,7 @@
 // sortie standard ; aucune erreur ne contient de donnée secrète.
 
 import { createCipheriv, randomBytes } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { readFileSync, readSync } from 'node:fs'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
@@ -28,8 +28,25 @@ catch {
   fail('key unreadable')
 }
 if (key.length !== 32) fail('key has a wrong size')
-const value = readFileSync(0)
-if (!value.length || value.length > 16_384) fail('value has a wrong size')
+// Lecture bornée de l'entrée standard : jamais plus de 16 Kio + 1 octet en mémoire.
+const MAX = 16_384
+const buf = Buffer.alloc(MAX + 1)
+let len = 0
+for (;;) {
+  let n
+  try {
+    n = readSync(0, buf, len, buf.length - len, null)
+  }
+  catch (e) {
+    if (e.code === 'EAGAIN') continue
+    fail('value unreadable')
+  }
+  if (n === 0) break
+  len += n
+  if (len > MAX) break
+}
+if (!len || len > MAX) fail('value has a wrong size')
+const value = buf.subarray(0, len)
 const nonce = randomBytes(12)
 const cipher = createCipheriv('aes-256-gcm', key, nonce)
 cipher.setAAD(Buffer.from(aad, 'utf8'))

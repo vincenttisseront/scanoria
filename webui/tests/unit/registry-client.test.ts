@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { setRegistryTransport } from '../../server/deploy/registry'
+import { createRegistryTransport, setRegistryTransport } from '../../server/deploy/registry'
 import { setForgeTransport } from '../../server/forges/http'
 import { MAX_TAGS, RegistryError, globToRegExp, matchesFilters, nextLink, registryClient, registryHost } from '../../server/registries/client'
 import { SOURCE_DIGEST_ANNOTATION, appliancePlatform, stageImage, tarHeader, unstageImage } from '../../server/registries/stage'
@@ -53,6 +53,18 @@ describe('registry-client', () => {
       expect(() => registryHost(bad), bad).toThrow(RegistryError)
     }
     expect(() => registryClient({ kind: 'oci', baseUrl: `http://${HOST}`, username: null, token: null })).toThrow(RegistryError)
+    // Bouclage, lien local et non spécifiée refusés aussi en adresse littérale ; une adresse ordinaire passe.
+    for (const bad of ['https://127.0.0.1', 'https://169.254.169.254', 'https://[::1]', 'https://[::ffff:127.0.0.1]', 'https://0.0.0.0', 'https://localhost', 'https://depot.localhost:5000']) {
+      expect(() => registryHost(bad), bad).toThrow(RegistryError)
+    }
+    expect(registryHost('https://192.0.2.10:5000')).toBe('192.0.2.10:5000')
+  })
+
+  it('transport : une adresse littérale refusée ne part jamais', async () => {
+    const send = createRegistryTransport()
+    for (const url of ['https://127.0.0.1:5000/v2/', 'https://[::1]/v2/', 'https://169.254.169.254/v2/']) {
+      expect(await code(send(url, { method: 'GET', headers: {}, timeoutMs: 1000 })), url).toBe('E_REGISTRY_REF')
+    }
   })
 
   it('lien « next » : même origine et sous /v2/ seulement', () => {

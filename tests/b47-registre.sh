@@ -192,6 +192,8 @@ def put(stage_id, data):
 def outcome(stage_id, digest):
     ws = os.path.join(root, "ws-" + stage_id[:8])
     os.makedirs(os.path.join(ws, "src"), exist_ok=True)
+    if os.path.exists(os.path.join(ws, "src", "image.tar")):
+        os.unlink(os.path.join(ws, "src", "image.tar"))
     try:
         r = imagesrc.stage({"kind": "image", "stage_id": stage_id, "digest": digest}, ws)
         dst = os.path.join(ws, "src", "image.tar")

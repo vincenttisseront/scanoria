@@ -16,6 +16,7 @@
 
 import { createHash } from 'node:crypto'
 import { request as httpsRequest } from 'node:https'
+import { isIP } from 'node:net'
 import type { IncomingHttpHeaders } from 'node:http'
 import { Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
@@ -52,10 +53,14 @@ export interface TransportOptions {
 }
 
 export function createRegistryTransport(opts: TransportOptions = {}): RegistryTransport {
-  const lookup = forgeGuardedLookup(opts.refuseAddress ?? forbiddenResolvedAddress)
+  const refuse = opts.refuseAddress ?? forbiddenResolvedAddress
+  const lookup = forgeGuardedLookup(refuse)
   return (url, init) => new Promise((resolve, reject) => {
     const target = new URL(url)
     if (target.protocol !== 'https:' || target.username || target.password) return reject(new RegistryError('E_REGISTRY_REF'))
+    // Une adresse littérale ne passe pas par lookup : elle est contrôlée ici.
+    const literal = target.hostname.replace(/^\[|\]$/g, '')
+    if (isIP(literal) && refuse(literal)) return reject(new RegistryError('E_REGISTRY_REF'))
     const req = httpsRequest(target, {
       method: init.method,
       headers: { 'user-agent': 'scanoria-console', 'accept-encoding': 'identity', ...init.headers },

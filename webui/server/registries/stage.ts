@@ -10,7 +10,7 @@
 // Le runner root ne fait que vérifier cette archive et la monter en lecture
 // seule dans le conteneur jetable de l'analyse (§ 6.4, sans réseau).
 
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { createWriteStream } from 'node:fs'
 import { mkdir, rename, rm, statfs } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -143,7 +143,8 @@ export async function stageImage(oci: OciHttp, repo: string, digest: string, ima
     }],
   }))
   const layout = Buffer.from('{"imageLayoutVersion":"1.0.0"}')
-  const tmp = join(dir, `${IMAGE_FILE}.part`)
+  // Nom unique : une découverte manuelle et une passe planifiée ne partagent jamais le fichier.
+  const tmp = join(dir, `${IMAGE_FILE}.${randomUUID()}.part`)
   const out = createWriteStream(tmp, { mode: 0o600, flags: 'w' })
   let bytes = 0
   const write = (b: Buffer) => new Promise<void>((resolve, reject) => {
