@@ -207,5 +207,7 @@ const userMenu = computed<DropdownMenuItem[][]>(() => [
     </UDashboardSidebar>
 
     <slot />
+    <!-- 0.9 (E, I21) : assistant « Demander à Scanoria », masqué sans connecteur IA. -->
+    <AssistantLauncher />
   </UDashboardGroup>
 </template>

@@ -28,6 +28,8 @@ export interface OllamaLike {
   chat: (req: ChatRequest, timeoutMs: number) => Promise<ChatResult>
   /** Embeddings (I7) ; absent d'un double de test ancien : la tâche échoue proprement. */
   embed?: (model: string, input: string[], timeoutMs: number) => Promise<EmbedResult>
+  /** Réponse en flux (I21) ; absente d'un double de test ancien : la tâche échoue proprement. */
+  chatStream?: (req: ChatRequest, timeoutMs: number, onText: (visible: string) => boolean | Promise<boolean>) => Promise<ChatResult>
 }
 
 export interface ServiceDeps {
@@ -352,6 +354,7 @@ export class AiService {
       return { state: 'worked', taskId: task.id }
     }
     if (def.embed) return await this.runEmbed(task, def, client, choice, def.embed(input))
+    if (def.stream) return await this.runStream(task, def, client, choice, input)
     const hash = inputHash(def.kind, task.locale, input)
     const cached = await this.deps.db.query<{ output: unknown }>(
       'SELECT output FROM ai_cache WHERE kind = $1 AND input_hash = $2 AND model_digest = $3 AND locale = $4',
@@ -374,6 +377,115 @@ export class AiService {
     catch (err) {
       return await this.failed(task, err, choice, hash)
     }
+  }
+
+  /**
+   * I21 (0.9) : réponse en flux, sans cache (chaque question est unique). Le
+   * texte visible est publié dans ai_tasks.output ({ partial }) au plus toutes
+   * les 250 ms ; une tâche que la console a annulée (statut changé) arrête
+   * l'appel. La sortie finale remplace le texte partiel, validée par zod.
+   */
+  private async runStream(task: AiTaskRow, def: TaskDefinition, client: OllamaLike, choice: { model: string, digest: string, context: number | null }, input: unknown): Promise<TickResult> {
+    let output: unknown
+    try {
+      const placed = def.stream!.docs ? await this.placeDocs(task, def, client, input) : input
+      output = await this.generateStream(task, def, client, choice, task.locale, placed, true)
+    }
+    catch (err) {
+      if (err instanceof OllamaError && err.kind === 'cancelled') return { state: 'worked', taskId: task.id }
+      return await this.failed(task, err, choice)
+    }
+    // Annulée par la console pendant le dernier morceau : la réponse n'est pas gardée.
+    // Une seule requête : une annulation arrivée entre une lecture et l'écriture ne peut pas être écrasée.
+    await this.deps.db.query(
+      `UPDATE ai_tasks SET status = 'done', output = $2, error = NULL, model = $3, model_digest = $4, finished_at = now()
+        WHERE id = $1 AND status = 'running'`, [task.id, JSON.stringify(output), choice.model, choice.digest])
+    return { state: 'worked', taskId: task.id }
+  }
+
+  /**
+   * Classement des sources de documentation (I21) : embeddings de la question
+   * et des candidates (vecteurs des candidates gardés dans ai_cache, clé
+   * « embed-doc »), si le modèle d'embedding a passé son banc d'essai ; sinon,
+   * ou en cas d'échec, l'ordre lexical de la console est gardé.
+   */
+  private async placeDocs(task: AiTaskRow, def: TaskDefinition, client: OllamaLike, input: unknown): Promise<unknown> {
+    const docs = def.stream!.docs!
+    const texts = docs.candidates(input)
+    if (!texts.length) return docs.place(input, null, 'lexical')
+    const emb = (await this.latestProbe())?.selection.embedding
+    if (!emb || (await this.testbedPassed('embed-finding', emb.digest)) !== true) return docs.place(input, null, 'lexical')
+    try {
+      const vectors: (number[] | null)[] = []
+      for (const t of texts) {
+        const c = await this.deps.db.query<{ output: number[] }>(
+          `SELECT output FROM ai_cache WHERE kind = 'embed-doc' AND input_hash = $1 AND model_digest = $2 AND locale = 'any'`,
+          [inputHash('embed-doc', 'any', t), emb.digest],
+        )
+        vectors.push(Array.isArray(c.rows[0]?.output) ? c.rows[0]!.output : null)
+      }
+      const missing = texts.map((t, i) => (vectors[i] ? null : t)).filter((t): t is string => t !== null)
+      const all = [docs.query(input), ...missing]
+      const fresh: number[][] = []
+      for (let i = 0; i < all.length; i += EMBED_MAX_INPUTS) fresh.push(...await this.embedCall(task, def.kind, client, emb.model, all.slice(i, i + EMBED_MAX_INPUTS), 60_000))
+      const q = fresh[0]!
+      let k = 1
+      for (let i = 0; i < vectors.length; i++) {
+        if (vectors[i]) continue
+        vectors[i] = fresh[k++]!
+        await this.deps.db.query(
+          `INSERT INTO ai_cache (kind, input_hash, model_digest, locale, output) VALUES ('embed-doc', $1, $2, 'any', $3) ON CONFLICT DO NOTHING`,
+          [inputHash('embed-doc', 'any', texts[i]!), emb.digest, JSON.stringify(vectors[i])],
+        )
+      }
+      const order = vectors.map((v, i) => ({ i, score: v && v.length === q.length ? cosine(q, v) : -1 }))
+        .sort((a, b) => b.score - a.score || a.i - b.i).map(o => o.i)
+      return docs.place(input, order, 'embedding')
+    }
+    catch (err) {
+      this.log(`doc ranking fell back to lexical: ${(err as Error).message}`)
+      return docs.place(input, null, 'lexical')
+    }
+  }
+
+  /** Appel en flux journalisé, sous le disjoncteur ; publish : texte partiel écrit dans la tâche. */
+  private async generateStream(task: AiTaskRow, def: TaskDefinition, client: OllamaLike, model: { model: string, context: number | null }, locale: Locale, input: unknown, publish: boolean): Promise<unknown> {
+    const spec = def.stream!
+    if (!client.chatStream) throw new OllamaError('protocol', 'stream not supported')
+    const messages = spec.messages(locale, input)
+    const numCtx = contextFor(promptChars(messages), model.context)
+    let last = 0
+    let lastText = ''
+    const onText = async (visible: string): Promise<boolean> => {
+      if (visible.length > spec.maxChars) return true
+      if (!publish || visible === lastText || this.now() - last < 250) return true
+      last = this.now()
+      lastText = visible
+      const r = await this.deps.db.query(
+        `UPDATE ai_tasks SET output = jsonb_build_object('partial', $2::text) WHERE id = $1 AND status = 'running'`,
+        [task.id, visible],
+      )
+      return (r.rowCount ?? 0) > 0
+    }
+    if (publish) await this.deps.db.query(`UPDATE ai_tasks SET output = NULL WHERE id = $1 AND status = 'running'`, [task.id])
+    let result: ChatResult
+    try {
+      result = await client.chatStream({ model: model.model, messages, format: null, numCtx, maxTokens: Math.ceil(spec.maxChars / 2) }, def.timeoutMs, onText)
+    }
+    catch (err) {
+      const cancelled = err instanceof OllamaError && err.kind === 'cancelled'
+      // Annulation : journalisée comme « error » (seules valeurs permises de ai_calls.outcome), jamais comptée comme une panne.
+      const outcome = !cancelled && err instanceof OllamaError && err.kind === 'timeout' ? 'timeout' : 'error'
+      await this.callLog(task, def.kind, model.model, 0, null, outcome)
+      if (!cancelled && this.circuit.failure(this.now())) await this.callLog(task, def.kind, model.model, 0, null, 'circuit-open')
+      throw err
+    }
+    this.circuit.success()
+    const out = spec.finalize(result.content, input)
+    const valid = out === null ? null : def.output.safeParse(out)
+    await this.callLog(task, def.kind, model.model, result.bytesSent, result.durationMs, valid?.success ? 'ok' : 'invalid-output')
+    if (!valid?.success) throw new InvalidOutput('invalid output')
+    return valid.data
   }
 
   private async failed(task: AiTaskRow, err: unknown, choice: { model: string, digest: string }, hash?: string): Promise<TickResult> {
@@ -572,8 +684,15 @@ export class AiService {
     const cases: CaseResult[] = []
     for (const c of suite.cases) {
       try {
-        const out = await this.generate(task, def, client, choice, 'fr', c.input)
-        cases.push(scoreCase(c, out))
+        if (def.stream) {
+          // I21 : seule la réponse est notée (les libellés des sources citées ne comptent pas).
+          const out = await this.generateStream(task, def, client, choice, 'fr', c.input, false)
+          cases.push(scoreCase(c, def.stream.scored(out)))
+        }
+        else {
+          const out = await this.generate(task, def, client, choice, 'fr', c.input)
+          cases.push(scoreCase(c, out))
+        }
       }
       catch (err) {
         if (!(err instanceof InvalidOutput)) {

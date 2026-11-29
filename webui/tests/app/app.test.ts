@@ -4,7 +4,7 @@
 // Racine de l'application : langue du document et titre « page · Scanoria »
 // suivent la langue de la console.
 
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount } from '@vue/test-utils'
 import { resetApi, route, setLocale, settle, mountIn, clearBody } from './helpers'
 import App from '~/app.vue'
@@ -27,11 +27,16 @@ describe('application', () => {
     }))
     await mountIn(App, { route: '/system/about' })
     await settle()
-    expect(document.documentElement.lang).toBe('fr')
-    expect(document.title).toBe('À propos et licence · Scanoria')
+    // L'en-tête est appliqué après le rendu de la page, de façon asynchrone : attendu, pas supposé.
+    await vi.waitFor(() => {
+      expect(document.documentElement.lang).toBe('fr')
+      expect(document.title).toBe('À propos et licence · Scanoria')
+    })
     await setLocale('en')
     await settle()
-    expect(document.documentElement.lang).toBe('en')
-    expect(document.title).toBe('About and license · Scanoria')
+    await vi.waitFor(() => {
+      expect(document.documentElement.lang).toBe('en')
+      expect(document.title).toBe('About and license · Scanoria')
+    })
   })
 })

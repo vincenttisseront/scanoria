@@ -350,6 +350,16 @@ function onSelect(_e: Event, row: TableRow<FindingRow>) {
   void openDetail(row.original.id)
 }
 
+// 0.9 (E, I21) : lien direct vers un résultat (citations de l'assistant), et
+// contexte de l'assistant fixé sur le résultat dont le détail est ouvert.
+const assistant = useAssistant()
+const FINDING_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+watch(() => (detailOpen.value ? detail.value?.id : null), id => assistant.setPageContext(id ? { type: 'finding', id } : null))
+watch(() => route.query.finding, (f) => {
+  if (typeof f === 'string' && FINDING_ID.test(f)) void openDetail(f)
+}, { immediate: true })
+onBeforeUnmount(() => assistant.setPageContext(null))
+
 const canTriage = computed(() => session.can('operator'))
 const busy = ref<string | null>(null)
 async function post(path: string, body: Record<string, unknown>, key: string): Promise<boolean> {

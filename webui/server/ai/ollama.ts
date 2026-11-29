@@ -6,7 +6,7 @@
 // La connexion part toujours vers une adresse épinglée par le helper : le nom
 // n'est jamais résolu ici (pas de rebond DNS), il ne sert qu'à l'en-tête Host
 // et au nom TLS. Le corps d'une requête de chat est construit champ par
-// champ : jamais d'outil (« tools »), jamais de flux.
+// champ : jamais d'outil (« tools ») ; le flux ne sert qu'à l'assistant (I21).
 
 import http from 'node:http'
 import https from 'node:https'
@@ -26,7 +26,7 @@ export interface OllamaTarget {
 }
 
 export class OllamaError extends Error {
-  constructor(public readonly kind: 'timeout' | 'network' | 'http' | 'protocol', message: string, public readonly status?: number) {
+  constructor(public readonly kind: 'timeout' | 'network' | 'http' | 'protocol' | 'cancelled', message: string, public readonly status?: number) {
     super(message)
     this.name = 'OllamaError'
   }
@@ -79,6 +79,21 @@ export function stripReasoning(content: string): string {
   return content.replace(/<think>[\s\S]*?<\/think>\s*/gi, '')
 }
 
+/**
+ * Texte visible d'une réponse en cours (I21) : blocs de raisonnement fermés
+ * retirés, et tout ce qui suit un <think> encore ouvert caché tant qu'il ne
+ * s'est pas refermé. Un début de balise en fin de morceau (« <th ») est
+ * retenu aussi, pour ne jamais afficher un fragment de raisonnement.
+ */
+export function visibleText(raw: string): string {
+  let s = stripReasoning(raw)
+  const open = s.search(/<think>/i)
+  if (open >= 0) s = s.slice(0, open)
+  const partial = /<\/?t?h?i?n?k?$/i.exec(s)
+  if (partial && partial[0].length > 0 && '<think>'.startsWith(partial[0].toLowerCase())) s = s.slice(0, partial.index)
+  return s
+}
+
 export function parseEmbeddings(json: unknown, expected: number): number[][] {
   const list = (json as { embeddings?: unknown })?.embeddings
   if (!Array.isArray(list) || list.length !== expected) throw new OllamaError('protocol', 'invalid embeddings')
@@ -111,15 +126,9 @@ export class OllamaClient {
     if (target.addresses.length === 0) throw new Error('no pinned address')
   }
 
-  private request(method: 'GET' | 'POST', path: string, body: unknown, timeoutMs: number): Promise<{ json: unknown, bytesSent: number }> {
+  /** Options d'une requête : adresse épinglée, nom TLS, vérification du certificat. */
+  private requestOptions(method: 'GET' | 'POST', path: string, headers: Record<string, string>, timeoutMs: number): https.RequestOptions {
     const t = this.target
-    const payload = body === undefined ? undefined : Buffer.from(JSON.stringify(body), 'utf8')
-    const headers: Record<string, string> = { 'accept': 'application/json', 'user-agent': 'scanoria-ai' }
-    if (payload) {
-      headers['content-type'] = 'application/json'
-      headers['content-length'] = String(payload.length)
-    }
-    if (t.token) headers.authorization = `Bearer ${t.token}`
     const options: https.RequestOptions = {
       method,
       host: t.host,
@@ -139,6 +148,19 @@ export class OllamaClient {
       options.rejectUnauthorized = verify
       options.minVersion = 'TLSv1.2'
     }
+    return options
+  }
+
+  private request(method: 'GET' | 'POST', path: string, body: unknown, timeoutMs: number): Promise<{ json: unknown, bytesSent: number }> {
+    const t = this.target
+    const payload = body === undefined ? undefined : Buffer.from(JSON.stringify(body), 'utf8')
+    const headers: Record<string, string> = { 'accept': 'application/json', 'user-agent': 'scanoria-ai' }
+    if (payload) {
+      headers['content-type'] = 'application/json'
+      headers['content-length'] = String(payload.length)
+    }
+    if (t.token) headers.authorization = `Bearer ${t.token}`
+    const options = this.requestOptions(method, path, headers, timeoutMs)
     const mod = t.scheme === 'https' ? https : http
     return new Promise((resolve, reject) => {
       let settled = false
@@ -234,6 +256,115 @@ export class OllamaClient {
     const content = (json as { message?: { content?: unknown } }).message?.content
     if (typeof content !== 'string') throw new OllamaError('protocol', 'missing message content')
     return { content: stripReasoning(content), bytesSent, durationMs: Date.now() - started }
+  }
+
+  /**
+   * I21 (0.9) : réponse en flux (NDJSON d'Ollama, « stream: true ») pour
+   * l'assistant de la console, en texte libre. onText reçoit le texte visible
+   * cumulé (raisonnement retiré, y compris un bloc <think> encore ouvert) ;
+   * s'il rend false, la requête est interrompue (demande annulée) et l'appel
+   * échoue en « cancelled ». Le champ « thinking » éventuel n'est jamais lu.
+   * timeoutMs borne l'appel entier, idleMs l'attente entre deux morceaux.
+   */
+  chatStream(req: ChatRequest, timeoutMs: number, onText: (visible: string) => boolean | Promise<boolean>, idleMs = 60_000): Promise<ChatResult> {
+    const t = this.target
+    const options: Record<string, number> = { num_ctx: req.numCtx, temperature: req.temperature ?? 0.2 }
+    if (req.maxTokens) options.num_predict = req.maxTokens
+    const payload = Buffer.from(JSON.stringify({
+      model: req.model,
+      messages: req.messages.map(m => ({ role: m.role, content: m.content })),
+      stream: true,
+      options,
+      keep_alive: '10m',
+    }), 'utf8')
+    const headers: Record<string, string> = {
+      'accept': 'application/x-ndjson', 'user-agent': 'scanoria-ai', 'content-type': 'application/json', 'content-length': String(payload.length),
+    }
+    if (t.token) headers.authorization = `Bearer ${t.token}`
+    const options2 = this.requestOptions('POST', '/api/chat', headers, timeoutMs)
+    const mod = t.scheme === 'https' ? https : http
+    const started = Date.now()
+    return new Promise((resolve, reject) => {
+      let settled = false
+      let raw = ''
+      let size = 0
+      let pending = ''
+      let chain: Promise<void> = Promise.resolve()
+      const done = (err: Error | null) => {
+        if (settled) return
+        settled = true
+        clearTimeout(total)
+        clearTimeout(idle)
+        if (err) {
+          req.destroy()
+          reject(err)
+        }
+        else resolve({ content: stripReasoning(raw), bytesSent: payload.length, durationMs: Date.now() - started })
+      }
+      let idle: NodeJS.Timeout = setTimeout(() => done(new OllamaError('timeout', `no data for ${idleMs} ms`)), idleMs)
+      const total = setTimeout(() => done(new OllamaError('timeout', `timed out after ${timeoutMs} ms`)), timeoutMs)
+      const line = (l: string) => {
+        if (!l.trim()) return
+        let j: { message?: { content?: unknown }, done?: unknown, error?: unknown }
+        try {
+          j = JSON.parse(l) as typeof j
+        }
+        catch {
+          done(new OllamaError('protocol', 'invalid stream line'))
+          return
+        }
+        if (typeof j.error === 'string') {
+          done(new OllamaError('http', 'stream error'))
+          return
+        }
+        const piece = j.message?.content
+        if (typeof piece === 'string' && piece) {
+          raw += piece
+          const visible = visibleText(raw)
+          chain = chain.then(async () => {
+            if (!settled && !(await onText(visible))) done(new OllamaError('cancelled', 'cancelled'))
+          // Erreur interne (base…) : pas une annulation, la tâche est traitée comme en échec.
+          }).catch((e: unknown) => done(e instanceof Error ? e : new Error(String(e))))
+        }
+        if (j.done === true) void chain.then(() => done(null))
+      }
+      const req = mod.request(options2, (res) => {
+        const status = res.statusCode ?? 0
+        if (status < 200 || status >= 300) {
+          res.resume()
+          done(new OllamaError('http', `HTTP ${status}`, status))
+          return
+        }
+        res.setEncoding('utf8')
+        res.on('data', (c: string) => {
+          clearTimeout(idle)
+          idle = setTimeout(() => done(new OllamaError('timeout', `no data for ${idleMs} ms`)), idleMs)
+          size += Buffer.byteLength(c, 'utf8')
+          if (size > MAX_RESPONSE) {
+            done(new OllamaError('protocol', 'response too large'))
+            return
+          }
+          pending += c
+          let nl = pending.indexOf('\n')
+          while (nl >= 0 && !settled) {
+            line(pending.slice(0, nl))
+            pending = pending.slice(nl + 1)
+            nl = pending.indexOf('\n')
+          }
+        })
+        res.on('end', () => {
+          if (pending && !settled) line(pending)
+          // Flux terminé sans « done » : réponse incomplète, jamais montrée comme finale.
+          void chain.then(() => done(new OllamaError('protocol', 'stream ended early')))
+        })
+        res.on('error', () => done(new OllamaError('network', 'response error')))
+        res.on('aborted', () => done(new OllamaError('network', 'response aborted')))
+      })
+      req.on('timeout', () => done(new OllamaError('timeout', `timed out after ${timeoutMs} ms`)))
+      req.on('error', (err: Error) => done(new OllamaError('network', err.message.slice(0, 200))))
+      req.write(payload)
+      req.end()
+    })
   }
 
   /** Embeddings (I7) : une liste de textes déjà masqués, un vecteur par texte. */

@@ -11,6 +11,7 @@ import type { z } from 'zod'
 import type { AiSubjectType } from '#shared/analysis'
 import type { Queryable } from '../utils/db'
 import type { Locale } from './prompt'
+import type { ChatMessage } from './ollama'
 import { redactText } from './redact'
 
 export interface TaskContext {
@@ -52,6 +53,31 @@ export interface TaskDefinition<I = unknown, O = unknown> {
    * jsonSchema, output et finalize ne servent pas.
    */
   embed?: (input: I) => string
+  /**
+   * I21 (0.9) : tâche à réponse en flux, en texte libre (assistant de la
+   * console). messages construit l'invite (données délimitées comme pour les
+   * autres tâches), finalize transforme le texte complet en sortie (null :
+   * invalide, jamais affichée). Ni cache ni schéma JSON : la sortie finale
+   * est revalidée par output (zod). jsonSchema et instruction ne servent pas.
+   */
+  stream?: {
+    messages: (locale: Locale, input: I) => ChatMessage[]
+    finalize: (text: string, input: I) => O | null
+    /** Longueur maximale de la réponse, en caractères (au-delà, elle est coupée). */
+    maxChars: number
+    /** Champ de la sortie noté par le banc d'essai (I23). */
+    scored: (output: O) => string
+    /**
+     * Sources de documentation à classer avant l'appel : par embeddings si un
+     * modèle d'embedding a passé son banc d'essai, sinon dans l'ordre lexical
+     * donné par la console (order null).
+     */
+    docs?: {
+      candidates: (input: I) => string[]
+      query: (input: I) => string
+      place: (input: I, order: number[] | null, mode: 'lexical' | 'embedding') => I
+    }
+  }
 }
 
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/

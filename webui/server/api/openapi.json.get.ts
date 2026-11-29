@@ -214,6 +214,23 @@ const OPS: Record<string, Record<string, Op>> = {
   },
   '/api/deploy/scans/{id}': { get: { summary: 'Deployments and attestations of a scan (never the signatures inline)', role: 'viewer' } },
   '/api/deploy/attestations/{id}': { get: { summary: 'Signed DSSE envelope (in-toto Statement v1, Scanoria release verdict predicate) as application/vnd.dsse.envelope.v1+json', role: 'viewer' } },
+  // 0.9, chantier E : assistant « Demander à Scanoria » (I21), lecture seule.
+  '/api/assistant': { get: { summary: 'Whether the assistant is available (AI connector enabled); the panel is hidden otherwise', role: 'viewer' } },
+  '/api/assistant/conversations': {
+    get: { summary: 'Own conversations only (never another user\'s), most recent first; deleted after the retention period (30 days by default)', role: 'viewer' },
+    post: { summary: 'Start a conversation on a page context (global, docs, project, scan or finding) with a first question; context limited to the user\'s rights; 409 ai-opt-out or archived; 503 without connector', role: 'viewer', status: 202 },
+  },
+  '/api/assistant/conversations/{id}': {
+    get: { summary: 'Own conversation: messages, validated citations (console links only), AI mark, vote and pending answer', role: 'viewer' },
+    delete: { summary: 'Delete an own conversation and forget its AI tasks', role: 'viewer', status: 204 },
+  },
+  '/api/assistant/conversations/{id}/messages': { post: { summary: 'Ask a follow-up question (409 pending while an answer is running); context rebuilt with the user\'s current rights', role: 'viewer', status: 202 } },
+  '/api/assistant/conversations/{id}/retry': { post: { summary: 'Ask again the last unanswered question (409 nothing-to-retry)', role: 'viewer', status: 202 } },
+  '/api/assistant/conversations/{id}/cancel': { post: { summary: 'Stop the running answer', role: 'viewer' } },
+  '/api/assistant/conversations/{id}/stream': { get: { summary: 'Server-sent events of the pending answer: state, partial (visible text, reasoning hidden), done (validated message) or failed', role: 'viewer' } },
+  '/api/assistant/messages/{id}/feedback': { post: { summary: 'Thumbs up or down on an own assistant answer (I24)', role: 'viewer' } },
+  '/api/assistant/docs': { get: { summary: 'Embedded documentation files indexed for the assistant', role: 'viewer' } },
+  '/api/assistant/docs/{file}': { get: { summary: 'Sections of an embedded documentation file, as plain text', role: 'viewer' } },
 }
 
 const HELPER_BODIES = [

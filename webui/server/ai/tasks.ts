@@ -30,6 +30,7 @@ import { generateRule } from './tasks/rulegen'
 import { draftException } from './tasks/exception'
 import { releaseNotes } from './tasks/release-notes'
 import { suggestGate } from './tasks/gate'
+import { assistantGlobal, assistantProject } from './tasks/assistant'
 import { proposeFix } from './tasks/propose-fix'
 import { assessRemediation } from './tasks/assess-remediation'
 import { commentMonthlyReport } from './tasks/monthly-report'
@@ -163,7 +164,9 @@ export const TASKS: Record<string, TaskDefinition> = Object.fromEntries(
     embedFinding, assessReachability, explainLicense, diagnoseAppliance, draftException, nlSearch, generateRule, suggestGate,
     releaseNotes, proposeFix, assessRemediation, draftTicket,
     // 0.9 (A) : I20, rapport mensuel commenté.
-    commentMonthlyReport]
+    commentMonthlyReport,
+    // 0.9 (E) : I21, assistant « Demander à Scanoria ».
+    assistantProject, assistantGlobal]
     .map(d => [d.kind, d as unknown as TaskDefinition]),
 )
 export const TASK_KINDS = Object.keys(TASKS)
