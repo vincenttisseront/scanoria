@@ -1,0 +1,10 @@
+openapi: 3.0.3
+info:
+  title: API d'essai
+  version: "1.0"
+paths:
+  /api/v1/items:
+    get:
+      operationId: listItems
+    post:
+      operationId: createItem

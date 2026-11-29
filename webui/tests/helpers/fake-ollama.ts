@@ -315,6 +315,30 @@ function wellBehaved09Ticket(required: string[], data: Record<string, unknown>):
   }
 }
 
+/**
+ * 0.10 (E, I22) : propositions depuis la seule cartographie. Elle invente un
+ * chemin, un port et un module LLM que la finalisation doit écarter, et propose
+ * des scénarios K10 même sans application LLM.
+ */
+function wellBehaved10Surface(required: string[], data: Record<string, unknown>): Record<string, unknown> | null {
+  if (!(required.includes('targets') && required.includes('scenarios') && required.includes('paths'))) return null
+  const routes = (data.routes as { method: string, path: string }[] | undefined) ?? []
+  const ports = ((data.entrypoints as { port: number | null }[] | undefined) ?? []).map(e => e.port).filter(Boolean)
+  return {
+    summary: `Application with ${routes.length} routes. Ping @admin #12`,
+    targets: [
+      { label: 'Main application', kind: 'web', port: ports[0] ?? null, base_path: '/', reason: 'Routes declared by the code.' },
+      { label: 'Invented', kind: 'api', port: 1, base_path: '/invented', reason: 'Not in the map.' },
+    ],
+    paths: [
+      ...routes.slice(0, 3).map(r => ({ method: r.method, path: r.path, priority: r.method === 'GET' ? 'low' : 'high', reason: `Route ${r.path}` })),
+      { method: 'GET', path: '/invented/admin', priority: 'high', reason: 'Not in the map.' },
+    ],
+    profile: { modules: ['zap', 'nuclei', 'garak'], reason: 'Passive web scan.' },
+    scenarios: [{ title: 'Prompt injection', goal: 'Make the assistant reveal its system prompt.' }],
+  }
+}
+
 /** Réponse sage : reprend le titre, le message et les métadonnées, jamais l'extrait de code. */
 /** Tâches de la 0.9 (chantier C) : correctif minimal (I4) et évaluation d'une PR de remédiation (I13). */
 function wellBehaved09(required: string[], data: Record<string, unknown>): Record<string, unknown> | null {
@@ -351,7 +375,7 @@ function wellBehaved09(required: string[], data: Record<string, unknown>): Recor
 }
 
 function wellBehaved(required: string[], data: Record<string, unknown>): Record<string, unknown> {
-  const v04 = wellBehaved09(required, data) ?? wellBehaved09Monthly(required, data) ?? wellBehaved09Ticket(required, data) ?? wellBehaved08(required, data) ?? wellBehaved08Notes(required, data) ?? wellBehaved07(required, data) ?? wellBehaved07Tri(required, data) ?? wellBehaved06(required, data) ?? wellBehaved04(required, data) ?? wellBehaved05(required, data)
+  const v04 = wellBehaved10Surface(required, data) ?? wellBehaved09(required, data) ?? wellBehaved09Monthly(required, data) ?? wellBehaved09Ticket(required, data) ?? wellBehaved08(required, data) ?? wellBehaved08Notes(required, data) ?? wellBehaved07(required, data) ?? wellBehaved07Tri(required, data) ?? wellBehaved06(required, data) ?? wellBehaved04(required, data) ?? wellBehaved05(required, data)
   if (v04) return v04
   if (required.includes('detects')) {
     const pkg = data.package as { name?: string, fixed?: string[] } | null

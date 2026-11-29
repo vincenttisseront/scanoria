@@ -113,7 +113,7 @@ export async function releaseView(db: Queryable, scanId: string) {
     previous_scan_id: rel.previous_scan_id,
     comparison,
     gate_context: GATE_CONTEXT,
-    gate: gateState({ tag: rel.tag, verdict: rel.verdict, verdict_details: rel.verdict_details, scan_status: rel.scan_status, report_status: rel.status }, forgeLocale()),
+    gate: gateState({ tag: rel.tag, verdict: rel.verdict, verdict_details: rel.verdict_details, scan_status: rel.scan_status, report_status: rel.status, recette_state: reportRecetteState(rel.report) }, forgeLocale()),
     publications: await publications(db, scanId),
     files: { 'report.json': rel.status === 'signed', ...files },
   }
@@ -136,4 +136,11 @@ export async function tagCommit(db: Queryable, projectId: string, tag: string): 
   if (!ctx) return null
   const tags = await releaseForge(await forgeAccess(db, ctx.forge)).tags(ctx.repo)
   return tags.find(t => t.name === tag)?.commit_sha ?? 'absent'
+}
+
+/** 0.10 (E, J14) : état de la recette inscrit dans le rapport, null sans section « recette ». */
+function reportRecetteState(report: unknown): string | null {
+  if (!report || typeof report !== 'object') return null
+  const r = (report as { recette?: unknown }).recette
+  return r && typeof r === 'object' && typeof (r as { state?: unknown }).state === 'string' ? (r as { state: string }).state : null
 }

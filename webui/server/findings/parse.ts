@@ -151,10 +151,10 @@ function finish(ctx: ParseContext, d: Draft): ParsedFinding {
 /**
  * Valeurs de result.kind qui ne décrivent pas un problème (SARIF 2.1.0 § 3.27.9),
  * écartées seulement pour les modules dont toute la sortie est un index (reach-index,
- * I11) : pour les autres scanners, rien n'est écarté sans trace.
+ * I11 ; surface-index, I22) : pour les autres scanners, rien n'est écarté sans trace.
  */
 const NOT_A_PROBLEM = new Set(['pass', 'notApplicable', 'informational'])
-const INDEX_MODULES = new Set(['reach-index'])
+const INDEX_MODULES = new Set(['reach-index', 'surface-index'])
 
 /** SARIF 2.1.0 → résultats. */
 export function parseSarif(doc: unknown, ctx: ParseContext): ParseOutput {

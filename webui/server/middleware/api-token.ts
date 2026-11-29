@@ -31,6 +31,8 @@ const CI_ROUTES: { method: string, re: RegExp, project: boolean }[] = [
   // 0.8 (A, § 7.2) : release en mode poussé, et rapport signé téléchargé par scanoria-scan --report.
   { method: 'POST', re: new RegExp(`^/api/projects/(${UUID})/releases$`), project: true },
   { method: 'GET', re: new RegExp(`^/api/releases/(${UUID})/report\\.json$`), project: false },
+  // 0.10 (E, J14) : la CD rapporte l'URL de sa recette éphémère (jeton du projet ou OIDC).
+  { method: 'POST', re: new RegExp(`^/api/projects/(${UUID})/recette$`), project: true },
 ]
 const PUBLIC_ROUTES: { method: string, re: RegExp }[] = [
   { method: 'GET', re: /^\/api\/badges\/[a-z0-9][a-z0-9-]{0,62}\.svg$/ },
