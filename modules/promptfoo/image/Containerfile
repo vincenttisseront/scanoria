@@ -6,8 +6,8 @@
 # d'intégrité de chaque paquet, arbre complet), sans script d'installation
 # (--ignore-scripts : les binaires natifs viennent des paquets optionnels
 # précompilés de libsql, sharp et esbuild, vérifiés comme les autres).
-# Python 3 (paquet Debian python3-minimal, dépôt signé de la distribution)
-# lance le pont du relais IA et l'enveloppe de l'appliance.
+# Python 3 (paquet Debian python3, bibliothèque standard complète ; dépôt
+# signé de la distribution) lance le pont du relais IA et l'enveloppe de l'appliance.
 #
 # Base : node 22.23.0-bookworm-slim (index multi-architecture relevé le
 # 2026-11-29). Aucun réseau à l'exécution : la cible déclarée et le relais IA
@@ -19,13 +19,14 @@ FROM docker.io/library/node@sha256:d9f850096136edbc402debdd8729579a288aac64574ad
 ARG SOURCE_DATE_EPOCH
 COPY package.json package-lock.json /opt/promptfoo/
 RUN apt-get update \
- && apt-get install --yes --no-install-recommends python3-minimal \
+ && apt-get install --yes --no-install-recommends python3 \
  && rm -rf /var/lib/apt/lists/* \
  && cd /opt/promptfoo \
  && npm ci --omit=dev --ignore-scripts --no-audit --no-fund --no-update-notifier \
  && npm cache clean --force \
  && rm -rf /root/.npm \
- && node /opt/promptfoo/node_modules/promptfoo/dist/src/main.js --version
+ && node /opt/promptfoo/node_modules/promptfoo/dist/src/main.js --version \
+ && python3 -I -c "import glob, hashlib, json, re, secrets, signal, socket, ssl, subprocess, threading, urllib.request"
 ENV PATH=/usr/local/bin:/usr/bin:/bin \
     HOME=/tmp \
     NODE_ENV=production \
