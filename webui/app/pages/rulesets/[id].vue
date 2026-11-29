@@ -18,7 +18,7 @@ const fmt = useFormat()
 const isAdmin = computed(() => session.can('admin'))
 const validation = useHelperRequest()
 
-type Engine = 'opengrep' | 'semgrep' | 'gitleaks' | 'checkov' | 'kics'
+type Engine = 'opengrep' | 'semgrep' | 'gitleaks' | 'checkov' | 'kics' | 'promptfoo'
 interface Ruleset {
   id: string
   slug: string

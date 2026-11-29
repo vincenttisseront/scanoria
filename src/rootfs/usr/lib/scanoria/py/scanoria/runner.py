@@ -37,8 +37,7 @@ import contextlib
 
 from . import airelay, applicability, catalogverify, codeowners, common, feeds, fetch, forgenet, gitmirror, modules, resultcache, \
     sbom, schedule, schema, svcnet, testbed, vigilance, workspace
-from . import imagesrc
-from . import dastnet
+from . import aidast, dastnet, imagesrc
 from . import patch as patch_mod
 from .common import Fail
 from . import rulesets as rulesets_mod
@@ -752,10 +751,13 @@ def feed_mounts(m, leases):
 
 
 def relay_lease(m, job, timeout, ws):
-    """Bail du relais IA d'un module (contrat 31) : jeton lié à l'analyse, au projet et au module."""
+    """Bail du relais IA d'un module (contrat 31) : jeton lié à l'analyse, au projet et au module.
+
+    0.10 (D) : module DAST par IA, le nom épinglé de la cible va dans le fichier hosts du relais."""
     airelay.purge_tokens()
     return airelay.Lease(m, project_id=job.get("project_id"), scan_id=job.get("scan_id"),
-                         timeout_s=timeout + 60, workdir=ws)
+                         timeout_s=timeout + 60, workdir=ws,
+                         extra_hosts=aidast.target_hosts(job) if aidast.uses(m) else ())
 
 
 def run_module(job, entry, spec, ws, rdir, reg, secrets, ctx=None):
@@ -888,6 +890,25 @@ def run_module(job, entry, spec, ws, rdir, reg, secrets, ctx=None):
         args = fl.args(args)
         forge_env = fl.secret_env()
         secrets = list(secrets or []) + fl.secrets()
+    dast_ai = aidast.uses(m)
+    lease = None
+    if dast_ai:
+        # 0.10 (D) : module DAST par IA. Cible refusée par le manifeste (application LLM,
+        # cible éphémère de recette, mode) : « skipped », rien n'est envoyé ni à la cible
+        # ni au relais. Puis le relais d'abord : un projet « aucun envoi à l'IA » ou un
+        # connecteur absent laisse le module « skipped » avant tout contact avec la cible.
+        why = aidast.refusal(job, m)
+        if why:
+            stack.close()
+            return finish("skipped", _err(aidast.E_REFUSED, "input", why))
+        try:
+            lease = stack.enter_context(relay_lease(m, job, timeout, ws))
+        except airelay.Unavailable as u:
+            stack.close()
+            return finish("skipped", _err(u.code, "input", u.message))
+        except (Fail, OSError) as f:
+            stack.close()
+            return finish("error", _err(airelay.E_RELAY_UNAVAILABLE, "infra", getattr(f, "message", str(f))))
     if dastnet.uses_target(m):
         # 0.10 (A, contrat 50) : réseau propre au module, vers la seule cible épinglée par le helper.
         try:
@@ -898,11 +919,15 @@ def run_module(job, entry, spec, ws, rdir, reg, secrets, ctx=None):
         except (Fail, OSError) as f:
             stack.close()
             return finish("error", _err("E_DAST_NETWORK", "infra", getattr(f, "message", str(f))))
-        args = dl.args(args)
+        # 0.10 (D) : avec le relais, le nom de la cible est dans le fichier hosts du relais.
+        args = dl.args(args, add_hosts=not dast_ai)
+        if dast_ai:
+            for k, v in sorted(aidast.target_env(job).items()):
+                args += ["--env", "%s=%s" % (k, v)]
         forge_env = dict(forge_env or {}, **dl.secret_env())
         secrets = list(secrets or []) + dl.secrets()
         entry["dast"] = dl.summary()
-    if relay:
+    if relay and lease is None:
         try:
             lease = stack.enter_context(relay_lease(m, job, timeout, ws))
         except airelay.Unavailable as u:
@@ -913,6 +938,7 @@ def run_module(job, entry, spec, ws, rdir, reg, secrets, ctx=None):
         except (Fail, OSError) as f:
             stack.close()
             return finish("error", _err(airelay.E_RELAY_UNAVAILABLE, "infra", getattr(f, "message", str(f))))
+    if relay:
         args = args + lease.args()
         secrets = list(secrets or []) + [lease.token]
     if svc:

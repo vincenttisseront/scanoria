@@ -75,7 +75,8 @@ _slots_in_use = set()
 
 
 def uses_target(m):
-    return ((m or {}).get("scan") or {}).get("network") == "target"
+    # 0.10 (D) : « target+ai-relay », la cible plus le relais IA (modules DAST par IA, aidast.py).
+    return ((m or {}).get("scan") or {}).get("network") in ("target", "target+ai-relay")
 
 
 def _nft(args, input=None):
@@ -325,8 +326,9 @@ def _self_signed(work, ip):
 class TestbedLease:
     """Réseau du banc d'essai, application d'essai sur sa passerelle ; à fermer après le conteneur."""
 
-    def __init__(self, site, work, mode="passive"):
-        self.site, self.work, self.mode = site, work, mode
+    def __init__(self, site, work, mode="passive", handler=None):
+        # handler (0.10, D) : application d'essai propre au module (application LLM, aidast.py).
+        self.site, self.work, self.mode, self.handler = site, work, mode, handler
         self.slot = self.name = self.ip = self.gateway = self.port = None
         self.server = self.thread = None
         self.created = False
@@ -368,7 +370,7 @@ class TestbedLease:
                 def handle_error(inner, request, client_address):
                     return
 
-            self.server = Server((self.gateway, 0), _testbed_handler(self.site))
+            self.server = Server((self.gateway, 0), self.handler or _testbed_handler(self.site))
             self.port = self.server.server_address[1]
             self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
             self.thread.start()

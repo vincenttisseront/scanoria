@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Vincent Tisseront
+#
+# Image du module xalgorix (0.10, K11, facultatif) : binaire Xalgorix 4.6.194
+# (Apache-2.0, publié le 2026-11-15, commit d9b12d073b9f) de la release
+# GitHub amont, vérifié par son empreinte SHA-256 dans le même RUN. Aucun
+# outil tiers (nmap, sqlmap, nuclei, navigateur…) n'est livré : l'agent
+# n'utilise que son client HTTP intégré, confiné à la cible par le réseau
+# de l'analyse. L'image officielle amont n'est pas reprise : elle tourne en
+# root, demande --privileged et embarque des dizaines d'outils.
+#
+# Base : python 3.13.18-slim (même empreinte que les modules fraim et
+# garak) : Python lance le pont du relais IA et l'enveloppe de l'appliance.
+ARG SOURCE_DATE_EPOCH=0
+FROM docker.io/library/python@sha256:7249d5587b78209a006dc4a3b5340678f84ea729239193aa559962cd8c1fce50
+ARG SOURCE_DATE_EPOCH
+ARG XALGORIX_URL=https://github.com/xalgorix/xalgorix/releases/download/v4.6.194/xalgorix-linux-amd64
+ARG XALGORIX_SHA256=05a176897df5bb7f652b85a1f581d0ccab4a96d41e448aafd8fe2e967965f10c
+RUN python3 -I -c "import sys, urllib.request; urllib.request.urlretrieve(sys.argv[1], '/tmp/xalgorix')" "$XALGORIX_URL" \
+ && echo "$XALGORIX_SHA256  /tmp/xalgorix" | sha256sum --check --strict \
+ && install -m 0755 /tmp/xalgorix /usr/local/bin/xalgorix \
+ && rm -f /tmp/xalgorix
+ENV PATH=/usr/local/bin:/usr/bin:/bin \
+    HOME=/tmp \
+    PYTHONDONTWRITEBYTECODE=1 \
+    XALGORIX_NO_AUTO_UPDATE=1 \
+    XALGORIX_OOB_DISABLE=true
+LABEL org.opencontainers.image.source="https://github.com/xalgorix/xalgorix" \
+      org.opencontainers.image.revision="v4.6.194" \
+      org.opencontainers.image.version="4.6.194" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.description="Xalgorix for Scanoria (ephemeral acceptance target and AI relay only, no OOB, no self-update)" \
+      io.scanoria.module="xalgorix"
+USER 65534:65534

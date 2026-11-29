@@ -1,0 +1,9 @@
+{
+  "name": "scanoria-promptfoo",
+  "private": true,
+  "description": "promptfoo pour le module promptfoo de Scanoria (K10) : dépendance unique, verrouillée par package-lock.json",
+  "license": "AGPL-3.0-or-later",
+  "dependencies": {
+    "promptfoo": "0.126.0"
+  }
+}

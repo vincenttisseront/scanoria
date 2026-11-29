@@ -45,7 +45,7 @@ export type JobCredential = z.infer<typeof jobCredential>
 
 /** 0.7 (A, contrat 34) : référence d'un jeu de règles dans la tâche et dans le résultat. */
 const RULESET_SLUG_RE = /^[a-z0-9][a-z0-9-]{0,62}$/
-export const RULESET_ENGINES = ['opengrep', 'semgrep', 'gitleaks', 'checkov', 'kics'] as const
+export const RULESET_ENGINES = ['opengrep', 'semgrep', 'gitleaks', 'checkov', 'kics', 'promptfoo'] as const
 const resultRuleset = z.strictObject({
   slug: z.string().regex(RULESET_SLUG_RE),
   version: z.number().int().min(1),
