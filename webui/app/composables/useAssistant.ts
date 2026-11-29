@@ -36,6 +36,7 @@ export function useAssistant() {
   const retentionDays = useState<number>('assistant-retention-days', () => 30)
   const route = useRoute()
   const { api } = useApi()
+  const session = useSession()
 
   const pageContext = computed<AssistantPageContext | null>(() => override.value ?? contextFromRoute(route.path, route.query))
 
@@ -43,6 +44,12 @@ export function useAssistant() {
   async function refresh(force = false): Promise<void> {
     if (!force && Date.now() - checkedAt.value < 60_000) return
     checkedAt.value = Date.now()
+    // Sans session (page de connexion…), aucun appel : le panneau reste masqué.
+    if (!session.can('viewer')) {
+      enabled.value = false
+      open.value = false
+      return
+    }
     try {
       const r = await api<{ enabled: boolean, retention_days?: number }>('/api/assistant')
       enabled.value = r.enabled
