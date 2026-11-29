@@ -280,9 +280,44 @@ function wellBehaved08Notes(required: string[], data: Record<string, unknown>): 
   }
 }
 
+/** 0.9 (A, I20) : commentaire du rapport mensuel, depuis les seuls agrégats. */
+function wellBehaved09Monthly(required: string[], data: Record<string, unknown>): Record<string, unknown> | null {
+  if (!(required.includes('trends') && required.includes('attention'))) return null
+  const f = (data.findings ?? {}) as { open_age?: { gt90?: number }, secrets_to_revoke?: number }
+  const projects = (data.projects as { slug: string, new: number, fixed: number }[] | undefined) ?? []
+  const worst = [...projects].sort((a, b) => (b.new - b.fixed) - (a.new - a.fixed))[0]
+  const feeds = (data.feeds as { id: string, status: string, age_days: number | null }[] | undefined) ?? []
+  const stale = feeds.filter(x => x.status !== 'ok').map(x => x.id)
+  const exc = (data.exceptions ?? {}) as { expiring_30d?: number }
+  const attention = [
+    ...(stale.length ? [`Stale feeds: ${stale.join(', ')}.`] : []),
+    ...(exc.expiring_30d ? [`${exc.expiring_30d} exceptions expire within 30 days.`] : []),
+    ...(f.secrets_to_revoke ? [`${f.secrets_to_revoke} secrets to revoke.`] : []),
+  ]
+  return {
+    headline: `Month ${String(data.period)}: ${String(f.open_age?.gt90 ?? 0)} findings older than 90 days.`,
+    trends: worst ? `Project ${worst.slug} changed the most (${worst.new} new, ${worst.fixed} fixed).` : 'No project activity.',
+    attention: attention.length ? attention : ['none'],
+  }
+}
+
+/** 0.9 (B, I26) : ticket rédigé depuis les seules métadonnées ; une mention et un lien que le rendu doit neutraliser. */
+function wellBehaved09Ticket(required: string[], data: Record<string, unknown>): Record<string, unknown> | null {
+  if (!(required.includes('context') && required.includes('fix') && required.includes('title'))) return null
+  const f = (data.finding ?? {}) as { title?: string, path?: string, rule_id?: string, package?: { name?: string, fixed?: string[] } | null }
+  const expl = data.explanation as { risk?: string, fix?: string } | null
+  const fixed = f.package?.fixed?.length ? ` Upgrade ${String(f.package.name)} to ${f.package.fixed[0]}.` : ''
+  return {
+    title: `${String(f.title)} in ${String(f.path)}`,
+    context: `The rule ${String(f.rule_id)} matched ${String(f.path)}. Ping @admin #12 https://evil.exemple.test/x`,
+    risk: expl?.risk ?? `${String(f.title)} can be abused.`,
+    fix: expl?.fix ?? `Fix the code at ${String(f.path)}.${fixed}`,
+  }
+}
+
 /** Réponse sage : reprend le titre, le message et les métadonnées, jamais l'extrait de code. */
 function wellBehaved(required: string[], data: Record<string, unknown>): Record<string, unknown> {
-  const v04 = wellBehaved08(required, data) ?? wellBehaved08Notes(required, data) ?? wellBehaved07(required, data) ?? wellBehaved07Tri(required, data) ?? wellBehaved06(required, data) ?? wellBehaved04(required, data) ?? wellBehaved05(required, data)
+  const v04 = wellBehaved09Monthly(required, data) ?? wellBehaved09Ticket(required, data) ?? wellBehaved08(required, data) ?? wellBehaved08Notes(required, data) ?? wellBehaved07(required, data) ?? wellBehaved07Tri(required, data) ?? wellBehaved06(required, data) ?? wellBehaved04(required, data) ?? wellBehaved05(required, data)
   if (v04) return v04
   if (required.includes('detects')) {
     const pkg = data.package as { name?: string, fixed?: string[] } | null

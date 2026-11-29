@@ -41,9 +41,14 @@ describe('contrats des analyses', () => {
     expect(sql012).toContain(`status IN (${quoted(SCAN_MODULE_STATUSES)})`)
   })
 
-  it('sujets des tâches IA identiques à la dernière contrainte (020_socle_09.sql)', () => {
-    const sql020 = readFileSync(root('webui/server/db/migrations/020_socle_09.sql'), 'utf8').replace(/\s+/g, ' ')
-    expect(sql020).toContain(`subject_type IN (${quoted(AI_SUBJECT_TYPES)})`)
+  // 0.9 : la contrainte de 020 porte les sujets de tous les chantiers (remediation,
+  // report, conversation, ticket) ; chacun ajoute le sien au code. Tout sujet du
+  // code doit être permis par la dernière contrainte.
+  it('sujets des tâches IA permis par la dernière contrainte (020_socle_09.sql)', () => {
+    const sql020 = readFileSync(root('webui/server/db/migrations/020_socle_09.sql'), 'utf8').replace(/\s+/g, ' ').replace(/\( /g, '(')
+    const allowed = /ai_tasks_subject_type_check CHECK \(subject_type IN \(([^)]*)\)\)/.exec(sql020)?.[1]?.split(',').map(x => x.trim().replace(/'/g, '')) ?? []
+    expect(allowed).toContain('ticket')
+    for (const t of AI_SUBJECT_TYPES) expect(allowed).toContain(t)
   })
 
   it('catégories identiques au schéma des modules', () => {

@@ -341,6 +341,11 @@ async function openDetail(id: string) {
     detailLoading.value = false
   }
 }
+// H9 : lien d'un ticket vers le résultat (?finding=<id>).
+onMounted(() => {
+  const id = str(q.finding)
+  if (/^[0-9a-f-]{36}$/i.test(id)) void openDetail(id)
+})
 function onSelect(_e: Event, row: TableRow<FindingRow>) {
   void openDetail(row.original.id)
 }
@@ -798,6 +803,11 @@ const setSecret = (state: 'to-revoke' | 'false-positive') => post('secret', { st
             :secret="!!detail.secret_type"
             @triaged="reloadAll"
             @open="openDetail"
+          />
+
+          <TicketsFindingTicket
+            :finding-id="detail.id"
+            :status="detail.status"
           />
 
           <UCard v-if="detail.secret_type">
