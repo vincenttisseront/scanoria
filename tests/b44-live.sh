@@ -216,6 +216,8 @@ if helper register-runner > register.json 2> register.err; then
 else
 	ko "register-runner : $(jq -r '"\(.code): \(.message)"' register.json 2> /dev/null)"
 	tail -n 40 register.err
+	ruid=$(grep -oE 'users/[0-9]+/' register.err | head -n 1 | tr -dc 0-9)
+	[[ -n "$ruid" ]] && journalctl "_UID=$ruid" --no-pager 2> /dev/null | tail -n 60
 fi
 grep -qF "$reg_token" register.json register.err /var/lib/scanoria/requests/done/* /run/scanoria/runners.json 2> /dev/null \
 	&& ko "jeton visible dans un résultat ou un journal" || ok "jeton absent des résultats, journaux et de l'état publié"

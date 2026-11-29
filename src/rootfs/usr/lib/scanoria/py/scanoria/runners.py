@@ -902,6 +902,10 @@ def quadlet_diagnostic(name, uid):
         return
     r = as_user(name, uid, "quadlet", ["-user", "-dryrun"], 60)
     common.log("quadlet -user -dryrun (%s): rc=%s %s" % (name, r.returncode, (r.text or "")[-2000:].replace("\n", " | ")))
+    # État et dernières lignes du journal de l'unité (sans le jeton : jamais
+    # dans l'argv ni dans l'environnement du conteneur du démon).
+    st = common.run("systemctl", ["--user", "-M", name + "@", "status", "--no-pager", "-n", "40", UNIT + ".service"], timeout=60)
+    common.log("unit status (%s): %s" % (name, (st.text or "")[-3000:].replace("\n", " | ")))
 
 
 def wait_active(entry, timeout):
