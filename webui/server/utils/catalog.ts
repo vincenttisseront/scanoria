@@ -69,6 +69,8 @@ const moduleSchema = z.object({
   outputs: z.record(z.string(), z.unknown()).optional(),
   testbed: z.record(z.string(), z.unknown()).nullable().optional(),
   service: z.record(z.string(), z.unknown()).nullable().optional(),
+  // 0.9 (D, § 8) : forge desservie par un module runner.
+  runner: z.object({ forge: z.enum(['forgejo', 'github']) }).passthrough().nullable().optional(),
 })
 export type CatalogModule = z.infer<typeof moduleSchema>
 

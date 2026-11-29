@@ -84,12 +84,15 @@ export interface RenderContext {
   clientSha256: string | null
   /** Motifs de tags des releases (projects.release_patterns), mode tiré. */
   tagPatterns?: string[]
+  /** 0.9 (§ 8) : étiquettes d'un runner Scanoria enregistré pour ce dépôt (runs-on). */
+  runsOn?: string[]
 }
 
 const URL_RE = /^https:\/\/[A-Za-z0-9.-]+(:\d{1,5})?$/
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const SHA_RE = /^[0-9a-f]{64}$/
 const TAG_PATTERN_RE = /^[A-Za-z0-9._*/-]{1,100}$/
+const RUNS_ON_RE = /^[a-z0-9][a-z0-9_.-]{0,62}$/
 
 function checkContext(ctx: RenderContext): void {
   if (!URL_RE.test(ctx.url) || !UUID_RE.test(ctx.projectId) || (ctx.clientSha256 !== null && !SHA_RE.test(ctx.clientSha256))) throw new Error('E_TEMPLATE_CONTEXT')
@@ -109,6 +112,9 @@ export function renderWorkflow(template: string, ctx: RenderContext): string {
   // Mode tiré : l'appliance analyse les PR et les tags d'elle-même ; la CI ne
   // fait qu'attendre le statut scanoria/release-gate des tags.
   if (ctx.mode === 'pull') out = out.replace('  pull_request:\n  push:\n    branches: [main]\n', '  push:\n')
+  // Runner Scanoria (§ 8) : étiquettes d'une liste fermée, sinon le runner d'origine.
+  const runsOn = (ctx.runsOn ?? []).filter(l => RUNS_ON_RE.test(l)).slice(0, 20)
+  if (runsOn.length) out = out.replace(/^ {4}runs-on: [a-z-]+$/m, `    runs-on: [${runsOn.map(l => JSON.stringify(l)).join(', ')}]`)
   return out
 }
 

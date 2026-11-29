@@ -74,6 +74,8 @@ REQUEST_TYPES = (
     "validate-ruleset",
     "sign-attestation",
     "sign-release-report",
+    # 0.9 (D, contrat 48) : runners CI.
+    "register-runner", "unregister-runner",
 )
 REJECT_CODES = frozenset((
     "E_INVALID_NAME", "E_NOT_REGULAR_FILE", "E_BAD_OWNER", "E_TOO_LARGE", "E_INVALID_JSON",
@@ -106,6 +108,9 @@ ERROR_CODES = frozenset((
     # 0.8 (A, contrat 37) : signature par la clé de l'appliance, communs avec D.
     "E_SIGN_TOO_LARGE", "E_SIGN_ENCODING", "E_SIGN_DIGEST", "E_SIGN_CANONICAL",
     "E_SIGN_SCHEMA", "E_SIGN_SCAN", "E_SIGN_KEY",
+    # 0.9 (D, contrat 48) : runners CI.
+    "E_RUNNER_NOT_FOUND", "E_RUNNER_STATE", "E_RUNNER_MODULE", "E_RUNNER_FORGE",
+    "E_RUNNER_TOKEN", "E_RUNNER_BILLING", "E_RUNNER_REGISTER",
 ))
 ALL_CODES = frozenset(("OK",)) | REJECT_CODES | ERROR_CODES
 
@@ -383,6 +388,13 @@ SYSTEM_CMDS = {
     # 0.6 (V9) : tmpfs de l'espace de travail d'une analyse.
     "mount": "/usr/bin/mount",
     "umount": "/usr/bin/umount",
+    # 0.9 (D) : utilisateurs dédiés des runners CI (Podman sans privilège).
+    "groupadd": "/usr/sbin/groupadd",
+    "useradd": "/usr/sbin/useradd",
+    "usermod": "/usr/sbin/usermod",
+    "userdel": "/usr/sbin/userdel",
+    "loginctl": "/usr/bin/loginctl",
+    "quadlet": "/usr/libexec/podman/quadlet",
 }
 # Commandes sans effet sur le système, exécutées réellement en mode test.
 TEST_PASSTHROUGH = ("openssl", "zstd")

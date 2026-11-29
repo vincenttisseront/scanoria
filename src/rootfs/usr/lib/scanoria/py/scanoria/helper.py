@@ -32,6 +32,7 @@ from . import dns as dnscheck
 from . import rulesets
 from . import attest
 from . import release
+from . import runners
 from .common import Fail
 
 MAX_SIZE = 128 * 1024
@@ -59,6 +60,7 @@ TIMEOUTS = {
     "validate-ruleset": 420,
     "sign-attestation": 120,
     "sign-release-report": 120,
+    "register-runner": 1200, "unregister-runner": 300,
 }
 # Marge laissée entre l'échéance passée à scanoria-selfupdate et l'arrêt forcé
 # du helper : selfupdate ne franchit le point de non-retour (arrêt de la
@@ -531,6 +533,8 @@ ACTIONS = {
     "validate-ruleset": rulesets.act_validate_ruleset,
     "sign-attestation": attest.act_sign_attestation,
     "sign-release-report": release.act_sign_release_report,
+    "register-runner": runners.act_register_runner,
+    "unregister-runner": runners.act_unregister_runner,
 }
 
 
