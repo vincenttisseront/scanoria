@@ -85,6 +85,12 @@ function itemDetail(i: OperationItem): string {
   return `${stateLabel(i.state)}${d}`
 }
 
+const resultText = computed(() => {
+  if (props.operation.result !== 'failed') return t('catalog.progress.resultOk')
+  if (props.operation.rollback === 'incomplete') return t('catalog.progress.resultRollbackIncomplete')
+  return props.operation.rollback === 'complete' ? t('catalog.progress.resultRolledBack') : t('catalog.progress.resultFailed')
+})
+
 const failedItems = computed(() => items.value.filter(i => (i.state === 'failed' || i.state === 'set_aside') && (i.code || i.message)))
 
 // --- Journal ---
@@ -146,11 +152,16 @@ function downloadLog() {
           class="size-4 animate-spin"
         />
         <span>
-          {{ t('catalog.progress.current', {
-            step: text.stepLabel(operation.step),
-            module: currentItem ? nameOf(currentItem.id) : nameOf(operation.module),
-            duration: elapsed(operation.step_started_at ?? operation.started_at, null),
-          }) }}
+          {{ currentItem
+            ? t('catalog.progress.current', {
+              step: text.stepLabel(operation.step),
+              module: nameOf(currentItem.id),
+              duration: elapsed(operation.step_started_at ?? operation.started_at, null),
+            })
+            : t('catalog.progress.currentNoModule', {
+              step: text.stepLabel(operation.step),
+              duration: elapsed(operation.step_started_at ?? operation.started_at, null),
+            }) }}
         </span>
       </p>
       <p
@@ -160,7 +171,7 @@ function downloadLog() {
         data-progress-result
       >
         <UIcon :name="operation.result === 'failed' ? 'i-lucide-circle-x' : 'i-lucide-circle-check'" />
-        {{ operation.result === 'failed' ? t('catalog.progress.resultFailed') : t('catalog.progress.resultOk') }}
+        {{ resultText }}
       </p>
       <div
         v-if="total"

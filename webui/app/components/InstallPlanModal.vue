@@ -35,6 +35,8 @@ const started = ref(false)
 const installStarted = useState<number>('scanoria.installStarted', () => 0)
 
 watch(open, async (value) => {
+  // Fermée (croix, Échap, clic hors de la boîte) après la fin : le bilan est lu.
+  if (!value && !req.running.value) started.value = false
   if (!value || !props.request) return
   // Réouverture pendant l'installation, ou pour relire son bilan : suivi conservé.
   if (req.running.value || (started.value && req.result.value)) return

@@ -37,8 +37,8 @@ STATE = MODULES_DIR + "/state.json"
 MAX_OPERATIONS = 20
 # Journal d'une opération (visibilité des installations) : nombre d'entrées
 # gardées, et seules les dernières opérations le conservent dans state.json.
-MAX_OP_LOG = 400
-OPS_WITH_LOG = 5
+MAX_OP_LOG = 250
+OPS_WITH_LOG = 3
 HOST_PORTS = range(18000, 19000)
 # Mémoire laissée au système, à PostgreSQL et à la console (plancher D6 : 4 Go).
 RESERVED_RAM_MB = 3072
@@ -205,6 +205,31 @@ class Op:
                         message=str(message)[:500])
         self.log("done" if ok else "failed", None, code, message)
         save_registry(self.reg)
+
+
+def close_interrupted():
+    """Après un arrêt brutal du helper : toute opération restée ouverte est close
+    en échec (E_INTERRUPTED), ses modules en cours en échec et ceux en attente non
+    tentés. Sans cela la console l'afficherait « en cours » indéfiniment."""
+    reg = load_registry()
+    changed = False
+    at = common.iso(common.now())
+    for rec in reg["operations"]:
+        if rec.get("finished_at"):
+            continue
+        changed = True
+        for it in rec.get("items") or []:
+            if it["state"] == "running":
+                it.update(state="failed", finished_at=at, code="E_INTERRUPTED", message="interrupted")
+            elif it["state"] == "pending":
+                it.update(state="cancelled", finished_at=at)
+        rec.update(finished_at=at, result="failed", message="interrupted")
+        if "log" in rec:
+            rec["log"].append({"at": at, "module": None, "event": "failed", "code": "E_INTERRUPTED",
+                               "message": "interrupted"})
+            del rec["log"][:-MAX_OP_LOG]
+    if changed:
+        save_registry(reg)
 
 
 # --------------------------------------------------------------------------
@@ -827,12 +852,17 @@ def act_install_modules(c):
                 op.item_end(it["id"], "failed", err.code, err.message)
         op.step("rollback", op.rec["progress"])
         rb_ok = rollback_installs(reg, done)
+        op.rec["rollback"] = "complete" if rb_ok else "incomplete"
         for it in op.rec["items"]:
             if it["state"] == "ok":
-                op.item_end(it["id"], "rolled_back")
+                # Un module que le retour arrière n'a pas pu retirer reste en échec, signalé.
+                if it["id"] in reg["modules"]:
+                    op.item_end(it["id"], "failed", "E_ROLLBACK_FAILED", "rollback failed")
+                else:
+                    op.item_end(it["id"], "rolled_back")
             elif it["state"] == "pending":
                 op.item_end(it["id"], "cancelled")
-        op.finish(False, err.message, err.code)
+        op.finish(False, err.message, err.code if rb_ok else "E_ROLLBACK_FAILED")
         if not rb_ok:
             raise Fail("E_ROLLBACK_FAILED", "%s; rollback incomplete" % err.message)
         raise err

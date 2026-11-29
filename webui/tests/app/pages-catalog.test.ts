@@ -332,7 +332,7 @@ describe('catalogue', () => {
     expect(button('Fermer (l’installation continue)').disabled).toBe(false)
     status = {
       status: 'error', code: 'E_TESTBED', operation: {
-        ...(status.operation as object), step: 'rollback', finished_at: t1, result: 'failed', message: 'testbed: 0 result',
+        ...(status.operation as object), step: 'rollback', finished_at: t1, result: 'failed', message: 'testbed: 0 result', rollback: 'complete',
         items: [
           { id: 'trivy', state: 'rolled_back', step: 'testbed', started_at: t0, finished_at: t1 },
           { id: 'osv-scanner', state: 'failed', step: 'testbed', started_at: t1, finished_at: t1, code: 'E_TESTBED', message: 'expected finding not found' },
@@ -343,7 +343,7 @@ describe('catalogue', () => {
     }
     await drive(1)
     text = bodyText()
-    expect(text).toContain('Installation en échec')
+    expect(text).toContain('retour arrière effectué, rien n’est resté à moitié installé')
     expect(document.body.querySelector('[data-progress-error="osv-scanner"]')!.textContent).toContain('expected finding not found')
     expect(document.body.querySelector('[data-progress-item="checkov"]')!.textContent).toContain('non tenté')
     // Journal déplié d'emblée après un échec.

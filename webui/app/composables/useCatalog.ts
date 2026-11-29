@@ -129,6 +129,8 @@ export interface ModuleOperation {
   step_started_at?: string | null
   items?: OperationItem[]
   log?: OperationLogEntry[]
+  /** Installation en échec : retour arrière complet, ou incomplet (modules restés en échec). */
+  rollback?: 'complete' | 'incomplete'
 }
 
 export type OperationItemState = 'pending' | 'running' | 'ok' | 'failed' | 'set_aside' | 'rolled_back' | 'cancelled'

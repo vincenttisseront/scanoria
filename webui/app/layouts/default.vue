@@ -81,7 +81,12 @@ async function loadServiceApps() {
       .sort((a, b) => a.name.localeCompare(b.name))
   }
   catch {
-    // menu sans les applications : sans conséquence
+    // menu sans les applications : sans conséquence ; une installation suivie
+    // continue d'être relue (console redémarrée pendant une mise à jour…).
+    if (installBadge.value) {
+      if (installTimer) clearTimeout(installTimer)
+      installTimer = setTimeout(() => void loadServiceApps(), 5000)
+    }
   }
 }
 let loadedAt = 0
