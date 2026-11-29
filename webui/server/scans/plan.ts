@@ -35,6 +35,8 @@ const scanSpecSchema = z.object({
   /** 0.5 (contrat 14) et 0.6 (V3) : le module lit le SBOM de l'analyse ; graphe du plan (order.ts). */
   prefers_sbom: z.boolean().optional(),
   requires_sbom: z.boolean().optional(),
+  /** 0.10 (B, H10) : argv lancé sur une image de registre ; sans lui, le module ne lit pas d'image. */
+  image_command: z.array(z.string()).max(64).optional(),
   /** 0.7 (A, contrat 34) : jeux de règles G4 montés sous /rules ; « required » : sans jeu, le module n'est pas planifié. */
   rulesets: z.object({ engine: z.enum(RULESET_ENGINES), required: z.boolean().optional() }).optional(),
 })
@@ -54,7 +56,7 @@ export interface PlanCatalogEntry {
   scan: ScanSpec | null
 }
 
-export type PlanInput = 'repo' | 'archive'
+export type PlanInput = 'repo' | 'archive' | 'image'
 
 export interface PlannedFeed { id: string, version: string | null }
 
@@ -95,8 +97,10 @@ export interface ScanPlan {
   created_at: string
   /** « sbom » (0.5) : re-corrélation d'un SBOM déjà relevé (contrat 16). */
   source: {
-    kind: 'git' | 'archive' | 'sbom'
+    kind: 'git' | 'archive' | 'sbom' | 'image'
     ref: string
+    /** 0.10 (B, H10) : empreinte de l'image de registre analysée. */
+    image_digest?: string
     commit: string | null
     history: 'shallow' | 'full'
     /** 0.7 (D, contrat 33) : analyse incrémentale d'une PR, fichiers modifiés figés (G11, G18). */
@@ -170,7 +174,7 @@ export function catalogEntry(m: unknown): PlanCatalogEntry | null {
 export interface ResolveInput {
   profile: ProfileInput
   /** « sbom » (0.5) : re-corrélation, modules qui lisent l'entrée « sbom ». */
-  sourceKind: 'git' | 'archive' | 'sbom'
+  sourceKind: 'git' | 'archive' | 'sbom' | 'image'
   /** Licence OSI déclarée du projet : seule une source open source admet un module « private-code-forbidden ». */
   projectLicense: string | null
   installed: InstalledModule[]
@@ -192,7 +196,7 @@ export interface ResolveInput {
  */
 export function resolveProfile(input: ResolveInput): { modules: PlannedModule[], gaps: CoverageGap[] } {
   const { profile } = input
-  const want: PlanInput | 'sbom' = input.sourceKind === 'git' ? 'repo' : input.sourceKind === 'sbom' ? 'sbom' : 'archive'
+  const want: PlanInput | 'sbom' = input.sourceKind === 'git' ? 'repo' : input.sourceKind === 'sbom' ? 'sbom' : input.sourceKind === 'image' ? 'image' : 'archive'
   const exclude = new Set(profile.exclude_modules)
   const include = new Set(profile.include_modules.filter(id => !exclude.has(id)))
   const categories = new Set(profile.categories.filter(c => (CATEGORIES as readonly string[]).includes(c)))
@@ -226,7 +230,7 @@ export function resolveProfile(input: ResolveInput): { modules: PlannedModule[],
     if (!explicit && matching.length === 0) continue
     const problem = usable(m)
       ?? (!entry || !entry.scan ? 'not-installed' : null)
-      ?? (!entry!.scan!.inputs.includes(want) ? 'input' : null)
+      ?? (!entry!.scan!.inputs.includes(want) || (want === 'image' && !entry!.scan!.image_command) ? 'input' : null)
       ?? (entry!.restrictions === 'private-code-forbidden' && !input.projectLicense ? 'license' : null)
       ?? (entry!.scan!.rulesets?.required && !rulesetsFor(entry!).length ? 'no-ruleset' : null)
     if (problem) {
@@ -337,8 +341,9 @@ export const scanPlanSchema = z.object({
   version: z.literal(PLAN_VERSION),
   created_at: z.string(),
   source: z.object({
-    kind: z.enum(['git', 'archive', 'sbom']),
+    kind: z.enum(['git', 'archive', 'sbom', 'image']),
     ref: z.string(),
+    image_digest: z.string().regex(/^sha256:[0-9a-f]{64}$/).optional(),
     commit: z.string().nullable(),
     history: z.enum(['shallow', 'full']),
     changed_files: z.array(z.string().min(1).max(1024)).max(3000).optional(),

@@ -127,7 +127,7 @@ export interface Credentials {
   password: string | null
 }
 
-async function readAll(body: Readable, max: number): Promise<Buffer> {
+export async function readAll(body: Readable, max: number): Promise<Buffer> {
   const chunks: Buffer[] = []
   let total = 0
   for await (const chunk of body) {
@@ -141,7 +141,7 @@ async function readAll(body: Readable, max: number): Promise<Buffer> {
   return Buffer.concat(chunks)
 }
 
-function drain(res: RegistryResponse): void {
+export function drain(res: RegistryResponse): void {
   res.body.resume()
 }
 
@@ -226,7 +226,20 @@ export class RegistryClient {
    */
   async request(repo: string, path: string, init: Omit<RegistryRequestInit, 'timeoutMs'> & { timeoutMs?: number, push?: boolean, location?: string }): Promise<RegistryResponse> {
     const scope = `repository:${repo}:${init.push ? 'pull,push' : 'pull'}`
-    const url = init.location ?? `${this.base}/v2/${repo}${path}`
+    return this.scoped(scope, init.location ?? `${this.base}/v2/${repo}${path}`, init)
+  }
+
+  /**
+   * 0.10 (B, H10) : GET en lecture hors d'un dépôt, par exemple le catalogue
+   * (/v2/_catalog, portée registry:catalog:*). Chemin relatif à /v2/ seulement.
+   */
+  async getScoped(scope: string, pathAndQuery: string): Promise<RegistryResponse> {
+    if (!pathAndQuery.startsWith('/v2/') || pathAndQuery.includes('..') || pathAndQuery.length > 2048) throw new RegistryError('E_REGISTRY_REF')
+    return this.scoped(scope, `${this.base}${pathAndQuery}`, { method: 'GET', headers: { accept: 'application/json' } })
+  }
+
+  private async scoped(scope: string, url: string, init: Omit<RegistryRequestInit, 'timeoutMs'> & { timeoutMs?: number }): Promise<RegistryResponse> {
+    const repo = scope.split(':')[1] ?? ''
     const auth = (): Record<string, string> => {
       const tok = this.tokens.get(scope)
       return tok ? { authorization: `Bearer ${tok}` } : this.tokens.has('basic') ? { authorization: this.basic()! } : {}

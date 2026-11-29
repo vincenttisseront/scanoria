@@ -103,6 +103,8 @@ export const scanJobSchema = z.strictObject({
     z.strictObject({ kind: z.literal('archive'), upload_id: uuid }),
     // 0.5 (B, contrat 16) : re-corrélation ; le runner écrit lui-même le SBOM à partir de ces purl.
     z.strictObject({ kind: z.literal('sbom'), scan_id: uuid, components: z.array(sbomPurl).min(1).max(SBOM_JOB_MAX_COMPONENTS) }),
+    // 0.10 (B, H10) : image de registre déposée en archive OCI par la console, vérifiée par empreinte par le runner.
+    z.strictObject({ kind: z.literal('image'), stage_id: uuid, digest: z.string().regex(/^sha256:[0-9a-f]{64}$/) }),
   ]),
   // 0.6 (V4, contrat 21) : le runner peut reprendre une sortie du cache de résultats.
   cache: z.boolean().optional(),
@@ -156,7 +158,7 @@ export const scanResultSchema = z.strictObject({
   started_at: timestamp,
   finished_at: timestamp,
   source: z.strictObject({
-    kind: z.enum(['git', 'archive', 'sbom']),
+    kind: z.enum(['git', 'archive', 'sbom', 'image']),
     commit: z.string().regex(COMMIT_RE).nullable(),
     history: z.enum(['shallow', 'full', 'none']),
     files: z.number().int().min(0),

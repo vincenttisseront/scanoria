@@ -91,7 +91,8 @@
           "enum": [
             "git",
             "archive",
-            "sbom"
+            "sbom",
+            "image"
           ]
         },
         "commit": {

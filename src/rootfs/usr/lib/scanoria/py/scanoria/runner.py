@@ -37,6 +37,7 @@ import contextlib
 
 from . import airelay, applicability, catalogverify, codeowners, common, feeds, fetch, forgenet, gitmirror, modules, resultcache, \
     sbom, schedule, schema, svcnet, testbed, vigilance, workspace
+from . import imagesrc
 from . import patch as patch_mod
 from .common import Fail
 from . import rulesets as rulesets_mod
@@ -340,7 +341,7 @@ def recover():
                         obj = common.loads_strict(f.read(MAX_JOB))
                         scan_id = obj.get("scan_id") if isinstance(obj, dict) else None
                         src = obj.get("source_kind") or (obj.get("source") or {}).get("kind")
-                        kind = src if src in ("git", "archive", "sbom") else "git"
+                        kind = src if src in ("git", "archive", "sbom", "image") else "git"
             except (OSError, common.JsonError, AttributeError):
                 pass
         _discard(p)
@@ -383,7 +384,7 @@ def _module_entry(mid, version, status, error=None, m=None):
 def plan(reg, job):
     """[(entrée de résultat, spécification exécutable ou None)] dans l'ordre de la tâche."""
     kind = job["source"]["kind"]
-    want_input = {"git": "repo", "archive": "archive", "sbom": "sbom"}[kind]
+    want_input = {"git": "repo", "archive": "archive", "sbom": "sbom", "image": "image"}[kind]
     out = []
     for item in job["modules"]:
         mid, ver = item["id"], item["version"]
@@ -416,11 +417,15 @@ def plan(reg, job):
                 catalogverify._check_command(hist_cmd, mid)
             if scan.get("sbom_command") is not None:
                 catalogverify._check_command(scan["sbom_command"], mid)
+            # 0.10 (B, H10) : une source image ne lance que image_command.
+            if scan.get("image_command") is not None:
+                catalogverify._check_command(scan["image_command"], mid)
         except Fail as f:
             out.append((_module_entry(mid, ver, "missing", _err("E_MODULE_INVALID", "input", f.message), m), None))
             continue
         # 0.5 (contrat 16) : une source SBOM ne lance que sbom_command ; sans lui, le module est ignoré.
-        if want_input not in (scan.get("inputs") or []) or (kind == "sbom" and not scan.get("sbom_command")):
+        if want_input not in (scan.get("inputs") or []) or (kind == "sbom" and not scan.get("sbom_command")) \
+                or (kind == "image" and not scan.get("image_command")):
             out.append((_module_entry(mid, ver, "skipped", _err(
                 "E_INPUT_UNSUPPORTED", "input", "module %s does not read a %s source" % (mid, want_input)), m),
                 None))
@@ -476,7 +481,8 @@ def plan(reg, job):
             continue
         history = kind == "git" and wants_history(m, options)
         try:
-            base_cmd = scan["sbom_command"] if kind == "sbom" else (hist_cmd if history and hist_cmd else scan["command"])
+            base_cmd = scan["sbom_command"] if kind == "sbom" else scan["image_command"] if kind == "image" \
+                else (hist_cmd if history and hist_cmd else scan["command"])
             command = testbed.render_command(base_cmd, options)
         except Fail as f:
             out.append((_module_entry(mid, ver, "error", _err("E_OPTIONS_INVALID", "input", f.message), m), None))
@@ -1025,6 +1031,8 @@ def inspect_source(job, ws, source, runnable):
     """Empreinte et détection de /src (V4, V6) ; marque « not-applicable » les modules sans fichier concerné.
 
     Retourne les modules qui restent à lancer."""
+    if job["source"]["kind"] == "image":
+        return runnable       # 0.10 (B) : image identifiée par son empreinte (V4), sans détection (V6)
     src = os.path.join(ws, "src")
     try:
         tree, detection, paths = applicability.inspect(src)
@@ -1259,6 +1267,8 @@ def execute(job):
                     session = None
             elif src["kind"] == "sbom":
                 files, size, skipped = write_sbom(src["components"], ws)
+            elif src["kind"] == "image":
+                files, size, skipped = imagesrc.stage(src, ws)
             else:
                 files, size, skipped = fetch.extract_upload(src["upload_id"], ws)
                 source["masks"], source["excluded"] = workspace.common_exclusions(os.path.join(ws, "src"))
@@ -1282,7 +1292,7 @@ def execute(job):
                 result.update(status="error", error=failure)
                 return result
         # F6 (0.7, B) : CODEOWNERS copié tel quel pour la console, sans rien exécuter.
-        if src["kind"] != "sbom":
+        if src["kind"] not in ("sbom", "image"):
             codeowners.capture(os.path.join(ws, "src"), rdir)
         # V9 : exclusions masquées pour les modules hors secrets et SAST seulement ;
         # jamais écrites dans le résultat (seul leur décompte l'est). Les masques sont

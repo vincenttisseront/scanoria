@@ -9,6 +9,8 @@ export interface ConsoleConfig {
   stateFile: string
   requestsDir: string
   uploadsDir: string
+  /** 0.10 (B, H10) : images de registre déposées pour leur analyse (archive OCI). */
+  imagesDir: string
   bootstrapDir: string
   publicFilesDir: string
   versionFile: string
@@ -49,6 +51,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ConsoleConfig 
     stateFile: env.NUXT_STATE_FILE || '/run/scanoria/state.json',
     requestsDir: env.NUXT_REQUESTS_DIR || '/var/lib/scanoria/requests',
     uploadsDir: env.NUXT_UPLOADS_DIR || '/var/lib/scanoria/uploads',
+    imagesDir: env.NUXT_IMAGES_DIR || '/var/lib/scanoria/images',
     bootstrapDir: env.NUXT_BOOTSTRAP_DIR || '/var/lib/scanoria/bootstrap',
     publicFilesDir: env.NUXT_PUBLIC_FILES_DIR || '/var/lib/scanoria/public',
     versionFile: env.NUXT_VERSION_FILE || '/opt/scanoria/current/VERSION',

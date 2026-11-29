@@ -567,6 +567,17 @@
           },
           "description": "argv lancé à la place de command quand la source est un SBOM (entrée « sbom », re-corrélation de la 0.5, contrat 16) : le runner écrit le CycloneDX dans /src/sbom.cdx.json (lecture seule). Sans ce champ, le module est ignoré (skipped) pour une source SBOM."
         },
+        "image_command": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "description": "0.10 (H10) : argv lancé à la place de command quand la source est une image de registre (entrée « image ») : archive OCI vérifiée par empreinte, en lecture seule dans /src/image.tar (« oci-archive:/src/image.tar »). Sans ce champ, le module est ignoré pour une source image."
+        },
         "severity_map": {
           "type": "object",
           "additionalProperties": {

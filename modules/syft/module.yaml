@@ -39,6 +39,9 @@ scan:
   inputs: [repo, archive, image]
   command: ["/syft", "scan", "dir:/src", "--quiet", "--source-name", "scanoria",
             "--output", "cyclonedx-json@1.6=/out/sbom.cdx.json"]
+  # 0.10 (H10) : SBOM de l'image (paquets du système compris), relu par Grype (V3) et la re-corrélation (F3).
+  image_command: ["/syft", "scan", "oci-archive:/src/image.tar", "--quiet", "--source-name", "scanoria",
+                  "--output", "cyclonedx-json@1.6=/out/sbom.cdx.json"]
   env:
     SYFT_CHECK_FOR_APP_UPDATE: "false"
   timeout_s: 900
