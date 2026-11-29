@@ -316,8 +316,13 @@ grep -q '"loginctl","enable-linger","scnr-0f1e2d3c4b5a"' "$CALLS" && ok "session
 grep -q '"enable","--now","podman.socket"' "$CALLS" && ok "socket Podman de l'utilisateur (pas de l'hôte)" || ko "podman.socket utilisateur attendu"
 UNIT="$UNIT_DIR/scanoria-ci-runner.container"
 [[ -f "$UNIT" ]] && ok "unité Quadlet sans privilège écrite" || ko "unité absente"
-for want in 'Pull=never' 'DropCapability=ALL' 'NoNewPrivileges=true' 'User=0:0' 'AddHost=forge.exemple.test:198.51.100.10' \
-	'Volume=%t/podman/podman.sock:/var/run/docker.sock' 'Entrypoint=/bin/sh' 'Exec=-c "exec forgejo-runner daemon --config /scanoria/config.yml"'; do
+quadlet_keys() { # UNITÉ : clés de [Container] inconnues de Quadlet (Podman 4.9 de l'appliance)
+	awk '/^\[/{sec=$0} sec=="[Container]" && /^[A-Za-z]+=/{split($0,k,"="); print k[1]}' "$1" \
+		| grep -vxE 'Image|ContainerName|User|DropCapability|NoNewPrivileges|Volume|Environment|EnvironmentFile|Exec|PodmanArgs' || true
+}
+expect "unité : clés Quadlet connues de Podman 4.9" "$(quadlet_keys "$UNIT")" ""
+for want in 'PodmanArgs=--pull=never' 'DropCapability=ALL' 'NoNewPrivileges=true' 'User=0:0' 'PodmanArgs=--add-host=forge.exemple.test:198.51.100.10' \
+	'Volume=%t/podman/podman.sock:/var/run/docker.sock' 'PodmanArgs=--entrypoint=/bin/sh' 'Exec=-c "exec forgejo-runner daemon --config /scanoria/config.yml"'; do
 	grep -qxF -- "$want" "$UNIT" && ok "unité : $want" || ko "unité sans « $want »"
 done
 grep -q 'run/podman/podman.sock\|/var/run/podman' "$UNIT" && ko "socket de l'hôte monté" || ok "socket Podman de l'hôte jamais monté"
@@ -382,8 +387,9 @@ expect "enregistrement GitHub (facturation acceptée)" "$(code)" OK
 UNIT="$UNIT_DIR/scanoria-ci-runner.container"
 grep -qxF 'Environment=SCANORIA_SCOPE=entreprise/prive' "$UNIT" && grep -qxF 'Environment=SCANORIA_API=https://api.github.com' "$UNIT" \
 	&& ok "unité GitHub : portée et API" || ko "unité GitHub inattendue"
+expect "unité GitHub : clés Quadlet connues de Podman 4.9" "$(quadlet_keys "$UNIT")" ""
 grep -q 'docker.sock' "$UNIT" && ko "socket monté pour GitHub" || ok "GitHub : aucun socket de moteur"
-grep -qxF 'AddHost=pipelines.actions.githubusercontent.com:203.0.113.21' "$UNIT" && ok "noms GitHub épinglés" || ko "AddHost GitHub attendus"
+grep -qxF 'PodmanArgs=--add-host=pipelines.actions.githubusercontent.com:203.0.113.21' "$UNIT" && ok "noms GitHub épinglés" || ko "AddHost GitHub attendus"
 grep -qxF "Volume=$T/var/lib/scanoria/runners/$REG/etc/github:/scanoria:ro" "$UNIT" && ! grep -qxF "Volume=$T/var/lib/scanoria/runners/$REG/etc:/scanoria:ro" "$UNIT" \
 	&& ok "GitHub : jeton du runner jamais monté dans le conteneur" || ko "montage GitHub inattendu"
 grep -q '^ExecStartPre=/bin/bash .*github-prestart.sh$' "$UNIT" && grep -q '^EnvironmentFile=.*/home/run/registration.env$' "$UNIT" \

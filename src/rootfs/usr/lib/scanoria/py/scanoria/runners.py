@@ -582,7 +582,9 @@ def unit_text(r, image, uid):
         "",
         "[Container]",
         "Image=%s" % image,
-        "Pull=never",
+        # Podman 4.9 (appliance) : Pull=, AddHost= et Entrypoint= ne sont pas
+        # des clés Quadlet connues ; options passées par PodmanArgs.
+        "PodmanArgs=--pull=never",
         "ContainerName=scanoria-ci-%s" % r["id"][:8],
         "User=0:0",
         "DropCapability=ALL",
@@ -595,13 +597,13 @@ def unit_text(r, image, uid):
         # Scripts seulement : le jeton du runner (etc/token) n'est jamais monté.
         lines.append("Volume=%s:/scanoria:ro" % os.path.join(base, "etc", "github"))
     for e in host_entries(r["pins"]):
-        lines.append("AddHost=%s" % e)
+        lines.append("PodmanArgs=--add-host=%s" % e)
     if r["forge"] == "forgejo":
         lines += ["Volume=%t/podman/podman.sock:/var/run/docker.sock",
                   "Volume=%s:/data" % os.path.join(base, "home", "data"),
                   "Environment=DOCKER_HOST=unix:///var/run/docker.sock",
                   # Point d'entrée explicite : celui de l'image n'est pas supposé.
-                  "Entrypoint=/bin/sh",
+                  "PodmanArgs=--entrypoint=/bin/sh",
                   'Exec=-c "exec forgejo-runner daemon --config /scanoria/config.yml"']
     else:
         lines += ["Environment=RUNNER_ALLOW_RUNASROOT=1",
@@ -611,7 +613,7 @@ def unit_text(r, image, uid):
                   "Environment=SCANORIA_LABELS=%s" % ",".join(r["labels"] or ["scanoria"]),
                   "Environment=SCANORIA_NAME=scanoria-%s" % r["id"][:8],
                   "EnvironmentFile=%s" % os.path.join(run_dir(r["id"]), "registration.env"),
-                  "Entrypoint=/bin/bash",
+                  "PodmanArgs=--entrypoint=/bin/bash",
                   "Exec=/scanoria/entrypoint.sh"]
     lines += [
         "PodmanArgs=--memory=%dm --pids-limit=1024 --cpus=2" % (RUNNER_MEMORY_MB if r["forge"] == "forgejo" else JOB_MEMORY_MB),
