@@ -6,11 +6,13 @@
 // releases analysées (verdict, rapport signé), puis attestations et
 // déploiements de chaque analyse. Chaque étape porte son état ; la première
 // étape défavorable arrête la chaîne et sa raison est affichée (I9, J15).
+// 0.10 (E, J14) : la recette éphémère et son DAST sont une étape de plus.
 
 import type { Queryable } from '../utils/db'
 import { listAttestations, type AttestationRow } from '../attest'
 import { AUTOMERGE_ACTION } from './autonomous'
 import { listDeployments, type DeploymentRow } from './runs'
+import { recetteSection, type RecetteSection } from './recette-report'
 
 export interface ChainPr {
   scan_id: string
@@ -33,6 +35,8 @@ export interface ChainRelease {
   reasons: unknown[]
   attestations: Omit<AttestationRow, 'envelope'>[]
   deployments: DeploymentRow[]
+  /** 0.10 (E, J14) : recette éphémère et son DAST ; une recette défavorable arrête la chaîne. */
+  recette: RecetteSection | null
 }
 
 export interface Chain {
@@ -51,7 +55,7 @@ export async function projectChain(db: Queryable, projectId: string, limit = 10)
               ORDER BY a.id DESC LIMIT 1) AS auto_merge
        FROM scans s WHERE s.project_id = $1 AND s.pull_request IS NOT NULL AND (s.pull_request ->> 'number') ~ '^[0-9]{1,9}$'
       ORDER BY s.queued_at DESC LIMIT $2`, [projectId, limit, AUTOMERGE_ACTION])
-  const rel = await db.query<Omit<ChainRelease, 'attestations' | 'deployments'>>(
+  const rel = await db.query<Omit<ChainRelease, 'attestations' | 'deployments' | 'recette'>>(
     `SELECT s.id::text AS scan_id, COALESCE(rr.tag, rc.tag) AS tag, s.commit_sha, s.verdict, s.status, rr.status AS report_status,
             ${TS('s.finished_at')} AS finished_at,
             CASE WHEN s.verdict IS DISTINCT FROM 'passed' THEN COALESCE(s.verdict_details -> 'reasons', '[]'::jsonb) ELSE '[]'::jsonb END AS reasons
@@ -64,7 +68,10 @@ export async function projectChain(db: Queryable, projectId: string, limit = 10)
   const releases: ChainRelease[] = []
   for (const r of rel.rows) {
     const atts = (await listAttestations(db, r.scan_id)).map(({ envelope: _e, ...a }) => a)
-    releases.push({ ...r, reasons: Array.isArray(r.reasons) ? r.reasons.slice(0, 20) : [], attestations: atts, deployments: await listDeployments(db, { scanId: r.scan_id }) })
+    releases.push({
+      ...r, reasons: Array.isArray(r.reasons) ? r.reasons.slice(0, 20) : [], attestations: atts,
+      deployments: await listDeployments(db, { scanId: r.scan_id }), recette: await recetteSection(db, r.scan_id),
+    })
   }
   return { autonomous: p.rows[0]?.autonomous_chain === true, pull_requests: prs.rows, releases }
 }

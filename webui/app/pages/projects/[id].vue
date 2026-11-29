@@ -399,6 +399,7 @@ async function remove() {
         :is-admin="isAdmin"
       />
 
+      <SurfaceProjectPanel :project-id="project.id" />
       <VexProjectPanel :project-id="project.id" />
       <TicketsProjectTickets :project-id="project.id" />
 

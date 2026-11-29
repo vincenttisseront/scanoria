@@ -42,6 +42,15 @@ interface Release {
   reasons: unknown[]
   attestations: Attestation[]
   deployments: Deployment[]
+  recette: Recette | null
+}
+interface RecettePolicy { url_pattern: string, owner: string, attestation: string, ttl_minutes: number }
+// 0.10 (J14) : recette éphémère et son DAST, avant la production.
+interface Recette {
+  state: 'passed' | 'failed' | 'pending'
+  reason: string | null
+  target: { name: string, url: string, mode: string, expires_at: string | null } | null
+  dast: { scan_id: string, number: number, status: string, verdict: string | null, findings: Record<string, number> } | null
 }
 interface Chain {
   autonomous: boolean
@@ -154,6 +163,41 @@ async function remove() {
   if (!target) return
   if (await act(() => api(`/api/deploy/targets/${target.id}`, { method: 'DELETE' }), 'deploy.removed')) removeTarget.value = null
 }
+
+// Politique de recette (J14, contrat 54) : administrateur humain seulement.
+// Elle autorise le DAST passif sur les environnements éphémères que la CD crée.
+const recetteTarget = ref<Target | null>(null)
+const recetteOpen = computed({ get: () => !!recetteTarget.value, set: (v: boolean) => {
+  if (!v) recetteTarget.value = null
+} })
+const recetteDraft = reactive({ url_pattern: '', owner: '', attestation: '', ttl_minutes: 120 })
+const { url_pattern: rPattern, owner: rOwner, attestation: rAttestation, ttl_minutes: rTtl } = toRefs(recetteDraft)
+const recettePolicy = (target: Target) => (target.config.recette ?? null) as RecettePolicy | null
+function editRecette(target: Target) {
+  const p = recettePolicy(target)
+  Object.assign(recetteDraft, p
+    ? { url_pattern: p.url_pattern, owner: p.owner, attestation: p.attestation, ttl_minutes: p.ttl_minutes }
+    : { url_pattern: '', owner: '', attestation: '', ttl_minutes: 120 })
+  recetteTarget.value = target
+}
+const recetteInsecure = computed(() => recetteDraft.url_pattern.trim().toLowerCase().startsWith('http:'))
+const recetteReady = computed(() => recetteDraft.url_pattern.trim().length > 0 && recetteDraft.owner.trim().length > 0 && recetteDraft.attestation.trim().length >= 10)
+async function saveRecette() {
+  const target = recetteTarget.value
+  if (!target || !recetteReady.value) return
+  const body = { url_pattern: recetteDraft.url_pattern.trim(), owner: recetteDraft.owner.trim(), attestation: recetteDraft.attestation.trim(), ttl_minutes: Number(recetteDraft.ttl_minutes) }
+  if (await act(() => api(`/api/deploy/targets/${target.id}/recette`, { method: 'PUT', body }), 'deploy.recette.saved')) recetteTarget.value = null
+}
+const recetteRemoveTarget = ref<Target | null>(null)
+const recetteRemoveOpen = computed({ get: () => !!recetteRemoveTarget.value, set: (v: boolean) => {
+  if (!v) recetteRemoveTarget.value = null
+} })
+async function removeRecette() {
+  const target = recetteRemoveTarget.value
+  if (!target) return
+  if (await act(() => api(`/api/deploy/targets/${target.id}/recette`, { method: 'DELETE' }), 'deploy.recette.removed')) recetteRemoveTarget.value = null
+}
+const recetteColor = (s: string) => (s === 'passed' ? 'success' : s === 'failed' ? 'error' : 'warning')
 
 // Déclaration d'une cible.
 const addOpen = ref(false)
@@ -315,6 +359,14 @@ async function add() {
               variant="subtle"
               :label="t('deploy.targets.autoMerge')"
             />
+            <UBadge
+              v-if="recettePolicy(target)"
+              color="info"
+              variant="subtle"
+              icon="i-lucide-flask-conical"
+              :label="t('deploy.recette.badge', { pattern: recettePolicy(target)!.url_pattern })"
+              data-testid="deploy-recette-badge"
+            />
             <template v-if="isAdmin">
               <UButton
                 size="xs"
@@ -331,6 +383,24 @@ async function add() {
                 variant="ghost"
                 :label="target.auto_merge ? t('deploy.targets.autoMergeOff') : t('deploy.targets.autoMergeOn')"
                 @click="autoMergeTarget = target"
+              />
+              <UButton
+                v-if="target.kind === 'cd-trigger' && target.on_trigger === 'release'"
+                size="xs"
+                color="neutral"
+                variant="ghost"
+                icon="i-lucide-flask-conical"
+                :label="recettePolicy(target) ? t('deploy.recette.edit') : t('deploy.recette.declare')"
+                data-testid="deploy-recette-edit"
+                @click="editRecette(target)"
+              />
+              <UButton
+                v-if="recettePolicy(target)"
+                size="xs"
+                color="error"
+                variant="ghost"
+                :label="t('deploy.recette.remove')"
+                @click="recetteRemoveTarget = target"
               />
               <UButton
                 size="xs"
@@ -438,6 +508,35 @@ async function add() {
               :href="`/api/deploy/attestations/${a.id}`"
               class="underline"
             >{{ t('deploy.attestation.download') }}</a>
+          </div>
+          <div
+            v-if="r.recette"
+            class="flex flex-wrap items-center gap-2"
+            data-testid="deploy-recette"
+          >
+            <UIcon
+              :name="r.recette.state === 'pending' ? 'i-lucide-loader-circle' : 'i-lucide-flask-conical'"
+              :class="['size-4', r.recette.state === 'pending' ? 'animate-spin' : '']"
+            />
+            <span>{{ t('deploy.recette.step') }}</span>
+            <UBadge
+              :color="recetteColor(r.recette.state)"
+              variant="subtle"
+              :label="t(`deploy.recette.state.${r.recette.state}`)"
+            />
+            <span
+              v-if="r.recette.reason"
+              class="text-muted"
+            >{{ t(`deploy.recette.reason.${r.recette.reason}`) }}</span>
+            <span
+              v-if="r.recette.target"
+              class="font-mono text-muted"
+            >{{ r.recette.target.url }}</span>
+            <NuxtLink
+              v-if="r.recette.dast"
+              :to="`/scans/${r.recette.dast.scan_id}`"
+              class="underline"
+            >{{ t('deploy.recette.dast', { number: r.recette.dast.number }) }}</NuxtLink>
           </div>
           <div
             v-for="d in r.deployments"
@@ -608,6 +707,80 @@ async function add() {
       </div>
     </ConfirmModal>
 
+    <ConfirmModal
+      v-model:open="recetteOpen"
+      color="warning"
+      :title="t('deploy.recette.title', { environment: recetteTarget?.environment ?? '' })"
+      :body="t('deploy.recette.body')"
+      :confirm-label="t('deploy.recette.save')"
+      :ack="t('deploy.recette.ack')"
+      :loading="saving"
+      @confirm="saveRecette"
+    >
+      <div
+        class="space-y-3"
+        data-testid="deploy-recette-modal"
+      >
+        <UFormField
+          :label="t('deploy.recette.pattern')"
+          :help="t('deploy.recette.patternHelp')"
+          required
+        >
+          <UInput
+            v-model="rPattern"
+            class="w-full font-mono"
+            placeholder="https://*.recette.exemple.test"
+          />
+        </UFormField>
+        <UAlert
+          v-if="recetteInsecure"
+          color="warning"
+          variant="subtle"
+          icon="i-lucide-triangle-alert"
+          :title="t('deploy.recette.insecure')"
+        />
+        <UFormField
+          :label="t('deploy.recette.owner')"
+          required
+        >
+          <UInput
+            v-model="rOwner"
+            class="w-full"
+          />
+        </UFormField>
+        <UFormField
+          :label="t('deploy.recette.attestation')"
+          :help="t('deploy.recette.attestationHelp')"
+          required
+        >
+          <UTextarea
+            v-model="rAttestation"
+            class="w-full"
+            :rows="3"
+          />
+        </UFormField>
+        <UFormField :label="t('deploy.recette.ttl')">
+          <UInput
+            v-model.number="rTtl"
+            type="number"
+            :min="15"
+            :max="1440"
+          />
+        </UFormField>
+        <p class="text-sm text-muted">
+          {{ t('deploy.recette.passive') }}
+        </p>
+      </div>
+    </ConfirmModal>
+    <ConfirmModal
+      v-model:open="recetteRemoveOpen"
+      color="error"
+      :title="t('deploy.recette.removeTitle', { environment: recetteRemoveTarget?.environment ?? '' })"
+      :body="t('deploy.recette.removeBody')"
+      :confirm-label="t('deploy.recette.remove')"
+      :loading="saving"
+      @confirm="removeRecette"
+    />
     <ConfirmModal
       v-model:open="autoMergeOpen"
       color="warning"

@@ -1,0 +1,70 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Vincent Tisseront
+#
+# Module surface-index (0.10, I22) : cartographie de la surface d'attaque du
+# dépôt (frameworks web, routes HTTP, points d'entrée, formulaires,
+# descripteurs OpenAPI), relevée SANS RIEN EXÉCUTER (ast Python, analyse
+# lexicale pour JavaScript / TypeScript, Java et Go). Outil de l'appliance
+# (scan-tools/surface-index, bibliothèque standard), monté en lecture seule sur
+# /scanoria et lancé par le python3 de l'image officielle python (PSF-2.0,
+# Debian), la même que reach-index (3.13-slim relevée le 2026-11-24).
+#
+# Module d'appoint (scan.companion: sca, comme reach-index) : planifié avec
+# les analyses qui ont un module SCA, jamais compté dans la couverture, et son
+# échec ne rend pas le verdict non concluant. Sa sortie SARIF ne contient que
+# des résultats « informational » : la console ne les ingère pas comme
+# résultats d'analyse, elle en fait la cartographie du projet (attack_surfaces)
+# et des PROPOSITIONS de cibles DAST, jamais une déclaration (§ 6.5).
+id: surface-index
+name: Cartographie de la surface d'attaque
+description:
+  fr: Relève, sans rien exécuter, les routes HTTP, ports, formulaires et descripteurs OpenAPI du dépôt, pour proposer des cibles DAST.
+  en: Finds, without running anything, the HTTP routes, ports, forms and OpenAPI descriptors of the repository, to propose DAST targets.
+type: scanner
+categories: [sast]
+license:
+  spdx: AGPL-3.0-or-later
+  url: https://spdx.org/licenses/AGPL-3.0-or-later.html
+  restrictions: none
+  verified_at: "2026-11-29"
+# Outil livré avec l'appliance (src/rootfs/usr/lib/scanoria/scan-tools/surface-index, AGPL-3.0-or-later) ;
+# l'amont ci-dessous est celui de l'image qui l'exécute.
+upstream:
+  homepage: https://www.python.org/
+  source: https://github.com/docker-library/python
+image: docker.io/library/python@sha256:7249d5587b78209a006dc4a3b5340678f84ea729239193aa559962cd8c1fce50
+version: "1.0.0"
+resources: { min_ram_mb: 256, min_cpu: 1, disk_mb: 200 }
+hostname: null
+requires: { modules: [git-fetch], feeds: [], appliance: ">=0.10.0" }
+conflicts: []
+needs: { sysctl: {}, postgres: false }
+options:
+  type: object
+  additionalProperties: false
+  properties: {}
+scan:
+  inputs: [repo, archive]
+  command: ["python3", "-I", "/scanoria/surface_index.py", "/src", "/out/surface.sarif"]
+  tool: surface-index
+  companion: sca
+  # V6 (contrat 23) : seuls les langages que l'outil sait lire ; sans aucun
+  # de ces fichiers, le module n'est pas lancé (« not-applicable »).
+  applies_to:
+    detect: [python, javascript, go, java]
+  timeout_s: 600
+  network: none
+  exit_codes_ok: [0]
+outputs:
+  sarif: { path: /out/surface.sarif, version: "2.1.0" }
+testbed:
+  path: testbed/
+  expect:
+    # Routes : Flask (4), Express (3), Spring (2), Go (2).
+    - { rule: surface-index/route, min: 11 }
+    # Points d'entrée : ports 5000, 3000, 8080 (écoute) et 8080, 8443 (EXPOSE).
+    - { rule: surface-index/entrypoint, min: 5 }
+    - { rule: surface-index/form, min: 1 }
+    - { rule: surface-index/openapi, min: 2 }
+health: { command: ["python3", "--version"] }
+upgrade: { policy: on-demand }

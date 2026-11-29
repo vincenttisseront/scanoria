@@ -11,7 +11,9 @@
 // - exceptions appliquées : motif, date de fin, demandeur, décideur (contrat 27) ;
 // - comparaison F2 avec la release précédente ;
 // - vex : référence au document VEX du chantier B (contrat 38), par empreinte ;
-// - empreintes du SARIF fusionné et du SBOM CycloneDX (artifacts.ts).
+// - empreintes du SARIF fusionné et du SBOM CycloneDX (artifacts.ts) ;
+// - recette (0.10, J14) : DAST de l'environnement de recette éphémère, quand
+//   le projet en déclare une (deploy/recette-report.ts).
 // Aucun horodatage de construction : deux constructions de la même analyse
 // rendent les mêmes octets. Aucune donnée IA (l'annexe I6 est à part).
 
@@ -22,6 +24,7 @@ import { compareScans, previousRelease, type CompareBucket } from './compare'
 import { mergedSarif, type ReleaseArtifacts } from './artifacts'
 import { sbomDocument, scanSbom } from '../sbom/ingest'
 import { releaseVex } from './vex-ref'
+import { recetteSection } from '../deploy/recette-report'
 
 export const REPORT_SCHEMA = 'scanoria-release-report/1'
 /** Taille maximale des octets canoniques (release_reports.report, contrat 37). */
@@ -166,6 +169,7 @@ export async function buildReleaseReport(db: Queryable, scanId: string, opts: Bu
       : null
   const comparison = previous ? await compareScans(db, previous.scan_id, scan.id) : null
   const vex = await releaseVex(db, scan.project_id, scan.id)
+  const recette = await recetteSection(db, scan.id)
   const artifacts = opts.artifacts ?? await artifactsInMemory(db, scan)
   const coverage = (scan.coverage && typeof scan.coverage === 'object') ? scan.coverage as Record<string, unknown> : {}
   const report = toSafeJson({
@@ -196,6 +200,8 @@ export async function buildReleaseReport(db: Queryable, scanId: string, opts: Bu
       ? { previous: { scan_id: previous.scan_id, tag: previous.tag, commit: previous.commit_sha }, introduced: compact(comparison.introduced), fixed: compact(comparison.fixed), unchanged: { total: comparison.unchanged.total, by_severity: comparison.unchanged.by_severity } }
       : null,
     vex,
+    // 0.10 (E, J14) : DAST de la recette éphémère, quand le projet en déclare une.
+    ...(recette ? { recette } : {}),
     artifacts: {
       sarif: { name: 'results.sarif', sha256: artifacts.sarif_sha256, truncated: artifacts.sarif_truncated },
       sbom: artifacts.sbom_sha256 ? { name: 'sbom.cdx.json', sha256: artifacts.sbom_sha256, components: artifacts.sbom_components } : null,
