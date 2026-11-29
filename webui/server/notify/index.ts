@@ -84,7 +84,10 @@ export async function notify(db: Queryable, input: NotifyInput): Promise<number>
          FROM notification_subscriptions s
          JOIN notification_channels c ON c.id = s.channel_id AND c.enabled
          LEFT JOIN users u ON u.id = s.user_id
-        WHERE s.event = $1 AND (s.project_id IS NULL OR s.project_id = $2) AND s.created_at <= $3`,
+        WHERE s.event = $1 AND (s.project_id IS NULL OR s.project_id = $2)
+          -- L'instant de l'événement vient de JavaScript (à la milliseconde) : un abonnement
+          -- créé dans la même milliseconde, juste avant, ne doit pas être écarté.
+          AND date_trunc('milliseconds', s.created_at) <= $3`,
       [input.event, projectId, at])
     const sha = payloadSha256(input.event, data)
     let n = 0
