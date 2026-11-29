@@ -110,7 +110,12 @@ describe.skipIf(!DATABASE_URL)('recette sur les cibles DAST du chantier A (Postg
     }
     // Erreur qui n'est pas de A (base injoignable) : remonte telle quelle.
     const boom = new Error('connexion perdue')
-    await expect(deps.createTarget({ query: async () => { throw boom } } as never, { ...base, name: 'recette-adaptateur-3' }, sys)).rejects.toBe(boom)
+    const broken = {
+      query: async () => {
+        throw boom
+      },
+    }
+    await expect(deps.createTarget(broken as never, { ...base, name: 'recette-adaptateur-3' }, sys)).rejects.toBe(boom)
   })
 
   it('analyse DAST refusée par enqueueScan (aucun module DAST) : recette défavorable, jamais favorable', async () => {
