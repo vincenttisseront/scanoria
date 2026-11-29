@@ -96,6 +96,21 @@ Avec `projects.autonomous_chain` (case de la PR d'intégration, chantier C) :
 
 Toute étape défavorable ou non concluante arrête la chaîne ; la page du projet montre chaque étape, la raison (I9) et le lien vers l'analyse pour demander une exception (J15). Un échec de déploiement est rattaché à l'analyse ; la notification arrive avec F10 (0.9).
 
+## J14 : recette éphémère et DAST avant production (0.10)
+
+Une cible `cd-trigger` de déclencheur `release` peut porter une **politique de recette**, déclarée par un administrateur **humain** (carte « Déploiement après verdict favorable », bouton « Recette ») : modèle d'URL des environnements de recette (`https://*.recette.exemple.test`, un seul label générique, aucun identifiant, aucune requête, ni bouclage ni adresse de l'appliance), propriétaire, attestation d'autorisation et durée de vie (15 min à 24 h, 2 h par défaut). Le DAST de recette est toujours **passif**. La politique est tracée dans l'audit ; une identité non humaine (jeton d'API, OIDC de CI, IA) ne peut ni la créer ni la modifier.
+
+Sur verdict favorable de la release :
+
+1. la CD de recette est déclenchée (J11) **avant** la signature du rapport de release ;
+2. la CD crée l'environnement chez l'entreprise, puis rapporte son URL : `POST /api/projects/:id/recette {scan_id, url}` (jeton du projet, OIDC J4 ou opérateur). Une URL hors du modèle est refusée (`E_RECETTE_URL`) ;
+3. l'appliance crée une cible DAST **éphémère** (`created_via = 'recette'`, expiration obligatoire) au nom de l'administrateur qui a déclaré la politique ; le helper en épingle les adresses (section 6.5) ;
+4. l'analyse DAST passive part ; son verdict ferme la recette (audit `deploy.recette.outcome`, écrit une seule fois) ;
+5. le rapport de release est construit avec sa section `recette` (état, raison, URL, analyse DAST), puis signé ;
+6. la production (registre, GitOps, CD de production) ne part que si la recette est **favorable** ; sinon elle échoue avec `E_DEPLOY_RECETTE <raison>` et la chaîne J16 s'arrête.
+
+Toute recette se termine : CD en échec (`cd-failed`), URL non rapportée 30 min après la fin de la CD (`url-missing`), adresses non épinglées en 10 min (`target-unresolved`), cible suspendue, expirée ou retirée, DAST indisponible, en échec, non concluant ou en erreur, ou 8 h dépassées (`timeout`) : chacun de ces cas rend la recette **défavorable** (G13). La CD détruit l'environnement et peut le signaler (`{scan_id, state: "destroyed"}`) ; l'appliance marque alors la cible `expired`. Elle ne crée ni ne détruit jamais l'environnement elle-même.
+
 ## API
 
 | Route | Rôle |
@@ -108,8 +123,12 @@ Toute étape défavorable ou non concluante arrête la chaîne ; la page du proj
 | `DELETE /api/deploy/targets/:id` | admin |
 | `GET /api/deploy/scans/:id` | lecture |
 | `GET /api/deploy/attestations/:id` | lecture |
+| `PUT /api/deploy/targets/:id/recette` | admin (humain) |
+| `DELETE /api/deploy/targets/:id/recette` | admin (humain) |
+| `POST /api/projects/:id/recette` | jeton du projet (`scan:create`), OIDC J4 ou operator |
 
 ## Limites connues
 
 - La politique Kyverno est validée par `kyverno test` (chargement et périmètre) ; la vérification d'une vraie attestation par Kyverno demande un cluster et un registre joignable, non montés en CI. `cosign verify-attestation` et `scanoria-verify attestation` sont, eux, testés contre un vrai registre (b40-live).
 - Forgejo ne rend un identifiant de run que s'il accepte `return_run_info` ; sinon (comme GitHub sans `return_run_details`), le run est cherché parmi les derniers déclenchements manuels, puis l'exécution est marquée `E_DEPLOY_UNTRACKED` au bout de 10 minutes.
+- J14 : le DAST de recette est passif seulement ; le mode actif reste réservé aux cibles déclarées à la main (section 6.5). Le DAST réel (modules ZAP et Nuclei) n'est pas monté en CI : b50-live vérifie le déclenchement, le rapport d'URL et la décision de production contre un vrai Forgejo, avec un épinglage et une analyse DAST simulés.

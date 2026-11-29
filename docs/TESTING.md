@@ -71,6 +71,15 @@ Conventions :
 SCANORIA_OUT=$PWD/out .github/scripts/run-batteries.sh 'b3[0-9]-*.sh'
 ```
 
+### Surface d'attaque et recette (0.10)
+
+`tests/b50-surface.sh` (sans root) : banc d'essai de `surface-index`, dépôt
+piégé (aucune exécution, liens symboliques, injection, valeurs de champ),
+bornes et arguments, puis cas hostiles de la politique de recette (vitest).
+`tests/b50-live.sh` (travail `recette-live`) : vrai Forgejo, `workflow_dispatch`
+de recette, rapport d'URL et décision de production. Tests console :
+`surface-*` et `recette-*` (unitaires, intégration, pages).
+
 ### Mesure des délais (0.6)
 
 `tests/b28-orchestration.sh` (sans root) couvre l'applicabilité (V6), le cache de résultats (V4), l'ordonnancement (V5) et le graphe SBOM (V3) du runner. `tests/bench/` mesure les délais réels sur 2 vCPU / 4 Go (workflow `bench.yml`, hors de `ci-ok`) : voir `tests/bench/README.md`.

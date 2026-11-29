@@ -51,6 +51,14 @@ qui est risqué ou irréversible (licence restrictive, désinstallation).
 | `scorecard` | scanner (image construite, § 8) | ci | 5.7.0 | Apache-2.0 | — |
 | `forgejo-runner` | runner (0.9) | ci | relevée par la CI (b44-live) | GPL-3.0-or-later | — |
 | `github-runner` | runner (0.9, dépôts privés seulement) | ci | 2.338.2 | MIT | — |
+| `surface-index` | scanner compagnon (0.10, I22) | sast | 1.0.0 | AGPL-3.0-or-later | — |
+
+`surface-index` est un **compagnon informatif** : son outil (bibliothèque
+standard Python, `scan-tools/surface-index`) relève statiquement routes HTTP,
+points d'écoute, formulaires (noms de champ seulement, jamais les valeurs) et
+opérations OpenAPI, sans exécuter le code ni suivre de lien symbolique. Ses
+résultats n'entrent pas dans les résultats ni dans le verdict : ils alimentent
+la carte « Surface d'attaque » du projet et la tâche IA I22.
 
 `git-fetch` est un **module système** (catégorie `system`) : il n'analyse rien,
 n'entre dans aucun profil, et `scanoria-runner` l'utilise pour cloner les dépôts

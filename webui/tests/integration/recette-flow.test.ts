@@ -153,7 +153,7 @@ describe.skipIf(!DATABASE_URL)('recette éphémère et DAST avant production (J1
         return { target: { id: r.rows[0]!.id } }
       },
       async enqueueDast(input) {
-        if (enqueueFails) throw new EnqueueScanError('E_PROFILE_EMPTY' as never, 'no dast module')
+        if (enqueueFails) throw new EnqueueScanError('E_SCAN_DAST' as never, 'target-unresolved')
         enqueued.push(input)
         const r = await db.pool.query<{ id: string }>(
           `INSERT INTO scans (project_id, number, trigger, priority, ref, commit_sha, profile_id, gate_id, status, dast_target_id, dast_mode)

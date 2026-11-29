@@ -19,6 +19,7 @@ import { REMEDIATION_OPS, remediationSchemas } from '../remediation/openapi'
 import { NOTIFY_OPS } from '../notify/openapi'
 import { TICKET_OPS, ticketSchemas } from '../tickets/openapi'
 import { DAST_OPS, dastSchemas } from '../dast/openapi'
+import { SURFACE_OPS, surfaceSchemas } from '../surface/openapi'
 
 type Role = 'public' | 'viewer' | 'operator' | 'admin'
 
@@ -163,6 +164,7 @@ const OPS: Record<string, Record<string, Op>> = {
   ...NOTIFY_OPS,
   ...TICKET_OPS,
   ...DAST_OPS,
+  ...SURFACE_OPS,
   '/api/scans': {
     get: { summary: 'Scan queue (status=active, in worker order) or history (filters: project, status, verdict, trigger; paginated)', role: 'viewer' },
     post: { summary: 'Queue a manual scan {project_id, ref?, profile?}; 200 when merged into an identical queued scan', role: 'operator', body: 'ScanCreate', status: 202 },
@@ -455,6 +457,7 @@ export default defineEventHandler(async () => {
         ...remediationSchemas(),
         ...ticketSchemas(),
         ...dastSchemas(),
+        ...surfaceSchemas(),
         FindingStatus: {
           type: 'object', additionalProperties: false, required: ['status'],
           properties: {
