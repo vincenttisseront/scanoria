@@ -271,8 +271,8 @@ describe.skipIf(!DATABASE_URL)('cibles DAST (PostgreSQL réel)', () => {
       .catch((e: unknown) => e)
     expect(refused).toBeInstanceOf(EnqueueScanError)
     expect(refused).toMatchObject({ code: 'E_SCAN_DAST', dastReason: 'mode-not-confirmed' })
-    // Déclencheurs sans DAST.
-    await expect(enqueueScan(db.pool, { projectId: project, ref: 'main', trigger: 'trial', dast: { targetId: target.id, mode: 'passive' } }))
+    // Déclencheurs sans DAST (trial : hors du type public, garde défensive de enqueueScan).
+    await expect(enqueueScan(db.pool, { projectId: project, ref: 'main', trigger: 'trial' as never, dast: { targetId: target.id, mode: 'passive' } }))
       .rejects.toMatchObject({ code: 'E_SCAN_DAST' })
     // Release : la cible active du projet est prise, en passif ; profil rapide : aucune cible.
     const release = await enqueueScan(db.pool, { projectId: project, ref: 'v1.0.0', trigger: 'release', profileSlug: 'release' })
