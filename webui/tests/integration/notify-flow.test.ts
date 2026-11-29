@@ -264,7 +264,9 @@ describe.skipIf(!DATABASE_URL)('notifications (F10, PostgreSQL réel)', () => {
     await h.db.pool.query(`UPDATE findings SET created_at = now() - interval '10 days' WHERE secret_type IS NOT NULL`)
     await h.db.pool.query(
       `INSERT INTO self_vulns (subject, vuln_id, purl, severity, fixed_version, update_available) VALUES ('module:trivy', 'CVE-2026-0001', 'pkg:golang/exemple/x@1.0.0', 'critical', '1.0.1', true)`)
-    await h.db.pool.query(`INSERT INTO notification_subscriptions (channel_id, event) SELECT $1, e FROM unnest(ARRAY['exception.requested', 'exception.expiring', 'deploy.failed']) e`, [smtpId])
+    // Abonnement antérieur aux faits : la date d'un fait passe par Date (milliseconde), celle de l'abonnement
+    // est à la microseconde ; dans la même milliseconde, le fait paraîtrait antérieur à l'abonnement.
+    await h.db.pool.query(`INSERT INTO notification_subscriptions (channel_id, event, created_at) SELECT $1, e, now() - interval '1 minute' FROM unnest(ARRAY['exception.requested', 'exception.expiring', 'deploy.failed']) e`, [smtpId])
     await h.db.pool.query(
       `INSERT INTO exceptions (project_id, kind, target, reason, expires_on, status, decided_at, decided_by) VALUES
          ($1, 'path', '{"glob": "tests/**"}', 'jeux d''essai', current_date + 30, 'requested', NULL, NULL),
