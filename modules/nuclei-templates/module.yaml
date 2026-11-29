@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Vincent Tisseront
+#
+# Modèles Nuclei (module feed, 0.10 chantier A, CLAUDE.md § 5.1 et § 9),
+# épinglés : version v10.5.3 du dépôt projectdiscovery/nuclei-templates,
+# commit 06e2a782a9a17331248f1d5b970e155b825213df, arbre Git
+# 625a08f3463ef57572b51fe96e749df73631df20 (relevés le 2026-11-29 par
+# « git ls-remote » et un clone du tag). Le helper télécharge l'archive du
+# commit puis recalcule l'empreinte Git de l'arbre extrait (feeds.py, format
+# git-tree) : une archive régénérée par la forge reste acceptée, un seul
+# fichier modifié la fait refuser. Hors ligne : lot signé (« exporter les
+# bases »), comme les autres bases. Nouvelle version : nouveau manifeste.
+# Licence relevée le 2026-11-29 sur le tag (LICENSE.md, MIT).
+id: nuclei-templates
+name: Nuclei Templates
+description:
+  fr: Modèles de détection de Nuclei (expositions, mauvaises configurations, technologies, CVE), épinglés par empreinte Git et disponibles hors ligne.
+  en: Nuclei detection templates (exposures, misconfigurations, technologies, CVEs), pinned by Git digest and available offline.
+type: feed
+categories: [dast]
+license:
+  spdx: MIT
+  url: https://github.com/projectdiscovery/nuclei-templates/blob/v10.5.3/LICENSE.md
+  restrictions: none
+  verified_at: "2026-11-29"
+  notes: Modèles communautaires sous MIT (ProjectDiscovery), non modifiés.
+upstream:
+  homepage: https://github.com/projectdiscovery/nuclei-templates
+  source: https://github.com/projectdiscovery/nuclei-templates
+version: "10.5.3"
+resources: { min_ram_mb: 16, min_cpu: 0.1, disk_mb: 400 }
+hostname: null
+requires: { modules: [], feeds: [], appliance: ">=0.10.0" }
+conflicts: []
+options:
+  type: object
+  additionalProperties: false
+  properties: {}
+feed:
+  format: git-tree
+  mount: /feeds/nuclei-templates
+  max_age_days: 90
+  source:
+    kind: https
+    ref: "https://codeload.github.com/projectdiscovery/nuclei-templates/tar.gz/06e2a782a9a17331248f1d5b970e155b825213df"
+    tree: "625a08f3463ef57572b51fe96e749df73631df20"
+  schedule: weekly

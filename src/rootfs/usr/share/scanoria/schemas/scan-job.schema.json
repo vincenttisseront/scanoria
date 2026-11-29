@@ -444,6 +444,39 @@
           "maximum": 20
         }
       }
+    },
+    "dast": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "target_id",
+        "url",
+        "mode"
+      ],
+      "description": "0.10 (A, contrats 49 et 50) : cible DAST autorisée de l'analyse. Le runner ne fait pas confiance à ce bloc pour les adresses : il relit l'enregistrement root du helper (/var/lib/scanoria/dast/targets/<id>.json), refuse une URL différente, une cible expirée ou un mode actif non permis, puis n'ouvre que les adresses épinglées et le port de la cible pour les modules scan.network « target ». auth_header (« Nom: valeur », cookie compris) est passé par nom au conteneur, jamais dans l'argv ni un journal.",
+      "properties": {
+        "target_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "url": {
+          "type": "string",
+          "maxLength": 512,
+          "pattern": "^https?://[^/@\\s]+(/[^\\s]*)?$"
+        },
+        "mode": {
+          "enum": [
+            "passive",
+            "active"
+          ]
+        },
+        "auth_header": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 4096,
+          "pattern": "^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,64}: ?[ -~]{1,4000}$"
+        }
+      }
     }
   },
   "allOf": [

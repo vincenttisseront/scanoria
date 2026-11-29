@@ -308,6 +308,13 @@ const CASES: Record<RequestType, { valid: unknown[], invalid: unknown[] }> = {
     valid: [{ module_id: 'forgejo-runner', registration_id: ID }],
     invalid: [{}, { registration_id: ID }, { module_id: 'forgejo-runner', registration_id: ID, keep: true }],
   },
+  'resolve-dast-target': {
+    valid: [{ target_id: ID }, { target_id: ID, accept_change: true }],
+    invalid: [
+      {}, { target_id: '../x' }, { target_id: ID, accept_change: 'yes' },
+      { target_id: ID, url: 'https://cible.exemple.test' }, { target_id: ID, addresses: ['192.0.2.10'] },
+    ],
+  },
 }
 
 describe('expressions régulières identiques au contrat', () => {

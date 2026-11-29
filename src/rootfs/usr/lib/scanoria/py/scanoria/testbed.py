@@ -139,17 +139,21 @@ def stderr_hint(raw, limit=400):
     return text[-limit:]
 
 
-def run_confined(manifest, command, mounts=(), timeout=DEFAULT_TIMEOUT, env=None, with_stderr=False, network=None):
+def run_confined(manifest, command, mounts=(), timeout=DEFAULT_TIMEOUT, env=None, with_stderr=False, network=None,
+                 tmp_size=None):
     """Lance command dans l'image du module ; retourne le code de sortie
     (ou (code, fin de stderr) avec with_stderr).
 
-    network : arguments qui remplacent --network=none (scanner relié à un service, svcnet)."""
+    network : arguments qui remplacent --network=none (scanner relié à un service, svcnet).
+    tmp_size : taille du /tmp jetable à la place de 256m (module DAST, 0.10)."""
     import secrets
     name = "scanoria-run-%s" % secrets.token_hex(8)
     args = confined_args(manifest, list(mounts) + feed_mounts(manifest), name=name)
     if network:
         from . import svcnet
         args = svcnet.network_args(args, network)
+    if tmp_size:
+        args = ["/tmp:rw,nosuid,nodev,size=%s,mode=1777" % tmp_size if a.startswith("/tmp:rw,") else a for a in args]
     # Délai appliqué par podman lui-même, et conteneur nommé retiré quoi qu'il arrive.
     args += ["--timeout", str(int(timeout))]
     for k in sorted(env or {}):
@@ -458,8 +462,6 @@ def run(manifest, timeout=None):
     if not isinstance(tb, dict) or not isinstance(tb.get("expect"), list) or not tb["expect"]:
         raise Fail("E_TESTBED", "scanner %s declares no testbed expectation" % manifest["id"])
     scan = manifest.get("scan") or {}
-    if scan.get("network", "none") == "target":
-        raise Fail("E_PRECONDITION", "networked scanners are not supported yet")
     from . import svcnet
     svc = None
     try:
@@ -537,6 +539,20 @@ def run(manifest, timeout=None):
                                             with_stderr=True, network=att.args())
             except svcnet.Unavailable as u:
                 raise Fail("E_TESTBED", u.message)
+        elif scan.get("network") == "target":
+            # 0.10 (A, F12) : module DAST, banc d'essai contre l'application d'essai locale
+            # (site statique du banc servi sur la seule passerelle de son réseau), mode passif.
+            from . import dastnet
+            site = os.path.join(src, "site")
+            if not os.path.isdir(site) or os.path.islink(site):
+                raise Fail("E_TESTBED", "DAST module %s has no testbed site (testbed/site/)" % manifest["id"])
+            try:
+                with dastnet.TestbedLease(site, work) as tl:
+                    env.update(tl.env())
+                    rc, hint = run_confined(manifest, cmd, mounts, timeout=t, env=env, with_stderr=True,
+                                            network=tl.network(), tmp_size=dastnet.TMP_SIZE)
+            except dastnet.DastNetError as e:
+                raise Fail("E_TESTBED", e.message)
         else:
             rc, hint = run_confined(manifest, cmd, mounts, timeout=t, env=env, with_stderr=True)
         if rc not in (scan.get("exit_codes_ok") or SCANNER_OK_RC):

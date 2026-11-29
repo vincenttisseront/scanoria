@@ -49,5 +49,10 @@ table inet scanoria {
 		# pas le service. Les conteneurs sans réseau (--network=none) ne sont pas
 		# concernés.
 		iifname "podman*" meta l4proto { tcp, udp } th dport 53 accept
+		# Banc d'essai DAST (0.10, F12) : application d'essai servie sur la seule
+		# passerelle du réseau du banc ; la table scanoria_dast ne laisse passer
+		# que le conteneur du banc vers ce port (set testbed4), tout le reste des
+		# réseaux DAST est rejeté avant d'arriver ici.
+		iifname "scdast*" tcp dport 1024-65535 accept
 	}
 }
