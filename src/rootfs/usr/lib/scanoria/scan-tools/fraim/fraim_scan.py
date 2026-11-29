@@ -360,5 +360,22 @@ def main(argv):
     return 0
 
 
+def guarded(argv):
+    """Toute fin anormale (SystemExit d'une bibliothèque, erreur fatale, exception non
+    prévue) est dite sur stderr (classe et ligne, jamais le message : il peut citer du
+    code) et rendue en code 3 : « module écarté », pas un code 255 sans explication."""
+    import faulthandler  # noqa: PLC0415
+    faulthandler.enable()   # erreur fatale d'une extension native : pile écrite sur stderr
+    try:
+        return main(argv)
+    except BaseException as e:  # noqa: BLE001
+        tb = e.__traceback__
+        while tb and tb.tb_next:
+            tb = tb.tb_next
+        where = "%s:%d" % (os.path.basename(tb.tb_frame.f_code.co_filename), tb.tb_lineno) if tb else "?"
+        sys.stderr.write("fraim: aborted by %s (code %r) at %s\n" % (e.__class__.__name__, getattr(e, "code", None), where))
+        return 3
+
+
 if __name__ == "__main__":
-    sys.exit(main(sys.argv))
+    sys.exit(guarded(sys.argv))

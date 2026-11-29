@@ -754,6 +754,19 @@ set +e
 ESSAI_FAIL=code tool "$FR" "$ESS/src" "$ESS/fr4.sarif"; rc3=$?
 set -e
 expect "Fraim : un workflow en échec n'empêche pas les autres" "$rc3 $(jq -c '.runs[0].properties["scanoria/fraim"] | [.workflows, .failed]' "$ESS/fr4.sarif")" '0 [["iac"],["code"]]'
+g_out=$(python3 -I -B -c 'import runpy, sys
+g = runpy.run_path(sys.argv[1])
+def sortie(): raise SystemExit(255)
+def erreur(argv): raise ValueError("secret-dans-le-message")
+G = g["guarded"].__globals__
+G["main"] = lambda argv: sortie()
+a = g["guarded"](["x"])
+G["main"] = erreur
+b = g["guarded"](["x"])
+G["main"] = lambda argv: 0
+print(a, b, g["guarded"](["x"]))' "$FR" 2>&1 >&1)
+expect "Fraim : fin anormale (SystemExit, exception) dite sur stderr sans le message, code 3 ; fin normale intacte" \
+	"$(grep -c 'secret-dans-le-message' <<< "$g_out") $(grep -c 'aborted by SystemExit (code 255)' <<< "$g_out") $(grep -c 'aborted by ValueError' <<< "$g_out") $(tail -n 1 <<< "$g_out")" "0 1 1 3 3 0"
 
 # 8.5 Réponses du modèle remises en forme (aucun modèle imposé).
 expect "Fraim : réponse d'un modèle à raisonnement (<think>, clôture Markdown, snippet et message en chaînes) réparée" "$(python3 -I -B -c 'import json, runpy, sys
