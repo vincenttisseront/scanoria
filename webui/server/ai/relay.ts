@@ -36,8 +36,8 @@ import { join } from 'node:path'
 import { z } from 'zod'
 import type { Queryable } from '../utils/db'
 import type { ActiveEndpoint, AiEndpoint } from './config'
-import { contextFor, modelLabel, RELAY_KEY, type ModelChoice, type Selection } from './models'
-import { EMBED_MAX_INPUTS, OllamaError, type ChatMessage } from './ollama'
+import { contextFor, modelLabel, RELAY_KEY, thinkOff, type ModelChoice, type Selection } from './models'
+import { EMBED_MAX_INPUTS, OllamaError, type ChatMessage, type IdleTimeouts } from './ollama'
 import { redactText } from './redact'
 import type { CircuitBreaker, OllamaLike } from './service'
 import { inputHash } from './service'
@@ -58,7 +58,14 @@ export const RELAY_MAX_MESSAGES = 64
 export const RELAY_MAX_CHARS = 240_000
 export const RELAY_MAX_OUTPUT_TOKENS = 8192
 export const RELAY_MAX_EMBED_CHARS = 32_000
-export const RELAY_TIMEOUT_MS = 300_000
+/**
+ * Durée maximale d'une réponse du modèle. Un serveur Ollama lent (processeur
+ * seul, modèle à raisonnement) dépasse vite cinq minutes : tant que le modèle
+ * écrit, l'appel continue jusqu'à cette borne.
+ */
+export const RELAY_TIMEOUT_MS = 900_000
+/** Serveur muet : 5 min pour le premier morceau (chargement du modèle), 2 min entre deux. */
+export const RELAY_IDLE: IdleTimeouts = { firstMs: 300_000, betweenMs: 120_000 }
 /** Requêtes en attente au-delà de celle en cours ; au-delà : 503 « busy ». */
 export const RELAY_MAX_QUEUE = 8
 
@@ -261,6 +268,7 @@ export interface RelayDeps {
   now?: () => number
   log?: (msg: string) => void
   timeoutMs?: number
+  idle?: IdleTimeouts
 }
 
 interface Authorized {
@@ -371,8 +379,8 @@ export class Relay {
       try {
         return await client.chat({
           model: model.model, messages: req.messages, format: req.format, numCtx,
-          temperature: req.temperature, maxTokens: req.maxTokens ?? undefined,
-        }, this.deps.timeoutMs ?? RELAY_TIMEOUT_MS)
+          temperature: req.temperature, maxTokens: req.maxTokens ?? undefined, ...thinkOff(model),
+        }, this.deps.timeoutMs ?? RELAY_TIMEOUT_MS, this.deps.idle ?? RELAY_IDLE)
       }
       catch (err) {
         const outcome = err instanceof OllamaError && err.kind === 'timeout' ? 'timeout' : 'error'

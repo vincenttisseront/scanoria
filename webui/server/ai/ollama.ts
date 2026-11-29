@@ -46,6 +46,21 @@ export interface ChatRequest {
   temperature?: number
   /** Longueur maximale de la réponse en jetons (relais IA, max_tokens) ; absent : défaut d'Ollama. */
   maxTokens?: number
+  /**
+   * false : demande à Ollama de ne pas produire de raisonnement (« think: false »).
+   * À ne poser que pour un modèle qui déclare la capacité « thinking » : les autres
+   * ne reçoivent jamais ce champ (l'appliance ne dépend d'aucun modèle).
+   */
+  think?: false
+}
+
+/**
+ * Délais d'inactivité d'une réponse lue en flux : attente du premier morceau
+ * (chargement du modèle, lecture de l'invite), puis entre deux morceaux.
+ */
+export interface IdleTimeouts {
+  firstMs: number
+  betweenMs: number
 }
 
 export interface ChatResult {
@@ -240,7 +255,10 @@ export class OllamaClient {
   }
 
   /** Une réponse complète, contrainte par le schéma de la tâche (ou texte libre pour le relais). */
-  async chat(req: ChatRequest, timeoutMs: number): Promise<ChatResult> {
+  async chat(req: ChatRequest, timeoutMs: number, idle?: IdleTimeouts): Promise<ChatResult> {
+    // Serveur lent (relais IA) : la réponse est lue en flux, pour distinguer un
+    // modèle qui écrit encore d'un serveur muet ; le résultat rendu est le même.
+    if (idle) return this.chatStream({ ...req, temperature: req.temperature ?? 0.1 }, timeoutMs, () => true, idle.betweenMs, idle.firstMs)
     const options: Record<string, number> = { num_ctx: req.numCtx, temperature: req.temperature ?? 0.1 }
     if (req.maxTokens) options.num_predict = req.maxTokens
     const body: Record<string, unknown> = {
@@ -251,6 +269,7 @@ export class OllamaClient {
       keep_alive: '10m',
     }
     if (req.format !== null) body.format = req.format
+    if (req.think === false) body.think = false
     const started = Date.now()
     const { json, bytesSent } = await this.request('POST', '/api/chat', body, timeoutMs)
     const content = (json as { message?: { content?: unknown } }).message?.content
@@ -264,19 +283,24 @@ export class OllamaClient {
    * cumulé (raisonnement retiré, y compris un bloc <think> encore ouvert) ;
    * s'il rend false, la requête est interrompue (demande annulée) et l'appel
    * échoue en « cancelled ». Le champ « thinking » éventuel n'est jamais lu.
-   * timeoutMs borne l'appel entier, idleMs l'attente entre deux morceaux.
+   * timeoutMs borne l'appel entier, idleMs l'attente entre deux morceaux et
+   * firstMs celle du premier (par défaut idleMs). Un morceau de raisonnement
+   * (« thinking ») compte comme un signe de vie.
    */
-  chatStream(req: ChatRequest, timeoutMs: number, onText: (visible: string) => boolean | Promise<boolean>, idleMs = 60_000): Promise<ChatResult> {
+  chatStream(req: ChatRequest, timeoutMs: number, onText: (visible: string) => boolean | Promise<boolean>, idleMs = 60_000, firstMs = idleMs): Promise<ChatResult> {
     const t = this.target
     const options: Record<string, number> = { num_ctx: req.numCtx, temperature: req.temperature ?? 0.2 }
     if (req.maxTokens) options.num_predict = req.maxTokens
-    const payload = Buffer.from(JSON.stringify({
+    const body: Record<string, unknown> = {
       model: req.model,
       messages: req.messages.map(m => ({ role: m.role, content: m.content })),
       stream: true,
       options,
       keep_alive: '10m',
-    }), 'utf8')
+    }
+    if (req.format !== null) body.format = req.format
+    if (req.think === false) body.think = false
+    const payload = Buffer.from(JSON.stringify(body), 'utf8')
     const headers: Record<string, string> = {
       'accept': 'application/x-ndjson', 'user-agent': 'scanoria-ai', 'content-type': 'application/json', 'content-length': String(payload.length),
     }
@@ -301,7 +325,7 @@ export class OllamaClient {
         }
         else resolve({ content: stripReasoning(raw), bytesSent: payload.length, durationMs: Date.now() - started })
       }
-      let idle: NodeJS.Timeout = setTimeout(() => done(new OllamaError('timeout', `no data for ${idleMs} ms`)), idleMs)
+      let idle: NodeJS.Timeout = setTimeout(() => done(new OllamaError('timeout', `no data for ${firstMs} ms`)), firstMs)
       const total = setTimeout(() => done(new OllamaError('timeout', `timed out after ${timeoutMs} ms`)), timeoutMs)
       const line = (l: string) => {
         if (!l.trim()) return
