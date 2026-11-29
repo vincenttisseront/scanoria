@@ -295,7 +295,7 @@ jq -e --arg c "$CAT" '.modules[0].id == "demo-eval" and .modules[0].origin == "p
 [[ "$(stat -c %a "$MERGED")" == 640 ]] && ok "vue fusionnée en 0640" || ko "droits de la vue fusionnée"
 TB=$(jq -r .modules[0].testbed_sha256 "$TMP/v1/catalog-index.json")
 [[ -f "$T/var/lib/scanoria/modules/testbeds/$TB.tar.zst" ]] && ok "banc d'essai rangé dans le cache par empreinte" || ko "cache du banc d'essai"
-ls "$T/var/lib/scanoria/uploads/" | grep -q . && ko "téléversements non nettoyés" || ok "téléversements supprimés après lecture"
+[[ -z "$(find "$T/var/lib/scanoria/uploads/" -mindepth 1 -print -quit)" ]] && ok "téléversements supprimés après lecture" || ko "téléversements non nettoyés"
 grep -rq "PRIVATE KEY" "$T/var/lib/scanoria" && ko "clé privée sur l'appliance" || ok "aucune clé privée sur l'appliance"
 publish "$TMP/v1.tar"
 expect "même index : inchangé" "$(code)/$(jq -r .output.action <<< "$R")" OK/unchanged
