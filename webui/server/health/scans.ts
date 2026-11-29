@@ -52,7 +52,7 @@ export async function toolHealth(db: Queryable, days: HealthWindow): Promise<Too
       WHERE (status IN ('ok', 'error', 'timeout', 'oom', 'invalid-output')
              -- 0.7 (§ 3.5) : panne d'un module d'IA, « skipped » pour le verdict, comptée ici (G20).
              OR (status = 'skipped' AND error_class IN ('infra', 'tool')))
-        AND NOT EXISTS (SELECT 1 FROM scans t WHERE t.id = scan_id AND t.trigger = 'trial')
+        AND NOT EXISTS (SELECT 1 FROM scans t WHERE t.id = scan_id AND t.trigger IN ('trial', 'verify'))
         AND COALESCE(finished_at, started_at) >= now() - make_interval(days => $1)
       GROUP BY module_id
       ORDER BY module_id`, [days])
@@ -98,7 +98,7 @@ export async function recentFailures(db: Queryable, limit = 50): Promise<FailedS
        JOIN projects p ON p.id = s.project_id AND p.archived_at IS NULL
        JOIN scan_modules m ON m.scan_id = s.id AND (m.status IN ('error', 'timeout', 'oom', 'invalid-output')
                                                     OR (m.status = 'skipped' AND m.error_class IN ('infra', 'tool')))
-      WHERE s.status IN ('done', 'error') AND s.trigger <> 'trial' AND s.finished_at >= now() - interval '30 days'
+      WHERE s.status IN ('done', 'error') AND s.trigger NOT IN ('trial', 'verify', 'remediation') AND s.finished_at >= now() - interval '30 days'
       GROUP BY s.id, p.name
       ORDER BY s.finished_at DESC
       LIMIT $1`, [limit])

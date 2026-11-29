@@ -70,7 +70,7 @@ export async function checkEarlyFailure(db: pg.Pool, deps: EarlyDeps, scan: { id
   const st = await db.query<{ early_failure: unknown, trigger: string, status: string }>(
     'SELECT early_failure, trigger, status FROM scans WHERE id = $1 AND job_id = $2', [scan.id, scan.job_id])
   const row = st.rows[0]
-  if (!row || row.early_failure || row.status !== 'running' || ['trial', 'external', 'recorrelate'].includes(row.trigger)) return null
+  if (!row || row.early_failure || row.status !== 'running' || ['trial', 'external', 'recorrelate', 'verify', 'remediation'].includes(row.trigger)) return null
   const progress = await readProgress(scansDir, scan.job_id)
   if (!progress) return null
   const planned = new Set(planModuleIds(scan.plan))

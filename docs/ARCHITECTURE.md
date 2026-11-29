@@ -916,3 +916,48 @@ leurs résultats sont publiés dans la PR par le client de forge de l'appliance
 modèle rend le code 3 : module `skipped`, jamais « aucun résultat ». K1
 (Kodus) n'est pas livré : voir `docs/ETUDE-K1-KODUS.md`.
 
+## 15. Remédiation (0.9, chantier C, contrats 45 et 46)
+
+Deux circuits, jamais de fusion par l'appliance. Table `remediations`
+(migration 021), une ligne par PR proposée ou par correctif IA.
+
+- **H8, Renovate CE** (module `renovate`, `scan.network: forge`, MODULES § 4) :
+  une fois par jour et par projet (passe `remediationTick` de la console, ou
+  « Lancer Renovate maintenant », rôle `operator`), une analyse de déclencheur
+  `remediation` (priorité 8, ref `remediation:<branche>`) porte la liste des
+  dépendances vulnérables du projet (résultats SCA non corrigés, version
+  corrigée minimale, priorité H3 : paquet malveillant 100, KEV 90, EPSS ≥ 0,1
+  de 70 à 89, puis gravité). Le rapport de Renovate n'est lu que pour les
+  branches `scanoria/renovate-*` : une remédiation par dépendance (index
+  unique), état relu dans la forge (`open`, `merged`, `closed`). Chaque PR
+  ouverte est analysée avec le profil des PR du projet (G9), une fois par
+  commit de tête.
+- **I13, évaluation** : tâche IA `assess-remediation` (métadonnées du paquet,
+  avis connus hors ligne ; l'usage statique n'est pas encore calculé et le
+  modèle le dit « inconnu »), publiée une fois en commentaire de la PR,
+  marquée « proposée par IA » avec le modèle et son empreinte, neutralisée
+  par `sanitizeForForge`.
+- **I4, correctif IA vérifié** : tâche `propose-fix` pour un résultat SAST,
+  IaC, Dockerfile ou workflow (`critical`/`high` automatiquement, les autres
+  sur demande), jamais pour un secret ni un projet « aucun envoi à l'IA ».
+  Le modèle rend des remplacements de lignes ; **la console construit le
+  diff** (`buildUnifiedDiff`), ce qui ne dépend d'aucun modèle, et le refuse
+  s'il triche (`checkDiff` : suppression ou création de fichier, exception en
+  ligne, fichier d'exceptions, CI ou verrouillage, chemin `..` ou `.git`,
+  lien, binaire). Contrat 46, `verifyFix(db, remediationId, diff)` : analyse
+  de déclencheur `verify` (priorité 35, `remediation_id`, `replay_of`), plan
+  réduit au module du résultat, sans cache ; la tâche du runner porte
+  `verify: true` et `patch`. Au retour, le correctif est **vérifié** si le
+  résultat visé a disparu (empreinte G19, ou règle, chemin et ligne
+  reportée par les blocs du diff) et si aucun nouveau résultat n'apparaît
+  dans les fichiers modifiés ; sinon **rejeté**, avec la raison. Comme les
+  essais F13, ces analyses n'ingèrent rien et ne rendent ni verdict, ni
+  statut de forge, ni entrée de liste, ni résultat en cache V4.
+- **Contrat 45**, `openRemediationPr(db, remediationId)` : seulement si
+  `verified_at` est posé et que le diff gardé est celui qui a été vérifié
+  (`diff_sha256`), et si le fichier de la branche par défaut est identique à
+  celui du commit vérifié (sinon `E_REMEDIATION_STALE`). PR **brouillon**
+  (Forgejo « WIP: », GitHub `draft`, GitLab « Draft: »), une par résultat,
+  étiquetée « proposé par IA », modèle et empreinte dans la description, diff
+  exact joint. L'écrivain de remédiation n'expose aucune fonction de fusion.
+

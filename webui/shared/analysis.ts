@@ -143,7 +143,7 @@ export type ExceptionKind = (typeof EXCEPTION_KINDS)[number]
 
 /** Sujets d'une tâche IA (ai_tasks.subject_type, migration 006). */
 export const AI_SUBJECT_TYPES = ['finding', 'scan', 'testbed', 'rule', 'module', 'license', 'appliance', 'exception', 'query', 'release', 'gate',
-  // 0.9 (migration 020) : I4, I13 (remediation), I20 (report), I21 (conversation), I26 (ticket).
+  // 0.9 (migration 020) : I4 et I13 (remédiation), I20 (rapport), I21 (conversation), I26 (ticket).
   'remediation', 'report', 'conversation', 'ticket'] as const
 export type AiSubjectType = (typeof AI_SUBJECT_TYPES)[number]
 

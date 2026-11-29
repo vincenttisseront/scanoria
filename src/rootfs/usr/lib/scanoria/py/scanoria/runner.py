@@ -35,8 +35,9 @@ import urllib.parse
 
 import contextlib
 
-from . import airelay, applicability, catalogverify, codeowners, common, feeds, fetch, gitmirror, modules, resultcache, sbom, \
-    schedule, schema, svcnet, testbed, vigilance, workspace
+from . import airelay, applicability, catalogverify, codeowners, common, feeds, fetch, forgenet, gitmirror, modules, resultcache, \
+    sbom, schedule, schema, svcnet, testbed, vigilance, workspace
+from . import patch as patch_mod
 from .common import Fail
 from . import rulesets as rulesets_mod
 
@@ -406,7 +407,8 @@ def plan(reg, job):
             continue
         try:
             catalogverify.check_module(m)
-            if m.get("type") != "scanner" or "system" in (m.get("categories") or []):
+            # 0.9 (C) : Renovate est un module système lancé seulement par une tâche de remédiation.
+            if m.get("type") != "scanner" or ("system" in (m.get("categories") or []) and not forgenet.uses_forge(m)):
                 raise Fail("E_INVALID_PARAM", "module %s is not a scanner" % mid)
             scan = m["scan"]
             hist_cmd = scan.get("history_command")
@@ -422,6 +424,13 @@ def plan(reg, job):
             out.append((_module_entry(mid, ver, "skipped", _err(
                 "E_INPUT_UNSUPPORTED", "input", "module %s does not read a %s source" % (mid, want_input)), m),
                 None))
+            continue
+        # 0.9 (C, H8) : un module « forge » (Renovate) ne tourne que pour une tâche de remédiation,
+        # et une tâche de remédiation ne lance que lui.
+        if forgenet.uses_forge(m) != isinstance(job.get("remediation"), dict):
+            out.append((_module_entry(mid, ver, "skipped", _err(
+                "E_NETWORK_UNSUPPORTED", "input", "module %s and this task do not match (forge network only for "
+                "a remediation task)" % mid), m), None))
             continue
         if scan.get("network", "none") == "target":
             out.append((_module_entry(mid, ver, "skipped", _err(
@@ -646,7 +655,8 @@ def scan_cache_dir(m, job):
     policy = (m.get("scan") or {}).get("cache")
     pid = job.get("project_id")
     if policy not in CACHE_POLICIES or not isinstance(pid, str) or not common.UUID4_RE.match(pid) \
-            or job.get("trigger") == "trial":
+            or job.get("trigger") == "trial" or job.get("verify") or job.get("remediation"):
+        # Essai, code corrigé (I4) ou Renovate (H8) : jamais de cache persistant.
         return None
     base = os.path.join(SCAN_CACHE, m["id"])
     os.makedirs(base, mode=0o700, exist_ok=True)
@@ -853,6 +863,20 @@ def run_module(job, entry, spec, ws, rdir, reg, secrets, ctx=None):
         return finish("error", _err("E_MODULE_INVALID", "input", f.message))
     svc = spec.get("service")
     stack = contextlib.ExitStack()
+    forge_env = None
+    if forgenet.uses_forge(m):
+        # 0.9 (C, H8) : forge et registres déclarés seulement, triplets nftables de git-fetch.
+        try:
+            fl = stack.enter_context(forgenet.Lease(job, ws))
+        except forgenet.ForgeNetError as f:
+            stack.close()
+            return finish("error", _err(f.code, f.cls, f.message))
+        except (Fail, OSError) as f:
+            stack.close()
+            return finish("error", _err("E_FETCH_NETWORK", "infra", getattr(f, "message", str(f))))
+        args = fl.args(args)
+        forge_env = fl.secret_env()
+        secrets = list(secrets or []) + fl.secrets()
     if relay:
         try:
             lease = stack.enter_context(relay_lease(m, job, timeout, ws))
@@ -905,7 +929,7 @@ def run_module(job, entry, spec, ws, rdir, reg, secrets, ctx=None):
         stack.close()   # secret Podman du jeton jamais laissé derrière
         raise
     try:
-        rc, _, timed_out = fetch.run_logged(args, log_tmp, timeout + 30, None, secrets)
+        rc, _, timed_out = fetch.run_logged(args, log_tmp, timeout + 30, forge_env, secrets)
         sampler.sample()
     finally:
         stack.close()
@@ -1171,6 +1195,21 @@ def _fetch_source(job, ws, reg, runnable, history, secrets, source):
         raise
 
 
+def apply_patch(job, ws):
+    """Diff d'une analyse « verify » appliqué à ws/src ; None, ou l'erreur (classe input)."""
+    p = job.get("patch")
+    if not isinstance(p, dict) or job["source"]["kind"] != "git" or len(job["modules"]) != 1 or job.get("cache") is not False:
+        return _err(patch_mod.E_PATCH, "input", "a verification task carries one patch, one module and no cache")
+    try:
+        changed = patch_mod.apply(os.path.join(ws, "src"), p.get("diff"), p.get("target_path"))
+    except patch_mod.PatchError as e:
+        return _err(e.code, "input", e.message)
+    except OSError as e:
+        return _err(patch_mod.E_PATCH_APPLY, "input", "the patch cannot be written (%s)" % type(e).__name__)
+    common.log("runner: job %s: verification patch applied to %d file(s)" % (job["id"], len(changed)))
+    return None
+
+
 def execute(job):
     started = common.iso(common.now())
     src = job["source"]
@@ -1233,6 +1272,15 @@ def execute(job):
             _copy_fetch_log(ws, rdir)
             return result
         source.update(files=files, bytes=size, skipped=skipped)
+        # 0.9 (C, contrat 46) : correctif IA appliqué sur la copie de travail, bornes revalidées ici.
+        if job.get("verify") is True:
+            failure = apply_patch(job, ws)
+            if failure is not None:
+                source.pop("masks", None)
+                for ent, _ in runnable:
+                    ent.update(status="skipped", error=None)
+                result.update(status="error", error=failure)
+                return result
         # F6 (0.7, B) : CODEOWNERS copié tel quel pour la console, sans rien exécuter.
         if src["kind"] != "sbom":
             codeowners.capture(os.path.join(ws, "src"), rdir)

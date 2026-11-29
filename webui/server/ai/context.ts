@@ -16,6 +16,8 @@ import { boundApplianceContext, type ApplianceContext } from './appliance-contex
 import { boundNlContext, type NlContext } from './tasks/nl-search'
 import { boundRulegenContext, type RulegenContext } from './tasks/rulegen'
 import { ASSISTANT_GLOBAL_KIND, ASSISTANT_PROJECT_KIND, boundAssistantInput, type AssistantInput } from './tasks/assistant'
+import { boundFixContext, type FixContext } from './tasks/propose-fix'
+import { boundAssessContext, type AssessContext } from './tasks/assess-remediation'
 
 /** Taille maximale de tous les extraits réunis (octets UTF-8). */
 export const MAX_CONTEXT_BYTES = 16_384
@@ -57,9 +59,13 @@ export function aiLogContext(entries: { module: string, log: string }[]): AiLogC
 }
 
 /** Tâches qui reçoivent un contexte joint ; assess-reachability n'existe pas sans lui (I11). */
-export const CONTEXT_KINDS = ['diagnose-scan', 'assess-reachability', 'diagnose-appliance', 'nl-search', 'generate-rule', ASSISTANT_PROJECT_KIND, ASSISTANT_GLOBAL_KIND] as const
+export const CONTEXT_KINDS = ['diagnose-scan', 'assess-reachability', 'diagnose-appliance', 'nl-search', 'generate-rule',
+  // 0.9 (C) : I4 et I13 n'existent pas sans l'extrait ou les montées de version joints par la console.
+  'propose-fix', 'assess-remediation',
+  // 0.9 (E) : I21, contexte de l'assistant construit par la console.
+  ASSISTANT_PROJECT_KIND, ASSISTANT_GLOBAL_KIND] as const
 /** I16 (0.6) : diagnose-appliance n'existe pas non plus sans le contexte joint par la console. */
-export const CONTEXT_REQUIRED = ['assess-reachability', 'diagnose-appliance', 'nl-search', 'generate-rule', ASSISTANT_PROJECT_KIND, ASSISTANT_GLOBAL_KIND] as const
+export const CONTEXT_REQUIRED = ['assess-reachability', 'diagnose-appliance', 'nl-search', 'generate-rule', 'propose-fix', 'assess-remediation', ASSISTANT_PROJECT_KIND, ASSISTANT_GLOBAL_KIND] as const
 
 /** I11 : emplacements de l'index revalidés, extraits remasqués, 16 Ko au plus. */
 export function sanitizeReachContext(context: unknown): ReachContext | null {
@@ -79,8 +85,10 @@ export function sanitizeReachContext(context: unknown): ReachContext | null {
 }
 
 /** Contexte accepté par enqueueAiTask : revalidé, remasqué, borné ; null sinon. */
-export function sanitizeContext(kind: string, context: unknown): AiLogContext | ReachContext | ApplianceContext | NlContext | RulegenContext | AssistantInput | null {
+export function sanitizeContext(kind: string, context: unknown): AiLogContext | ReachContext | ApplianceContext | NlContext | RulegenContext | FixContext | AssessContext | AssistantInput | null {
   if (context === undefined || context === null) return null
+  if (kind === 'propose-fix') return boundFixContext(context)
+  if (kind === 'assess-remediation') return boundAssessContext(context)
   // I8 et I12 (0.7) : phrase, vocabulaire et exemples remasqués et bornés.
   if (kind === 'nl-search') return boundNlContext(context)
   if (kind === 'generate-rule') return boundRulegenContext(context)
