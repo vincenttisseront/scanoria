@@ -43,7 +43,17 @@ export function tokenize(text: string): string[] {
 
 export function slugify(heading: string): string {
   return heading.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'section'
+    .replace(/[^a-z0-9]+/g, '-').split('-').filter(Boolean).join('-').slice(0, 60) || 'section'
+}
+
+/** Titre Markdown (#, ##, ###) d'une ligne, sans les # de fin ; analysé sans expression ambiguë. */
+function headingOf(line: string): string | null {
+  const m = /^(#{1,3})[ \t](.*)$/.exec(line)
+  if (!m) return null
+  let text = m[2]!.trim()
+  while (text.endsWith('#')) text = text.slice(0, -1)
+  text = text.trim()
+  return text || null
 }
 
 /** Sections d'un fichier Markdown : une par titre (#, ##, ###), découpées au-delà de MAX_SECTION. */
@@ -67,10 +77,10 @@ export function splitMarkdown(file: string, md: string): DocSection[] {
   }
   for (const line of md.replace(/\r\n?/g, '\n').split('\n')) {
     if (/^\s*(```|~~~)/.test(line)) inFence = !inFence
-    const h = inFence ? null : /^(#{1,3})\s+(.+?)\s*#*\s*$/.exec(line)
+    const h = inFence ? null : headingOf(line)
     if (h) {
       flush()
-      heading = h[2]!.replace(/[*_`]/g, '').slice(0, 150)
+      heading = h.replace(/[*_`]/g, '').slice(0, 150)
       continue
     }
     lines.push(line)

@@ -105,7 +105,7 @@ ok "corpus piégé écrit, secrets générés à l'exécution"
 
 if [[ ! -d "$W/node_modules" ]]; then
 	echo "b45 : installation des dépendances de la console (npm ci)"
-	(cd "$W" && npm ci --no-audit --no-fund --loglevel=error > "$TMP/npm.log" 2>&1) || { cat "$TMP/npm.log" >&2; exit 2; }
+	(cd "$W" && npm ci --ignore-scripts --no-audit --no-fund --loglevel=error > "$TMP/npm.log" 2>&1 && npx --no-install nuxt prepare >> "$TMP/npm.log" 2>&1) || { cat "$TMP/npm.log" >&2; exit 2; }
 fi
 
 cd "$W"

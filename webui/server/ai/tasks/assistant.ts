@@ -208,7 +208,7 @@ export function assistantMessages(locale: Locale, input: AssistantInput, nonce =
   ]
 }
 
-const MARKER_RE = /\[(?:(?:sources?|réf\.?|ref\.?)\s*:?\s*)?(\d{1,2}(?:\s*[,;]\s*\d{1,2})*)\]/gi
+const MARKER_RE = /\[(?:(?:sources?|réf\.?|ref\.?) ?:? ?)?(\d{1,2}(?: ?[,;] ?\d{1,2})*)\]/gi
 
 /**
  * Certains modèles enveloppent leur réponse dans un objet JSON alors qu'on
