@@ -231,10 +231,10 @@ grep -qF "$reg_token" register.json register.err /var/lib/scanoria/requests/done
 USER_NAME=$(jq -r '.output.user // empty' register.json)
 RUID=$(id -u "$USER_NAME" 2> /dev/null || echo "")
 [[ -n "$RUID" ]] && ok "utilisateur dédié $USER_NAME (uid $RUID)" || ko "utilisateur dédié absent"
-id -nG "$USER_NAME" 2> /dev/null | grep -qw scanoria && ko "utilisateur du runner dans le groupe scanoria" || ok "utilisateur du runner hors du groupe scanoria"
+id -nG "$USER_NAME" 2> /dev/null | tr ' ' '\n' | grep -qx scanoria && ko "utilisateur du runner dans le groupe scanoria" || ok "utilisateur du runner hors du groupe scanoria"
 nft list table inet scanoria_runners > nft.txt 2>&1 || true
 grep -q "meta skuid $RUID ip daddr $FORGE_IP tcp dport $PORT accept" nft.txt && ok "nftables : sortie vers la forge seulement" || { ko "règle nftables attendue"; cat nft.txt; }
-grep -q "meta skuid $RUID counter reject" nft.txt && ok "nftables : tout le reste refusé" || ko "refus nftables attendu"
+grep -qE "meta skuid $RUID counter( packets [0-9]+ bytes [0-9]+)? reject" nft.txt && ok "nftables : tout le reste refusé" || ko "refus nftables attendu"
 [[ "$(stat -c '%a %G' /var/lib/scanoria/runners 2> /dev/null)" == "710 scanoria-runners" ]] && ok "racine des runners traversable par eux seuls" || ko "droits de la racine des runners : $(stat -c '%a %G' /var/lib/scanoria/runners 2> /dev/null)"
 [[ "$(stat -c %a "/var/lib/scanoria/runners/$REG/etc" 2> /dev/null)" == 750 ]] && ok "configuration du runner en lecture seule pour lui" || ko "droits de la configuration"
 [[ ! -e "/var/lib/scanoria/runners/$REG/etc/registration-token" ]] && ok "jeton d'enregistrement supprimé après usage" || ko "jeton d'enregistrement resté sur disque"
@@ -256,7 +256,7 @@ echo "info : tâches Actions : $(jq -c '[(.workflow_runs // [])[] | {name, statu
 journalctl --user -M "$USER_NAME@" -u scanoria-ci-runner.service --no-pager 2> /dev/null | tail -n 60 > runner.log || true
 grep -q "SORTIE-PERMISE" runner.log && ko "le job a joint une adresse hors forge" || true
 podman --remote=false ps -a --format '{{.Names}}' 2> /dev/null | grep -q "^scanoria-ci-" && ko "conteneur du runner visible côté root" || ok "conteneurs du runner hors du magasin de root"
-runuser -u "$USER_NAME" -- env XDG_RUNTIME_DIR="/run/user/$RUID" HOME="/var/lib/scanoria/runners/$REG/home" podman ps -a --format '{{.Names}} {{.Image}}' > user-ps.txt 2>&1 || true
+(cd / && runuser -u "$USER_NAME" -- env XDG_RUNTIME_DIR="/run/user/$RUID" HOME="/var/lib/scanoria/runners/$REG/home" podman ps -a --format '{{.Names}} {{.Image}}') > user-ps.txt 2>&1 || true
 echo "info : conteneurs de l'utilisateur : $(tr '\n' ';' < user-ps.txt)"
 grep -v "scanoria-ci-" user-ps.txt | grep -q "scanoria-job" && ko "conteneur de job non nettoyé" || ok "conteneurs de job nettoyés après le job"
 if [[ "$status" != success ]]; then
