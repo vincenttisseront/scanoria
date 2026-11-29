@@ -1,0 +1,14 @@
+{
+  "platform": "forgejo",
+  "endpoint": "https://forge.exemple.test/api/v1",
+  "repository": "exemple/app",
+  "base_branch": "main",
+  "token": "jeton-factice-du-banc",
+  "hosts": ["registry.npmjs.org"],
+  "registries": [],
+  "packages": [
+    { "datasource": "npm", "name": "minimist", "fixed": "1.2.6", "priority": 80 },
+    { "datasource": "pypi", "name": "requests", "fixed": "2.32.4", "priority": 40 }
+  ],
+  "max_prs": 5
+}

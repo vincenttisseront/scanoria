@@ -1,0 +1,68 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Vincent Tisseront
+#
+# Module renovate (0.9, chantier C, H8) : remédiation automatique des
+# dépendances vulnérables par Renovate Community Edition, on-prem.
+# - Il ne tourne que pour une tâche de remédiation (déclencheur « remediation »
+#   de la console), jamais dans un profil d'analyse : catégorie « system »,
+#   comme git-fetch (jamais résolue dans un profil, installée depuis le
+#   catalogue ou par la page Remédiation).
+# - Réseau « forge » (scanoria/forgenet.py) : la forge du projet et les
+#   registres de paquets déclarés seulement, par les triplets nftables de
+#   git-fetch ; aucun DNS dans le conteneur.
+# - Configuration construite par le runner : PR seulement pour les dépendances
+#   vulnérables, une PR au plus par dépendance, priorités H3 (KEV, EPSS),
+#   aucun script d'installation, aucune commande après mise à jour, aucune
+#   fusion, configuration du dépôt ignorée.
+# - Hors ligne (forge ou registres injoignables) : le module est indisponible
+#   et la console le dit ; rien d'autre ne change.
+#
+# Amont : Renovate 45.4.0, image officielle « full » (outils préinstallés,
+# aucun téléchargement à l'exécution : binarySource « global »), index OCI
+# multi-architecture relevé sur ghcr.io le 2026-11-29. Licence AGPL-3.0-only
+# relevée le même jour sur le fichier license du dépôt renovatebot/renovate.
+id: renovate
+name: Renovate CE
+description:
+  fr: Ouvre des PR de montée de version pour les dépendances vulnérables, une par dépendance, sans jamais fusionner.
+  en: Opens version-upgrade pull requests for vulnerable dependencies, one per dependency, never merging them.
+type: scanner
+categories: [system]
+license:
+  spdx: AGPL-3.0-only
+  url: https://github.com/renovatebot/renovate/blob/45.4.0/license
+  restrictions: none
+  verified_at: "2026-11-29"
+  notes: Renovate Community Edition (AGPL-3.0-only), non modifié, dans son conteneur ; image « full » (outils des écosystèmes sous leurs propres licences).
+upstream:
+  homepage: https://docs.renovatebot.com
+  source: https://github.com/renovatebot/renovate/releases/tag/45.4.0
+image: ghcr.io/renovatebot/renovate@sha256:8717ea50767150fde35b70d66b6a3012029dd0158cc275a7a8a9634dc73b7927
+version: "45.4.0"
+resources: { min_ram_mb: 4096, min_cpu: 2, disk_mb: 8000 }
+hostname: null
+requires: { modules: [git-fetch], feeds: [], appliance: ">=0.9.0" }
+conflicts: []
+needs: { sysctl: {}, postgres: false }
+options:
+  type: object
+  additionalProperties: false
+  properties: {}
+scan:
+  inputs: [repo]
+  command: ["node", "/scanoria/renovate_scan.mjs", "/out/renovate.sarif"]
+  tool: renovate
+  env:
+    RENOVATE_X_IGNORE_NODE_WARN: "true"
+  timeout_s: 3600
+  network: forge
+  exit_codes_ok: [0]
+outputs:
+  sarif: { path: /out/renovate.sarif, version: "2.1.0" }
+testbed:
+  path: testbed/
+  expect:
+    # Configuration d'exemple produite par le runner, acceptée par renovate-config-validator --strict.
+    - { rule: renovate/config-valid, category: system, min: 1 }
+health: { command: ["renovate", "--version"] }
+upgrade: { policy: on-demand }
