@@ -60,6 +60,7 @@ describe('dojo-client', () => {
     expect(await code(noId.ensureProductType('Scanoria'))).toBe('E_DOJO_RESPONSE')
     const e = new DojoError('E_DOJO_AUTH', 401)
     expect(e.message).toBe('E_DOJO_AUTH (HTTP 401)')
+    expect(new DojoError('E_DOJO_RESPONSE', 500, 'POST /api/v2/engagements/').message).toBe('E_DOJO_RESPONSE (HTTP 500) [POST /api/v2/engagements/]')
   })
 
   it('transport épinglé : HTTPS seulement, connexion sur la boucle locale avec le nom pour le SNI', async () => {

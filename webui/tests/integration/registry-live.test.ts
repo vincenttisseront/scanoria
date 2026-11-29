@@ -14,11 +14,13 @@
 //              puis re-corrélation F3 de l'image (registry_image_id repris).
 // Sauté hors de b47-live.
 
+import { randomBytes } from 'node:crypto'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import pg from 'pg'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createRegistryTransport, setRegistryTransport } from '../../server/deploy/registry'
+import { hashPassword } from '../../server/utils/password'
 import { createRegistry } from '../../server/registries/service'
 import { discoverRegistry } from '../../server/registries/discover'
 import { defaultIntegrations } from '../../server/scans/integrations'
@@ -44,7 +46,8 @@ describe.skipIf(!DB || !PHASE.match(/^(discover|ingest)$/))(`registre OCI réel 
 
   it.runIf(PHASE === 'discover')('découverte : empreinte, projet par l\'étiquette source, archive pour le runner, idempotente', async () => {
     const admin = (await pool.query<{ id: string }>(
-      `INSERT INTO users (username, display_name, role) VALUES ('b47', 'b47', 'admin') RETURNING id::text`)).rows[0]!.id
+      `INSERT INTO users (username, display_name, role, password_hash) VALUES ('b47', 'b47', 'admin', $1) RETURNING id::text`,
+      [await hashPassword(randomBytes(24).toString('base64url'))])).rows[0]!.id
     const project = (await pool.query<{ id: string }>(
       `INSERT INTO projects (slug, name, source_kind, repo_url, profile_id, gate_id, default_branch)
        VALUES ('piege', 'Piège', 'git', 'https://forge.exemple.test/equipe/piege.git', (SELECT id FROM profiles WHERE slug = 'rapide'),

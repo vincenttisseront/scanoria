@@ -202,7 +202,7 @@ export async function exportPass(db: Queryable, opts: { target?: DojoTarget | nu
         `UPDATE defectdojo_exports SET attempts = attempts + 1, last_error = $2,
                 status = CASE WHEN attempts + 1 >= $3 THEN 'failed' ELSE 'pending' END
           WHERE scan_id = $1 AND status = 'pending'`, [r.scan_id, code, MAX_ATTEMPTS])
-      opts.log?.(`DefectDojo export of scan ${r.scan_id}: ${code}`)
+      opts.log?.(`DefectDojo export of scan ${r.scan_id}: ${e instanceof DojoError ? e.message : code}`)
       failed++
     }
   }

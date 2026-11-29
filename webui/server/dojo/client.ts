@@ -15,8 +15,9 @@ import type { LookupAddress } from 'node:dns'
 export type DojoErrorCode = 'E_DOJO_UNREACHABLE' | 'E_DOJO_AUTH' | 'E_DOJO_RESPONSE' | 'E_DOJO_REJECTED'
 
 export class DojoError extends Error {
-  constructor(readonly code: DojoErrorCode, readonly status: number | null = null) {
-    super(status ? `${code} (HTTP ${status})` : code)
+  constructor(readonly code: DojoErrorCode, readonly status: number | null = null, readonly where: string | null = null) {
+    // where : méthode et chemin sans paramètres (jamais de jeton ni de contenu), pour le diagnostic.
+    super(`${code}${status ? ` (HTTP ${status})` : ''}${where ? ` [${where}]` : ''}`)
     this.name = 'DojoError'
   }
 }
@@ -105,15 +106,19 @@ export class DojoClient {
       headers['content-type'] = opts.form.contentType
     }
     if (body) headers['content-length'] = String(body.length)
+    const where = `${method} ${url.pathname}`
     const res = await this.transport(url, { method, headers, body, timeoutMs: opts.timeoutMs ?? TIMEOUT_MS })
-    if (res.status === 401 || res.status === 403) throw new DojoError('E_DOJO_AUTH', res.status)
-    if (res.status === 400) throw new DojoError('E_DOJO_REJECTED', 400)
-    if (res.status < 200 || res.status > 299) throw new DojoError('E_DOJO_RESPONSE', res.status)
+      .catch((e: unknown) => {
+        throw e instanceof DojoError ? new DojoError(e.code, e.status, where) : e
+      })
+    if (res.status === 401 || res.status === 403) throw new DojoError('E_DOJO_AUTH', res.status, where)
+    if (res.status === 400) throw new DojoError('E_DOJO_REJECTED', 400, where)
+    if (res.status < 200 || res.status > 299) throw new DojoError('E_DOJO_RESPONSE', res.status, where)
     try {
       return JSON.parse(res.body.toString('utf8')) as T
     }
     catch {
-      throw new DojoError('E_DOJO_RESPONSE', res.status)
+      throw new DojoError('E_DOJO_RESPONSE', res.status, `${where} (JSON)`)
     }
   }
 
@@ -126,7 +131,7 @@ export class DojoClient {
 
   private async created(kind: string, body: unknown): Promise<number> {
     const r = await this.call<{ id?: unknown }>('POST', `/api/v2/${kind}/`, { json: body })
-    if (!isId(r.id)) throw new DojoError('E_DOJO_RESPONSE')
+    if (!isId(r.id)) throw new DojoError('E_DOJO_RESPONSE', null, `POST /api/v2/${kind}/ (id)`)
     return r.id
   }
 
