@@ -10,7 +10,80 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
-## 0.8.1 — non publiée
+## 0.9.0 — non publiée
+
+Notifications et rapport mensuel, tickets synchronisés, remédiation
+automatique et correctifs vérifiés, runners CI on-prem, kit développeur et
+assistant « Demander à Scanoria ».
+
+### Ajouté : notifications (F10)
+- **Canaux** (Système > Notifications, administrateur) :
+  - **SMTP** : STARTTLS par défaut ou TLS implicite, TLS 1.2 au moins, certificat toujours vérifié. Mot de passe chiffré en base, jamais réaffiché. Le clair n'est possible qu'avec une case explicite et un avertissement, et jamais avec authentification.
+  - **Webhook HTTPS générique signé** : aucune redirection suivie. Le secret HMAC est généré par l'appliance, montré une seule fois et renouvelable. En-têtes `X-Scanoria-Event`, `X-Scanoria-Delivery`, `X-Scanoria-Timestamp` et `X-Scanoria-Signature: sha256=<hex>`, HMAC-SHA256 de `horodatage.corps` sur un JSON canonique (`scanoria-notification/1`). Le récepteur refuse un écart de plus de 5 minutes.
+  - Bouton « envoyer un test », avec indicateur d'attente.
+- **Événements** : analyse en échec, gate bloquant ou non concluant, résumé d'analyse, nouveau secret, secret toujours à révoquer, paquet malveillant (`MAL-`), CVE exploitée activement (KEV), verdict de release, déploiement en échec, demande et échéance d'exception, module ou console vulnérable, base trop ancienne, alerte de santé, rapport mensuel, PR de remédiation ouverte.
+- **Abonnements** par canal, événement et projet. Dès qu'un canal SMTP existe, chaque administrateur qui a une adresse est abonné une fois aux alertes essentielles ; un abonnement retiré n'est jamais remis. **Mes notifications** : chaque utilisateur s'abonne aux événements que son rôle lui permet de voir, droits relus à chaque envoi.
+- **File d'envoi** : aucune requête de la console n'attend un envoi ; relance avec recul exponentiel (30 s à 6 h), abandon au 20e essai ; déduplication par fait, canal et destinataire ; regroupement des rafales sur 10 minutes ; contenu masqué puis effacé après l'envoi, seule son empreinte reste.
+- **Rendu** : courriel en texte et HTML échappé, FR ou EN selon le destinataire, sujet sans CR/LF, liens limités à la console et aux références CWE, CVE et OSV, mentions neutralisées. Le résumé d'analyse IA (I5) est joint, marqué « proposé par IA », jamais pour un projet « aucun envoi à l'IA ».
+
+### Ajouté : rapport mensuel (F10, I20)
+- Le 1er de chaque mois (ou au démarrage suivant), un rapport global et un rapport par projet abonné : nouveaux et corrigés par gravité, dette et son âge, secrets à révoquer, délais de correction (médiane, 90e centile), exceptions, trous de couverture, santé des analyses, âge des bases, classement des projets.
+- **PDF** (`pdf-lib`) avec empreinte vérifiée au téléchargement, page **Rapports**, nouvelle production d'un mois écoulé par un administrateur.
+- **Commentaire IA (I20)** : titre, tendances et 5 points d'attention au plus, à partir d'**agrégats seulement**. Banc d'essai I23. Sans connecteur, le rapport est complet sans commentaire.
+
+### Ajouté : tickets synchronisés (H9) et rédigés (I26)
+- Tickets ouverts d'office dans la forge du projet (Forgejo, GitHub, GitLab), ou dans une instance **Jira Data Center / Server** déclarée dans Système > Tickets.
+- **Création à la confirmation** par une personne d'un résultat au moins égal au seuil du projet (`high` par défaut, ou `off`). Jamais pour un faux positif, un résultat accepté ni une confirmation par un compte non humain. Création manuelle possible sous le seuil.
+- **Contenu** : gravité, outil, règle, emplacement, composant, CWE/CVE, responsables `CODEOWNERS`, lien vers la console ; jamais la valeur d'un secret ; texte neutralisé (aucune mention, image ni HTML).
+- **Rédaction IA (I26)** du titre et de la description, marquée « proposé par IA » ; gabarit standard sinon.
+- **Dédoublonnage** : un ticket ouvert semblable du même projet reçoit le résultat plutôt qu'un doublon (recoupement, règle et emplacement, puis voisins I7).
+- **Synchronisation dans les deux sens** (relecture bornée et webhooks `issues` signés, contenu toujours relu dans la forge). Un ticket fermé lance une **analyse de vérification** ; un résultat corrigé est commenté une fois. **L'appliance ne ferme ni ne rouvre jamais un ticket.**
+
+### Ajouté : remédiation (H8, I13, I4)
+- **Module `renovate`** (Renovate CE 45.4.0, AGPL-3.0-only) : une fois par jour par projet, ou à la demande, une PR de montée de version par dépendance vulnérable, par priorité H3, bornée à la version corrigée sans changement majeur. Conteneur jetable qui ne joint que la forge du projet et les registres déclarés (nouveau mode réseau `forge`, réservé à ce module), aucun script d'installation, aucune fusion. Chaque PR est analysée par l'appliance.
+- **Évaluation des PR de remédiation (I13)** : commentaire « proposé par IA » publié une fois (résumé, risque de rupture, points à vérifier).
+- **Correctif proposé et vérifié (I4)** pour un résultat SAST, IaC, Dockerfile ou workflow : diff construit par la console, refusé s'il triche (suppression de fichier, `# nosec`, fichier d'exceptions, action non épinglée, caractères de contrôle). Vérifié en rejouant le module concerné dans un conteneur confiné ; seul un correctif vérifié ouvre une **PR brouillon** « proposé par IA », jamais fusionnée.
+
+### Ajouté : runners CI on-prem (§ 8)
+- Modules **`forgejo-runner`** (Forgejo Runner 13.2.2) et **`github-runner`** (éphémère, un job par conteneur, **dépôts privés seulement** : visibilité relue à l'enregistrement, périodiquement et au début de chaque job ; note de facturation datée du 2026-11-29 à accepter par un administrateur).
+- Enregistrements depuis la page du module (administrateur). Helper root : demandes `register-runner` et `unregister-runner`, jeton relu et déchiffré par le helper, jamais dans une demande, un résultat ni un journal.
+- **Isolation** : un utilisateur système par enregistrement, Podman sans privilège, jamais le socket de l'hôte, jobs jetables sans capacité et bornés. **Réseau** : table nftables par `meta skuid`, sortie vers la forge seulement, échec fermé.
+- Les modèles CI (J3) portent les étiquettes du runner enregistré pour le dépôt.
+
+### Ajouté : kit développeur (F20)
+- Bouton « Kit développeur » sur la page d'un projet : hook pre-commit gitleaks (image épinglée, sans réseau) avec les seules exceptions approuvées et en cours, client `scanoria-scan` et réglages sans secret, réglages SARIF Viewer pour VS Code. API `GET /api/projects/:id/devkit`.
+
+### Ajouté : assistant « Demander à Scanoria » (I21)
+- Panneau ouvert depuis toute page : contexte de la page, de toute l'appliance (métadonnées seulement) ou de la documentation embarquée. Réponse au fil de l'eau, avec indicateur d'attente et arrêt, marquée « proposé par IA ».
+- **Citations obligatoires et vérifiées** : une citation inventée ou vers un objet que l'utilisateur ne peut pas voir est retirée. **Lecture seule** : aucun outil, une demande d'action renvoie vers la console.
+- **Cloisonnement** aux droits de l'utilisateur et au projet de la page ; rien d'un projet « aucun envoi à l'IA » ; secrets remasqués.
+- Documentation embarquée indexée hors ligne (BM25, puis embeddings si disponibles), pages `/docs/<fichier>`. Historique visible de son auteur seul, effacé après 30 jours.
+
+### Modifié
+- **Application GitHub (J1)** : droit `issues: write` et évènement `issues` ajoutés au manifeste ; évènement `issues` ajouté aux nouveaux webhooks Forgejo et GitLab. **Une application GitHub déjà créée doit accepter le nouveau droit** dans les réglages de son installation ; d'ici là, aucun ticket n'est créé dans GitHub et le manque est signalé.
+- Dépendances de la console : `nodemailer` 10.5.0 (MIT-0) et `pdf-lib` 1.17.1 (MIT).
+- Catalogue : index 26 (`renovate`, `forgejo-runner`, `github-runner`).
+
+### Corrigé
+- Notifications : un abonnement créé dans la même milliseconde qu'un événement n'est plus écarté (comparaison à la milliseconde).
+
+### Base de données
+- Migration `020_socle_09` : canaux, abonnements et envois de notifications, rapports mensuels, gestionnaires de tickets et tickets, remédiations, enregistrements de runners, conversations de l'assistant.
+- Migration `021_notifications_tickets_remediation` : données et destinataire des envois, seuil de ticket par projet, repères de commentaires envoyés une fois, analyses `verify` et `remediation`, diff et métadonnées des remédiations.
+
+### Tests
+- Batteries sans root `b41-notify`, `b42-tickets`, `b43-remediation`, `b44-runners`, `b45-assistant` : contenus hostiles, signatures recalculées indépendamment, diffs tricheurs, demandes hostiles au helper. Les batteries `b4x` sans root sont maintenant lancées en CI.
+- Batteries `-live` en CI : `notify-live` (Mailpit et récepteur HTTPS), `tickets-live` et `remediation-live` (vrai Forgejo, vrai Renovate, registre npm local), `ci-runners-live` (helper réel, Podman sans privilège, nftables, sortie hors forge refusée).
+- Vitest contre un vrai PostgreSQL pour chaque chantier.
+
+### Limites connues
+- Notifications natives Mattermost, Teams et Matrix : pour J10 (le webhook signé les couvre par un relais). Envois traités un à la fois ; livraison « au moins une fois » (dédoublonner par `X-Scanoria-Delivery`). L'adresse d'un webhook n'est pas filtrée (seul un administrateur la déclare). PDF limité à Latin-1. Pas encore de droits par projet.
+- Tickets : Jira Cloud non pris en charge ; pas d'affectation GitLab ; un webhook d'une version précédente ne reçoit pas `issues` (relecture toutes les 10 minutes) ; un arrêt entre création et enregistrement peut créer un doublon ; un ticket en 404 n'est jamais tenu pour fermé.
+- Remédiation : sur GitHub, la branche reste en place si l'ouverture de la PR brouillon échoue ; I13 ne calcule pas les API réellement utilisées ; la vérification d'un correctif utilise les bases du moment.
+- Runners : le jeton d'enregistrement Forgejo passe par l'argv du conteneur d'enregistrement ; runner GitHub sans jobs `container:`, actions Docker, cache ni artefacts ; réenregistrer si les adresses de GitHub changent ; facturation GitHub à relire à chaque version.
+- Assistant : une réponse arrêtée est journalisée comme `error` ; la rétention se règle par `assistant.retention_days`, sans écran.
+
+## 0.8.1 — 2026-11-26
 
 Correctif de l'installation des modules et des réponses de l'IA.
 
