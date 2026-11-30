@@ -49,6 +49,19 @@ export async function countActiveAdmins(db: Queryable, excludeId?: number): Prom
   return Number(rows[0]?.n ?? 0)
 }
 
+/**
+ * 1.0 (chantier A) : administrateurs LOCAUX actifs. Il en reste toujours un
+ * (compte de secours) : aucune configuration d'annuaire ne peut verrouiller
+ * l'appliance.
+ */
+export async function countActiveLocalAdmins(db: Queryable, excludeId?: number): Promise<number> {
+  const { rows } = await db.query<{ n: string }>(
+    `SELECT count(*) AS n FROM users WHERE role = 'admin' AND is_active AND auth_source = 'local' AND ($1::bigint IS NULL OR id <> $1)`,
+    [excludeId ?? null],
+  )
+  return Number(rows[0]?.n ?? 0)
+}
+
 export interface NewUser {
   username: string
   displayName?: string | null
@@ -134,6 +147,23 @@ interface AuthRow {
   locked: boolean
 }
 
+/**
+ * Compte un échec de connexion ; au seuil, verrouille le compte pour la durée
+ * réglée. Rend vrai si le compte vient d'être verrouillé. Partagé par les
+ * comptes locaux et externes (1.0, chantier A : mêmes délais).
+ */
+export async function recordLoginFailure(db: Queryable, userId: number, settings: AuthSettings): Promise<boolean> {
+  const upd = await db.query<{ locked: boolean }>(
+    `UPDATE users SET
+            failed_logins = CASE WHEN failed_logins + 1 >= $2 THEN 0 ELSE failed_logins + 1 END,
+            locked_until = CASE WHEN failed_logins + 1 >= $2 THEN now() + make_interval(mins => $3) ELSE locked_until END
+      WHERE id = $1
+      RETURNING (locked_until IS NOT NULL AND locked_until > now()) AS locked`,
+    [userId, settings.lockoutThreshold, settings.lockoutMinutes],
+  )
+  return upd.rows[0]?.locked ?? false
+}
+
 /** Vérifie un couple identifiant / mot de passe et tient le compteur d'échecs. */
 export async function authenticate(
   db: Queryable,
@@ -162,15 +192,7 @@ export async function authenticate(
     return { ok: false, reason: 'locked', userId }
   }
   if (!(await verifyPassword(password, user.password_hash))) {
-    const upd = await db.query<{ locked: boolean }>(
-      `UPDATE users SET
-              failed_logins = CASE WHEN failed_logins + 1 >= $2 THEN 0 ELSE failed_logins + 1 END,
-              locked_until = CASE WHEN failed_logins + 1 >= $2 THEN now() + make_interval(mins => $3) ELSE locked_until END
-        WHERE id = $1
-        RETURNING (locked_until IS NOT NULL AND locked_until > now()) AS locked`,
-      [userId, settings.lockoutThreshold, settings.lockoutMinutes],
-    )
-    return { ok: false, reason: 'bad-password', userId, lockedNow: upd.rows[0]?.locked ?? false }
+    return { ok: false, reason: 'bad-password', userId, lockedNow: await recordLoginFailure(db, userId, settings) }
   }
   await db.query(
     'UPDATE users SET failed_logins = 0, locked_until = NULL, last_login_at = now() WHERE id = $1',
