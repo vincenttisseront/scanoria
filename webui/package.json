@@ -1,6 +1,6 @@
 {
   "name": "scanoria-console",
-  "version": "0.10.1",
+  "version": "1.0.0",
   "private": true,
   "description": "Scanoria appliance web console",
   "license": "AGPL-3.0-or-later",
