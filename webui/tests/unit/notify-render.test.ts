@@ -199,3 +199,19 @@ describe('configuration des canaux', () => {
     expect(ChannelCreate.safeParse({ kind: 'webhook', name: 'w', config: { url: 'https://hooks.exemple.test' }, password: 'x' }).success).toBe(false)
   })
 })
+
+describe('événements de la 1.0 (socle, migration 025)', () => {
+  it('backup.failed et login.failed : administrateurs seulement, rendus en français et en anglais', () => {
+    for (const e of ['backup.failed', 'login.failed'] as const) {
+      expect(NOTIFY_EVENTS).toContain(e)
+      expect(roleAllows('admin', e)).toBe(true)
+      expect(roleAllows('operator', e)).toBe(false)
+      expect(roleAllows('viewer', e)).toBe(false)
+      expect(eventSubject(e, 'fr')).not.toBe(eventSubject(e, 'en'))
+    }
+    const mail = renderEmail('login.failed', [{ title: 'n-admin', facts: { account: 'n-admin', method: 'ldap', provider: 'annuaire', failures: 5, locked_minutes: 15 }, link: '/system/audit' }], { locale: 'fr', consoleUrl: 'https://analyse.exemple.test' })
+    expect(mail.subject).toBe('[Scanoria] Compte verrouillé')
+    expect(mail.text).toContain('method : ldap')
+    expect(mail.text).toContain('https://analyse.exemple.test/system/audit')
+  })
+})

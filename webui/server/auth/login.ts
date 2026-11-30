@@ -16,7 +16,7 @@ import type { AuthSettings } from '../utils/settings'
 import { writeAudit } from '../utils/audit'
 import { burnPasswordCheck } from '../utils/password'
 import { recordLoginFailure } from '../utils/users'
-import { notify, type NotifyEvent } from '../notify'
+import { notify } from '../notify'
 import { IdpError } from './errors'
 import { ldapProvider } from './providers'
 import { deactivateExternal, signInExternal, type SignInRefusal } from './provision'
@@ -123,7 +123,7 @@ export async function traceLogin(db: Queryable, t: LoginTrace, settings: AuthSet
     const { rows } = await db.query<{ until: string | null }>(
       `SELECT to_char(locked_until AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS until FROM users WHERE id = $1`, [t.userId])
     await notify(db, {
-      event: 'login.failed' as NotifyEvent,
+      event: 'login.failed',
       dedupKey: `login.failed:${t.userId}:${rows[0]?.until ?? 'locked'}`,
       data: {
         title: `account ${t.username.slice(0, 64)} locked after repeated failures`,
