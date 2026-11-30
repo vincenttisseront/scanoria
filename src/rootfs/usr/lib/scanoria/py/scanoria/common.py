@@ -401,6 +401,7 @@ SYSTEM_CMDS = {
     "ip": "/usr/sbin/ip",
     "resolvectl": "/usr/bin/resolvectl",
     "podman": "/usr/bin/podman",
+    "journalctl": "/usr/bin/journalctl",
     "sysctl": "/usr/sbin/sysctl",
     "skopeo": "/usr/bin/skopeo",
     # 0.6 (V9) : tmpfs de l'espace de travail d'une analyse.
