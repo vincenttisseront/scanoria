@@ -22,6 +22,7 @@ import { REGISTRY_OPS } from '../registries/openapi'
 import { DAST_OPS, dastSchemas } from '../dast/openapi'
 import { PRIVATE_CATALOG_OPS, privateCatalogSchemas } from '../catalog-private/openapi'
 import { SURFACE_OPS, surfaceSchemas } from '../surface/openapi'
+import { IDENTITY_OPS } from '../auth/openapi'
 
 type Role = 'public' | 'viewer' | 'operator' | 'admin'
 
@@ -169,6 +170,7 @@ const OPS: Record<string, Record<string, Op>> = {
   ...DAST_OPS,
   ...PRIVATE_CATALOG_OPS,
   ...SURFACE_OPS,
+  ...IDENTITY_OPS,
   '/api/scans': {
     get: { summary: 'Scan queue (status=active, in worker order) or history (filters: project, status, verdict, trigger; paginated)', role: 'viewer' },
     post: { summary: 'Queue a manual scan {project_id, ref?, profile?}; 200 when merged into an identical queued scan', role: 'operator', body: 'ScanCreate', status: 202 },
