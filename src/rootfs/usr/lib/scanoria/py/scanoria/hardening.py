@@ -430,18 +430,29 @@ def check_exposure(rep):
                 {"scores": scores})
 
 
+def _sshd(args, timeout):
+    """sshd -t / -T. Le serveur SSH est activé par socket : tant qu'aucune session
+    n'est ouverte, son répertoire de séparation de privilèges (/run/sshd, créé par
+    ssh.service) n'existe pas et sshd refuse tout contrôle. Il est créé ici, comme
+    le ferait systemd (root, 0755)."""
+    os.makedirs(common.p("/run/sshd"), mode=0o755, exist_ok=True)
+    r = common.run("sshd", args, timeout=timeout, stderr_tail=2048)
+    why = (r.stderr or b"").decode("utf-8", "replace").strip().splitlines()
+    return r, (": " + why[-1][:200]) if why else ""
+
+
 def check_sshd_live(rep):
     if not os.path.exists(common.p("/usr/sbin/sshd")):
         rep.add("hardening.ssh", "skip", "SSH server not installed")
         return
-    r = common.run("sshd", ["-T"], timeout=30)
+    r, why = _sshd(["-T"], 30)
     eff = {}
     for line in r.text.splitlines():
         parts = line.split(None, 1)
         if len(parts) == 2:
             eff[parts[0].lower()] = parts[1].strip().lower()
     if r.returncode != 0 or not eff:
-        rep.add("hardening.ssh", "fail", "effective SSH configuration unreadable (sshd -T)")
+        rep.add("hardening.ssh", "fail", "effective SSH configuration unreadable (sshd -T)" + why)
         return
     bad = ["%s=%s" % (k, eff.get(k)) for k, want in SSHD_EXPECTED.items() if eff.get(k) != want]
     bad += ["%s=%s" % (k, eff.get(k)) for k, mx in SSHD_MAX.items()
@@ -748,13 +759,13 @@ def _install_dropin(did, tmpl, dest, cond):
     old = _read(target)
     common.atomic_write(target, data, 0o644, group_scanoria=False)
     if did == "sshd":
-        r = common.run("sshd", ["-t"], timeout=60)
+        r, why = _sshd(["-t"], 60)
         if r.returncode != 0:
             if old is not None:
                 common.atomic_write(target, old, 0o644, group_scanoria=False)
             else:
                 os.unlink(target)
-            return "fail", "sshd -t refused the hardening file: previous configuration kept", False
+            return "fail", "sshd -t refused the hardening file: previous configuration kept" + why, False
     return "pass", "%s written" % dest, True
 
 

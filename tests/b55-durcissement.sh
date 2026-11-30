@@ -203,6 +203,11 @@ live_case hardening.ssh "connexion root permise" "sed -i 's/^permitrootlogin no/
 live_case hardening.ssh "transfert TCP permis" "sed -i 's/^allowtcpforwarding no/allowtcpforwarding yes/' '$TMP/sshd.out'" "cp '$TMP/sshd.ok' '$TMP/sshd.out'"
 live_case hardening.ssh "chiffrement CBC" "sed -i 's/^ciphers /ciphers aes128-cbc,/' '$TMP/sshd.out'" "cp '$TMP/sshd.ok' '$TMP/sshd.out'"
 live_case hardening.ssh "sshd -T illisible" "echo 1 > '$TMP/sshd.rc'" "rm -f '$TMP/sshd.rc'"
+# SSH activé par socket : /run/sshd n'existe qu'après une première session ; le
+# contrôle le crée (sinon sshd -t et -T échouent, cas vu au démarrage de l'ISO).
+rm -rf "$T/run/sshd"
+selftest --hardening --json > "$TMP/r-sshd.json" 2> /dev/null || true
+if [[ -d "$T/run/sshd" ]]; then ok "répertoire /run/sshd créé avant sshd -T"; else ko "répertoire /run/sshd créé avant sshd -T"; fi
 live_case hardening.sysctl "kptr_restrict à 0" "echo 0 > '$T/proc/sys/kernel/kptr_restrict'" "echo 2 > '$T/proc/sys/kernel/kptr_restrict'"
 live_case hardening.accounts-live "uid 0 supplémentaire" "echo 'toor:x:0:0::/root:/bin/bash' >> '$T/etc/passwd'" "sed -i '/^toor:/d' '$T/etc/passwd'"
 live_case hardening.accounts-live "compte de service avec shell" "sed -i 's#^\(scanoria:.*\):/usr/sbin/nologin#\1:/bin/bash#' '$T/etc/passwd'" "sed -i 's#^\(scanoria:.*\):/bin/bash#\1:/usr/sbin/nologin#' '$T/etc/passwd'"
