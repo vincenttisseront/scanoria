@@ -64,6 +64,7 @@ async function runSelftest() {
     />
     <SbomExposureBanner />
     <VigilanceBanner />
+    <BackupBanner />
     <div
       v-if="diag.alerts.value.length"
       class="space-y-2"

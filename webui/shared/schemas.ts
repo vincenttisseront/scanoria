@@ -68,6 +68,10 @@ export const REQUEST_TYPES = [
   'resolve-dast-target',
   // 0.10 (C, contrat 52) : catalogues privés.
   'set-private-catalog',
+  // 1.0 (C, contrat 57) : sauvegardes globales.
+  'run-backup',
+  'restore-backup',
+  'test-backup-destination',
 ] as const
 export type RequestType = (typeof REQUEST_TYPES)[number]
 
@@ -110,6 +114,10 @@ export const RESULT_CODES = [
   'E_PRIVCAT_NOT_FOUND', 'E_PRIVCAT_KEY', 'E_PRIVCAT_SOURCE', 'E_PRIVCAT_ARCHIVE', 'E_PRIVCAT_SIGNATURE',
   'E_PRIVCAT_CHECKSUM', 'E_PRIVCAT_SCHEMA', 'E_PRIVCAT_IMAGE', 'E_PRIVCAT_OFFICIAL_ID', 'E_PRIVCAT_CONFLICT',
   'E_PRIVCAT_VERSION', 'E_PRIVCAT_TESTBED', 'E_PRIVCAT_IN_USE',
+  // 1.0 (C, contrat 57) : sauvegardes globales.
+  'E_BACKUP_DESTINATION', 'E_BACKUP_UNRESOLVED', 'E_BACKUP_FORBIDDEN_ADDRESS', 'E_BACKUP_MOUNT',
+  'E_BACKUP_STORAGE', 'E_BACKUP_UNREACHABLE', 'E_BACKUP_KEY', 'E_BACKUP_DECRYPT', 'E_BACKUP_STATE',
+  'E_BACKUP_SCHEMA', 'E_BACKUP_ROLLED_BACK',
 ] as const
 export type ResultCode = (typeof RESULT_CODES)[number]
 
@@ -295,6 +303,10 @@ export const requestParamSchemas = {
   'resolve-dast-target': z.strictObject({ target_id: uuidSchema, accept_change: z.boolean().optional() }),
   // 0.10 (C, contrat 52) : identifiants seulement ; le helper relit la ligne private_catalogs.
   'set-private-catalog': z.strictObject({ catalog_id: uuidSchema, upload_id: z.string().regex(UUID_V4_RE).optional() }),
+  // 1.0 (C) : la console crée la ligne backup_runs puis demande son exécution.
+  'run-backup': z.strictObject({ run_id: uuidSchema }),
+  'restore-backup': z.strictObject({ run_id: uuidSchema, mode: z.enum(['verify', 'restore']), confirm: z.literal(true).optional() }),
+  'test-backup-destination': z.strictObject({ destination_id: uuidSchema }),
 } satisfies Record<RequestType, z.ZodType>
 
 export type RequestParams<T extends RequestType> = z.infer<(typeof requestParamSchemas)[T]>

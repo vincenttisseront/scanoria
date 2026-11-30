@@ -14,7 +14,7 @@ import { dirname } from 'node:path'
 import type { Queryable } from './db'
 import { trimEnd } from './text'
 
-export const SECRET_KINDS = ['token', 'ssh-key', 'ai-token', 'app-key', 'webhook-secret', 'oauth-secret', 'deploy-token', 'registry-token', 'smtp-password', 'tracker-token', 'runner-token', 'target-auth', 'dojo-token'] as const
+export const SECRET_KINDS = ['token', 'ssh-key', 'ai-token', 'app-key', 'webhook-secret', 'oauth-secret', 'deploy-token', 'registry-token', 'smtp-password', 'tracker-token', 'runner-token', 'target-auth', 'dojo-token', 'backup-key', 'smb-password', 's3-secret'] as const
 export type SecretKind = (typeof SECRET_KINDS)[number]
 
 const VERSION = 0x01

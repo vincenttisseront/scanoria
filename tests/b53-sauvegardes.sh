@@ -494,6 +494,8 @@ grep -q "^stop scanoria-console.service" "$TMP/systemctl.log" && grep -q "^start
 grep -q "PGDMP$B53_DUMP_MARK" "$B53_DB.restored" && ok "base de la console restaurée" || ko "base non restaurée"
 expect "AC interne restaurée (même nom)" "$(cat "$T/etc/scanoria/pki/ca/ca.crt")" CA-DE-TEST
 [[ -z "$(ls -A "$T/var/lib/scanoria/backups/pre-restore")" ]] && ok "copie de sécurité retirée après succès" || ko "copie de sécurité laissée"
+tail -n 40 "$B53_DB.sql" | grep -F "DELETE FROM backup_runs WHERE status IN ('pending', 'running') AND id <>" | grep -qF "$RID4" \
+	&& ok "historique restauré réconcilié (cette sauvegarde réussie, exécutions en cours retirées)" || ko "historique restauré non réconcilié"
 cp "$TMP/console-key.new" "$T/var/lib/scanoria/console/secret.key"
 touch "$TMP/unhealthy"
 hx restore-backup "{\"run_id\":\"$RID4\",\"mode\":\"restore\",\"confirm\":true}"

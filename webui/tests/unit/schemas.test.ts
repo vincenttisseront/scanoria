@@ -322,6 +322,19 @@ const CASES: Record<RequestType, { valid: unknown[], invalid: unknown[] }> = {
       { catalog_id: ID, upload_id: '../../etc' }, { catalog_id: ID, upload_id: '0f1e2d3c-4b5a-1968-8776-a5b4c3d2e1f0' },
     ],
   },
+  // 1.0 (C) : identifiants seulement ; le helper relit les lignes et déchiffre lui-même.
+  'run-backup': {
+    valid: [{ run_id: ID }],
+    invalid: [{}, { run_id: 'x' }, { run_id: ID, destination: '/etc' }, { trigger: 'manual' }],
+  },
+  'restore-backup': {
+    valid: [{ run_id: ID, mode: 'verify' }, { run_id: ID, mode: 'restore', confirm: true }],
+    invalid: [{ run_id: ID }, { run_id: ID, mode: 'drop' }, { run_id: ID, mode: 'restore', confirm: false }, { run_id: ID, mode: 'verify', key: 'x' }],
+  },
+  'test-backup-destination': {
+    valid: [{ destination_id: ID }],
+    invalid: [{}, { destination_id: '../x' }, { destination_id: ID, host: 'nas.exemple.test' }],
+  },
 }
 
 describe('expressions régulières identiques au contrat', () => {

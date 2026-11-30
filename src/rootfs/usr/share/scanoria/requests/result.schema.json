@@ -230,7 +230,7 @@
         "E_BACKUP_UNRESOLVED",
         "E_BACKUP_FORBIDDEN_ADDRESS",
         "E_BACKUP_MOUNT",
-        "E_BACKUP_S3",
+        "E_BACKUP_STORAGE",
         "E_BACKUP_UNREACHABLE",
         "E_BACKUP_KEY",
         "E_BACKUP_DECRYPT",

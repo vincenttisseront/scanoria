@@ -760,7 +760,7 @@ class S3Target:
         except OSError:
             for fd in (cr, cw, rr, rw):
                 os.close(fd)
-            raise Fail("E_BACKUP_S3", "S3 client could not start")
+            raise Fail("E_BACKUP_STORAGE", "S3 client could not start")
         os.close(cr)
         os.close(rw)
         with os.fdopen(cw, "wb") as f:
@@ -775,11 +775,11 @@ class S3Target:
         try:
             res = common.loads_strict(raw)
         except common.JsonError:
-            raise Fail("E_BACKUP_S3", "S3 client failed")
+            raise Fail("E_BACKUP_STORAGE", "S3 client failed")
         if not isinstance(res, dict) or res.get("ok") is not True:
             msg = res.get("message") if isinstance(res, dict) and isinstance(res.get("message"), str) else "S3 error"
             kind = res.get("error") if isinstance(res, dict) else None
-            raise Fail("E_BACKUP_UNREACHABLE" if kind in ("unreachable", "network", "tls") else "E_BACKUP_S3", msg[:300])
+            raise Fail("E_BACKUP_UNREACHABLE" if kind in ("unreachable", "network", "tls") else "E_BACKUP_STORAGE", msg[:300])
         return res
 
     def key(self, name):
@@ -1757,6 +1757,27 @@ def restore_console(d, man, timeout):
     return restore_etc(os.path.join(d, "etc.tar"), isinstance(cur_fqdn, str) and cur_fqdn == man.get("fqdn"))
 
 
+RECONCILE_SQL = r"""UPDATE backup_runs SET status = 'succeeded',
+       started_at = coalesce(started_at, :'at'::timestamptz), finished_at = coalesce(finished_at, :'at'::timestamptz),
+       size_bytes = :'size'::bigint, sha256 = :'sha', contents = :'contents'::jsonb, error = NULL, restore_tested_at = now()
+ WHERE id = :'run'::uuid;
+DELETE FROM backup_runs WHERE status IN ('pending', 'running') AND id <> :'run'::uuid;
+"""
+
+
+def reconcile_restored(run, contents):
+    """Base restaurée : elle date du milieu de la sauvegarde restaurée. Cette exécution y
+    est remise « réussie » (et essayée) ; les autres restées en cours, dont l'issue est
+    inconnue de cette base, sont retirées : leurs archives seront retrouvées au prochain
+    essai de leur destination (import_found), comme celles faites après la sauvegarde."""
+    try:
+        psql(RECONCILE_SQL, {"run": run["id"], "at": run.get("created_at") or common.iso(common.now()),
+                             "size": str(run["size_bytes"]), "sha": run["sha256"],
+                             "contents": json.dumps(contents, sort_keys=True)})
+    except Fail as err:
+        common.log("restored history could not be reconciled: %s" % err.message)
+
+
 def units(action):
     for u in (CONSOLE_UNITS if action == "stop" else tuple(reversed(CONSOLE_UNITS))):
         r = common.run("systemctl", [action, u], timeout=300)
@@ -1833,6 +1854,7 @@ def act_restore_backup(c):
                 raise Fail("E_ROLLBACK_FAILED", "restore failed and the previous state could not be put back: %s"
                            % err2.message)
             raise Fail("E_BACKUP_ROLLED_BACK", "restore failed, previous state put back: %s" % err.message)
+        reconcile_restored(run, contents)
         common.set_step("modules")
         out["modules_restored"] = restore_modules(c, d, man)
         shutil.rmtree(snap, ignore_errors=True)
