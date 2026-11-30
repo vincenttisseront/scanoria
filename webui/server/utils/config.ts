@@ -37,6 +37,8 @@ export interface ConsoleConfig {
   offlineStatusFile?: string
   /** 0.6 (chantier A) : lots exportés, lus pour le téléchargement (root:scanoria 0640). */
   bundlesDir?: string
+  /** 1.0 (B, contrat 56) : état de la connexion unique des modules publié par le helper. */
+  ssoStatusFile?: string
 }
 
 function bool(value: string | undefined, fallback: boolean): boolean {
@@ -67,6 +69,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ConsoleConfig 
     ingestIntervalMs: Number.isFinite(interval) && interval >= 200 ? interval : 5000,
     offlineStatusFile: env.NUXT_OFFLINE_STATUS_FILE || '/var/lib/scanoria/offline/status.json',
     bundlesDir: env.NUXT_BUNDLES_DIR || '/var/lib/scanoria/bundles',
+    ssoStatusFile: env.NUXT_SSO_STATUS_FILE || '/var/lib/scanoria/sso/status.json',
   }
 }
 

@@ -68,6 +68,8 @@ export const REQUEST_TYPES = [
   'resolve-dast-target',
   // 0.10 (C, contrat 52) : catalogues privés.
   'set-private-catalog',
+  // 1.0 (B, contrat 56) : connexion unique des modules.
+  'configure-service-sso',
 ] as const
 export type RequestType = (typeof REQUEST_TYPES)[number]
 
@@ -110,6 +112,9 @@ export const RESULT_CODES = [
   'E_PRIVCAT_NOT_FOUND', 'E_PRIVCAT_KEY', 'E_PRIVCAT_SOURCE', 'E_PRIVCAT_ARCHIVE', 'E_PRIVCAT_SIGNATURE',
   'E_PRIVCAT_CHECKSUM', 'E_PRIVCAT_SCHEMA', 'E_PRIVCAT_IMAGE', 'E_PRIVCAT_OFFICIAL_ID', 'E_PRIVCAT_CONFLICT',
   'E_PRIVCAT_VERSION', 'E_PRIVCAT_TESTBED', 'E_PRIVCAT_IN_USE',
+  // 1.0 (B, contrat 56) : connexion unique des modules.
+  'E_SSO_PROVIDER', 'E_SSO_CLIENT', 'E_SSO_CLAIM', 'E_SSO_ISSUER', 'E_SSO_UNSUPPORTED', 'E_SSO_API',
+  'E_SSO_ROLLED_BACK',
 ] as const
 export type ResultCode = (typeof RESULT_CODES)[number]
 
@@ -295,6 +300,8 @@ export const requestParamSchemas = {
   'resolve-dast-target': z.strictObject({ target_id: uuidSchema, accept_change: z.boolean().optional() }),
   // 0.10 (C, contrat 52) : identifiants seulement ; le helper relit la ligne private_catalogs.
   'set-private-catalog': z.strictObject({ catalog_id: uuidSchema, upload_id: z.string().regex(UUID_V4_RE).optional() }),
+  // 1.0 (B, contrat 56) : identifiant seul ; le helper relit le fournisseur OIDC et le réglage.
+  'configure-service-sso': z.strictObject({ module_id: z.string().regex(MODULE_ID_RE) }),
 } satisfies Record<RequestType, z.ZodType>
 
 export type RequestParams<T extends RequestType> = z.infer<(typeof requestParamSchemas)[T]>

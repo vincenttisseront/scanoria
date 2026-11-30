@@ -22,6 +22,7 @@ import { REGISTRY_OPS } from '../registries/openapi'
 import { DAST_OPS, dastSchemas } from '../dast/openapi'
 import { PRIVATE_CATALOG_OPS, privateCatalogSchemas } from '../catalog-private/openapi'
 import { SURFACE_OPS, surfaceSchemas } from '../surface/openapi'
+import { SSO_OPS, ssoSchemas } from '../sso/openapi'
 import { IDENTITY_OPS } from '../auth/openapi'
 
 type Role = 'public' | 'viewer' | 'operator' | 'admin'
@@ -169,6 +170,7 @@ const OPS: Record<string, Record<string, Op>> = {
   ...REGISTRY_OPS,
   ...DAST_OPS,
   ...PRIVATE_CATALOG_OPS,
+  ...SSO_OPS,
   ...SURFACE_OPS,
   ...IDENTITY_OPS,
   '/api/scans': {
@@ -464,6 +466,7 @@ export default defineEventHandler(async () => {
         ...ticketSchemas(),
         ...dastSchemas(),
         ...privateCatalogSchemas(),
+        ...ssoSchemas(),
         ...surfaceSchemas(),
         FindingStatus: {
           type: 'object', additionalProperties: false, required: ['status'],

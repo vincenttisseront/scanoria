@@ -77,6 +77,9 @@ TRUST_SCRIPT = (
     'set -eu; cp "$JAVA_HOME/lib/security/cacerts" /out/cacerts; '
     'keytool -importcert -noprompt -keystore /out/cacerts -storepass changeit '
     '-alias %(alias)s -file /in/ca.crt > /dev/null 2>&1; '
+    # 1.0 (B) : AC propre du fournisseur OIDC de la connexion unique, quand elle est déclarée.
+    'if [ -f /in/idp.crt ]; then keytool -importcert -noprompt -keystore /out/cacerts -storepass changeit '
+    '-alias scanoria-idp-ca -file /in/idp.crt > /dev/null 2>&1; fi; '
     'keytool -list -v -keystore /out/cacerts -storepass changeit -alias %(alias)s > /out/list.txt; '
     'printf %%s "$JAVA_HOME" > /out/java_home' % {"alias": TRUST_ALIAS})
 GAPS = (
@@ -165,7 +168,13 @@ def build_truststore(m, timeout=600):
     """Construit le magasin Java (si l'AC ou l'image ont changé) ; True s'il a été refait."""
     from . import services
     mid = m["id"]
-    want = {"ca_sha256": _ca_sha256(), "image": m["image"]}
+    from . import sso
+    idp = sso.extra_ca(mid)
+    idp_sha = None
+    if idp:
+        with open(idp, "rb") as f:
+            idp_sha = hashlib.sha256(f.read(64 << 10)).hexdigest()
+    want = {"ca_sha256": _ca_sha256(), "image": m["image"], "idp_ca_sha256": idp_sha}
     meta = _read_trust_meta(mid) or {}
     path = services.secret_path(mid, TRUST_SECRET)
     if all(meta.get(k) == v for k, v in want.items()) and JAVA_HOME_RE.match(str(meta.get("java_home"))) \
@@ -178,6 +187,8 @@ def build_truststore(m, timeout=600):
         os.mkdir(indir, 0o700)
         os.mkdir(outdir, 0o700)
         shutil.copyfile(CA_CERT, os.path.join(indir, "ca.crt"))
+        if idp:
+            shutil.copyfile(idp, os.path.join(indir, "idp.crt"))
         r = common.run("podman", [
             "run", "--rm", "--pull=never", "--network=none", "--read-only", "--cap-drop=ALL",
             "--security-opt=no-new-privileges", "--user", "0:0", "--memory=512m", "--pids-limit=256",
@@ -272,6 +283,11 @@ def render_egress(reg):
             continue
         if (m.get("service") or {}).get("egress"):
             continue
+        # 1.0 (B, contrat 56) : seule exception, l'émetteur OIDC épinglé de la connexion unique.
+        from . import sso
+        for addrs, port in sso.egress_rules(mid):
+            lines.append("\t\tip saddr %s ip daddr { %s } tcp dport %d counter accept"
+                         % (services.subnet(e["subnet"]), ", ".join(addrs), port))
         lines.append("\t\tip saddr %s counter reject" % services.subnet(e["subnet"]))
         closed.append(mid)
     lines.append("\t}")
