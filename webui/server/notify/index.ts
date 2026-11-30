@@ -34,7 +34,7 @@ export interface NotifyInput {
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const MAX_DATA_BYTES = 60_000
 
-interface Target { channel_id: string, kind: 'smtp' | 'webhook', user_id: string | null, role: string | null, is_active: boolean | null, email: string | null }
+interface Target { channel_id: string, kind: string, user_id: string | null, role: string | null, is_active: boolean | null, email: string | null }
 
 const LINK_RE = /^\/[A-Za-z0-9/_.~%=&?-]{0,400}$/
 

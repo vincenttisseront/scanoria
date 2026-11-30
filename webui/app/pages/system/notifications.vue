@@ -3,6 +3,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 Copyright (C) 2026 Vincent Tisseront
 
 Notifications (F10, 0.9 chantier A) : canaux SMTP et webhook signé (HMAC),
+et depuis la 1.0 (J10, chantier D) Mattermost, Teams, Matrix et syslog RFC 5424,
 message d'essai, abonnements par canal, événement et projet, derniers envois.
 Le secret HMAC d'un webhook est généré par l'appliance et montré une seule
 fois. Les abonnements par défaut des administrateurs sont affichés comme une
@@ -19,7 +20,7 @@ const session = useSession()
 
 interface Channel {
   id: string
-  kind: 'smtp' | 'webhook'
+  kind: 'smtp' | 'webhook' | 'mattermost' | 'teams' | 'matrix' | 'syslog'
   name: string
   config: Record<string, unknown>
   enabled: boolean
@@ -78,6 +79,12 @@ onMounted(() => {
 
 function target(c: Channel): string {
   if (c.kind === 'webhook') return String(c.config.url ?? '')
+  if (c.kind === 'mattermost' || c.kind === 'teams') return String(c.config.host ?? '')
+  if (c.kind === 'matrix') return `${String(c.config.room_id ?? '')} · ${String(c.config.homeserver ?? '')}`
+  if (c.kind === 'syslog') {
+    const port = c.config.port ?? (c.config.transport === 'tls' ? 6514 : 514)
+    return `${String(c.config.transport ?? 'tls').toUpperCase()} ${String(c.config.host ?? '')}:${String(port)} · ${String(c.config.facility ?? 'local0')}`
+  }
   return `${String(c.config.host ?? '')}:${String(c.config.port ?? '')} · ${t(`notify.security.${String(c.config.security ?? 'starttls')}`)}`
 }
 
@@ -85,33 +92,68 @@ function target(c: Channel): string {
 const addOpen = ref(false)
 const saving = ref(false)
 const form = reactive({
-  kind: 'smtp' as 'smtp' | 'webhook', name: '', host: '', port: 587, security: 'starttls', allow_insecure: false,
+  kind: 'smtp' as Channel['kind'], name: '', host: '', port: 587, security: 'starttls', allow_insecure: false,
   from: '', to: '', username: '', password: '', url: '', ca_pem: '', locale: 'fr',
+  // 1.0 (J10) : canaux natifs et syslog.
+  hook_url: '', mm_channel: '', teams_format: 'adaptive-card', homeserver: '', room_id: '', matrix_token: '',
+  sl_host: '', sl_port: null as number | null, sl_transport: 'tls', sl_allow_insecure: false, sl_facility: 'local0', sl_severity: 'auto', sl_audit: false,
 })
-const kindItems = computed(() => [{ label: t('notify.kinds.smtp'), value: 'smtp' }, { label: t('notify.kinds.webhook'), value: 'webhook' }])
+const KINDS = ['smtp', 'webhook', 'mattermost', 'teams', 'matrix', 'syslog'] as const
+const kindItems = computed(() => KINDS.map(k => ({ label: t(`notify.kinds.${k}`), value: k })))
+const transportItems = computed(() => ['tls', 'tcp', 'udp'].map(v => ({ label: t(`notify.native.transports.${v}`), value: v })))
+const facilityItems = ['local0', 'local1', 'local2', 'local3', 'local4', 'local5', 'local6', 'local7', 'auth', 'authpriv', 'daemon', 'user', 'syslog'].map(v => ({ label: v, value: v }))
+const severityItems = computed(() => [{ label: t('notify.native.severityAuto'), value: 'auto' }, ...['crit', 'err', 'warning', 'notice', 'info'].map(v => ({ label: v, value: v }))])
+const teamsFormatItems = computed(() => [{ label: t('notify.native.adaptiveCard'), value: 'adaptive-card' }, { label: t('notify.native.plainText'), value: 'text' }])
+const hasCa = computed(() => form.kind !== 'syslog' || form.sl_transport === 'tls')
 const securityItems = computed(() => ['starttls', 'tls', 'none'].map(v => ({ label: t(`notify.security.${v}`), value: v })))
 const localeItems = [{ label: 'Français', value: 'fr' }, { label: 'English', value: 'en' }]
-const canSave = computed(() => !!form.name.trim() && (form.kind === 'webhook'
-  ? form.url.trim().startsWith('https://')
-  : !!form.host.trim() && !!form.from.trim() && (form.security !== 'none' || form.allow_insecure)))
+const canSave = computed(() => {
+  if (!form.name.trim()) return false
+  switch (form.kind) {
+    case 'webhook': return form.url.trim().startsWith('https://')
+    case 'mattermost':
+    case 'teams': return form.hook_url.trim().startsWith('https://')
+    case 'matrix': return form.homeserver.trim().startsWith('https://') && form.room_id.trim().startsWith('!') && form.matrix_token.length >= 8
+    case 'syslog': return !!form.sl_host.trim() && (form.sl_transport === 'tls' || form.sl_allow_insecure)
+    default: return !!form.host.trim() && !!form.from.trim() && (form.security !== 'none' || form.allow_insecure)
+  }
+})
+
+function channelBody(ca: string | null): Record<string, unknown> {
+  const name = form.name.trim()
+  const locale = form.locale
+  switch (form.kind) {
+    case 'webhook': return { kind: 'webhook', name, config: { url: form.url.trim(), ca_pem: ca, locale } }
+    case 'mattermost': return { kind: 'mattermost', name, url: form.hook_url.trim(), config: { host: null, channel: form.mm_channel.trim() || null, ca_pem: ca, locale } }
+    case 'teams': return { kind: 'teams', name, url: form.hook_url.trim(), config: { host: null, format: form.teams_format, ca_pem: ca, locale } }
+    case 'matrix': return { kind: 'matrix', name, token: form.matrix_token, config: { homeserver: form.homeserver.trim().replace(/\/+$/, ''), room_id: form.room_id.trim(), ca_pem: ca, locale } }
+    case 'syslog': return {
+      kind: 'syslog', name,
+      config: {
+        host: form.sl_host.trim(), port: form.sl_port || null, transport: form.sl_transport, allow_insecure: form.sl_transport !== 'tls' && form.sl_allow_insecure,
+        facility: form.sl_facility, severity: form.sl_severity === 'auto' ? null : form.sl_severity, audit: form.sl_audit, ca_pem: form.sl_transport === 'tls' ? ca : null, locale,
+      },
+    }
+    default: return {
+      kind: 'smtp', name, password: form.password || null,
+      config: {
+        host: form.host.trim(), port: Number(form.port), security: form.security, allow_insecure: form.allow_insecure, from: form.from.trim(),
+        to: form.to.split(/[\s,;]+/).map(x => x.trim()).filter(Boolean), username: form.security === 'none' ? null : form.username.trim() || null, ca_pem: ca, locale,
+      },
+    }
+  }
+}
 const shownSecret = ref<string | null>(null)
 
 async function save() {
   saving.value = true
   try {
     const ca = form.ca_pem.trim() ? `${form.ca_pem.trim()}\n` : null
-    const body = form.kind === 'webhook'
-      ? { kind: 'webhook', name: form.name.trim(), config: { url: form.url.trim(), ca_pem: ca, locale: form.locale } }
-      : {
-          kind: 'smtp', name: form.name.trim(), password: form.password || null,
-          config: {
-            host: form.host.trim(), port: Number(form.port), security: form.security, allow_insecure: form.allow_insecure, from: form.from.trim(),
-            to: form.to.split(/[\s,;]+/).map(x => x.trim()).filter(Boolean), username: form.security === 'none' ? null : form.username.trim() || null, ca_pem: ca, locale: form.locale,
-          },
-        }
-    const r = await api<{ id: string, secret: string | null }>('/api/notifications/channels', { method: 'POST', body })
+    const r = await api<{ id: string, secret: string | null }>('/api/notifications/channels', { method: 'POST', body: channelBody(ca) })
     addOpen.value = false
     form.password = ''
+    form.hook_url = ''
+    form.matrix_token = ''
     shownSecret.value = r.secret
     await load()
   }
@@ -291,7 +333,14 @@ const statusColor = (s: string) => (s === 'sent' ? 'success' : s === 'dead' ? 'e
                 :label="c.enabled ? t('notify.enabled') : t('notify.disabled')"
               />
               <UBadge
-                v-if="c.kind === 'smtp' && c.config.security === 'none'"
+                v-if="c.kind === 'syslog' && c.config.audit"
+                class="ms-1"
+                variant="subtle"
+                color="info"
+                :label="t('notify.native.auditBadge')"
+              />
+              <UBadge
+                v-if="(c.kind === 'smtp' && c.config.security === 'none') || (c.kind === 'syslog' && c.config.transport !== 'tls')"
                 class="ms-1"
                 variant="subtle"
                 color="warning"
@@ -543,7 +592,7 @@ const statusColor = (s: string) => (s === 'sent' ? 'success' : s === 'dead' ? 'e
             </div>
           </template>
           <UFormField
-            v-else
+            v-else-if="form.kind === 'webhook'"
             :label="t('notify.url')"
             :help="t('notify.urlHelp')"
           >
@@ -553,7 +602,138 @@ const statusColor = (s: string) => (s === 'sent' ? 'success' : s === 'dead' ? 'e
               class="w-full"
             />
           </UFormField>
+          <template v-else-if="form.kind === 'mattermost' || form.kind === 'teams'">
+            <UFormField
+              :label="t('notify.native.hookUrl')"
+              :help="t('notify.native.hookUrlHelp')"
+            >
+              <UInput
+                v-model="form.hook_url"
+                type="password"
+                autocomplete="off"
+                :placeholder="form.kind === 'teams' ? 'https://teams.exemple.test/workflows/…' : 'https://chat.exemple.test/hooks/…'"
+                class="w-full"
+                data-testid="notify-hook-url"
+              />
+            </UFormField>
+            <UFormField
+              v-if="form.kind === 'mattermost'"
+              :label="t('notify.native.mmChannel')"
+              :help="t('notify.native.mmChannelHelp')"
+            >
+              <UInput
+                v-model="form.mm_channel"
+                placeholder="securite"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField
+              v-else
+              :label="t('notify.native.teamsFormat')"
+            >
+              <USelect
+                v-model="form.teams_format"
+                :items="teamsFormatItems"
+                class="w-full"
+              />
+            </UFormField>
+          </template>
+          <template v-else-if="form.kind === 'matrix'">
+            <UFormField :label="t('notify.native.homeserver')">
+              <UInput
+                v-model="form.homeserver"
+                placeholder="https://matrix.exemple.test"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField
+              :label="t('notify.native.roomId')"
+              :help="t('notify.native.roomIdHelp')"
+            >
+              <UInput
+                v-model="form.room_id"
+                placeholder="!salon:exemple.test"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField
+              :label="t('notify.native.matrixToken')"
+              :help="t('notify.native.matrixTokenHelp')"
+            >
+              <UInput
+                v-model="form.matrix_token"
+                type="password"
+                autocomplete="new-password"
+                class="w-full"
+              />
+            </UFormField>
+          </template>
+          <template v-else-if="form.kind === 'syslog'">
+            <div class="grid grid-cols-3 gap-2">
+              <UFormField
+                :label="t('notify.native.syslogHost')"
+                class="col-span-2"
+              >
+                <UInput
+                  v-model="form.sl_host"
+                  placeholder="siem.exemple.test"
+                  class="w-full"
+                />
+              </UFormField>
+              <UFormField
+                :label="t('notify.port')"
+                :help="t('notify.native.portHelp')"
+              >
+                <UInputNumber
+                  v-model="form.sl_port"
+                  :min="1"
+                  :max="65535"
+                />
+              </UFormField>
+            </div>
+            <UFormField :label="t('notify.native.transport')">
+              <USelect
+                v-model="form.sl_transport"
+                :items="transportItems"
+                class="w-full"
+              />
+            </UFormField>
+            <template v-if="form.sl_transport !== 'tls'">
+              <UAlert
+                color="warning"
+                variant="subtle"
+                icon="i-lucide-triangle-alert"
+                :title="t('notify.native.plaintextWarning')"
+              />
+              <UCheckbox
+                v-model="form.sl_allow_insecure"
+                :label="t('notify.native.allowInsecure')"
+              />
+            </template>
+            <div class="grid grid-cols-2 gap-2">
+              <UFormField :label="t('notify.native.facility')">
+                <USelect
+                  v-model="form.sl_facility"
+                  :items="facilityItems"
+                  class="w-full"
+                />
+              </UFormField>
+              <UFormField :label="t('notify.native.severity')">
+                <USelect
+                  v-model="form.sl_severity"
+                  :items="severityItems"
+                  class="w-full"
+                />
+              </UFormField>
+            </div>
+            <UCheckbox
+              v-model="form.sl_audit"
+              :label="t('notify.native.audit')"
+              :description="t('notify.native.auditHelp')"
+            />
+          </template>
           <UFormField
+            v-if="hasCa"
             :label="t('notify.ca')"
             :help="t('notify.caHelp')"
           >

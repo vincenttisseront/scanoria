@@ -112,7 +112,7 @@ watch(() => route.path, () => void pending.refreshIfStale())
 const sections = computed<NavigationMenuItem[][]>(() => {
   // Entrée active selon le chemin, sous-pages comprises (/scans/42 → Analyses).
   const under = (p: string) => route.path === p || route.path.startsWith(`${p}/`)
-  const systemPages = ['/system/tls', '/system/users', '/system/ai', '/system/audit', '/system/about', '/system/licenses', '/system/offline', '/system/config', '/system/oidc', '/system/notifications', '/system/tickets', '/system/dast', '/system/registries', '/system/defectdojo']
+  const systemPages = ['/system/tls', '/system/users', '/system/ai', '/system/audit', '/system/about', '/system/licenses', '/system/offline', '/system/config', '/system/oidc', '/system/notifications', '/system/tickets', '/system/dast', '/system/registries', '/system/defectdojo', '/system/monitoring']
   const section = (label: string, items: (NavigationMenuItem | false)[]): NavigationMenuItem[] =>
     [{ label, type: 'label' }, ...items.filter((i): i is NavigationMenuItem => !!i)]
 
@@ -149,6 +149,7 @@ const sections = computed<NavigationMenuItem[][]>(() => {
       session.can('admin') && { label: t('dojo.nav'), icon: 'i-lucide-bug', to: '/system/defectdojo', active: under('/system/defectdojo') },
       session.can('admin') && { label: t('appconfig.nav'), icon: 'i-lucide-file-cog', to: '/system/config', active: under('/system/config') },
       session.can('admin') && { label: t('notify.nav'), icon: 'i-lucide-bell-ring', to: '/system/notifications', active: under('/system/notifications') },
+      session.can('admin') && { label: t('monitoring.nav'), icon: 'i-lucide-activity', to: '/system/monitoring', active: under('/system/monitoring') },
       { label: t('nav.updates'), icon: 'i-lucide-refresh-cw', to: '/updates', active: under('/updates') },
       { label: t('nav.short.about'), icon: 'i-lucide-info', to: '/system/about', active: under('/system/about') },
     ]),

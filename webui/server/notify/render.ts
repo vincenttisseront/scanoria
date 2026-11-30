@@ -231,7 +231,7 @@ const WORDS = {
 
 const MAX_ITEMS_SHOWN = 20
 
-interface Block {
+export interface Block {
   heading: string
   lines: string[]
   link: string | null
@@ -263,6 +263,29 @@ function block(event: NotifyEvent, d: NotifyData, ctx: RenderContext): Block {
   if (items.length > MAX_ITEMS_SHOWN) lines.push(`… ${items.length - MAX_ITEMS_SHOWN} ${w.more}`)
   const ai = SUMMARY_EVENTS.has(event) && d.scan ? ctx.ai?.[d.scan.id] ?? null : null
   return { heading: d.title ? c(d.title, 200) : '', lines, link: consoleLink(d.link, ctx.consoleUrl), ai }
+}
+
+/** Rendu neutre d'un groupe d'envois (canaux natifs et syslog, 1.0, J10) : lignes déjà nettoyées. */
+export interface RenderedBlocks {
+  subject: string
+  intro: string
+  open: string
+  aiLabel: string
+  footer: string
+  blocks: Block[]
+}
+
+export function renderBlocks(event: NotifyEvent, group: NotifyData[], ctx: RenderContext): RenderedBlocks {
+  const w = WORDS[ctx.locale]
+  const l = EVENT_LABELS[ctx.locale][event]
+  return {
+    subject: l.subject,
+    intro: l.intro,
+    open: w.open,
+    aiLabel: w.ai,
+    footer: w.footer,
+    blocks: group.map(d => block(event, d, ctx)).map(b => ({ ...b, ai: b.ai ? { text: cleanText(b.ai.text, 1500, ctx.consoleUrl), model: cleanText(b.ai.model, 100), digest: b.ai.digest ? cleanText(b.ai.digest, 19) : null } : null })),
+  }
 }
 
 export interface RenderedEmail {
