@@ -80,7 +80,7 @@ describe.skipIf(!DATABASE_URL)('sauvegardes globales (PostgreSQL réel)', () => 
     const routes: [string, string, unknown][] = [
       ['GET', '/api/backups', undefined],
       ['POST', '/api/backups/key', { mode: 'generate' }],
-      ['POST', '/api/backups/key/confirm', { suffix: 'abcdef' }],
+      ['POST', '/api/backups/key/confirm', { value: 'a'.repeat(43) }],
       ['POST', '/api/backups/destinations', { name: 'x', kind: 'local' }],
       ['PUT', `/api/backups/destinations/${id}`, {}],
       ['DELETE', `/api/backups/destinations/${id}`, undefined],
@@ -141,19 +141,24 @@ describe.skipIf(!DATABASE_URL)('sauvegardes globales (PostgreSQL réel)', () => 
     expect(out.trim()).toBe(backupKeyFingerprint(keyValue))
   })
 
-  it('aucune sauvegarde tant que la clé n’est pas confirmée ; confirmation par les derniers caractères', async () => {
+  it('aucune sauvegarde tant que la clé n’est pas confirmée ; confirmation par la clé entière', async () => {
     const blocked = await h.call('/api/backups/runs', { method: 'POST', client: admin, json: {} })
     expect(blocked.status).toBe(409)
     expect(blocked.data).toMatchObject({ data: { reason: 'key' } })
-    expect((await h.call('/api/backups/key/confirm', { method: 'POST', client: admin, json: { suffix: 'abc' } })).status).toBe(400)
-    const wrongSuffix = keyValue.slice(-6) === 'zzzzzz' ? 'yyyyyy' : 'zzzzzz'
-    const wrong = await h.call('/api/backups/key/confirm', { method: 'POST', client: admin, json: { suffix: wrongSuffix } })
+    expect((await h.call('/api/backups/key/confirm', { method: 'POST', client: admin, json: { value: 'abc' } })).status).toBe(400)
+    // Copie altérée au milieu, fin juste : refusée (la clé entière est comparée).
+    const mid = keyValue[20] === 'A' ? 'B' : 'A'
+    const altered = keyValue.slice(0, 20) + mid + keyValue.slice(21)
+    const wrong = await h.call('/api/backups/key/confirm', { method: 'POST', client: admin, json: { value: altered } })
     expect(wrong.status).toBe(400)
     expect(wrong.data).toMatchObject({ data: { reason: 'key-mismatch' } })
-    const ok = await h.call('/api/backups/key/confirm', { method: 'POST', client: admin, json: { suffix: keyValue.slice(-6) } })
+    const ok = await h.call('/api/backups/key/confirm', { method: 'POST', client: admin, json: { value: keyValue } })
     expect(ok.status).toBe(200)
     expect(ok.data.key).toMatchObject({ state: 'confirmed', fingerprint: backupKeyFingerprint(keyValue) })
     expect(ok.text).not.toContain(keyValue)
+    // L'indice en clair de la clé ne porte que son empreinte publique.
+    const hints = await h.db.pool.query<{ hint: string }>(`SELECT hint FROM credentials WHERE kind = 'backup-key'`)
+    expect(hints.rows.map(r => r.hint)).toEqual([`#${backupKeyFingerprint(keyValue).slice(0, 16)}`])
     // Le réglage lu par le helper désigne la clé (chaîne JSON) ; plus de clé en attente.
     const s = await h.db.pool.query<{ key: string, value: unknown }>(`SELECT key, value FROM appliance_settings WHERE key LIKE 'backup.%' ORDER BY key`)
     const byKey = Object.fromEntries(s.rows.map(r => [r.key, r.value]))
@@ -336,7 +341,7 @@ describe.skipIf(!DATABASE_URL)('sauvegardes globales (PostgreSQL réel)', () => 
     expect(a.data.value).not.toBe(b.data.value)
     // La première clé en attente est effacée de la base.
     expect(await count()).toBe(afterA)
-    expect((await h.call('/api/backups/key/confirm', { method: 'POST', client: admin, json: { suffix: String(a.data.value).slice(-6) } })).status).toBe(400)
-    expect((await h.call('/api/backups/key/confirm', { method: 'POST', client: admin, json: { suffix: String(b.data.value).slice(-6) } })).status).toBe(200)
+    expect((await h.call('/api/backups/key/confirm', { method: 'POST', client: admin, json: { value: String(a.data.value) } })).status).toBe(400)
+    expect((await h.call('/api/backups/key/confirm', { method: 'POST', client: admin, json: { value: String(b.data.value) } })).status).toBe(200)
   })
 })

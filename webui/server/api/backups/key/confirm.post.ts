@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Vincent Tisseront
 //
-// POST /api/backups/key/confirm {suffix} : la personne retape les derniers
-// caractères de la clé en attente, qui devient celle du helper.
+// POST /api/backups/key/confirm {value} : la personne recolle la clé en attente
+// entière (depuis l'endroit où elle l'a rangée), qui devient celle du helper.
 
 import { defineEventHandler } from 'h3'
 import { getPool } from '../../../utils/db'
@@ -13,9 +13,9 @@ import { keyConfirmSchema } from '../../../backup/schemas'
 
 export default defineEventHandler(async (event) => {
   const actor = backupActor(event)
-  const { suffix } = await readValidated(event, keyConfirmSchema)
+  const { value } = await readValidated(event, keyConfirmSchema)
   try {
-    return { key: await confirmBackupKey(getPool(), suffix, actor) }
+    return { key: await confirmBackupKey(getPool(), value, actor) }
   }
   catch (err) {
     mapBackupError(err)

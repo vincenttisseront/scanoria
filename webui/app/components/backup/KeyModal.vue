@@ -10,7 +10,7 @@ installation. La valeur n'est jamais gardée au-delà de la fermeture.
 -->
 
 <script setup lang="ts">
-import { BACKUP_KEY_CONFIRM_CHARS, BACKUP_KEY_RE } from '#shared/backups'
+import { BACKUP_KEY_RE } from '#shared/backups'
 
 const props = defineProps<{ mode: 'shown' | 'confirm' | 'import', value?: string | null, fingerprint?: string | null }>()
 const emit = defineEmits<{ done: [], cleared: [] }>()
@@ -21,13 +21,13 @@ const { api, errorMessage } = useApi()
 const toast = useToast()
 const fmt = useFormat()
 
-const suffix = ref('')
+const retyped = ref('')
 const imported = ref('')
 const busy = ref(false)
 const error = ref('')
 
 watch(open, (v) => {
-  suffix.value = ''
+  retyped.value = ''
   imported.value = ''
   error.value = ''
   // La valeur affichée ne survit pas à la fermeture de la modale.
@@ -36,7 +36,7 @@ watch(open, (v) => {
 
 const canSubmit = computed(() => (props.mode === 'import'
   ? BACKUP_KEY_RE.test(imported.value.trim())
-  : suffix.value.length === BACKUP_KEY_CONFIRM_CHARS))
+  : BACKUP_KEY_RE.test(retyped.value.trim())))
 
 async function copy() {
   try {
@@ -64,7 +64,7 @@ async function submit() {
       toast.add({ title: t('backup.key.importDone'), color: 'success' })
     }
     else {
-      await api('/api/backups/key/confirm', { method: 'POST', body: { suffix: suffix.value } })
+      await api('/api/backups/key/confirm', { method: 'POST', body: { value: retyped.value.trim() } })
       toast.add({ title: t('backup.key.confirmedDone'), color: 'success', icon: 'i-lucide-key-round' })
     }
     open.value = false
@@ -133,7 +133,7 @@ const title = computed(() => {
           v-else-if="mode === 'confirm'"
           class="text-muted"
         >
-          {{ t('backup.key.confirmBody', { n: BACKUP_KEY_CONFIRM_CHARS }) }}
+          {{ t('backup.key.confirmBody') }}
         </p>
         <p
           v-else
@@ -155,14 +155,14 @@ const title = computed(() => {
         </UFormField>
         <UFormField
           v-else
-          :label="t('backup.key.suffixLabel', { n: BACKUP_KEY_CONFIRM_CHARS })"
+          :label="t('backup.key.retypeLabel')"
         >
           <UInput
-            v-model="suffix"
-            :maxlength="BACKUP_KEY_CONFIRM_CHARS"
+            v-model="retyped"
+            type="password"
             autocomplete="off"
-            class="w-40 font-mono"
-            data-backup-key-suffix
+            class="w-full font-mono"
+            data-backup-key-retype
             @keydown.enter.prevent="submit"
           />
         </UFormField>

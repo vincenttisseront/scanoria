@@ -19,7 +19,7 @@ export const BACKUP_OPS: Record<string, Record<string, Op>> = {
     post: { summary: 'Create the backup key {mode: generate} (returned ONCE in this response, pending until confirmed) or take over an existing one {mode: import, value} (confirmed at once). Refused 409 key-confirmed once a key is confirmed (no rotation in 1.0)', role: 'admin', body: 'BackupKeyCreate' },
   },
   '/api/backups/key/confirm': {
-    post: { summary: 'Confirm that the pending key was copied {suffix: its last 6 characters}; only then does the helper use it', role: 'admin', body: 'BackupKeyConfirm' },
+    post: { summary: 'Confirm that the pending key was copied {value: the whole key, pasted back from where it was stored}; only then does the helper use it', role: 'admin', body: 'BackupKeyConfirm' },
   },
   '/api/backups/destinations': {
     post: { summary: 'Declare a destination {name, kind: local|smb|nfs|s3, config, credential? {username, secret} (SMB password or S3 access key and secret, encrypted at once and never returned), retention_days, retention_count, enabled}. With no confirmed key, a new key is created and returned once as key {value, fingerprint}. The helper tests it (test-backup-destination: resolution, forbidden addresses, pinning, firewall, probe file) → 202 {destination, request_id, key?}', role: 'admin', body: 'BackupDestinationCreate', status: 202 },

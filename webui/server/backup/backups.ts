@@ -25,7 +25,7 @@ import { decryptSecret, deleteSecret, encryptSecret, rotateSecret, type SecretKi
 import { submitRequest, type Requester } from '../utils/requests'
 import { hasRole, uuidSchema } from '#shared/schemas'
 import {
-  BACKUP_CONFIG_SCHEMAS, BACKUP_KEY_CONFIRM_CHARS, BACKUP_KEY_RE, BACKUP_KEY_SETTING, BACKUP_KINDS, BACKUP_NAME_RE,
+  BACKUP_CONFIG_SCHEMAS, BACKUP_KEY_RE, BACKUP_KEY_SETTING, BACKUP_KINDS, BACKUP_NAME_RE,
   BACKUP_PENDING_KEY_SETTING, BACKUP_STALE_HOURS, RESTORE_TEST_DAYS, S3_ACCESS_KEY_RE, S3_SECRET_RE, SMB_USER_RE,
   compactConfig, type BackupDestination, type BackupHealth, type BackupKeyInfo, type BackupKind, type BackupOverview,
   type BackupRun,
@@ -141,6 +141,8 @@ export async function generateBackupKey(db: Queryable, actor: BackupActor, deps?
 async function storePending(db: Queryable, value: string, fingerprint: string, userId: number, deps?: BackupDeps): Promise<string> {
   const old = await readSetting<KeySetting>(db, BACKUP_PENDING_KEY_SETTING)
   const id = await encryptSecret(db, { kind: 'backup-key', value, createdBy: userId })
+  // Aucun caractère de la clé en indice (credentials.hint est en clair) : son empreinte publique seulement.
+  await db.query(`UPDATE credentials SET hint = $2 WHERE id = $1`, [id, `#${fingerprint.slice(0, 16)}`])
   await writeSetting(db, BACKUP_PENDING_KEY_SETTING,
     { credential_id: id, fingerprint, created_at: (deps?.now ?? new Date()).toISOString() } satisfies KeySetting, userId)
   if (old?.credential_id && old.credential_id !== id) await deleteSecret(db, old.credential_id)
@@ -149,16 +151,17 @@ async function storePending(db: Queryable, value: string, fingerprint: string, u
 
 /**
  * Confirme que la clé en attente a été copiée : l'administrateur retape ses
- * BACKUP_KEY_CONFIRM_CHARS derniers caractères. La clé devient celle du helper.
+ * clé entière (collée depuis l'endroit où elle a été rangée) : une copie
+ * tronquée ou altérée est refusée. La clé devient celle du helper.
  */
-export async function confirmBackupKey(db: Queryable, suffix: string, actor: BackupActor, deps?: BackupDeps): Promise<BackupKeyInfo> {
+export async function confirmBackupKey(db: Queryable, retyped: string, actor: BackupActor, deps?: BackupDeps): Promise<BackupKeyInfo> {
   const admin = await assertHumanAdmin(db, actor.userId)
   const pending = await readSetting<KeySetting>(db, BACKUP_PENDING_KEY_SETTING)
   if (!pending?.credential_id) throw new BackupError('E_PRECONDITION', 'no-pending-key')
   if ((await getKeyInfo(db)).state === 'confirmed') throw new BackupError('E_EXISTS', 'key-confirmed')
   const secret = await decryptSecret(db, pending.credential_id)
-  const want = Buffer.from(secret.value.slice(-BACKUP_KEY_CONFIRM_CHARS))
-  const got = Buffer.from(String(suffix ?? ''))
+  const want = Buffer.from(secret.value)
+  const got = Buffer.from(String(retyped ?? '').trim())
   if (got.length !== want.length || !timingSafeEqual(got, want)) {
     await writeAudit(db, { actor, action: 'backup.key.confirm', outcome: 'failure', targetType: 'backup-key', details: { reason: 'mismatch' } })
     throw new BackupError('E_VALIDATION', 'key-mismatch')

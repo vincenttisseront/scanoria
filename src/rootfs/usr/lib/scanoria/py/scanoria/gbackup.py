@@ -27,7 +27,10 @@ Contenu d'une archive (docs/SECURITE.md, « Sauvegardes ») :
 Le tout est mis en tar, compressé (zstd) et chiffré en flux par crypt.mjs
 (AES-256-GCM par blocs, clé dérivée par fichier) AVANT d'être écrit, même sur
 le disque local : aucune sauvegarde en clair ne quitte le répertoire de
-préparation root (0700), retiré à la fin. Une archive porte un compagnon
+préparation root (0700), retiré à la fin. Seule une restauration garde, le temps
+de l'opération, une copie de sécurité en clair de l'état courant (root 0700,
+disque de l'appliance), retirée dès que la restauration ou son retour arrière a
+réussi. Une archive porte un compagnon
 <nom>.json (format, identifiant, taille, SHA-256 du chiffré, empreinte publique
 de la clé), sans aucun secret, qui permet de retrouver les sauvegardes d'une
 destination sur une appliance neuve.
@@ -725,7 +728,9 @@ class S3Target:
     def __init__(self, dest, pin, timeout):
         self.dest, self.timeout = dest, timeout
         self.conf = {"host": dest["host"], "port": dest["port"], "addresses": pin["addresses"],
-                     "bucket": dest["bucket"], "region": dest["region"], "prefix": dest["prefix"],
+                     "bucket": dest["bucket"], "region": dest["region"],
+                     # Liste bornée aux archives (un bucket partagé peut porter bien d'autres objets).
+                     "prefix": dest["prefix"] + "scanoria-",
                      "access_key": dest["username"], "secret_key": None, "timeout": 120}
         if dest.get("ca_pem"):
             self.conf["ca_pem"] = dest["ca_pem"]
@@ -756,7 +761,7 @@ class S3Target:
             env["SCANORIA_TEST_S3_CA"] = os.environ["SCANORIA_TEST_S3_CA"]
         try:
             proc = subprocess.Popen(argv, stdin=stdin or subprocess.DEVNULL, stdout=stdout or subprocess.DEVNULL,
-                                    pass_fds=(cr, rw), env=env, cwd="/", close_fds=True, **kw)
+                                    pass_fds=(cr, rw), env=env, cwd="/", close_fds=True, start_new_session=True, **kw)
         except OSError:
             for fd in (cr, cw, rr, rw):
                 os.close(fd)
@@ -765,10 +770,27 @@ class S3Target:
         os.close(rw)
         with os.fdopen(cw, "wb") as f:
             f.write(json.dumps(conf).encode("utf-8"))
-        with os.fdopen(rr, "rb") as f:
-            raw = f.read(1 << 22)
+        # Le délai vaut pour tout le transfert : le résultat est lu avec une échéance,
+        # jamais par une lecture bloquante qu'un serveur lent tiendrait ouverte.
+        import select
+        end = time.monotonic() + self.timeout
+        chunks, size = [], 0
         try:
-            proc.wait(timeout=self.timeout)
+            while size <= 1 << 22:
+                left = end - time.monotonic()
+                if left <= 0 or not select.select([rr], [], [], left)[0]:
+                    common.kill_group(proc)
+                    raise Fail("E_TIMEOUT", "S3 transfer timed out")
+                b = os.read(rr, 1 << 16)
+                if not b:
+                    break
+                chunks.append(b)
+                size += len(b)
+        finally:
+            os.close(rr)
+        raw = b"".join(chunks)
+        try:
+            proc.wait(timeout=max(5, end - time.monotonic()))
         except subprocess.TimeoutExpired:
             common.kill_group(proc)
             raise Fail("E_TIMEOUT", "S3 transfer timed out")
@@ -1388,6 +1410,13 @@ def send(dest, run_id, enc, sha, size, contents, fp, timeout):
     return out
 
 
+def as_fail(exc, what):
+    """Erreur système (disque plein, partage perdu…) traduite en code de résultat, sans chemin."""
+    if getattr(exc, "errno", None) == 28:
+        return Fail("E_DISK_SPACE", "not enough space: " + what)
+    return Fail("E_BACKUP_FAILED", "%s (%s)" % (what, type(exc).__name__))
+
+
 def run_backups(c, runs, timeout):
     """Exécute des lignes backup_runs (pending) : une seule archive pour toutes."""
     close_stale_runs()
@@ -1433,7 +1462,8 @@ def run_backups(c, runs, timeout):
                     out = send(dest, rid, enc, sha, size, contents, fp, timeout)
                     mark_succeeded(rid, size, sha, out)
                     results.append({"run_id": rid, "destination": dest["name"], "status": "succeeded"})
-                except Fail as err:
+                except Exception as exc:  # noqa: BLE001 — une erreur d'écriture ne laisse jamais une exécution « running »
+                    err = exc if isinstance(exc, Fail) else as_fail(exc, "archive could not be written on the destination")
                     mark_failed(rid, err)
                     failures.append(err)
                     results.append({"run_id": rid, "destination": dest["name"], "status": "failed", "code": err.code})
@@ -1547,6 +1577,16 @@ def act_test_backup_destination(c):
             fp = None
         count, imported = import_found(dest, target, fp)
     except Fail as err:
+        if dest["kind"] != "local":
+            # Essai raté : aucune sortie laissée ouverte vers une adresse non validée.
+            try:
+                os.unlink(pin_path(dest_id))
+            except FileNotFoundError:
+                pass
+            try:
+                apply_nft()
+            except Fail as e2:
+                common.log("backup firewall not reloaded: %s" % e2.message)
         mark_destination(dest_id, err)
         raise
     finally:
@@ -1743,7 +1783,8 @@ def restore_etc(tar_path, same_name):
     return restored
 
 
-def restore_console(d, man, timeout):
+def restore_console(d, man, timeout, same_name=None):
+    """Base, clés et pki/ (même nom seulement) ; same_name=True pour la copie de sécurité de cette appliance."""
     from . import selfupdate
     selfupdate.restore_db(os.path.join(d, "console.dump"))
     put_key(os.path.join(d, "keys", "secret.key"), SECRET_KEY)
@@ -1754,7 +1795,9 @@ def restore_console(d, man, timeout):
         cur_fqdn = (common.load_json_file(common.ETC + "/appliance.json", 1 << 16) or {}).get("fqdn")
     except (OSError, common.JsonError, AttributeError):
         pass
-    return restore_etc(os.path.join(d, "etc.tar"), isinstance(cur_fqdn, str) and cur_fqdn == man.get("fqdn"))
+    if same_name is None:
+        same_name = isinstance(cur_fqdn, str) and cur_fqdn == man.get("fqdn")
+    return restore_etc(os.path.join(d, "etc.tar"), same_name)
 
 
 RECONCILE_SQL = r"""UPDATE backup_runs SET status = 'succeeded',
@@ -1834,30 +1877,47 @@ def act_restore_backup(c):
         if p["mode"] == "verify":
             return out
         common.set_step("snapshot")
-        snap = _snapshot(max(60, c.left() - 600))
-        common.set_step("stop")
-        units("stop")
+        # Copie de sécurité en clair (base, clés, pki) : root 0700 sur le disque de
+        # l'appliance seulement, retirée dès que la restauration ou son retour arrière
+        # a réussi ; gardée seulement si le retour arrière lui-même échoue (reprise à la main).
         try:
-            common.set_step("restore")
-            out["etc_restored"] = len(restore_console(d, man, max(60, c.left() - 300)))
-            units("start")
-            common.set_step("health")
-            from . import selfupdate
-            selfupdate.health(common.installed_version())
-        except Fail as err:
-            common.log("restore failed (%s): rolling back" % err.message)
+            snap = _snapshot(max(60, c.left() - 600))
+        except BaseException:
+            shutil.rmtree(PRE_RESTORE, ignore_errors=True)
+            raise
+        keep_snap = False
+        try:
             try:
+                common.set_step("stop")
                 units("stop")
-                restore_console(snap, {"fqdn": None}, 1800)
+                common.set_step("restore")
+                out["etc_restored"] = len(restore_console(d, man, max(60, c.left() - 300)))
                 units("start")
-            except Fail as err2:
-                raise Fail("E_ROLLBACK_FAILED", "restore failed and the previous state could not be put back: %s"
-                           % err2.message)
-            raise Fail("E_BACKUP_ROLLED_BACK", "restore failed, previous state put back: %s" % err.message)
+                common.set_step("health")
+                from . import selfupdate
+                selfupdate.health(common.installed_version())
+            except BaseException as exc:  # noqa: BLE001 — toute interruption remet l'état précédent
+                why = exc.message if isinstance(exc, Fail) else type(exc).__name__
+                common.log("restore failed (%s): rolling back" % why)
+                try:
+                    units("stop")
+                    restore_console(snap, {"fqdn": None}, 1800, same_name=True)
+                    units("start")
+                except Exception as exc2:  # noqa: BLE001
+                    keep_snap = True
+                    raise Fail("E_ROLLBACK_FAILED", "restore failed and the previous state could not be put back: %s"
+                               % (exc2.message if isinstance(exc2, Fail) else type(exc2).__name__))
+                raise Fail("E_BACKUP_ROLLED_BACK", "restore failed, previous state put back: %s" % why)
+        finally:
+            if not keep_snap:
+                shutil.rmtree(snap, ignore_errors=True)
         reconcile_restored(run, contents)
         common.set_step("modules")
         out["modules_restored"] = restore_modules(c, d, man)
-        shutil.rmtree(snap, ignore_errors=True)
+        failed = [x["id"] for x in out["modules_restored"] if x.get("status") == "failed"]
+        if failed:
+            # La console est restaurée, mais un module ne l'est pas : jamais signalé comme réussi.
+            raise Fail("E_BACKUP_FAILED", "console restored, but module restore failed: %s" % ", ".join(failed)[:500], out)
         return out
     finally:
         shutil.rmtree(stage, ignore_errors=True)

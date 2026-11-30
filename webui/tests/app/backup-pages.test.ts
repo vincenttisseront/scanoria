@@ -288,7 +288,7 @@ describe('Modale de destination', () => {
 })
 
 describe('Modale de la clé', () => {
-  it('affichée : copie, confirmation par les 6 derniers caractères, erreur traduite', async () => {
+  it('affichée : copie, confirmation par la clé entière, erreur traduite', async () => {
     setUser('admin')
     const writeText = vi.fn().mockResolvedValue(undefined)
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
@@ -304,16 +304,16 @@ describe('Modale de la clé', () => {
     expect(writeText).toHaveBeenCalledWith(KEY)
     const submit = () => document.body.querySelector<HTMLButtonElement>('[data-backup-key-submit]')!
     expect(submit().disabled).toBe(true)
-    input('data-backup-key-suffix', 'zzzzzz')
+    input('data-backup-key-retype', 'z'.repeat(43))
     await settle()
     await click(submit())
     await settle()
-    expect(document.body.querySelector('[data-backup-key-error]')?.textContent).toContain('ne correspondent pas')
-    input('data-backup-key-suffix', KEY.slice(-6))
+    expect(document.body.querySelector('[data-backup-key-error]')?.textContent).toContain('n’est pas la clé')
+    input('data-backup-key-retype', KEY)
     await settle()
     await click(submit())
     await settle()
-    expect(callsTo('POST', '/api/backups/key/confirm')[1]?.body).toEqual({ suffix: 'Ab12Cd' })
+    expect(callsTo('POST', '/api/backups/key/confirm')[1]?.body).toEqual({ value: KEY })
     expect(w.emitted('done')).toHaveLength(1)
     expect(w.emitted('cleared')).toHaveLength(1)
   })

@@ -23,7 +23,6 @@ export const BACKUP_PENDING_KEY_SETTING = 'backup.pending_key_credential_id'
 /** 32 octets en base64url sans remplissage (crypt.mjs KEY_RE). */
 export const BACKUP_KEY_RE = /^[A-Za-z0-9_-]{43}$/
 /** Nombre de caractères de fin à retaper pour confirmer que la clé est copiée. */
-export const BACKUP_KEY_CONFIRM_CHARS = 6
 /** Essai de restauration attendu au moins tous les N jours (gbackup.RESTORE_TEST_DAYS). */
 export const RESTORE_TEST_DAYS = 30
 /** Au-delà, la dernière sauvegarde réussie est trop ancienne (tâche quotidienne + marge). */

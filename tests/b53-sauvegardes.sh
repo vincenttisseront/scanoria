@@ -497,11 +497,21 @@ expect "AC interne restaurée (même nom)" "$(cat "$T/etc/scanoria/pki/ca/ca.crt
 tail -n 40 "$B53_DB.sql" | grep -F "DELETE FROM backup_runs WHERE status IN ('pending', 'running') AND id <>" | grep -qF "$RID4" \
 	&& ok "historique restauré réconcilié (cette sauvegarde réussie, exécutions en cours retirées)" || ko "historique restauré non réconcilié"
 cp "$TMP/console-key.new" "$T/var/lib/scanoria/console/secret.key"
+echo "CA-NOUVELLE" > "$T/etc/scanoria/pki/ca/ca.crt"
 touch "$TMP/unhealthy"
 hx restore-backup "{\"run_id\":\"$RID4\",\"mode\":\"restore\",\"confirm\":true}"
 expect "santé absente : retour arrière" "$(code)" E_BACKUP_ROLLED_BACK
 cmp -s "$T/var/lib/scanoria/console/secret.key" "$TMP/console-key.new" && ok "état d'avant remis (clé de la console)" || ko "retour arrière incomplet"
+expect "retour arrière : AC interne d'avant remise" "$(cat "$T/etc/scanoria/pki/ca/ca.crt")" CA-NOUVELLE
+[[ -z "$(ls -A "$T/var/lib/scanoria/backups/pre-restore")" ]] && ok "copie de sécurité en clair retirée après le retour arrière" || ko "copie de sécurité laissée après le retour arrière"
 rm -f "$TMP/unhealthy"
+# Interruption hors erreur prévue (écriture impossible dans /etc/scanoria) : retour arrière aussi.
+rm "$T/etc/scanoria/pki/ca/ca.crt"; mkdir "$T/etc/scanoria/pki/ca/ca.crt"
+hx restore-backup "{\"run_id\":\"$RID4\",\"mode\":\"restore\",\"confirm\":true}"
+expect "écriture impossible pendant la restauration : retour arrière" "$(code)" E_BACKUP_ROLLED_BACK
+cmp -s "$T/var/lib/scanoria/console/secret.key" "$TMP/console-key.new" && ok "interruption : clé de la console d'avant remise" || ko "interruption : clé non remise"
+grep -q "^start scanoria-console.service" <(tail -n 3 "$TMP/systemctl.log") && ok "interruption : console redémarrée" || ko "interruption : console laissée arrêtée"
+rmdir "$T/etc/scanoria/pki/ca/ca.crt"; echo "CA-DE-TEST" > "$T/etc/scanoria/pki/ca/ca.crt"
 cp "$TMP/console-key.orig" "$T/var/lib/scanoria/console/secret.key"
 setdb ".credentials[\"$K1\"].secret_b64 = \"$(seal "$K1" "$KEY1")\""
 

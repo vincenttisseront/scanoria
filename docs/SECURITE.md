@@ -134,11 +134,14 @@ jamais en argument, fichier clair ni journal.
 
 **Clé de sauvegarde.** Générée à la création de la première destination (ou
 importée pour restaurer sur une appliance neuve), affichée **une seule fois**,
-utilisable seulement après que l'administrateur a ressaisi ses derniers
-caractères. Elle n'est **jamais écrite dans une destination** : un compagnon
+utilisable seulement après confirmation de sa copie. Elle n'est **jamais écrite dans une destination** : un compagnon
 `<archive>.json` ne porte que son empreinte publique (HKDF à part), qui signale
-tôt une clé erronée. Perdre la clé rend les sauvegardes illisibles, par
-construction.
+tôt une clé erronée ; l'indice rangé en base n'en montre aucun caractère.
+L'administrateur confirme sa copie en collant la clé entière. Perdre la clé
+rend les sauvegardes illisibles, par construction. Le chiffrement protège le
+contenu, pas la fraîcheur : qui peut écrire sur une destination peut y
+reposer une archive plus ancienne de la même clé, que la console
+présenterait comme trouvée ; elle reste une vraie sauvegarde de l'appliance.
 
 **Destinations.** Locale (`/var/lib/scanoria/backups/local`, root 0700), SMB 3,
 NFS 4.1/4.2 et S3 compatible (HTTPS, signature v4, client de la bibliothèque
@@ -154,9 +157,13 @@ SMB et secret S3 sont des credentials chiffrés, jamais renvoyés par l'API.
 
 **Restauration.** Toujours précédée d'une vérification complète (empreinte,
 déchiffrement, manifeste, restauration de la base dans une base jetable). La
-restauration confirmée prend d'abord une copie locale de l'état courant, puis
-remet la base, les clés et la configuration ; si la console ne redevient pas
-saine, l'état précédent est remis (`E_BACKUP_ROLLED_BACK`). Une vérification
+restauration confirmée prend d'abord une copie de sécurité de l'état courant
+(root 0700, disque de l'appliance seulement, retirée dès la fin de l'opération),
+puis remet la base de la console, ses clés et, si l'appliance porte le même
+nom, l'AC interne et les certificats ; le réseau, le nom et le pare-feu ne sont
+jamais remis. Si la console ne redevient pas saine, ou si la restauration est
+interrompue, l'état précédent est remis (`E_BACKUP_ROLLED_BACK`). Un module qui
+ne se restaure pas rend la demande en échec, jamais réussie. Une vérification
 mensuelle de chaque destination tient `restore_tested_at` à jour ; une
 sauvegarde jamais vérifiée est signalée. Tests : `tests/b53-sauvegardes.sh`,
 `tests/b53-live.sh` (vrais PostgreSQL, module, SMB et S3).
