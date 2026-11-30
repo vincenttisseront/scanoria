@@ -179,25 +179,41 @@ connecteur, l'appliance fonctionne à l'identique.
 
 **Système > Identité** (administrateur) ajoute un fournisseur d'identité :
 
-- **LDAP/AD**, en LDAPS seulement : adresse, compte de liaison, base de
-  recherche, filtre d'utilisateur, attributs et recherche des groupes. Une
-  AC propre peut être fournie ; le certificat du serveur est toujours
-  vérifié.
-- **OIDC** : adresse de l'émetteur (découverte automatique), identifiant et
-  secret client. La console affiche l'URI de redirection à déclarer chez le
-  fournisseur.
+- **LDAP / Active Directory**, en LDAPS seulement (`ldaps://hôte[:port]`) :
+  compte de liaison, base de recherche des utilisateurs, filtre et attribut
+  d'identifiant (les défauts conviennent à OpenLDAP comme à Active
+  Directory), puis groupes de l'utilisateur, par l'attribut `memberOf` ou par
+  une recherche des groupes. Une AC propre peut être fournie ; le certificat
+  du serveur est toujours vérifié.
+- **OpenID Connect** : émetteur en HTTPS (configuration lue à
+  `/.well-known/openid-configuration`), identifiant client, secret client
+  facultatif (sans secret : client public, PKCE seul), portées, revendication
+  des groupes et libellé du bouton de connexion. La page affiche l'**URI de
+  redirection** à déclarer chez le fournisseur, avec un bouton pour la copier.
 
-Chaque fournisseur associe des **groupes à des rôles**. Une personne dont
-aucun groupe ne correspond est refusée. Le rôle est relu à chaque connexion,
-et un compte disparu de l'annuaire est désactivé au plus tard à sa connexion
-suivante.
+Chaque fournisseur associe des **groupes à des rôles** (DN complet du groupe
+pour un annuaire, nom transmis par le fournisseur pour OIDC). Une personne
+dont aucun groupe ne correspond est refusée. Le rôle est relu à chaque
+connexion. La **synchronisation quotidienne**, facultative, désactive les
+comptes disparus de l'annuaire et met les rôles à jour ; sans elle, un compte
+disparu est refusé à sa connexion suivante.
+
+Sur la page de connexion, l'identifiant d'annuaire se saisit dans le même
+formulaire que les comptes locaux, et chaque fournisseur OIDC actif a son
+bouton.
 
 Règles fixes :
 
-- une configuration ne s'active qu'après un **essai de connexion réussi** ;
-- le compte local `admin` reste toujours utilisable comme **secours** ;
-- les secrets (mot de passe de liaison, secret client) sont chiffrés en base
-  et ne sont jamais exportés.
+- un fournisseur ne s'active qu'après un **essai de connexion réussi** ;
+  modifier son adresse, ses réglages ou son secret le désactive jusqu'au
+  prochain essai réussi ;
+- au moins un **compte administrateur local** reste toujours actif, comme
+  secours ;
+- un compte existant n'est jamais rattaché à une identité externe par simple
+  ressemblance de nom : un administrateur le **rattache explicitement**
+  (« Rattacher une identité ») ;
+- les secrets (mot de passe de liaison, secret client) sont chiffrés en base,
+  jamais réaffichés ni exportés.
 
 ## 5. Connexion unique aux modules
 

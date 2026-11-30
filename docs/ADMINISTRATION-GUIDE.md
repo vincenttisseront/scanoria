@@ -178,22 +178,38 @@ appliance works exactly the same.
 
 **System > Identity** (administrator) adds an identity provider:
 
-- **LDAP/AD**, LDAPS only: address, bind account, search base, user filter,
-  attributes and group lookup. A custom CA can be supplied; the server
-  certificate is always verified.
-- **OIDC**: issuer address (automatic discovery), client ID and client
-  secret. The console shows the redirect URI to register with the provider.
+- **LDAP / Active Directory**, LDAPS only (`ldaps://host[:port]`): bind
+  account, user search base, user filter and login attribute (the defaults
+  suit OpenLDAP and Active Directory), then the user's groups, through the
+  `memberOf` attribute or a group search. A custom CA can be supplied; the
+  server certificate is always verified.
+- **OpenID Connect**: HTTPS issuer (configuration read from
+  `/.well-known/openid-configuration`), client ID, optional client secret
+  (without one: public client, PKCE only), scopes, groups claim and sign-in
+  button label. The page shows the **redirect URI** to register with the
+  provider, with a button to copy it.
 
-Each provider maps **groups to roles**. A person whose groups match none is
-refused. The role is read again at each sign-in, and an account removed
-from the directory is disabled at its next sign-in at the latest.
+Each provider maps **groups to roles** (full group DN for a directory, name
+as sent by the provider for OIDC). A person whose groups match none is
+refused. The role is read again at each sign-in. The optional **daily
+synchronisation** disables accounts removed from the directory and updates
+roles; without it, a removed account is refused at its next sign-in.
+
+On the sign-in page, a directory login goes into the same form as local
+accounts, and each active OIDC provider has its own button.
 
 Fixed rules:
 
-- a configuration can only be enabled after a **successful test sign-in**;
-- the local `admin` account always remains usable as a **fallback**;
-- secrets (bind password, client secret) are encrypted in the database and
-  never exported.
+- a provider can only be enabled after a **successful test sign-in**;
+  changing its address, settings or secret disables it until the next
+  successful test;
+- at least one **local administrator account** always stays active, as a
+  fallback;
+- an existing account is never linked to an external identity because the
+  names look alike: an administrator **links it explicitly** ("Link an
+  identity");
+- secrets (bind password, client secret) are encrypted in the database,
+  never shown again and never exported.
 
 ## 5. Single sign-on to modules
 
