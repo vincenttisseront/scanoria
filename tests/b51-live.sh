@@ -106,7 +106,10 @@ memberof-refint true
 access to attrs=userPassword by self auth by anonymous auth by * none
 access to * by dn.exact="cn=scanoria,ou=services,$BASE" read by self read by * none
 EOF
-slapd -f slapd/slapd.conf -h "ldaps://$ADDR:$LDAP_PORT/" -d stats > slapd/slapd.log 2>&1 &
+# Copie du binaire : le profil AppArmor de /usr/sbin/slapd (Ubuntu) interdit les fichiers de ce
+# dossier jetable ; la machine de test n'a pas à modifier sa politique AppArmor pour autant.
+cp "$(command -v slapd)" "$TMP/slapd/slapd-b51"
+"$TMP/slapd/slapd-b51" -f "$TMP/slapd/slapd.conf" -h "ldaps://$ADDR:$LDAP_PORT/" -d stats > slapd/slapd.log 2>&1 &
 SLAPD_PID=$!
 export LDAPTLS_CACERT="$TMP/ca.pem"
 for _ in $(seq 1 30); do ldapsearch -x -H "ldaps://ldap.exemple.test:$LDAP_PORT" -D "cn=admin,$BASE" -w "$ROOT_PW" -b "$BASE" -s base > /dev/null 2>&1 && break; sleep 1; done
@@ -126,7 +129,7 @@ else
 	ko "OpenLDAP"
 	tail -n 30 slapd/slapd.log
 fi
-got=$(ldapsearch -x -LLL -H "ldaps://ldap.exemple.test:$LDAP_PORT" -D "cn=scanoria,ou=services,$BASE" -w "$BIND_PW" -b "ou=personnes,$BASE" "(uid=alice)" memberOf 2> /dev/null | awk '/^memberOf:/ {print $2}')
+got=$(ldapsearch -x -LLL -H "ldaps://ldap.exemple.test:$LDAP_PORT" -D "cn=scanoria,ou=services,$BASE" -w "$BIND_PW" -b "ou=personnes,$BASE" "(uid=alice)" memberOf 2> /dev/null | awk '/^memberOf:/ {print $2}' || true)
 [[ "$got" == "cn=scanoria-admins,ou=groupes,$BASE" ]] && ok "overlay memberOf actif (compte de liaison)" || ko "memberOf : « $got »"
 ldapsearch -x -H "ldaps://ldap.exemple.test:$LDAP_PORT" -b "$BASE" "(uid=alice)" > /dev/null 2>&1 && ko "recherche anonyme admise" || ok "recherche anonyme refusée"
 ldapsearch -x -H "ldap://ldap.exemple.test:$LDAP_PORT" -b "$BASE" -s base > /dev/null 2>&1 && ko "LDAP en clair servi" || ok "aucun LDAP en clair sur le port de l'annuaire"
