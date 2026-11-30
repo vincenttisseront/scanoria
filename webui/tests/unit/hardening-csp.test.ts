@@ -39,6 +39,11 @@ describe('CSP : scripts en ligne', () => {
     expect([...inlineScriptHashes(PAGE)].sort((a, b) => a.localeCompare(b))).toEqual(inlineScriptHashes(PAGE))
   })
 
+  it('balise de fin avec espaces ou attributs (</script >) : le script est bien isolé', () => {
+    const page = '<!DOCTYPE html><script>a()</script ><p>x</p><script>b()</SCRIPT\tfoo=1>'
+    expect(inlineScriptHashes(page)).toEqual([sha('a()'), sha('b()')].sort((x, y) => x.localeCompare(y)))
+  })
+
   it('page sans script en ligne : script-src \'self\' seul', () => {
     expect(consoleCsp('<!DOCTYPE html><p>x</p>')).toContain('script-src \'self\';')
   })

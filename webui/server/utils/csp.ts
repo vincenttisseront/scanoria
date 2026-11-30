@@ -11,7 +11,7 @@
 
 import { createHash } from 'node:crypto'
 
-const INLINE_SCRIPT = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi
+const INLINE_SCRIPT = /<script\b([^>]*)>([\s\S]*?)<\/script\b[^>]*>/gi
 /** Types de script non exécutés (données) : hors de script-src. */
 const DATA_TYPES = /\btype\s*=\s*["']?application\/(?:json|ld\+json)["']?/i
 
