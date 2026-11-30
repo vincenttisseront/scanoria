@@ -101,11 +101,12 @@ cmd_apply() {
 # Tables générées par le helper (0.6, chantier A), rechargées après la table
 # principale (elles ne sont pas persistantes au redémarrage) : sortie du client
 # du miroir F17 (mirror.nft) et sortie fermée des modules permanents
-# (svc-egress.nft), sortie des runners CI (runners.nft, 0.9). Un fichier
+# (svc-egress.nft), sortie des runners CI (runners.nft, 0.9), sortie des
+# sauvegardes (backup.nft, 1.0 : S3, SMB et NFS épinglés). Un fichier
 # illisible est signalé sans bloquer le reste.
 load_extra() {
 	local f
-	for f in "$NFT_DIR/mirror.nft" "$NFT_DIR/svc-egress.nft" "$NFT_DIR/runners.nft"; do
+	for f in "$NFT_DIR/mirror.nft" "$NFT_DIR/svc-egress.nft" "$NFT_DIR/runners.nft" "$NFT_DIR/backup.nft"; do
 		[[ -f "$f" && ! -L "$f" ]] || continue
 		sys nft -f "$f" || log "$(basename "$f") could not be loaded"
 	done

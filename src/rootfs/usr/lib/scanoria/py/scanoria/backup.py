@@ -15,9 +15,12 @@ Une sauvegarde est un répertoire root 0700 :
 Un répertoire sans manifest.json est une sauvegarde interrompue : il n'est
 jamais restauré et il est retiré au passage suivant. La restauration vérifie
 chaque empreinte avant d'arrêter le module, puis restaure et attend la santé.
-Rétention : les KEEP sauvegardes les plus récentes de chaque module.
-
-backup_all() est le point d'entrée de la future sauvegarde globale (1.0).
+Rétention (1.0, chantier C) : le nombre de sauvegardes gardées par module est
+celui de la destination de sauvegarde locale (sinon la plus longue des
+destinations actives), borné à 30, relu dans backups/retention.json
+(gbackup.module_keep) ; KEEP sans destination. La sauvegarde globale
+(gbackup.py) emporte la dernière sauvegarde de chaque module dans l'archive
+chiffrée.
 """
 
 import hashlib
@@ -239,7 +242,8 @@ def create(m, entry, reason, stop, start, timeout=1800):
     except BaseException:
         shutil.rmtree(d, ignore_errors=True)
         raise
-    prune(mid)
+    from . import gbackup  # import local : gbackup importe ce module
+    prune(mid, gbackup.module_keep())
     return stamp
 
 
@@ -320,21 +324,3 @@ def restore_data(m, d, man, timeout=1800):
                 common.run("podman", ["volume", "import", vname, os.path.join(d, name)],
                            timeout=timeout).returncode != 0:
             raise Fail("E_BACKUP_FAILED", "volume %s of %s could not be restored" % (vol, mid))
-
-
-# --------------------------------------------------------------------------
-# Sauvegarde globale (1.0)
-# --------------------------------------------------------------------------
-
-def backup_all(reg, stop, start, reason="scheduled"):
-    """Sauvegarde chaque module permanent installé ; {id: identifiant ou erreur}."""
-    out = {}
-    for mid, e in sorted(reg["modules"].items()):
-        m = e["manifest"]
-        if m["type"] not in ("service", "runner"):
-            continue
-        try:
-            out[mid] = {"backup": create(m, e, reason, lambda mid=mid: stop(mid), lambda mid=mid: start(mid))}
-        except Fail as err:
-            out[mid] = {"error": err.code}
-    return out

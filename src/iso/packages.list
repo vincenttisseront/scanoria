@@ -23,6 +23,9 @@ zstd
 openssl
 curl
 ca-certificates
+# Sauvegardes globales (1.0) : montage des partages SMB 3 et NFS 4 de destination.
+cifs-utils
+nfs-common
 python3
 whiptail
 console-setup
