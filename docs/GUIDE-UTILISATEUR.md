@@ -26,6 +26,15 @@ Votre rôle détermine ce que vous pouvez faire :
 - `operator` : lancer des analyses, trier, demander des exceptions ;
 - `admin` : en plus, approuver les exceptions et administrer l'appliance.
 
+Le menu latéral est rangé en trois catégories : **Analyse** (projets,
+analyses, résultats, puis les groupes *Suivi* et *Politiques*), **Modules**
+(catalogue et applications des modules installés) et **Administration**
+(groupes *Intégrations*, *Plateforme*, *Accès*, *Exploitation*). Un groupe
+s'ouvre d'un clic ou au clavier (Entrée, Espace, flèches) ; le navigateur
+retient les groupes ouverts, et celui de la page affichée s'ouvre seul. Vous
+ne voyez que les entrées permises par votre rôle. Menu replié (icônes seules),
+un clic sur un groupe (ou Entrée) affiche ses entrées.
+
 ## 2. Ajouter un projet
 
 **Projets > Ajouter un projet** : indiquez l'adresse du dépôt Git (HTTPS avec jeton,
