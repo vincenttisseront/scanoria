@@ -19,6 +19,8 @@ export default defineEventHandler(async (event) => {
   const pool = getPool()
   const user = await getUser(pool, id)
   if (!user) throw apiError(404, 'E_NOT_FOUND')
+  // 1.0 (A) : un compte LDAP ou OIDC n'a pas de mot de passe dans la console.
+  if (user.auth_source !== 'local') throw apiError(409, 'E_EXTERNAL_ACCOUNT')
   const mustChange = body.must_change_password ?? true
   await setUserPassword(pool, id, body.password, mustChange)
   await revokeUserSessions(pool, id, id === auth.user.id ? auth.tokenHash : undefined)

@@ -15,7 +15,11 @@ import { getAuthSettings } from '../utils/settings'
 import { CSRF_HEADER, SESSION_COOKIE, csrfTokenFor, resolveSession, safeEqual } from '../utils/sessions'
 import { consoleReady, waitReady } from '../utils/runtime'
 
-const PUBLIC = new Set(['GET /api/health', 'GET /api/about', 'GET /api/openapi.json', 'POST /api/auth/login', 'GET /api/auth/session'])
+const PUBLIC = new Set(['GET /api/health', 'GET /api/about', 'GET /api/openapi.json', 'POST /api/auth/login', 'GET /api/auth/session',
+  // 1.0 (A) : boutons de connexion et retour du fournisseur OIDC.
+  'GET /api/auth/providers', 'GET /api/auth/oidc/callback'])
+// 1.0 (A) : départ d'une connexion OIDC (GET /api/auth/oidc/{id}/start).
+const OIDC_START_RE = /^GET \/api\/auth\/oidc\/[0-9a-f-]{36}\/start$/
 const PASSWORD_CHANGE_ALLOWED = new Set(['GET /api/auth/session', 'POST /api/auth/password', 'POST /api/auth/logout', 'GET /api/about'])
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
 
@@ -61,7 +65,7 @@ export default defineEventHandler(async (event) => {
 
   const auth = event.context.auth
   if (!auth) {
-    if (!PUBLIC.has(key)) throw apiError(401, 'E_UNAUTHENTICATED')
+    if (!PUBLIC.has(key) && !OIDC_START_RE.test(key)) throw apiError(401, 'E_UNAUTHENTICATED')
     return
   }
   if (!SAFE_METHODS.has(method) && key !== 'POST /api/auth/login') {

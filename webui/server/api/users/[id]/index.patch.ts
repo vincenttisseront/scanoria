@@ -9,7 +9,7 @@ import { defineEventHandler, getRouterParam } from 'h3'
 import { getPool, withTransaction } from '../../../utils/db'
 import { apiError, clientAddress, idParam, readValidated, requireRole } from '../../../utils/http'
 import { writeAudit } from '../../../utils/audit'
-import { countActiveAdmins, getUser, updateUser } from '../../../utils/users'
+import { countActiveAdmins, countActiveLocalAdmins, getUser, updateUser } from '../../../utils/users'
 import { revokeUserSessions } from '../../../utils/sessions'
 import { userUpdateSchema } from '#shared/schemas'
 
@@ -25,6 +25,8 @@ export default defineEventHandler(async (event) => {
     const losesAdmin = before.role === 'admin' && before.is_active
       && ((body.role !== undefined && body.role !== 'admin') || body.is_active === false)
     if (losesAdmin && (await countActiveAdmins(client, id)) === 0) throw apiError(409, 'E_LAST_ADMIN')
+    // 1.0 (A) : un administrateur local actif reste toujours (compte de secours).
+    if (losesAdmin && before.auth_source === 'local' && (await countActiveLocalAdmins(client, id)) === 0) throw apiError(409, 'E_LAST_ADMIN')
     if (id === auth.user.id && body.is_active === false) throw apiError(409, 'E_SELF')
     // J15 (0.7) : un compte ne change pas sa propre nature (un « agent » ne se déclare pas humain).
     if (id === auth.user.id && body.kind !== undefined && body.kind !== before.kind) throw apiError(409, 'E_SELF')
