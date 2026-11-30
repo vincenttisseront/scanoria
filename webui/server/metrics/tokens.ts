@@ -12,7 +12,7 @@
 //   ne l'a pas désactivé ; jamais à une adresse quelconque, ni quand aucun
 //   réseau n'est déclaré.
 
-import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
+import { createHash, randomInt, randomUUID, timingSafeEqual } from 'node:crypto'
 import { BlockList, isIP } from 'node:net'
 import type pg from 'pg'
 import { withTransaction, type Queryable } from '../utils/db'
@@ -59,9 +59,9 @@ function sha256(s: string): string {
 }
 
 export function generateToken(): string {
-  const bytes = randomBytes(40)
+  // randomInt tire sans biais (rejet), contrairement à un modulo sur des octets.
   let s = 'scm_'
-  for (const b of bytes) s += ALPHABET[b % ALPHABET.length]
+  for (let i = 0; i < 40; i++) s += ALPHABET[randomInt(ALPHABET.length)]
   return s
 }
 
