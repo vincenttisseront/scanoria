@@ -19,6 +19,7 @@ COMMANDS = {
     "selftest": "scanoria.selftest",
     "ai-setup": "scanoria.aiendpoint",
     "runner": "scanoria.runner",
+    "hardening": "scanoria.hardening",
 }
 
 

@@ -12,3 +12,10 @@ After=network-online.target
 Type=oneshot
 ExecStart=/usr/sbin/scanoria-ai-setup check
 TimeoutStartSec=120
+# 1.0 (E, docs/SECURITE.md H02) : socle de durcissement des services root.
+UMask=0027
+PrivateTmp=yes
+ProtectHome=read-only
+ProtectKernelLogs=yes
+ProtectClock=yes
+RestrictRealtime=yes

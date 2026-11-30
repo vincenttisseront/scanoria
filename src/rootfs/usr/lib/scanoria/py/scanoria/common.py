@@ -408,6 +408,9 @@ SYSTEM_CMDS = {
     "userdel": "/usr/sbin/userdel",
     "loginctl": "/usr/bin/loginctl",
     "quadlet": "/usr/libexec/podman/quadlet",
+    # 1.0 (E) : durcissement (scanoria-hardening, scanoria-selftest --hardening).
+    "sshd": "/usr/sbin/sshd",
+    "systemd-analyze": "/usr/bin/systemd-analyze",
 }
 # Commandes sans effet sur le système, exécutées réellement en mode test.
 TEST_PASSTHROUGH = ("openssl", "zstd")

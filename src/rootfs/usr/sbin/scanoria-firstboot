@@ -660,6 +660,9 @@ report_end() { # ok|error
 	if [[ -n "$SELFTEST_RC" ]]; then
 		report "SCANORIA-SELFTEST-JSON $(printf '%s' "$SELFTEST_JSON" | base64 -w 0)"
 		report "SCANORIA-SELFTEST-EXIT $SELFTEST_RC"
+		# 1.0 (E) : contrôles de durcissement (docs/SECURITE.md), relevés par le
+		# test de démarrage de l'ISO ; sans effet sur l'issue du premier démarrage.
+		report "SCANORIA-HARDENING-JSON $(scanoria-selftest --hardening --json 2>> "$LOG_FILE" | base64 -w 0)"
 	fi
 	report "SCANORIA-FIRSTBOOT-END $1"
 }

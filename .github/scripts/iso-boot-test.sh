@@ -18,8 +18,9 @@
 #    (un marqueur peut suivre l'invite de connexion sur la même ligne)
 #    Délai : ISO_FIRSTBOOT_TIMEOUT (défaut 2400 s).
 # 3. Vérifications : code 0 (pass ou warn), rapport JSON lisible, aucune
-#    vérification « fail » ; /api/health de la console répond via nginx
-#    (port 443 redirigé) avec la version attendue.
+#    vérification « fail » ; contrôles de durcissement (scanoria-selftest
+#    --hardening, 1.0) sans « fail » ; /api/health de la console répond via
+#    nginx (port 443 redirigé) avec la version attendue.
 #
 # Réseau virtuel en plage de documentation RFC 5737 (192.0.2.0/24), nom
 # d'exemple analyse.exemple.test. Mots de passe générés à l'exécution, jamais
@@ -188,6 +189,18 @@ if jq -e '.checks | type == "array"' "$work/logs/selftest.json" > /dev/null 2>&1
 	[[ "$appv" == "$version" ]] || { echo "::error::selftest : version $appv ≠ $version"; fail=1; }
 else
 	echo "::error::rapport scanoria-selftest absent ou illisible"
+	fail=1
+fi
+# 1.0 (E) : contrôles de durcissement sur l'appliance installée (docs/SECURITE.md).
+sed -n 's/^.*SCANORIA-HARDENING-JSON \([A-Za-z0-9+/=]*\).*$/\1/p' "$serial" | tail -n 1 \
+	| base64 -d > "$work/logs/hardening.json" 2> /dev/null || true
+if jq -e '.checks | type == "array"' "$work/logs/hardening.json" > /dev/null 2>&1; then
+	log "scanoria-selftest --hardening :"
+	jq -r '.checks[] | "  \(.status)\t\(.id)\t\(.message // "")"' "$work/logs/hardening.json"
+	nfail=$(jq '[.checks[] | select(.status == "fail")] | length' "$work/logs/hardening.json")
+	[[ "$nfail" -eq 0 ]] || { echo "::error::durcissement : $nfail contrôle(s) en échec"; fail=1; }
+else
+	echo "::error::rapport scanoria-selftest --hardening absent ou illisible"
 	fail=1
 fi
 

@@ -46,7 +46,7 @@ export interface Client { cookie: string, csrf: string }
 export interface Harness {
   db: TestDatabase
   root: string
-  call: (path: string, init?: RequestInit & { client?: Client, json?: unknown }) => Promise<{ status: number, data: Json, text: string }>
+  call: (path: string, init?: RequestInit & { client?: Client, json?: unknown }) => Promise<{ status: number, data: Json, text: string, headers: Headers }>
   login: (username: string, role: 'viewer' | 'operator' | 'admin') => Promise<Client>
   /** Écrit l'état des modules installés et l'index du catalogue lus par la console. */
   setModules: (state: unknown, index: unknown) => Promise<void>
@@ -93,7 +93,7 @@ export async function startHarness(prefix: string): Promise<Harness> {
       headers.set('cookie', init.client.cookie)
       if (init.method && init.method !== 'GET') headers.set('x-csrf-token', init.client.csrf)
     }
-    headers.set('x-real-ip', '192.0.2.10')
+    if (!headers.has('x-real-ip')) headers.set('x-real-ip', '192.0.2.10')
     let body = init.body
     if (init.json !== undefined) {
       headers.set('content-type', 'application/json')
@@ -108,7 +108,7 @@ export async function startHarness(prefix: string): Promise<Harness> {
     catch {
       // texte brut
     }
-    return { status: res.status, data: data as Json, text }
+    return { status: res.status, data: data as Json, text, headers: res.headers }
   }
   return {
     db, root, call,

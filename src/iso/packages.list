@@ -29,3 +29,6 @@ console-setup
 kbd
 tzdata
 locales
+# 1.0 (E, docs/SECURITE.md H12) : mises à jour de sécurité automatiques des
+# paquets système (configurées par scanoria-hardening).
+unattended-upgrades
