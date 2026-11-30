@@ -22,16 +22,40 @@ const error = ref('')
 
 const { data: about } = await useFetch<{ version: string, license: string, source_url: string | null }>('/api/about')
 
+// 1.0 (A) : fournisseurs OIDC actifs (un bouton chacun) ; l'identifiant d'annuaire passe par le formulaire.
+const { data: providers } = await useFetch<{ ldap: boolean, oidc: { id: string, name: string, label: string }[] }>('/api/auth/providers', { default: () => ({ ldap: false, oidc: [] }) })
+const ssoLoading = ref<string | null>(null)
+
+function nextPath(raw: unknown): string {
+  return typeof raw === 'string' && raw.startsWith('/') && !raw.startsWith('//') && !raw.startsWith('/\\') ? raw : '/'
+}
+
+function startSso(id: string) {
+  ssoLoading.value = id
+  const next = nextPath(route.query.next)
+  window.location.assign(`/api/auth/oidc/${encodeURIComponent(id)}/start?next=${encodeURIComponent(next)}`)
+}
+
+// Retour du fournisseur OIDC : la session est relue ici (le cookie SameSite=Strict
+// n'accompagne pas une navigation venue d'un autre site), puis direction `next`.
+onMounted(async () => {
+  const sso = route.query.sso
+  if (sso === 'ok') {
+    await session.refresh()
+    if (session.state.value.user) await navigateTo(nextPath(route.query.next))
+    else error.value = t('login.ssoError')
+  }
+  else if (sso === 'denied') error.value = t('login.ssoDenied')
+  else if (sso === 'error') error.value = t('login.ssoError')
+})
+
 async function onSubmit(event: FormSubmitEvent<{ username: string, password: string }>) {
   loading.value = true
   error.value = ''
   try {
     await api('/api/auth/login', { method: 'POST', body: event.data })
     await session.refresh()
-    const next = typeof route.query.next === 'string' && route.query.next.startsWith('/') && !route.query.next.startsWith('//')
-      ? route.query.next
-      : '/'
-    await navigateTo(next)
+    await navigateTo(nextPath(route.query.next))
   }
   catch (err) {
     error.value = errorMessage(err)
@@ -106,7 +130,31 @@ async function onSubmit(event: FormSubmitEvent<{ username: string, password: str
           :loading="loading"
           :label="t('login.submit')"
         />
+        <p
+          v-if="providers?.ldap"
+          class="text-xs text-muted"
+          data-testid="login-ldap-hint"
+        >
+          {{ t('login.ldapHint') }}
+        </p>
       </UForm>
+      <div
+        v-if="providers?.oidc.length"
+        class="mt-4 space-y-2 border-t border-default pt-4"
+      >
+        <UButton
+          v-for="p in providers.oidc"
+          :key="p.id"
+          block
+          variant="outline"
+          icon="i-lucide-key-round"
+          :loading="ssoLoading === p.id"
+          :disabled="!!ssoLoading"
+          :label="t('login.ssoWith', { name: p.label })"
+          data-testid="login-sso"
+          @click="startSso(p.id)"
+        />
+      </div>
     </UCard>
     <p class="text-center text-xs text-muted">
       Scanoria {{ about?.version }} · {{ about?.license }} ·

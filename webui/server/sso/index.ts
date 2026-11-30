@@ -18,6 +18,7 @@
 
 import { readFile } from 'node:fs/promises'
 import { z } from 'zod'
+import { getActiveOidcProvider } from '../auth/providers'
 import type { Queryable } from '../utils/db'
 import type { InstalledModule } from '../utils/catalog'
 
@@ -99,32 +100,25 @@ export interface ActiveOidc {
   updatedAt: string
 }
 
+/**
+ * Fournisseur actif lu par getActiveOidcProvider (contrat 55, chantier A), plus
+ * sa date de modification : une modification après application fait rejouer la
+ * demande (needsReconcile). Le secret n'est jamais lu, seulement sa présence.
+ */
 export async function readActiveOidc(db: Queryable): Promise<ActiveOidc | null> {
-  const { rows } = await db.query<{
-    id: string
-    name: string
-    issuer: unknown
-    client_id: unknown
-    public: boolean
-    groups_claim: unknown
-    groups: number
-    updated_at: Date
-  }>(
-    `SELECT id, name, config->'issuer' AS issuer, config->'client_id' AS client_id, credential_id IS NULL AS public,
-            config->'groups_claim' AS groups_claim, jsonb_array_length(group_roles) AS groups, updated_at
-       FROM auth_providers WHERE kind = 'oidc' AND enabled ORDER BY id LIMIT 1`,
-  )
-  const r = rows[0]
-  if (!r) return null
+  const p = await getActiveOidcProvider(db)
+  if (!p) return null
+  const { rows } = await db.query<{ updated_at: Date }>('SELECT updated_at FROM auth_providers WHERE id = $1', [p.id])
+  if (!rows[0]) return null
   return {
-    id: r.id,
-    name: r.name,
-    issuer: typeof r.issuer === 'string' ? r.issuer : null,
-    clientId: typeof r.client_id === 'string' ? r.client_id : null,
-    public: r.public,
-    groupsClaim: typeof r.groups_claim === 'string' && r.groups_claim ? r.groups_claim : 'groups',
-    groups: r.groups,
-    updatedAt: new Date(r.updated_at).toISOString(),
+    id: p.id,
+    name: p.name,
+    issuer: p.issuer,
+    clientId: p.clientId,
+    public: p.credentialId === null,
+    groupsClaim: p.groupsClaim,
+    groups: p.groupRoles.length,
+    updatedAt: new Date(rows[0].updated_at).toISOString(),
   }
 }
 
