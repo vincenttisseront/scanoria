@@ -18,8 +18,8 @@ import { BURST_EVENTS, NOTIFY_EVENTS, SUMMARY_EVENTS, renderEmail, roleAllows, w
 import { canonicalJson, webhookHeaders } from './signature'
 import { SmtpConfig, WebhookConfig } from './config'
 import { postWebhook, safeError, sendEmail } from './transport'
-import { defaultNativeTransports, isNativeKind, sendNative, type ChannelKind, type NativeTransports } from './native'
-import { appliancePolicy, type OutboundPolicy } from './outbound'
+import { appliancePolicy, defaultNativeTransports, isNativeKind, sendNative, type ChannelKind, type NativeTransports } from './native'
+import type { OutboundPolicy } from './outbound'
 
 export const MAX_ATTEMPTS = 20
 /** Attente maximale du résumé IA (I5) avant d'envoyer sans lui. */

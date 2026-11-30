@@ -10,7 +10,8 @@
 import { getPool } from '../utils/db'
 import { consoleReady } from '../utils/runtime'
 import { auditStreamTick } from '../notify/audit-syslog'
-import { appliancePolicy, sendSyslogFrames } from '../notify/outbound'
+import { sendSyslogFrames } from '../notify/outbound'
+import { appliancePolicy } from '../notify/native'
 
 export default defineNitroPlugin((nitroApp) => {
   const raw = Number(process.env.NUXT_NOTIFY_INTERVAL_MS ?? 5_000)

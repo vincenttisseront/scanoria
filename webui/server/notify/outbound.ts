@@ -14,6 +14,7 @@
 // - Syslog : UDP (un datagramme par trame), TCP ou TLS (cadrage par
 //   comptage d'octets), TLS avec vérification du certificat et du nom.
 // Aucune erreur ne contient de secret : les messages ne portent qu'un code.
+// Sans dépendance hors de Node et de forges/http.ts : aussi chargé par tests/b54-supervision.sh.
 
 import { createSocket } from 'node:dgram'
 import { lookup as dnsLookup, type LookupAddress } from 'node:dns'
@@ -22,9 +23,15 @@ import { connect as netConnect, isIP, type Socket } from 'node:net'
 import { networkInterfaces } from 'node:os'
 import { connect as tlsConnect } from 'node:tls'
 import { forbiddenResolvedAddress } from '../forges/http'
-import { getConfig } from '../utils/config'
-import { readPublishedState, stateSection } from '../utils/appliance'
-import { SEND_TIMEOUT_MS, TransportError } from './transport'
+
+export const SEND_TIMEOUT_MS = 15_000
+
+/** Erreur d'envoi : un code stable, un message sans secret (même forme que TransportError du notifier). */
+export class TransportError extends Error {
+  constructor(public readonly code: string, message: string) {
+    super(message)
+  }
+}
 
 /** Erreur d'envoi dont le message commence par son code (affiché tel quel dans la console). */
 function fail(code: string, message: string): TransportError {
@@ -47,13 +54,6 @@ export interface OutboundPolicy {
   fqdn: string | null
   /** Adresse résolue refusée (défaut : bouclage, lien local, multidiffusion, appliance). */
   refuseAddress?: (address: string) => boolean
-}
-
-/** Politique par défaut : nom de l'appliance lu dans l'état publié. */
-export async function appliancePolicy(): Promise<OutboundPolicy> {
-  const pub = await readPublishedState(getConfig().stateFile).catch(() => null)
-  const fqdn = stateSection<{ fqdn?: string | null }>(pub?.state ?? null, 'appliance')?.fqdn ?? null
-  return { fqdn: typeof fqdn === 'string' ? fqdn : null }
 }
 
 function normHost(h: string): string {

@@ -76,6 +76,8 @@ export interface AuditStreamDeps {
   send: typeof sendSyslogFrames
   policy: () => Promise<OutboundPolicy>
   hostname: () => Promise<string | null>
+  /** Délai avant transmission (défaut AUDIT_SETTLE_S ; tests seulement). */
+  settleSeconds?: number
 }
 
 async function readCursor(db: Queryable, channelId: string): Promise<number | null> {
@@ -112,7 +114,7 @@ export async function auditStreamTick(db: Queryable, deps: AuditStreamDeps): Pro
     const { rows } = await db.query<AuditRow>(
       `SELECT id::text, occurred_at, actor_username, actor_type, host(actor_ip) AS actor_ip, action, target_type, target_id, outcome, details
          FROM audit_log WHERE id > $1 AND occurred_at < now() - make_interval(secs => $2)
-        ORDER BY id LIMIT $3`, [cursor, AUDIT_SETTLE_S, AUDIT_BATCH])
+        ORDER BY id LIMIT $3`, [cursor, deps.settleSeconds ?? AUDIT_SETTLE_S, AUDIT_BATCH])
     if (!rows.length) continue
     const frames = rows.map(r => Buffer.from(auditFrame(r, parsed.data, hostname), 'utf8'))
     const r: SyslogResult = await deps.send({ host: parsed.data.host, port: syslogPort(parsed.data), transport: parsed.data.transport, ca_pem: parsed.data.ca_pem }, frames, policy, octetFrame)

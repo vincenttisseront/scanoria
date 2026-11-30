@@ -1,0 +1,110 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Règles d'alerte Prometheus d'exemple pour Scanoria (J10). Seuils de départ à
+# ajuster ; ils reprennent les défauts de l'appliance (bases : 7 jours).
+groups:
+  - name: scanoria
+    rules:
+      - alert: ScanoriaInjoignable
+        expr: up{job="scanoria"} == 0 or scanoria_up == 0
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "Console Scanoria injoignable ({{ $labels.instance }})"
+
+      - alert: ScanoriaEtatPerime
+        expr: scanoria_state_available == 0 or scanoria_state_age_seconds > 300
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "Photographie de santé absente ou vieille de plus de 5 minutes"
+
+      - alert: ScanoriaServiceArrete
+        expr: scanoria_service_up == 0
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "Service {{ $labels.unit }} arrêté"
+
+      - alert: ScanoriaModuleEnPanne
+        expr: scanoria_module_enabled == 1 and scanoria_module_up == 0
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "Module {{ $labels.module }} activé mais pas sain"
+
+      - alert: ScanoriaBasePerimee
+        expr: scanoria_feed_age_seconds > 7 * 86400 or scanoria_feed_ok == 0
+        for: 1h
+        labels: { severity: warning }
+        annotations:
+          summary: "Base {{ $labels.feed }} trop ancienne ou en échec : les verdicts deviennent non concluants"
+
+      - alert: ScanoriaFileBloquee
+        expr: scanoria_scan_queue_oldest_seconds > 3600
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "Une analyse attend depuis plus d'une heure"
+
+      - alert: ScanoriaDisquePlein
+        expr: scanoria_disk_available_bytes / scanoria_disk_size_bytes < 0.10
+        for: 15m
+        labels: { severity: critical }
+        annotations:
+          summary: "Moins de 10 % d'espace libre sur {{ $labels.mount }}"
+
+      - alert: ScanoriaCertificatExpire
+        expr: scanoria_tls_certificate_days_remaining < 21
+        for: 1h
+        labels: { severity: warning }
+        annotations:
+          summary: "Certificat {{ $labels.certificate }} : moins de 21 jours de validité"
+
+      - alert: ScanoriaSauvegardeAncienne
+        expr: scanoria_backup_destinations > 0 and scanoria_backup_last_success_age_seconds > 2 * 86400
+        for: 1h
+        labels: { severity: warning }
+        annotations:
+          summary: "Aucune sauvegarde réussie depuis plus de 2 jours"
+
+      - alert: ScanoriaSelftestEnEchec
+        expr: scanoria_selftest_status{status="fail"} == 1
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "Le dernier scanoria-selftest est en échec"
+
+      - alert: ScanoriaConnexionsRefusees
+        expr: scanoria_logins_1h{outcome="failure"} > 20 or scanoria_users_locked > 0
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "Échecs de connexion répétés ou comptes verrouillés"
+
+      - alert: ScanoriaSecretsARevoquer
+        expr: scanoria_secrets_to_revoke > 0
+        for: 7d
+        labels: { severity: info }
+        annotations:
+          summary: "Des secrets trouvés attendent leur révocation depuis plus d'une semaine"
+
+      - alert: ScanoriaNotificationsEnEchec
+        expr: scanoria_notification_deliveries{status="dead"} > 0
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "Des notifications ont été abandonnées après toutes les relances"
+
+      - alert: ScanoriaIADisjoncteur
+        expr: scanoria_ai_circuit_open == 1
+        for: 30m
+        labels: { severity: info }
+        annotations:
+          summary: "Serveur IA injoignable : disjoncteur ouvert (l'appliance continue sans IA)"
+
+      - alert: ScanoriaCollecteIncomplete
+        expr: scanoria_metrics_collect_errors > 0
+        for: 15m
+        labels: { severity: info }
+        annotations:
+          summary: "Une partie des métriques n'a pas pu être lue"

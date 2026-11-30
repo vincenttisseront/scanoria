@@ -17,8 +17,8 @@ import { canonicalJson, generateWebhookSecret, webhookHeaders } from './signatur
 import { renderTestEmail, roleAllows, TEST_EVENT, testWebhookPayload, type NotifyEvent } from './render'
 import { SmtpConfig, WebhookConfig, type ChannelCreate } from './config'
 import { postWebhook, safeError, sendEmail } from './transport'
-import { defaultNativeTransports, isNativeKind, nativeAddressRefusal, parseNativeConfig, sendNativeTest, webhookHost, type ChannelKind, type NativeTransports } from './native'
-import { appliancePolicy, type OutboundPolicy } from './outbound'
+import { appliancePolicy, defaultNativeTransports, isNativeKind, nativeAddressRefusal, parseNativeConfig, sendNativeTest, webhookHost, type ChannelKind, type NativeTransports } from './native'
+import type { OutboundPolicy } from './outbound'
 import { forgetCursor } from './audit-syslog'
 
 export const DEFAULT_ADMIN_EVENTS: NotifyEvent[] = ['appliance.alert', 'finding.malicious', 'module.vulnerable', 'feed.stale', 'report.monthly']
