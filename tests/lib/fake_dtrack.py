@@ -18,6 +18,8 @@ ETAT.json (relu à chaque requête, réécrit après chaque changement) :
   projects          {nom@version: {uuid, components}}
   processing        nombre de réponses « processing: true » avant la fin
   reject_bom        true : PUT api/v1/bom répond 400
+  oidc_available    réponse de api/v1/oidc/available (1.0, connexion unique)
+  oidc_groups       [{uuid, name, teams: [uuid d'équipe]}]
 Les clés et jetons sont aléatoires (jamais un motif connu de secret).
 """
 
@@ -198,6 +200,57 @@ class H(BaseHTTPRequestHandler):
             if self.headers.get("Accept") != "application/vnd.cyclonedx+json":
                 return self.reply(406)  # comme le vrai service
             return self.reply(200, {"bomFormat": "CycloneDX", "specVersion": "1.5", "components": proj["components"]})
+        # 1.0 (chantier B) : connexion unique, groupes OIDC et correspondances.
+        if p == "api/v1/oidc/available":
+            return self.reply(200, text="true" if st.get("oidc_available") else "false")
+        if p.startswith("api/v1/oidc/") or (p.startswith("api/v1/permission/") and method == "DELETE"):
+            if kind != "admin":
+                return self.reply(401)
+            groups = st.setdefault("oidc_groups", [])
+            parts = p.split("/")
+            if p.startswith("api/v1/permission/"):
+                t = next((x for x in st["teams"] if x["uuid"] == parts[5]), None)
+                if t is None:
+                    return self.reply(404)
+                t["permissions"] = [x for x in t["permissions"] if x["name"] != parts[3]]
+                save(st)
+                return self.reply(200, t)
+            if p == "api/v1/oidc/group" and method == "GET":
+                return self.reply(200, [{"uuid": g["uuid"], "name": g["name"]} for g in groups])
+            if p == "api/v1/oidc/group" and method == "PUT":
+                if any(g["name"] == body["name"] for g in groups):
+                    return self.reply(409)
+                g = {"uuid": str(uuid.uuid4()), "name": body["name"], "teams": []}
+                groups.append(g)
+                save(st)
+                return self.reply(201, {"uuid": g["uuid"], "name": g["name"]})
+            g = next((x for x in groups if len(parts) > 4 and x["uuid"] == parts[4]), None)
+            if len(parts) == 5 and parts[3] == "group" and method == "DELETE":
+                if g is None:
+                    return self.reply(404)
+                groups.remove(g)
+                save(st)
+                return self.reply(204)
+            if len(parts) == 6 and parts[5] == "team" and method == "GET":
+                if g is None:
+                    return self.reply(404)
+                return self.reply(200, [{"uuid": t["uuid"], "name": t["name"]} for t in st["teams"]
+                                        if t["uuid"] in g["teams"]])
+            if len(parts) == 8 and parts[7] == "mapping" and method == "DELETE":
+                if g is None:
+                    return self.reply(404)
+                g["teams"] = [x for x in g["teams"] if x != parts[6]]
+                save(st)
+                return self.reply(204)
+            if p == "api/v1/oidc/mapping" and method == "PUT":
+                g = next((x for x in groups if x["uuid"] == body.get("group")), None)
+                if g is None or not any(t["uuid"] == body.get("team") for t in st["teams"]):
+                    return self.reply(404)
+                if body["team"] in g["teams"]:
+                    return self.reply(409)
+                g["teams"].append(body["team"])
+                save(st)
+                return self.reply(200, {"uuid": str(uuid.uuid4())})
         return self.reply(404)
 
     def do_GET(self):
@@ -208,6 +261,9 @@ class H(BaseHTTPRequestHandler):
 
     def do_PUT(self):
         self.handle_any("PUT")
+
+    def do_DELETE(self):
+        self.handle_any("DELETE")
 
 
 srv = ThreadingHTTPServer(("127.0.0.1", 0), H)

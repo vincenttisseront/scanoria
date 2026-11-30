@@ -322,6 +322,14 @@ const CASES: Record<RequestType, { valid: unknown[], invalid: unknown[] }> = {
       { catalog_id: ID, upload_id: '../../etc' }, { catalog_id: ID, upload_id: '0f1e2d3c-4b5a-1968-8776-a5b4c3d2e1f0' },
     ],
   },
+  // 1.0 (B, contrat 56) : identifiant du module seul ; jamais de secret ni d'émetteur.
+  'configure-service-sso': {
+    valid: [{ module_id: 'dependency-track' }],
+    invalid: [
+      {}, { module_id: '../etc' }, { module_id: 'dependency-track', client_secret: 'x' },
+      { module_id: 'dependency-track', issuer: 'https://idp.exemple.test' }, { module_id: 'A' },
+    ],
+  },
 }
 
 describe('expressions régulières identiques au contrat', () => {

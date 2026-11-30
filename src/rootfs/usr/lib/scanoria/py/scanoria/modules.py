@@ -708,9 +708,13 @@ def write_units(m, entry, options):
     sub = services.subnet(entry["subnet"]) if isinstance(entry.get("subnet"), int) else None
     from . import dtmirror
     extra = dtmirror.unit_extras(m, entry)
+    # 1.0 (B, contrat 56) : connexion unique active (EnvironmentFile, émetteur épinglé).
+    from . import sso
     quadlet.write(mid, quadlet.render(m, entry["host_port"], entry["enabled"], has_env, subnet=sub,
                                       secrets=[(services.podman_secret(mid, n), n, env) for n, env in secs],
-                                      ulimits=ulimits, trust=extra.get("trust"), hosts=extra.get("hosts", ())))
+                                      ulimits=ulimits, trust=extra.get("trust"),
+                                      hosts=list(extra.get("hosts", ())) + sso.unit_hosts(mid),
+                                      env_files=sso.env_files(mid)))
 
 
 def stop_service(mid):
@@ -1095,6 +1099,8 @@ def act_uninstall_module(c):
             op.step("data", 50)
             remove_data(m)
             forget_provisioned(m)
+            from . import sso
+            sso.forget(mid)  # 1.0 (B) : connexion unique retirée avec les données du module
         elif os.path.exists(os.path.join(quadlet.MODULE_ETC, mid, "env")):
             os.unlink(os.path.join(quadlet.MODULE_ETC, mid, "env"))
         del reg["modules"][mid]

@@ -864,3 +864,55 @@ Tests : `tests/b49-dast-ia.sh` (sans root : manifestes, convertisseurs,
 garde réseau, refus de K11, runner en bouchons) et `tests/b49-live.sh` (vrai
 podman, vrai nftables, vrai relais et faux Ollama ; job CI `dast-ia-live`),
 Vitest `aimodule-*`.
+
+## 13. Connexion unique des modules (1.0, chantier B, contrat 56)
+
+Étude du 2026-11-30, faite sur les sources officielles des versions épinglées.
+Rien n'est annoncé qui ne soit démontré par `tests/b52-live.sh`.
+
+| Module | OIDC dans la version épinglée | Décision |
+|---|---|---|
+| Dependency-Track 4.14.7 | Oui, natif (Alpine 3.9) : l'API valide le jeton d'identité ou interroge `userinfo`, le frontal fait le flux par code d'autorisation en **client public** (PKCE, aucun secret) | **Connexion unique proposée** |
+| DefectDojo 3.5.300 (OSS) | Non : `settings.dist.py` ne déclare que `ModelBackend` ; la connexion unique (OIDC, SAML) est réservée à DefectDojo Pro | Comptes locaux, raison affichée |
+| SonarQube Community Build | Pas d'OIDC. SAML existe mais exige un fournisseur SAML ; la délégation par en-têtes HTTP fait confiance à des en-têtes sans preuve cryptographique | Comptes locaux, raison affichée |
+
+Sources : documentation OIDC de Dependency-Track (docs.dependencytrack.org,
+« OpenID Connect »), `application.properties` et `OidcResource` de la 4.14.7,
+`OidcAuthenticationService` d'Alpine 3.9.0 ; docs.defectdojo.com (« SSO
+configuration », Pro) et `dojo/settings/settings.dist.py` de la 3.5.300 ;
+docs.sonarsource.com, Community Build (« SAML authentication », « HTTP header
+authentication »).
+
+**Fonctionnement (Dependency-Track).** La console enregistre l'intention dans
+`appliance_settings` (`sso.modules`) et dépose `configure-service-sso
+{module_id}`. Le helper relit lui-même le fournisseur OIDC actif
+(`auth_providers`), jamais la demande :
+
+- **client public seulement** : Dependency-Track n'a aucun réglage de secret
+  client. Le client de la console convient s'il est public
+  (`credential_id NULL`) ; sinon l'administrateur saisit l'identifiant d'un
+  client public déclaré pour le module (`E_SSO_CLIENT` sans lui). Le secret
+  du fournisseur n'est donc jamais lu ni écrit ;
+- **émetteur épinglé** : nom résolu par le helper (IPv4, ni bouclage ni
+  adresse de l'appliance), ajouté au `/etc/hosts` du conteneur, et sortie
+  nftables ouverte vers ces adresses et ce port seulement ; l'AC du
+  fournisseur (`config.ca`) est importée dans le magasin Java en lecture seule ;
+- **configuration** : `/etc/scanoria/sso/<id>/env` (0600, `ALPINE_OIDC_*`) lu
+  par l'unité Quadlet (`EnvironmentFile=`) ; `config.json` du frontal servi
+  par nginx (`/etc/nginx/scanoria-sso/<id>.*`) ; redirection
+  `https://<libellé>.<appliance>/static/oidc-callback.html` ;
+- **rôles** : groupes du fournisseur rôle `admin` → équipe `Administrators` ;
+  tout autre rôle → équipe `Scanoria (lecture)` (`VIEW_PORTFOLIO`,
+  `VIEW_VULNERABILITY`), jamais plus. Synchronisation des équipes active : un
+  utilisateur sans groupe connu n'a aucune équipe, donc aucun droit ;
+- **retour arrière** : configuration précédente remise si le module ne
+  redevient pas sain ou si l'API ne voit pas l'émetteur (`E_SSO_ROLLED_BACK`) ;
+- **fournisseur retiré ou changé** : la console rejoue la demande ; le module
+  revient aux comptes locaux, et l'état publié (`/var/lib/scanoria/sso/status.json`)
+  le dit (`reverted`, raison), avec une alerte et une ligne d'audit ;
+- **secours** : le compte `admin` local reste valable et `reset-service-admin`
+  fonctionne, connexion unique active ou non.
+
+Tests : `tests/b52-sso-modules.sh` (sans root, helper réel et bouchons) et
+`tests/b52-live.sh` (vrai fournisseur OIDC en HTTPS, vrai Dependency-Track,
+connexions réelles par groupe ; job CI `sso-live`), Vitest `sso-*`.
