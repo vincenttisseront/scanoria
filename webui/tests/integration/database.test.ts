@@ -465,19 +465,49 @@ describe.skipIf(!DATABASE_URL)('base de la console (PostgreSQL réel)', () => {
     })
   })
 
+  describe('socle 1.0 (025)', () => {
+    it('fournisseurs d\'identité, sauvegardes globales, canaux de supervision', async () => {
+      const q = db.pool
+      const def = async (n: string) => (await q.query<{ def: string }>(`SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conname = $1`, [n])).rows[0]!.def
+      const user = (await q.query<{ id: number }>(`INSERT INTO users (username, password_hash) VALUES ('socle25', $1) RETURNING id`, [await hashPassword('x-long-password-for-tests')])).rows[0]!.id
+      // Un compte externe n'a pas de mot de passe local ; un compte local en a toujours un.
+      await expect(q.query(`INSERT INTO users (username, auth_source, password_hash) VALUES ('ext25', 'ldap', $1)`, [await hashPassword('x-long-password-for-tests')])).rejects.toThrow(/users_external_no_password/)
+      const ext = (await q.query<{ id: number }>(`INSERT INTO users (username, auth_source) VALUES ('ext25', 'oidc') RETURNING id`)).rows[0]!.id
+      await expect(q.query(`INSERT INTO users (username, auth_source) VALUES ('loc25', 'local')`)).rejects.toThrow(/users_local_has_password/)
+      await expect(q.query(`INSERT INTO auth_providers (kind, name, config) VALUES ('saml', 'idp', '{}')`)).rejects.toThrow(/auth_providers_kind_check/)
+      const p1 = (await q.query<{ id: string }>(`INSERT INTO auth_providers (kind, name, config, enabled) VALUES ('oidc', 'idp-a', '{}', true) RETURNING id`)).rows[0]!.id
+      await expect(q.query(`INSERT INTO auth_providers (kind, name, config, enabled) VALUES ('oidc', 'idp-b', '{}', true)`)).rejects.toThrow(/auth_providers_one_oidc/)
+      await q.query(`INSERT INTO auth_providers (kind, name, config, enabled) VALUES ('ldap', 'annuaire', '{}', true)`)
+      await q.query(`INSERT INTO user_identities (user_id, provider_id, subject) VALUES ($1, $2, 'sujet-1')`, [ext, p1])
+      await expect(q.query(`INSERT INTO user_identities (user_id, provider_id, subject) VALUES ($1, $2, 'sujet-1')`, [user, p1])).rejects.toThrow(/user_identities_provider_id_subject_key/)
+      await expect(q.query(`INSERT INTO backup_destinations (name, kind, config) VALUES ('nfs-1', 'ftp', '{}')`)).rejects.toThrow(/backup_destinations_kind_check/)
+      await expect(q.query(`INSERT INTO backup_destinations (name, kind, config, retention_days) VALUES ('loc', 'local', '{}', 0)`)).rejects.toThrow(/retention_days/)
+      const dest = (await q.query<{ id: string }>(`INSERT INTO backup_destinations (name, kind, config) VALUES ('loc', 'local', '{}') RETURNING id`)).rows[0]!.id
+      await expect(q.query(`INSERT INTO backup_runs (destination_id, trigger, status) VALUES ($1, 'manual', 'succeeded')`, [dest])).rejects.toThrow(/backup_succeeded_complete/)
+      await q.query(`INSERT INTO backup_runs (destination_id, trigger, status, size_bytes, sha256, finished_at) VALUES ($1, 'schedule', 'succeeded', 10, $2, now())`, [dest, 'c'.repeat(64)])
+      for (const k of ['mattermost', 'teams', 'matrix', 'syslog']) expect(await def('notification_channels_kind_check')).toContain(`'${k}'`)
+      for (const e of ['backup.failed', 'login.failed']) expect(await def('notification_subscriptions_event_check')).toContain(`'${e}'`)
+      for (const k of ['ldap-bind', 'idp-secret', 'backup-key', 'smb-password', 's3-secret', 'matrix-token', 'target-auth']) expect(await def('credentials_kind_check')).toContain(`'${k}'`)
+      for (const t of ['run-backup', 'restore-backup', 'test-backup-destination', 'configure-service-sso', 'set-private-catalog']) expect(await def('helper_requests_type_check')).toContain(`'${t}'`)
+      await q.query('DELETE FROM backup_destinations WHERE id = $1', [dest])
+      await q.query('DELETE FROM auth_providers')
+      await q.query('DELETE FROM users WHERE id = ANY($1)', [[user, ext]])
+    })
+  })
+
   describe('migrations', () => {
     it('crée toutes les tables et enregistre chaque migration avec son empreinte', async () => {
       const { rows } = await db.pool.query<{ table_name: string }>(
         `SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' ORDER BY 1`,
       )
       expect(rows.map(r => r.table_name)).toEqual([
-        'agent_inventories', 'ai_cache', 'ai_calls', 'ai_conversations', 'ai_embeddings', 'ai_feedback', 'ai_messages', 'ai_tasks', 'api_tokens', 'appliance_settings', 'attack_surfaces', 'attestations', 'audit_log', 'canary_runs', 'content_detection', 'credentials', 'dast_targets', 'defectdojo_exports', 'deploy_targets', 'deployments', 'exceptions',
+        'agent_inventories', 'ai_cache', 'ai_calls', 'ai_conversations', 'ai_embeddings', 'ai_feedback', 'ai_messages', 'ai_tasks', 'api_tokens', 'appliance_settings', 'attack_surfaces', 'attestations', 'audit_log', 'auth_providers', 'backup_destinations', 'backup_runs', 'canary_runs', 'content_detection', 'credentials', 'dast_targets', 'defectdojo_exports', 'deploy_targets', 'deployments', 'exceptions',
         'findings', 'forge_apps', 'forge_publications', 'forges', 'gate_simulations', 'gates', 'helper_requests', 'integration_requests', 'license_policies', 'module_samples', 'module_trials', 'monthly_reports', 'notification_channels', 'notification_deliveries', 'notification_subscriptions', 'offline_bundles', 'oidc_bindings', 'oidc_issuers', 'owner_mappings', 'private_catalogs', 'profile_rulesets', 'profiles', 'project_module_pins', 'projects', 'registries', 'registry_images', 'release_candidates', 'release_reports', 'remediations', 'result_cache', 'roles', 'ruleset_versions', 'rulesets', 'runner_registrations', 'sbom_components', 'scan_findings', 'scan_modules',
-        'scans', 'schema_migrations', 'self_vulns', 'sessions', 'severity_maps', 'ticket_findings', 'ticket_trackers', 'tickets', 'triage_rules', 'trusted_keys', 'update_history', 'users', 'vex_statements', 'vuln_intel', 'webhook_deliveries',
+        'scans', 'schema_migrations', 'self_vulns', 'sessions', 'severity_maps', 'ticket_findings', 'ticket_trackers', 'tickets', 'triage_rules', 'trusted_keys', 'update_history', 'user_identities', 'users', 'vex_statements', 'vuln_intel', 'webhook_deliveries',
       ])
       const mig = await db.pool.query('SELECT version, name, checksum FROM schema_migrations ORDER BY version')
       const files = loadMigrationsFromDir(MIGRATIONS_DIR)
-      expect(files.map(f => f.name)).toEqual(['001_initial.sql', '002_modules.sql', '003_analyses.sql', '004_complements.sql', '005_upload_unique.sql', '006_modules_ia.sql', '007_reset_service_admin.sql', '008_refresh_feeds.sql', '009_sbom.sql', '010_ai_license.sql', '011_recorrelate_cascade.sql', '012_offline.sql', '013_triage_forges.sql', '014_profiles.sql', '015_forges.sql', '016_agent_inventories.sql', '017_validate_ruleset.sql', '018_release.sql', '019_oidc_repository_id.sql', '020_socle_09.sql', '021_notifications_tickets_remediation.sql', '022_socle_010.sql', '023_registry_images.sql', '024_profile_dast.sql'])
+      expect(files.map(f => f.name)).toEqual(['001_initial.sql', '002_modules.sql', '003_analyses.sql', '004_complements.sql', '005_upload_unique.sql', '006_modules_ia.sql', '007_reset_service_admin.sql', '008_refresh_feeds.sql', '009_sbom.sql', '010_ai_license.sql', '011_recorrelate_cascade.sql', '012_offline.sql', '013_triage_forges.sql', '014_profiles.sql', '015_forges.sql', '016_agent_inventories.sql', '017_validate_ruleset.sql', '018_release.sql', '019_oidc_repository_id.sql', '020_socle_09.sql', '021_notifications_tickets_remediation.sql', '022_socle_010.sql', '023_registry_images.sql', '024_profile_dast.sql', '025_socle_10.sql'])
       expect(mig.rows).toEqual(files.map((f, i) => ({ version: i + 1, name: f.name, checksum: f.checksum })))
     })
 
