@@ -32,6 +32,7 @@ réponse invalide (panne d'infrastructure, jamais « aucun résultat »).
 """
 
 import hashlib
+import itertools
 import json
 import os
 import re
@@ -39,6 +40,7 @@ import shutil
 import stat
 import sys
 import tempfile
+import time
 import traceback
 from urllib.parse import quote
 
@@ -55,6 +57,7 @@ MAX_RESULTS = 500
 # réponse structurée ; sa durée ne dépend plus de la vitesse du modèle local.
 TESTBED_PASSES = 0
 TESTBED_MAX_TOKENS = 2048
+TESTBED_REQUEST_TIMEOUT = 240
 CTRL_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]")
 README_RE = re.compile(r"^readme(\.[a-z]{1,4})?$", re.I)
 PATH_RE = re.compile(r"""(?:PosixPath|WindowsPath|Path)\(['"](.+)['"]\)$""")
@@ -249,6 +252,7 @@ def analyse(src, out, min_conf):
         print("vulnhuntr: relais IA absent (OPENAI_BASE_URL)", file=sys.stderr)
         return 3
     os.environ["OPENAI_MODEL"] = os.environ.get("SCANORIA_AI_MODEL") or "scanoria"
+    calls = itertools.count(1)
     base = tempfile.mkdtemp(prefix="vulnhuntr-")
     work = os.path.join(base, "repo")
     os.makedirs(work)
@@ -267,13 +271,27 @@ def analyse(src, out, min_conf):
         import builtins
         import vulnhuntr.__main__ as vh
         vh.print = lambda *a, **k: None  # rapports lisibles inutiles : le journal JSON suffit
+        from vulnhuntr import LLMs
+        send = LLMs.ChatGPT.send_message
+        cap = TESTBED_MAX_TOKENS if testbed else None
+
+        def traced(self, messages, max_tokens, response_model=None):
+            # Une ligne par requête au modèle, sur la sortie d'erreur : en cas de délai, elle dit
+            # où l'analyse en était (G20).
+            t0 = time.monotonic()
+            print("vulnhuntr: requête %d au modèle" % next(calls), file=sys.stderr, flush=True)
+            try:
+                return send(self, messages, min(max_tokens, cap) if cap else max_tokens, response_model)
+            finally:
+                print("vulnhuntr: réponse après %d s" % (time.monotonic() - t0), file=sys.stderr, flush=True)
+        LLMs.ChatGPT.send_message = traced
         if testbed:
-            # Aucune passe de contexte (le seul « range » du module est cette boucle) et réponses bornées.
+            # Aucune passe de contexte (le seul « range » du module est cette boucle).
             vh.range = lambda n: builtins.range(min(n, TESTBED_PASSES))
-            from vulnhuntr import LLMs
-            send = LLMs.ChatGPT.send_message
-            LLMs.ChatGPT.send_message = lambda self, messages, max_tokens, response_model=None: send(
-                self, messages, min(max_tokens, TESTBED_MAX_TOKENS), response_model)
+            # Ni nouvelle tentative ni attente de 10 min : un relais ou un modèle qui ne répond
+            # pas fait échouer le banc vite, avec la cause (exit 3, infrastructure).
+            import functools
+            LLMs.openai.OpenAI = functools.partial(LLMs.openai.OpenAI, timeout=TESTBED_REQUEST_TIMEOUT, max_retries=0)
         vh.run()
     except Exception as e:  # erreurs du modèle ou du relais : panne d'infrastructure (G12)
         # Dernière ligne de la pile seulement, pour le journal du module (G20).
