@@ -10,7 +10,13 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
-## 1.0.0 — non publiée
+## 1.0.1 — non publiée
+
+### Corrigé
+
+- Le banc d'essai de vulnhuntr se limite à une requête au modèle (sans résumé du README ni passe de contexte, réponses bornées à 2048 jetons) : il ne dépend plus de la vitesse du modèle local (#160).
+
+## 1.0.0 — 2026-11-30
 
 Identité d'entreprise (annuaire LDAP / Active Directory et OIDC), connexion unique à Dependency-Track, sauvegardes globales chiffrées avec restauration, raccordement à la supervision, durcissement de l'appliance et documentation complète. Catalogue 33.
 
