@@ -32,7 +32,8 @@ interface Delivery { id: string, channel_name: string, event: string, username: 
 interface Project { id: string, name: string }
 
 const EVENTS = ['scan.failed', 'scan.summary', 'gate.blocked', 'release.verdict', 'deploy.failed', 'secret.new', 'secret.unrevoked', 'finding.kev',
-  'finding.malicious', 'exception.requested', 'exception.expiring', 'module.vulnerable', 'feed.stale', 'appliance.alert', 'remediation.opened', 'report.monthly']
+  'finding.malicious', 'exception.requested', 'exception.expiring', 'module.vulnerable', 'feed.stale', 'appliance.alert', 'remediation.opened', 'report.monthly',
+  'backup.failed', 'login.failed']
 const eventKey = (e: string) => e.replace(/[.-]/g, '_')
 const eventLabel = (e: string) => (te(`notify.events.${eventKey(e)}`) ? t(`notify.events.${eventKey(e)}`) : e)
 

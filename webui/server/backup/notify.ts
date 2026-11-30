@@ -9,7 +9,6 @@
 
 import type { Queryable } from '../utils/db'
 import { notify } from '../notify'
-import type { NotifyEvent } from '../notify/render'
 
 const CODE_RE = /^(E_[A-Z0-9_]{1,60})\b/
 
@@ -28,7 +27,7 @@ export async function notifyBackupFailures(db: Queryable, now: Date = new Date()
   for (const r of rows) {
     sent += await notify(db, {
       // L'événement vient du chantier D (#142) ; tant qu'il n'est pas fusionné, notify() l'ignore.
-      event: 'backup.failed' as NotifyEvent,
+      event: 'backup.failed',
       dedupKey: `backup.failed:${r.id}`,
       occurredAt: r.finished_at ?? undefined,
       data: {

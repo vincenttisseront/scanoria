@@ -19,6 +19,9 @@ export const NOTIFY_EVENTS = [
   'finding.malicious', 'exception.requested', 'exception.expiring',
   'module.vulnerable', 'feed.stale', 'appliance.alert',
   'remediation.opened', 'report.monthly',
+  // 1.0 (socle, migration 025) : sauvegarde globale en échec (C), compte
+  // verrouillé après des échecs de connexion répétés (A).
+  'backup.failed', 'login.failed',
 ] as const
 export type NotifyEvent = (typeof NOTIFY_EVENTS)[number]
 
@@ -47,6 +50,8 @@ export const EVENT_MIN_ROLE: Record<NotifyEvent, NotifyRole> = {
   'appliance.alert': 'admin',
   'remediation.opened': 'viewer',
   'report.monthly': 'viewer',
+  'backup.failed': 'admin',
+  'login.failed': 'admin',
 }
 
 export function roleAllows(role: string, event: NotifyEvent): boolean {
@@ -58,6 +63,7 @@ export function roleAllows(role: string, event: NotifyEvent): boolean {
 export const BURST_EVENTS: ReadonlySet<NotifyEvent> = new Set<NotifyEvent>([
   'secret.new', 'finding.kev', 'finding.malicious', 'scan.failed', 'gate.blocked',
   'exception.requested', 'secret.unrevoked', 'remediation.opened', 'module.vulnerable',
+  'login.failed',
 ])
 export const BURST_WINDOW_MS = 10 * 60_000
 
@@ -183,6 +189,8 @@ const EVENT_LABELS: Record<'fr' | 'en', Record<NotifyEvent, Labels>> = {
     'appliance.alert': { subject: 'Alerte de l\'appliance', intro: 'L\'appliance signale une alerte de santé.' },
     'remediation.opened': { subject: 'PR de remédiation ouverte', intro: 'Une PR de remédiation a été ouverte. Elle n\'est jamais fusionnée par l\'appliance.' },
     'report.monthly': { subject: 'Rapport mensuel', intro: 'Le rapport mensuel est prêt.' },
+    'backup.failed': { subject: 'Sauvegarde en échec', intro: 'Une sauvegarde de l\'appliance a échoué : la dernière sauvegarde réussie vieillit.' },
+    'login.failed': { subject: 'Compte verrouillé', intro: 'Un compte est verrouillé après des échecs de connexion répétés.' },
   },
   en: {
     'scan.failed': { subject: 'Scan failed', intro: 'A scan could not complete.' },
@@ -201,6 +209,8 @@ const EVENT_LABELS: Record<'fr' | 'en', Record<NotifyEvent, Labels>> = {
     'appliance.alert': { subject: 'Appliance alert', intro: 'The appliance reports a health alert.' },
     'remediation.opened': { subject: 'Remediation PR opened', intro: 'A remediation PR was opened. The appliance never merges it.' },
     'report.monthly': { subject: 'Monthly report', intro: 'The monthly report is ready.' },
+    'backup.failed': { subject: 'Backup failed', intro: 'An appliance backup failed: the last successful backup is getting older.' },
+    'login.failed': { subject: 'Account locked', intro: 'An account is locked after repeated failed sign-ins.' },
   },
 }
 

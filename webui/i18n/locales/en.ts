@@ -3815,6 +3815,8 @@ export default {
       appliance_alert: 'Appliance alert',
       remediation_opened: 'Remediation PR opened',
       report_monthly: 'Monthly report',
+      backup_failed: 'Backup failed',
+      login_failed: 'Account locked (failed sign-ins)',
     },
     errors: {
       E_NAME_TAKEN: 'A channel already has this name.',

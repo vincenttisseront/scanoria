@@ -3815,6 +3815,8 @@ export default {
       appliance_alert: 'Alerte de l’appliance',
       remediation_opened: 'PR de remédiation ouverte',
       report_monthly: 'Rapport mensuel',
+      backup_failed: 'Sauvegarde en échec',
+      login_failed: 'Compte verrouillé (échecs de connexion)',
     },
     errors: {
       E_NAME_TAKEN: 'Un canal porte déjà ce nom.',
