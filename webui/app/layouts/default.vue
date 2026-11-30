@@ -150,6 +150,7 @@ const sections = computed<NavigationMenuItem[][]>(() => {
       session.can('admin') && { label: t('dojo.nav'), icon: 'i-lucide-bug', to: '/system/defectdojo', active: under('/system/defectdojo') },
       session.can('admin') && { label: t('appconfig.nav'), icon: 'i-lucide-file-cog', to: '/system/config', active: under('/system/config') },
       session.can('admin') && { label: t('notify.nav'), icon: 'i-lucide-bell-ring', to: '/system/notifications', active: under('/system/notifications') },
+      session.can('admin') && { label: t('backup.nav'), icon: 'i-lucide-hard-drive-download', to: '/backups', active: under('/backups') },
       session.can('admin') && { label: t('monitoring.nav'), icon: 'i-lucide-activity', to: '/system/monitoring', active: under('/system/monitoring') },
       { label: t('nav.updates'), icon: 'i-lucide-refresh-cw', to: '/updates', active: under('/updates') },
       { label: t('nav.short.about'), icon: 'i-lucide-info', to: '/system/about', active: under('/system/about') },

@@ -1046,10 +1046,43 @@ jobs:
       - name: tests/b51-live.sh
         run: sudo env "PATH=$PATH" PYTHONDONTWRITEBYTECODE=1 bash tests/b51-live.sh
 
+  backup-live:
+    # Sauvegardes globales de la 1.0 (chantier C) : vraie base de la console,
+    # vrai module, vrais serveurs SMB 3 (montage cifs du noyau) et S3 en HTTPS,
+    # nftables réel ; chiffrement, vérification, altération, retour arrière et
+    # restauration complète (tests/b53-live.sh).
+    name: backup-live (PostgreSQL, module, SMB et S3 réels, b53-live)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: webui/package-lock.json
+      - name: Dépendances (podman, PostgreSQL 16, cifs, nftables, console)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends jq podman netavark aardvark-dns postgresql-16 \
+            python3-yaml curl openssl zstd nftables cifs-utils locales
+          sudo apt-get install -y -q --no-install-recommends "linux-modules-extra-$(uname -r)" || true
+          sudo modprobe cifs
+          sudo locale-gen en_US.UTF-8
+          sudo podman --version
+          cd webui && npm ci --ignore-scripts && npm run postinstall
+      # Machine jetable : helper en root avec le vrai podman, Quadlet, PostgreSQL et nftables.
+      - name: tests/b53-live.sh
+        run: sudo env "PATH=$PATH" PYTHONDONTWRITEBYTECODE=1 bash tests/b53-live.sh
+
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [lint, gitleaks, osv-scanner, dependency-review, console, batteries, iso-build, sonarqube, modules-live, runner-live, feeds-live, services-live, sonarqube-live, sbom-live, reach-live, modelscan-live, execution-live, vigilance-live, bundle-live, forges-live, relay-live, sast-live, ia-modules-live, release-live, deploy-live, ci-live, notify-live, tickets-live, remediation-live, ci-runners-live, dast-live, recette-live, dast-ia-live, registry-live, identity-live, sso-live]
+    needs: [lint, gitleaks, osv-scanner, dependency-review, console, batteries, iso-build, sonarqube, modules-live, runner-live, feeds-live, services-live, sonarqube-live, sbom-live, reach-live, modelscan-live, execution-live, vigilance-live, bundle-live, forges-live, relay-live, sast-live, ia-modules-live, release-live, deploy-live, ci-live, notify-live, tickets-live, remediation-live, ci-runners-live, dast-live, recette-live, dast-ia-live, registry-live, identity-live, sso-live, backup-live]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}

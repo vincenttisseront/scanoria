@@ -109,6 +109,65 @@ webhook Slack : ils ne peuvent rien publier, et Fraim lit le diff dans ce
 fichier au lieu de lancer git. Les outils tree-sitter que Fraim propose au
 modèle sont retirés par le relais, comme tout outil.
 
+### Sauvegardes (1.0)
+
+**Contenu.** Une sauvegarde globale réunit la base de la console
+(`pg_dump -Fc`), la clé des secrets de la console (et celle du jeton IA),
+`/etc/scanoria` (AC interne, certificats, configuration) et la sauvegarde de
+chaque module permanent (base et volumes). Un manifeste donne la taille et le
+SHA-256 de chaque fichier ; l'inventaire rangé dans `backup_runs.contents` ne
+porte aucun secret.
+
+**Chiffrement avant tout départ.** L'archive (tar, puis zstd) est chiffrée en
+flux par `crypt.mjs` **avant** d'être écrite, même sur le disque local :
+AES-256-GCM par enregistrements de 1 Mio, clé de fichier dérivée par
+HKDF-SHA256 de la clé de sauvegarde et d'un sel aléatoire, nonce = numéro
+d'enregistrement, données associées = en-tête, drapeau de fin et numéro. Une
+altération, une troncature, un réordonnancement ou une autre clé sont refusés,
+sans sortie partielle jugée valable. Choix de l'outil : Node.js 22 est déjà
+livré avec la console et son module `node:crypto` (OpenSSL) fournit AEAD et
+HKDF sans aucune dépendance nouvelle ; `openssl enc` n'offre pas d'AEAD en
+ligne de commande, et `gpg` ou `age` ajouteraient un paquet et un format de
+clé à gérer. La clé de sauvegarde en clair ne quitte jamais ce processus :
+elle lui arrive scellée par la clé de la console (comme tout credential),
+jamais en argument, fichier clair ni journal.
+
+**Clé de sauvegarde.** Générée à la création de la première destination (ou
+importée pour restaurer sur une appliance neuve), affichée **une seule fois**,
+utilisable seulement après confirmation de sa copie. Elle n'est **jamais écrite dans une destination** : un compagnon
+`<archive>.json` ne porte que son empreinte publique (HKDF à part), qui signale
+tôt une clé erronée ; l'indice rangé en base n'en montre aucun caractère.
+L'administrateur confirme sa copie en collant la clé entière. Perdre la clé
+rend les sauvegardes illisibles, par construction. Le chiffrement protège le
+contenu, pas la fraîcheur : qui peut écrire sur une destination peut y
+reposer une archive plus ancienne de la même clé, que la console
+présenterait comme trouvée ; elle reste une vraie sauvegarde de l'appliance.
+
+**Destinations.** Locale (`/var/lib/scanoria/backups/local`, root 0700), SMB 3,
+NFS 4.1/4.2 et S3 compatible (HTTPS, signature v4, client de la bibliothèque
+standard). Le helper relit la destination en base, valide l'adresse (aucun
+bouclage, lien local, adresse de l'appliance ni réseau interne), la résout et
+l'**épingle** ; une configuration changée exige un nouvel essai. Les partages
+sont montés par le helper sous `/run/scanoria/backup/<id>` avec
+`nosuid,nodev,noexec`, vers l'adresse épinglée, et parcourus sans jamais
+suivre un lien. nftables (table `inet scanoria_backup`) n'ouvre 445 et 2049
+que vers les serveurs épinglés, et le client S3 tourne sous le compte
+`scanoria-backup`, qui ne sort que vers les serveurs S3 épinglés. Mot de passe
+SMB et secret S3 sont des credentials chiffrés, jamais renvoyés par l'API.
+
+**Restauration.** Toujours précédée d'une vérification complète (empreinte,
+déchiffrement, manifeste, restauration de la base dans une base jetable). La
+restauration confirmée prend d'abord une copie de sécurité de l'état courant
+(root 0700, disque de l'appliance seulement, retirée dès la fin de l'opération),
+puis remet la base de la console, ses clés et, si l'appliance porte le même
+nom, l'AC interne et les certificats ; le réseau, le nom et le pare-feu ne sont
+jamais remis. Si la console ne redevient pas saine, ou si la restauration est
+interrompue, l'état précédent est remis (`E_BACKUP_ROLLED_BACK`). Un module qui
+ne se restaure pas rend la demande en échec, jamais réussie. Une vérification
+mensuelle de chaque destination tient `restore_tested_at` à jour ; une
+sauvegarde jamais vérifiée est signalée. Tests : `tests/b53-sauvegardes.sh`,
+`tests/b53-live.sh` (vrais PostgreSQL, module, SMB et S3).
+
 ## 2. Dépôt et CI
 
 - **Dépôt public, mais non annoncé** : aucun nom d'hôte, domaine, adresse ou

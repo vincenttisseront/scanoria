@@ -126,6 +126,10 @@ log "assistant de premier démarrage / first boot assistant"
 	|| die "unité scanoria-firstboot.service absente"
 in_target systemctl enable scanoria-firstboot.service
 
+# Sauvegardes NFS (1.0) : seul NFS 4 est monté, rpcbind (port 111) ne sert à
+# rien sur l'appliance. Masqué ; le pare-feu refuse de toute façon l'entrée.
+in_target systemctl mask rpcbind.service rpcbind.socket > /dev/null 2>&1 || true
+
 # Le système ne propose jamais de changer de version de base (nouvelle ISO).
 if [[ -f "$T/etc/update-manager/release-upgrades" ]]; then
 	sed -i 's/^Prompt=.*/Prompt=never/' "$T/etc/update-manager/release-upgrades"

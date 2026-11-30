@@ -20,6 +20,7 @@ import { NOTIFY_OPS } from '../notify/openapi'
 import { TICKET_OPS, ticketSchemas } from '../tickets/openapi'
 import { REGISTRY_OPS } from '../registries/openapi'
 import { DAST_OPS, dastSchemas } from '../dast/openapi'
+import { BACKUP_OPS, backupSchemas } from '../backup/openapi'
 import { PRIVATE_CATALOG_OPS, privateCatalogSchemas } from '../catalog-private/openapi'
 import { SURFACE_OPS, surfaceSchemas } from '../surface/openapi'
 import { MONITORING_OPS } from '../metrics/openapi'
@@ -174,6 +175,7 @@ const OPS: Record<string, Record<string, Op>> = {
   ...PRIVATE_CATALOG_OPS,
   ...SSO_OPS,
   ...SURFACE_OPS,
+  ...BACKUP_OPS,
   ...IDENTITY_OPS,
   '/api/scans': {
     get: { summary: 'Scan queue (status=active, in worker order) or history (filters: project, status, verdict, trigger; paginated)', role: 'viewer' },
@@ -470,6 +472,7 @@ export default defineEventHandler(async () => {
         ...privateCatalogSchemas(),
         ...ssoSchemas(),
         ...surfaceSchemas(),
+        ...backupSchemas(),
         FindingStatus: {
           type: 'object', additionalProperties: false, required: ['status'],
           properties: {
