@@ -827,8 +827,19 @@
             "type": "object",
             "additionalProperties": false,
             "required": [
-              "rule",
               "min"
+            ],
+            "anyOf": [
+              {
+                "required": [
+                  "rule"
+                ]
+              },
+              {
+                "required": [
+                  "category"
+                ]
+              }
             ],
             "properties": {
               "rule": {
