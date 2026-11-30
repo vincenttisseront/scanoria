@@ -10,7 +10,13 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
-## 1.0.1 — non publiée
+## 1.0.2 — non publiée
+
+### Corrigé
+
+- vulnhuntr écrit une ligne par requête au modèle (visible dans l'erreur) et son banc d'essai n'a plus de nouvelle tentative (délai 240 s) : un relais bloqué fait échouer le banc vite, avec la cause (#162).
+
+## 1.0.1 — 2026-11-30
 
 ### Corrigé
 
