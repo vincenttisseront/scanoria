@@ -305,7 +305,7 @@ psql_s -v id="$PROVIDER" -v issuer="$ISSUER" > /dev/null <<-'SQL'
 SQL
 
 # --- 5. Fournisseur retiré : comptes locaux, signalé ; désinstallation -----------------------
-psql_s -v id="$PROVIDER" -c "DELETE FROM auth_providers WHERE id = :'id'" > /dev/null
+psql_s -v id="$PROVIDER" > /dev/null <<< "DELETE FROM auth_providers WHERE id = :'id';"
 hx configure-service-sso '{"module_id": "dependency-track"}'
 expect "fournisseur retiré : désactivation" "$(code)" OK
 expect "état publié : désactivé, retour signalé" "$(sso_state)" disabled/true
