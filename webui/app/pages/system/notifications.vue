@@ -3,6 +3,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 Copyright (C) 2026 Vincent Tisseront
 
 Notifications (F10, 0.9 chantier A) : canaux SMTP et webhook signé (HMAC),
+et depuis la 1.0 (J10, chantier D) Mattermost, Teams, Matrix et syslog RFC 5424,
 message d'essai, abonnements par canal, événement et projet, derniers envois.
 Le secret HMAC d'un webhook est généré par l'appliance et montré une seule
 fois. Les abonnements par défaut des administrateurs sont affichés comme une
@@ -19,7 +20,7 @@ const session = useSession()
 
 interface Channel {
   id: string
-  kind: 'smtp' | 'webhook'
+  kind: 'smtp' | 'webhook' | 'mattermost' | 'teams' | 'matrix' | 'syslog'
   name: string
   config: Record<string, unknown>
   enabled: boolean
@@ -78,6 +79,12 @@ onMounted(() => {
 
 function target(c: Channel): string {
   if (c.kind === 'webhook') return String(c.config.url ?? '')
+  if (c.kind === 'mattermost' || c.kind === 'teams') return String(c.config.host ?? '')
+  if (c.kind === 'matrix') return `${String(c.config.room_id ?? '')} · ${String(c.config.homeserver ?? '')}`
+  if (c.kind === 'syslog') {
+    const port = c.config.port ?? (c.config.transport === 'tls' ? 6514 : 514)
+    return `${String(c.config.transport ?? 'tls').toUpperCase()} ${String(c.config.host ?? '')}:${String(port)} · ${String(c.config.facility ?? 'local0')}`
+  }
   return `${String(c.config.host ?? '')}:${String(c.config.port ?? '')} · ${t(`notify.security.${String(c.config.security ?? 'starttls')}`)}`
 }
 
@@ -85,33 +92,73 @@ function target(c: Channel): string {
 const addOpen = ref(false)
 const saving = ref(false)
 const form = reactive({
-  kind: 'smtp' as 'smtp' | 'webhook', name: '', host: '', port: 587, security: 'starttls', allow_insecure: false,
+  kind: 'smtp' as Channel['kind'], name: '', host: '', port: 587, security: 'starttls', allow_insecure: false,
   from: '', to: '', username: '', password: '', url: '', ca_pem: '', locale: 'fr',
 })
-const kindItems = computed(() => [{ label: t('notify.kinds.smtp'), value: 'smtp' }, { label: t('notify.kinds.webhook'), value: 'webhook' }])
+// 1.0 (J10) : champs des canaux natifs et syslog, saisis dans NotifyNativeChannelFields
+// (composant séparé : un seul gabarit dépassait la limite d'analyse de flux de vue-tsc).
+const native = ref<NativeChannelForm>(emptyNativeForm())
+/** Formulaire ouvert vierge : un jeton ou une URL saisis puis annulés ne réapparaissent pas. */
+function openAdd() {
+  native.value = emptyNativeForm()
+  form.password = ''
+  addOpen.value = true
+}
+const KINDS = ['smtp', 'webhook', 'mattermost', 'teams', 'matrix', 'syslog'] as const
+const kindItems = computed(() => KINDS.map(k => ({ label: t(`notify.kinds.${k}`), value: k })))
+function isKind(k: Channel['kind']): boolean {
+  return form.kind === k
+}
+const hasCa = computed(() => form.kind !== 'syslog' || native.value.sl_transport === 'tls')
 const securityItems = computed(() => ['starttls', 'tls', 'none'].map(v => ({ label: t(`notify.security.${v}`), value: v })))
 const localeItems = [{ label: 'Français', value: 'fr' }, { label: 'English', value: 'en' }]
-const canSave = computed(() => !!form.name.trim() && (form.kind === 'webhook'
-  ? form.url.trim().startsWith('https://')
-  : !!form.host.trim() && !!form.from.trim() && (form.security !== 'none' || form.allow_insecure)))
+const canSave = computed(() => {
+  if (!form.name.trim()) return false
+  switch (form.kind) {
+    case 'webhook': return form.url.trim().startsWith('https://')
+    case 'mattermost':
+    case 'teams': return native.value.hook_url.trim().startsWith('https://')
+    case 'matrix': return native.value.homeserver.trim().startsWith('https://') && native.value.room_id.trim().startsWith('!') && native.value.matrix_token.length >= 8
+    case 'syslog': return !!native.value.sl_host.trim() && (native.value.sl_transport === 'tls' || native.value.sl_allow_insecure)
+    default: return !!form.host.trim() && !!form.from.trim() && (form.security !== 'none' || form.allow_insecure)
+  }
+})
+
+function channelBody(ca: string | null): Record<string, unknown> {
+  const name = form.name.trim()
+  const locale = form.locale
+  switch (form.kind) {
+    case 'webhook': return { kind: 'webhook', name, config: { url: form.url.trim(), ca_pem: ca, locale } }
+    case 'mattermost': return { kind: 'mattermost', name, url: native.value.hook_url.trim(), config: { host: null, channel: native.value.mm_channel.trim() || null, ca_pem: ca, locale } }
+    case 'teams': return { kind: 'teams', name, url: native.value.hook_url.trim(), config: { host: null, format: native.value.teams_format, ca_pem: ca, locale } }
+    case 'matrix': return { kind: 'matrix', name, token: native.value.matrix_token, config: { homeserver: native.value.homeserver.trim().replace(/\/+$/, ''), room_id: native.value.room_id.trim(), ca_pem: ca, locale } }
+    case 'syslog': return {
+      kind: 'syslog', name,
+      config: {
+        host: native.value.sl_host.trim(), port: native.value.sl_port || null, transport: native.value.sl_transport, allow_insecure: native.value.sl_transport !== 'tls' && native.value.sl_allow_insecure,
+        facility: native.value.sl_facility, severity: native.value.sl_severity === 'auto' ? null : native.value.sl_severity, audit: native.value.sl_audit, ca_pem: native.value.sl_transport === 'tls' ? ca : null, locale,
+      },
+    }
+    default: return {
+      kind: 'smtp', name, password: form.password || null,
+      config: {
+        host: form.host.trim(), port: Number(form.port), security: form.security, allow_insecure: form.allow_insecure, from: form.from.trim(),
+        to: form.to.split(/[\s,;]+/).map(x => x.trim()).filter(Boolean), username: form.security === 'none' ? null : form.username.trim() || null, ca_pem: ca, locale,
+      },
+    }
+  }
+}
 const shownSecret = ref<string | null>(null)
 
 async function save() {
   saving.value = true
   try {
     const ca = form.ca_pem.trim() ? `${form.ca_pem.trim()}\n` : null
-    const body = form.kind === 'webhook'
-      ? { kind: 'webhook', name: form.name.trim(), config: { url: form.url.trim(), ca_pem: ca, locale: form.locale } }
-      : {
-          kind: 'smtp', name: form.name.trim(), password: form.password || null,
-          config: {
-            host: form.host.trim(), port: Number(form.port), security: form.security, allow_insecure: form.allow_insecure, from: form.from.trim(),
-            to: form.to.split(/[\s,;]+/).map(x => x.trim()).filter(Boolean), username: form.security === 'none' ? null : form.username.trim() || null, ca_pem: ca, locale: form.locale,
-          },
-        }
-    const r = await api<{ id: string, secret: string | null }>('/api/notifications/channels', { method: 'POST', body })
+    const r = await api<{ id: string, secret: string | null }>('/api/notifications/channels', { method: 'POST', body: channelBody(ca) })
     addOpen.value = false
     form.password = ''
+    native.value.hook_url = ''
+    native.value.matrix_token = ''
     shownSecret.value = r.secret
     await load()
   }
@@ -247,7 +294,7 @@ const statusColor = (s: string) => (s === 'sent' ? 'success' : s === 'dead' ? 'e
               icon="i-lucide-plus"
               :label="t('notify.add')"
               data-testid="notify-add"
-              @click="addOpen = true"
+              @click="openAdd"
             />
           </div>
         </template>
@@ -291,7 +338,14 @@ const statusColor = (s: string) => (s === 'sent' ? 'success' : s === 'dead' ? 'e
                 :label="c.enabled ? t('notify.enabled') : t('notify.disabled')"
               />
               <UBadge
-                v-if="c.kind === 'smtp' && c.config.security === 'none'"
+                v-if="c.kind === 'syslog' && c.config.audit"
+                class="ms-1"
+                variant="subtle"
+                color="info"
+                :label="t('notify.native.auditBadge')"
+              />
+              <UBadge
+                v-if="(c.kind === 'smtp' && c.config.security === 'none') || (c.kind === 'syslog' && c.config.transport !== 'tls')"
                 class="ms-1"
                 variant="subtle"
                 color="warning"
@@ -468,7 +522,7 @@ const statusColor = (s: string) => (s === 'sent' ? 'success' : s === 'dead' ? 'e
               class="w-full"
             />
           </UFormField>
-          <template v-if="form.kind === 'smtp'">
+          <template v-if="isKind('smtp')">
             <div class="grid grid-cols-3 gap-2">
               <UFormField
                 :label="t('notify.host')"
@@ -543,7 +597,7 @@ const statusColor = (s: string) => (s === 'sent' ? 'success' : s === 'dead' ? 'e
             </div>
           </template>
           <UFormField
-            v-else
+            v-else-if="isKind('webhook')"
             :label="t('notify.url')"
             :help="t('notify.urlHelp')"
           >
@@ -553,7 +607,12 @@ const statusColor = (s: string) => (s === 'sent' ? 'success' : s === 'dead' ? 'e
               class="w-full"
             />
           </UFormField>
+          <NotifyNativeChannelFields
+            v-model="native"
+            :kind="form.kind"
+          />
           <UFormField
+            v-if="hasCa"
             :label="t('notify.ca')"
             :help="t('notify.caHelp')"
           >

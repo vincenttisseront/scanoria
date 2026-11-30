@@ -17,6 +17,9 @@ import { canonicalJson, generateWebhookSecret, webhookHeaders } from './signatur
 import { renderTestEmail, roleAllows, TEST_EVENT, testWebhookPayload, type NotifyEvent } from './render'
 import { SmtpConfig, WebhookConfig, type ChannelCreate } from './config'
 import { postWebhook, safeError, sendEmail } from './transport'
+import { appliancePolicy, defaultNativeTransports, isNativeKind, nativeAddressRefusal, parseNativeConfig, sendNativeTest, webhookHost, type ChannelKind, type NativeTransports } from './native'
+import type { OutboundPolicy } from './outbound'
+import { forgetCursor } from './audit-syslog'
 
 export const DEFAULT_ADMIN_EVENTS: NotifyEvent[] = ['appliance.alert', 'finding.malicious', 'module.vulnerable', 'feed.stale', 'report.monthly']
 const DEFAULTED_KEY = 'notify.default_subscribed'
@@ -29,7 +32,7 @@ export class NotifyError extends Error {
 
 export interface ChannelView {
   id: string
-  kind: 'smtp' | 'webhook'
+  kind: ChannelKind
   name: string
   config: Record<string, unknown>
   enabled: boolean
@@ -58,21 +61,36 @@ export async function listChannels(db: Queryable): Promise<ChannelView[]> {
   return out
 }
 
-export async function getChannel(db: Queryable, id: string): Promise<{ id: string, kind: 'smtp' | 'webhook', name: string, config: unknown, credential_id: string | null, enabled: boolean } | null> {
+export async function getChannel(db: Queryable, id: string): Promise<{ id: string, kind: ChannelKind, name: string, config: unknown, credential_id: string | null, enabled: boolean } | null> {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return null
   const { rows } = await db.query(`SELECT id::text, kind, name, config, credential_id::text, enabled FROM notification_channels WHERE id = $1`, [id])
   return rows[0] ?? null
 }
 
 /** Crée un canal ; pour un webhook, rend le secret HMAC une seule fois. */
-export async function createChannel(db: Queryable, body: ChannelCreate, actor: AuditActor): Promise<{ id: string, secret: string | null }> {
+export async function createChannel(db: Queryable, body: ChannelCreate, actor: AuditActor, policy?: OutboundPolicy): Promise<{ id: string, secret: string | null }> {
   let credentialId: string | null = null
   let shown: string | null = null
-  if (body.kind === 'webhook') {
+  if (isNativeKind(body.kind)) {
+    // 1.0 (J10) : adresse validée (HTTPS, ni bouclage ni appliance) avant tout enregistrement.
+    const b = body as Extract<ChannelCreate, { kind: 'mattermost' | 'teams' | 'matrix' | 'syslog' }>
+    const secret = 'url' in b ? b.url : 'token' in b ? b.token : null
+    const pol = policy ?? await appliancePolicy()
+    const refusal = nativeAddressRefusal(b.kind, b.config, secret, pol)
+    if (refusal) throw new NotifyError(refusal)
+    if ('url' in b) {
+      ;(b.config as { host: string | null }).host = webhookHost(b.url, pol)
+      credentialId = await encryptSecret(db, { kind: 'webhook-secret', value: b.url, createdBy: actor.userId ?? null })
+    }
+    else if ('token' in b) {
+      credentialId = await encryptSecret(db, { kind: 'matrix-token', value: b.token, createdBy: actor.userId ?? null })
+    }
+  }
+  else if (body.kind === 'webhook') {
     shown = generateWebhookSecret()
     credentialId = await encryptSecret(db, { kind: 'webhook-secret', value: shown, createdBy: actor.userId ?? null })
   }
-  else if (body.password) {
+  else if (body.kind === 'smtp' && body.password) {
     credentialId = await encryptSecret(db, { kind: 'smtp-password', value: body.password, username: body.config.username, createdBy: actor.userId ?? null })
   }
   const id = randomUUID()
@@ -91,17 +109,42 @@ export async function createChannel(db: Queryable, body: ChannelCreate, actor: A
   return { id, secret: shown }
 }
 
-export async function updateChannel(db: Queryable, id: string, patch: { name?: string, enabled?: boolean, config?: Record<string, unknown>, password?: string | null, rotate_secret?: true }, actor: AuditActor): Promise<{ secret: string | null }> {
+export async function updateChannel(db: Queryable, id: string, patch: { name?: string, enabled?: boolean, config?: Record<string, unknown>, password?: string | null, rotate_secret?: true, url?: string, token?: string }, actor: AuditActor, policy?: OutboundPolicy): Promise<{ secret: string | null }> {
   const ch = await getChannel(db, id)
   if (!ch) throw new NotifyError('E_NOT_FOUND', 404)
   let config: unknown = ch.config
   if (patch.config) {
-    const parsed = ch.kind === 'smtp' ? SmtpConfig.safeParse(patch.config) : WebhookConfig.safeParse(patch.config)
+    const parsed = isNativeKind(ch.kind) ? parseNativeConfig(ch.kind, patch.config) : ch.kind === 'smtp' ? SmtpConfig.safeParse(patch.config) : WebhookConfig.safeParse(patch.config)
     if (!parsed.success) throw new NotifyError('E_VALIDATION')
     config = parsed.data
   }
   let credentialId = ch.credential_id
   let shown: string | null = null
+  if (isNativeKind(ch.kind)) {
+    if (patch.url !== undefined && ch.kind !== 'mattermost' && ch.kind !== 'teams') throw new NotifyError('E_VALIDATION')
+    if (patch.token !== undefined && ch.kind !== 'matrix') throw new NotifyError('E_VALIDATION')
+    const pol = policy ?? await appliancePolicy()
+    if (patch.config || patch.url) {
+      const refusal = nativeAddressRefusal(ch.kind, config, patch.url ?? null, pol)
+      if (refusal) throw new NotifyError(refusal)
+    }
+    if (ch.kind === 'mattermost' || ch.kind === 'teams') {
+      if (patch.url) {
+        if (credentialId) await rotateSecret(db, credentialId, patch.url)
+        else credentialId = await encryptSecret(db, { kind: 'webhook-secret', value: patch.url, createdBy: actor.userId ?? null })
+        ;(config as { host: string | null }).host = webhookHost(patch.url, pol)
+      }
+      else if (patch.config) {
+        // L'hôte affiché suit toujours l'adresse chiffrée, jamais la configuration envoyée.
+        ;(config as { host: string | null }).host = (ch.config as { host?: string | null }).host ?? null
+      }
+    }
+    if (ch.kind === 'matrix' && patch.token) {
+      if (credentialId) await rotateSecret(db, credentialId, patch.token)
+      else credentialId = await encryptSecret(db, { kind: 'matrix-token', value: patch.token, createdBy: actor.userId ?? null })
+    }
+    if (ch.kind === 'syslog' && patch.config && !(config as { audit?: boolean }).audit) await forgetCursor(db, id)
+  }
   if (ch.kind === 'webhook' && patch.rotate_secret) {
     shown = generateWebhookSecret()
     if (credentialId) await rotateSecret(db, credentialId, shown)
@@ -130,7 +173,7 @@ export async function updateChannel(db: Queryable, id: string, patch: { name?: s
   }
   await writeAudit(db, {
     actor, action: 'notify.channel-update', outcome: 'success', targetType: 'notification-channel', targetId: id,
-    details: { name: patch.name, enabled: patch.enabled, config_changed: !!patch.config, password_changed: patch.password !== undefined, secret_rotated: !!shown },
+    details: { name: patch.name, enabled: patch.enabled, config_changed: !!patch.config, password_changed: patch.password !== undefined, secret_rotated: !!shown, url_changed: patch.url !== undefined, token_changed: patch.token !== undefined },
   })
   if (ch.kind === 'smtp' && patch.enabled) await applyDefaultSubscriptions(db)
   return { secret: shown }
@@ -141,10 +184,11 @@ export async function deleteChannel(db: Queryable, id: string, actor: AuditActor
   if (!ch) throw new NotifyError('E_NOT_FOUND', 404)
   await db.query(`DELETE FROM notification_channels WHERE id = $1`, [id])
   if (ch.credential_id) await deleteSecret(db, ch.credential_id)
+  if (ch.kind === 'syslog') await forgetCursor(db, id)
   await writeAudit(db, { actor, action: 'notify.channel-delete', outcome: 'success', targetType: 'notification-channel', targetId: id, details: { name: ch.name, kind: ch.kind } })
 }
 
-export interface TestTransports { sendEmail: typeof sendEmail, postWebhook: typeof postWebhook }
+export interface TestTransports { sendEmail: typeof sendEmail, postWebhook: typeof postWebhook, native?: NativeTransports, policy?: OutboundPolicy, hostname?: string | null }
 const DEFAULT_TRANSPORTS: TestTransports = { sendEmail, postWebhook }
 
 /** Bouton « envoyer un test » : envoi direct (hors file), résultat rendu à l'administrateur. */
@@ -160,6 +204,15 @@ export async function testChannel(db: Queryable, id: string, actor: AuditActor &
       if (!to.length) throw new NotifyError('E_NO_RECIPIENT')
       secret = ch.credential_id ? (await decryptSecret(db, ch.credential_id)).value : null
       await deps.sendEmail(cfg, secret, to, renderTestEmail(actor.locale ?? cfg.locale))
+    }
+    else if (isNativeKind(ch.kind)) {
+      if (ch.kind !== 'syslog' && !ch.credential_id) throw new NotifyError('E_NO_SECRET')
+      secret = ch.credential_id ? (await decryptSecret(db, ch.credential_id)).value : null
+      const policy = deps.policy ?? await appliancePolicy()
+      await sendNativeTest({
+        kind: ch.kind, config: ch.config, secret, deliveryId: randomUUID(), hostname: deps.hostname ?? policy.fqdn, policy, now: new Date(),
+        locale: actor.locale ?? ((ch.config as { locale?: 'fr' | 'en' }).locale ?? 'fr'),
+      }, deps.native ?? defaultNativeTransports)
     }
     else {
       const cfg = WebhookConfig.parse(ch.config)

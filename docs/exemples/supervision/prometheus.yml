@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Exemple de collecte des métriques de Scanoria (J10). Données fictives :
+# remplacer analyse.exemple.test par le nom de l'appliance.
+#
+# Le jeton de portée « metrics » se crée dans la page Supervision de la console ; il n'est
+# affiché qu'une fois. Le déposer dans un fichier lisible par Prometheus seul
+# (chmod 600). L'AC interne de l'appliance s’exporte depuis la page Certificats TLS.
+global:
+  scrape_interval: 60s
+
+rule_files:
+  - scanoria-alertes.yml
+
+scrape_configs:
+  - job_name: scanoria
+    scheme: https
+    metrics_path: /metrics
+    scrape_interval: 60s
+    scrape_timeout: 15s
+    authorization:
+      type: Bearer
+      credentials_file: /etc/prometheus/scanoria-metrics.token
+    tls_config:
+      ca_file: /etc/prometheus/scanoria-ca.pem
+    static_configs:
+      - targets: ["analyse.exemple.test:443"]
+        labels:
+          appliance: analyse
