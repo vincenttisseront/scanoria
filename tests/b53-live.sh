@@ -241,7 +241,8 @@ cat > "$TMP/smb/data/config.yml" <<-EOF
 	    writelist: sauvegarde
 EOF
 chmod 0600 "$TMP/smb/data/config.yml"
-podman run -d --name b53-smb --network "$NET" --ip "$SMB_IP" -v "$TMP/smb/data:/data:Z" \
+# L'image n'admet par défaut que les réseaux privés : l'appliance de test est en 198.51.100.0/24.
+podman run -d --name b53-smb --network "$NET" --ip "$SMB_IP" -e SAMBA_HOSTS_ALLOW=198.51.100.0/24 -v "$TMP/smb/data:/data:Z" \
 	-v "$TMP/smb/share:/samba/sauvegardes:Z" "$SMB_IMAGE" > /dev/null
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 -subj "/CN=b53 AC" \
 	-keyout "$TMP/ca.key" -out "$TMP/ca.pem" 2> /dev/null
