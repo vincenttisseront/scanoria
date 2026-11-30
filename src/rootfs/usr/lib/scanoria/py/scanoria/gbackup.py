@@ -1763,6 +1763,7 @@ def restore_etc(tar_path, same_name):
     """AC interne, certificats et clés de l'appliance (pki/, keys/) ; certificats
     seulement si l'appliance porte le même nom (un autre nom garde les siens)."""
     restored = []
+    base = os.path.realpath(common.ETC)
     with tarfile.open(tar_path, mode="r:") as tar:
         for ti in tar:
             name = ti.name
@@ -1770,10 +1771,14 @@ def restore_etc(tar_path, same_name):
                 continue
             if not name.startswith(ETC_RESTORED) or (name.startswith("pki/") and not same_name) or ti.size > (1 << 20):
                 continue
-            dest = os.path.join(common.ETC, name)
-            parent = os.path.dirname(dest)
-            os.makedirs(parent, mode=0o700, exist_ok=True)
-            if os.path.islink(parent) or os.path.islink(dest):
+            # Chemin résolu, contenu dans /etc/scanoria et sans aucun lien symbolique
+            # en route (tout lien rend le chemin résolu différent du chemin joint).
+            joined = os.path.join(base, name)
+            dest = os.path.realpath(joined)
+            if not dest.startswith(base + os.sep) or dest != joined:
+                raise Fail("E_BACKUP_FAILED", "refusing a symbolic link in /etc/scanoria")
+            os.makedirs(os.path.dirname(dest), mode=0o700, exist_ok=True)
+            if os.path.realpath(dest) != dest:
                 raise Fail("E_BACKUP_FAILED", "refusing a symbolic link in /etc/scanoria")
             data = tar.extractfile(ti).read(ti.size + 1)
             mode = stat.S_IMODE(ti.mode) & 0o640

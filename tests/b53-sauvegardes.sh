@@ -526,6 +526,22 @@ expect "exécution planifiée créée" "$(jqdb '[.runs[] | select(.trigger == "s
 [[ "$(jqdb -r "[.runs[] | select(.destination_id == \"$LOCALD\" and .restore_tested_at != null)] | length")" -ge 1 ]] \
 	&& ok "restauration d'essai mensuelle faite" || ko "pas de restauration d'essai"
 
+# Restauration de /etc/scanoria : un lien symbolique en route n'est jamais suivi.
+mkdir -p "$TMP/etcroot/etc/scanoria" "$TMP/etcailleurs"
+ln -s "$TMP/etcailleurs" "$TMP/etcroot/etc/scanoria/pki"
+SCANORIA_TEST_ROOT="$TMP/etcroot" PYTHONPATH="$PY" python3 - "$TMP/etc-lien.tar" "$TMP/etcailleurs" <<-'EOF' \
+	&& ok "restauration de /etc : lien symbolique refusé, rien écrit hors de /etc/scanoria" || ko "lien suivi à la restauration de /etc"
+	import io, os, sys, tarfile
+	from scanoria import gbackup
+	with tarfile.open(sys.argv[1], "w") as t:
+	    ti = tarfile.TarInfo("pki/ca.crt"); ti.size = 2; t.addfile(ti, io.BytesIO(b"AC"))
+	try:
+	    gbackup.restore_etc(sys.argv[1], True); sys.exit(1)
+	except gbackup.Fail as e:
+	    assert e.code == "E_BACKUP_FAILED", e.code
+	assert os.listdir(sys.argv[2]) == []
+EOF
+
 # === 12. Aucun secret dans les résultats ================================================
 for s in "$KEY1" "$KEY2" "$SMBPW" "$S3SK"; do
 	grep -rqF "$s" "$T/var/lib/scanoria/requests" "$TMP/helper.all" "$LOG" "$B53_DB.sql" "$T/var/lib/scanoria/backups/local" && { ko "secret retrouvé"; break; }
