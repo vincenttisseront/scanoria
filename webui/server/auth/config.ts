@@ -100,11 +100,21 @@ export const groupRolesSchema = z.array(z.strictObject({
   role: z.enum(['viewer', 'operator', 'admin']),
 })).max(100)
 
+/**
+ * Annuaire LDAP : groupes désignés par leur DN complet. Un nom court (« admins »)
+ * correspondrait au premier RDN de n'importe quel groupe homonyme, dans n'importe
+ * quelle OU (groupe créé en libre-service, autre branche de l'annuaire).
+ */
+export const ldapGroupRolesSchema = groupRolesSchema.refine(
+  list => list.every(g => /^[a-z][a-z0-9-]*=[^,]+,.+=/i.test(g.group)),
+  { message: 'ldap groups must be full DNs' },
+)
+
 /** Secret facultatif (mot de passe de liaison ou secret client) : jamais stocké en clair. */
 const secretSchema = z.string().min(1).max(4096)
 
 export const providerCreateSchema = z.discriminatedUnion('kind', [
-  z.strictObject({ kind: z.literal('ldap'), name: z.string().regex(PROVIDER_NAME_RE), config: ldapConfigSchema, group_roles: groupRolesSchema.default([]), secret: secretSchema }),
+  z.strictObject({ kind: z.literal('ldap'), name: z.string().regex(PROVIDER_NAME_RE), config: ldapConfigSchema, group_roles: ldapGroupRolesSchema.default([]), secret: secretSchema }),
   z.strictObject({ kind: z.literal('oidc'), name: z.string().regex(PROVIDER_NAME_RE), config: oidcConfigSchema, group_roles: groupRolesSchema.default([]), secret: secretSchema.optional() }),
 ])
 export type ProviderCreate = z.infer<typeof providerCreateSchema>

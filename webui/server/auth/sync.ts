@@ -9,7 +9,9 @@
 //   suivante sera refusée) ;
 // - rôle changé → rôle mis à jour.
 // Un annuaire injoignable ne désactive rien : l'erreur est notée sur le
-// fournisseur. Les comptes OIDC sont revus à leur connexion suivante.
+// fournisseur, comme une base des utilisateurs introuvable ou une disparition
+// massive (plus de 5 comptes et de 20 % d'un coup). Les comptes OIDC sont
+// revus à leur connexion suivante.
 
 import type { Queryable } from '../utils/db'
 import { writeAudit } from '../utils/audit'
@@ -23,6 +25,9 @@ import { listProviders, providerSecret } from './store'
 
 export const SYNC_EVERY_MS = 24 * 3600_000
 const MAX_IDENTITIES = 10_000
+/** Au-delà de 5 comptes ET de 20 % des comptes revus disparus d'un coup, rien n'est désactivé. */
+const MASS_GONE_MIN = 5
+const MASS_GONE_RATIO = 0.2
 
 export interface SyncReport {
   provider: string
@@ -63,6 +68,15 @@ export async function syncDirectories(db: Queryable): Promise<SyncReport[]> {
     catch (err) {
       report.error = err instanceof IdpError ? err.code : 'E_IDP_UNREACHABLE'
       await db.query('UPDATE auth_providers SET last_error = $2 WHERE id = $1', [provider.id, report.error])
+      continue
+    }
+    // Garde-fou : une disparition massive (base déplacée, filtre changé, annuaire partiel)
+    // ne désactive rien ; l'erreur est posée sur le fournisseur pour l'administrateur.
+    const gone = rows.filter(r => found.has(r.subject) && found.get(r.subject) === null).length
+    if (gone > MASS_GONE_MIN && gone > rows.length * MASS_GONE_RATIO) {
+      report.error = 'E_IDP_MASS_DISAPPEARANCE'
+      await db.query('UPDATE auth_providers SET last_error = $2 WHERE id = $1', [provider.id, report.error])
+      await writeAudit(db, { actor: { type: 'system' }, action: 'identity.sync.halted', outcome: 'failure', targetType: 'auth-provider', targetId: provider.id, details: { provider: provider.name, gone, checked: rows.length } })
       continue
     }
     for (const r of rows) {

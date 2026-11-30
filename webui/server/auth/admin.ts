@@ -16,7 +16,7 @@ import type { Queryable } from '../utils/db'
 import { writeAudit } from '../utils/audit'
 import { apiError } from '../utils/http'
 import type { providerUpdateSchema, ProviderCreate } from './config'
-import { parseConfig } from './config'
+import { ldapGroupRolesSchema, parseConfig } from './config'
 import { IdpError } from './errors'
 import { ldapLookup } from './providers/ldap'
 import { ldapProvider, oidcProvider } from './providers'
@@ -26,7 +26,7 @@ import { traceTest } from './login'
 import { startOidc } from './oidc-flow'
 import {
   OidcAlreadyActiveError, ProviderNameTakenError, createProvider, deleteProvider, getProvider, providerSecret, providerView,
-  setProviderEnabled, updateProvider, type ProviderRow, type ProviderView,
+  dropStaleIdentities, setProviderEnabled, subjectSpaceChanged, updateProvider, type ProviderRow, type ProviderView,
 } from './store'
 import type { z } from 'zod'
 
@@ -66,7 +66,7 @@ export async function adminCreateProvider(db: Queryable, actor: AdminActor, inpu
   return providerView(db, row)
 }
 
-export async function adminUpdateProvider(db: Queryable, actor: AdminActor, row: ProviderRow, body: z.infer<typeof providerUpdateSchema>): Promise<ProviderView & { retest: boolean }> {
+export async function adminUpdateProvider(db: Queryable, actor: AdminActor, row: ProviderRow, body: z.infer<typeof providerUpdateSchema>): Promise<ProviderView & { retest: boolean, unlinked: number }> {
   let config
   if (body.config !== undefined) {
     try {
@@ -76,14 +76,24 @@ export async function adminUpdateProvider(db: Queryable, actor: AdminActor, row:
       throw apiError(400, 'E_VALIDATION', { issues: [{ path: 'config', code: 'invalid' }] })
     }
   }
+  if (row.kind === 'ldap' && body.group_roles && !ldapGroupRolesSchema.safeParse(body.group_roles).success) {
+    throw apiError(400, 'E_VALIDATION', { issues: [{ path: 'group_roles', code: 'ldap_group_dn' }] })
+  }
   if (row.kind === 'ldap' && body.secret === null) throw apiError(400, 'E_VALIDATION', { issues: [{ path: 'secret', code: 'required' }] })
   const { row: after, retest } = await updateProvider(db, row, { config, group_roles: body.group_roles, secret: body.secret }, actor.userId)
+  // Autre émetteur, autre annuaire ou autre base : un sujet ancien pourrait désigner quelqu'un d'autre.
+  let unlinked: number[] = []
+  if (config && subjectSpaceChanged(row.kind, row.config, after.config)) {
+    const touched = await dropStaleIdentities(db, row.id, row.kind)
+    unlinked = touched.length ? await deactivateOrphans(db, touched) : []
+    if (touched.length) await audit(db, actor, 'unlink-stale', after, { identities: touched.length, deactivated: unlinked.length })
+  }
   await audit(db, actor, 'update', after, {
     config: body.config !== undefined, group_roles: body.group_roles?.length ?? null,
     secret: body.secret === undefined ? 'unchanged' : body.secret === null ? 'removed' : 'replaced',
     ...(retest && row.enabled ? { disabled_until_tested: true } : {}),
   })
-  return { ...(await providerView(db, after)), retest }
+  return { ...(await providerView(db, after)), retest, unlinked: unlinked.length }
 }
 
 export interface TestResult {

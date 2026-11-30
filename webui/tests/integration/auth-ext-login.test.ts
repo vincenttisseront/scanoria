@@ -85,11 +85,13 @@ describe.skipIf(!DATABASE_URL)('auth-ext : identité LDAP et OIDC de la console 
     const body = {
       kind: 'ldap', name: 'annuaire', secret: dir.bindPassword,
       config: { url: 'ldaps://annuaire.exemple.test', bind_dn: dir.bindDn, user_base: 'ou=personnes,dc=exemple,dc=test' },
-      group_roles: [{ group: GROUP_ADMINS, role: 'admin' }, { group: 'scanoria-ops', role: 'operator' }],
+      group_roles: [{ group: GROUP_ADMINS, role: 'admin' }, { group: GROUP_OPS, role: 'operator' }],
     }
     expect((await h.call('/api/system/identity', { client: viewer })).status).toBe(403)
     expect((await h.call('/api/system/identity/providers', { method: 'POST', client: viewer, json: body })).status).toBe(403)
     expect((await h.call('/api/system/identity/providers', { method: 'POST', client: admin, json: { ...body, config: { ...body.config, url: `ldap${''}://annuaire.exemple.test` } } })).status).toBe(400)
+    // Annuaire : un nom court de groupe correspondrait à tout groupe homonyme ; DN complet exigé.
+    expect((await h.call('/api/system/identity/providers', { method: 'POST', client: admin, json: { ...body, group_roles: [{ group: 'scanoria-admins', role: 'admin' }] } })).status).toBe(400)
     const created = await h.call('/api/system/identity/providers', { method: 'POST', client: admin, json: body })
     expect(created.status).toBe(201)
     expect(created.data).toMatchObject({ kind: 'ldap', enabled: false, secret: { present: true }, identities: 0 })
@@ -180,25 +182,41 @@ describe.skipIf(!DATABASE_URL)('auth-ext : identité LDAP et OIDC de la console 
     expect((await login('bob', 'bob-mot-de-passe')).status).toBe(200)
   })
 
-  it('annuaire injoignable : refus et erreur notée ; compte disparu de l\'annuaire désactivé', async () => {
+  it('annuaire injoignable : refus et erreur notée ; compte disparu refusé sans être désactivé par une connexion anonyme', async () => {
     dir.failNext(Object.assign(new Error('x'), { code: 'ECONNREFUSED' }))
     expect((await login('alice', 'alice-mot-de-passe')).status).toBe(401)
     expect((await lastLogin()).details).toMatchObject({ reason: 'unavailable' })
     expect((await h.db.pool.query('SELECT last_error FROM auth_providers WHERE id = $1', [ldapId])).rows[0].last_error).toBe('E_IDP_UNREACHABLE')
     dir.entries.push(person('parti', { groups: [GROUP_OPS] }))
-    expect((await login('parti', 'parti-mot-de-passe')).status).toBe(200)
+    const parti = await login('parti', 'parti-mot-de-passe')
+    expect(parti.status).toBe(200)
     dir.entries.splice(dir.entries.findIndex(e => e.attrs.uid === 'parti'), 1)
+    const session = { cookie: cookieOf(parti.headers, '__Host-scanoria_session'), csrf: parti.data.csrf as string }
     expect((await login('parti', 'parti-mot-de-passe')).status).toBe(401)
-    expect((await userRow('parti'))?.is_active).toBe(false)
+    expect((await lastLogin()).details).toMatchObject({ reason: 'not-found' })
+    // Seule la synchronisation authentifiée désactive (sinon un tiers fermerait n'importe quel compte).
+    expect((await userRow('parti'))?.is_active).toBe(true)
+    expect((await h.call('/api/auth/session', { client: session })).data.authenticated).toBe(true)
+  })
+
+  it('casse de l\'identifiant : même verrouillage pour un compte d\'annuaire', async () => {
+    for (let i = 0; i < 5; i++) await login(i % 2 ? 'BOB' : 'Bob', 'faux')
+    expect((await lastLogin()).details).toMatchObject({ locked_now: true })
+    expect((await login('bob', 'bob-mot-de-passe')).status).toBe(401)
+    await h.db.pool.query(`UPDATE users SET locked_until = NULL, failed_logins = 0 WHERE username = 'bob'`)
   })
 
   it('configuration modifiée : fournisseur désactivé jusqu\'au prochain essai ; groupes sans nouvel essai', async () => {
     const roles = await h.call(`/api/system/identity/providers/${ldapId}`, { method: 'PATCH', client: admin, json: { group_roles: [{ group: GROUP_ADMINS, role: 'admin' }, { group: GROUP_OPS, role: 'operator' }] } })
     expect(roles.data).toMatchObject({ enabled: true, retest: false })
+    expect((await h.call(`/api/system/identity/providers/${ldapId}`, { method: 'PATCH', client: admin, json: { group_roles: [{ group: 'scanoria-ops', role: 'operator' }] } })).data.data.code).toBe('E_VALIDATION')
     const bad = await h.call(`/api/system/identity/providers/${ldapId}`, { method: 'PATCH', client: admin, json: { config: { url: 'ldaps://x' } } })
     expect(bad.status).toBe(400)
     const changed = await h.call(`/api/system/identity/providers/${ldapId}`, { method: 'PATCH', client: admin, json: { config: { url: 'ldaps://annuaire.exemple.test:636', bind_dn: dir.bindDn, user_base: 'ou=personnes,dc=exemple,dc=test' } } })
-    expect(changed.data).toMatchObject({ enabled: false, retest: true, last_test_at: null })
+    expect(changed.data).toMatchObject({ enabled: false, retest: true, last_test_at: null, unlinked: 0 })
+    expect(changed.data.secret).toEqual({ present: true, hint: null })
+    // Sessions des comptes du fournisseur fermées jusqu'au prochain essai.
+    expect(Number((await h.db.pool.query(`SELECT count(*) FROM sessions s JOIN users u ON u.id = s.user_id WHERE u.username = 'alice' AND s.revoked_at IS NULL`)).rows[0].count)).toBe(0)
     expect((await h.call(`/api/system/identity/providers/${ldapId}`, { method: 'PATCH', client: admin, json: { secret: null } })).status).toBe(400)
     expect((await h.call(`/api/system/identity/providers/${ldapId}`, { method: 'PATCH', client: admin, json: { secret: dir.bindPassword } })).data.secret.present).toBe(true)
     expect((await login('alice', 'alice-mot-de-passe')).status).toBe(401)
@@ -350,12 +368,30 @@ describe.skipIf(!DATABASE_URL)('auth-ext : identité LDAP et OIDC de la console 
     const eveLike = dir.entries.find(e => e.attrs.uid === 'alice')!
     eveLike.attrs.memberOf = []
     const reports = await syncDirectories(h.db.pool)
-    expect(reports[0]).toMatchObject({ provider: 'annuaire', deactivated: 1, roles: 1, error: null })
+    expect(reports[0]).toMatchObject({ provider: 'annuaire', deactivated: 2, roles: 1, error: null })
     expect((await userRow('henri'))?.is_active).toBe(false)
+    expect((await userRow('parti'))?.is_active).toBe(false)
     expect((await userRow('bob'))?.role).toBe('admin')
     eveLike.attrs.memberOf = [GROUP_ADMINS]
     dir.failNext(Object.assign(new Error('x'), { code: 'ECONNREFUSED' }))
     expect((await syncDirectories(h.db.pool))[0]).toMatchObject({ error: 'E_IDP_UNREACHABLE', deactivated: 0 })
+  })
+
+  it('synchronisation : disparition massive suspendue, rien n\'est désactivé', async () => {
+    const names = ['m1', 'm2', 'm3', 'm4', 'm5', 'm6']
+    for (const n of names) {
+      dir.entries.push(person(n, { groups: [GROUP_OPS] }))
+      expect((await login(n, `${n}-mot-de-passe`)).status).toBe(200)
+    }
+    for (const n of names) dir.entries.splice(dir.entries.findIndex(e => e.attrs.uid === n), 1)
+    expect((await syncDirectories(h.db.pool))[0]).toMatchObject({ error: 'E_IDP_MASS_DISAPPEARANCE', deactivated: 0 })
+    for (const n of names) expect((await userRow(n))?.is_active).toBe(true)
+    expect((await h.db.pool.query(`SELECT 1 FROM audit_log WHERE action = 'identity.sync.halted'`)).rowCount).toBe(1)
+    // Base des utilisateurs introuvable (OU renommée) : erreur de configuration, rien n'est désactivé.
+    dir.missingBases.push('ou=personnes,dc=exemple,dc=test')
+    expect((await syncDirectories(h.db.pool))[0]).toMatchObject({ error: 'E_IDP_CONFIG', deactivated: 0 })
+    dir.missingBases.length = 0
+    for (const n of names) dir.entries.push(person(n, { groups: [GROUP_OPS] }))
   })
 
   it('export J8 et API : aucun secret de fournisseur, jamais', async () => {
@@ -378,8 +414,23 @@ describe.skipIf(!DATABASE_URL)('auth-ext : identité LDAP et OIDC de la console 
     expect((await userRow('root2'))?.is_active).toBe(false)
     expect((await h.db.pool.query('SELECT 1 FROM credentials WHERE id = $1', [cred])).rowCount).toBe(0)
     expect((await h.call(`/api/system/identity/providers/${oidcId}`, { method: 'DELETE', client: admin })).status).toBe(404)
+    const bob = await login('bob', 'bob-mot-de-passe')
     const off = await h.call(`/api/system/identity/providers/${ldapId}/enable`, { method: 'POST', client: admin, json: { enabled: false } })
     expect(off.data.enabled).toBe(false)
+    // Désactivation d'urgence : sessions des comptes de l'annuaire fermées tout de suite.
+    expect((await h.call('/api/auth/session', { headers: { cookie: cookieOf(bob.headers, '__Host-scanoria_session') } })).data.authenticated).toBe(false)
     expect((await h.call('/api/auth/providers')).data).toEqual({ ldap: false, oidc: [] })
+  })
+
+  it('autre émetteur OIDC : les anciens sujets ne valent plus, rattachements retirés', async () => {
+    const p = await h.call('/api/system/identity/providers', { method: 'POST', client: admin, json: { kind: 'oidc', name: 'sso3', config: { issuer: idp.issuer, client_id: idp.clientId }, group_roles: [{ group: 'scanoria-lecture', role: 'viewer' }] } })
+    const ivan = await createUser(h.db.pool, { username: 'ivan', role: 'viewer', password: 'ivan-long-password' })
+    expect((await h.call('/api/system/identity/identities', { method: 'POST', client: admin, json: { user_id: Number(ivan.id), provider_id: p.data.id, subject: 'ivan-sub' } })).status).toBe(201)
+    // Même émetteur, autre réglage : rattachement conservé.
+    const same = await h.call(`/api/system/identity/providers/${p.data.id}`, { method: 'PATCH', client: admin, json: { config: { issuer: idp.issuer, client_id: idp.clientId, display_name: 'Autre libellé' } } })
+    expect(same.data).toMatchObject({ retest: true, unlinked: 0, identities: 1 })
+    const other = await h.call(`/api/system/identity/providers/${p.data.id}`, { method: 'PATCH', client: admin, json: { config: { issuer: 'https://autre-idp.exemple.test', client_id: idp.clientId } } })
+    expect(other.data).toMatchObject({ retest: true, unlinked: 1, identities: 0 })
+    expect((await userRow('ivan'))?.is_active).toBe(false)
   })
 })

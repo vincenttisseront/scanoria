@@ -56,7 +56,8 @@ export async function countActiveAdmins(db: Queryable, excludeId?: number): Prom
  */
 export async function countActiveLocalAdmins(db: Queryable, excludeId?: number): Promise<number> {
   const { rows } = await db.query<{ n: string }>(
-    `SELECT count(*) AS n FROM users WHERE role = 'admin' AND is_active AND auth_source = 'local' AND ($1::bigint IS NULL OR id <> $1)`,
+    `SELECT count(*) AS n FROM users WHERE role = 'admin' AND is_active AND auth_source = 'local'
+        AND (locked_until IS NULL OR locked_until <= now()) AND ($1::bigint IS NULL OR id <> $1)`,
     [excludeId ?? null],
   )
   return Number(rows[0]?.n ?? 0)

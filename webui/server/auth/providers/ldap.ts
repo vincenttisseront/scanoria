@@ -139,7 +139,10 @@ export function entrySubject(entry: Entry): string {
   const guid = guidKey ? entry[guidKey] : undefined
   const raw = Array.isArray(guid) ? guid[0] : guid
   if (Buffer.isBuffer(raw) && raw.length === 16) return `objectGUID:${raw.toString('hex')}`
-  return `dn:${entry.dn.toLowerCase()}`.slice(0, 512)
+  // Jamais tronqué : un sujet tronqué ne retrouverait plus l'entrée.
+  const dn = `dn:${entry.dn.toLowerCase()}`
+  if (dn.length > 512) throw new IdpError('E_IDP_SUBJECT', 'DN_TOO_LONG')
+  return dn
 }
 
 /** Filtre de recherche d'une entrée par son sujet. */
@@ -306,6 +309,8 @@ export async function ldapResolveSubjects(config: LdapConfig, bindPassword: stri
         // 32 : l'objet de base (DN) n'existe plus ; 4 : plusieurs entrées (ignoré, rien n'est désactivé).
         const code = (err as { code?: unknown })?.code
         if (code === 4) continue
+        // 32 sous la base des utilisateurs : base renommée ou déplacée, erreur de configuration (rien n'est désactivé).
+        if (code === 32 && !f.base) throw new IdpError('E_IDP_CONFIG', 'USER_BASE_MISSING')
         if (code !== 32) throw ldapError(err, 'E_IDP_BIND')
       }
       if (entries.length > 1) continue

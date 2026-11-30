@@ -85,7 +85,8 @@ describe('Système > Identité', () => {
     const text = bodyText()
     expect(text).toContain('Jamais essayé')
     expect(text).toContain('Actif')
-    expect(text).toContain('secret …7f')
+    expect(text).toContain('secret enregistré')
+    expect(text).not.toContain('…7f')
     expect(text).toContain('Aucun groupe associé à un rôle')
     expect(text).toContain('dana-sub')
     // Jamais essayé : activation impossible.
@@ -142,18 +143,18 @@ describe('Système > Identité', () => {
   it('modifie un OIDC : secret retiré, avertissement de nouvel essai ; erreur E_IDP lisible', async () => {
     let fail = false
     route('GET', '/api/system/identity', () => overview({ providers: [{ ...OIDC, secret: { present: true, hint: '…aa' }, group_roles: [{ group: 'scanoria-lecture', role: 'viewer' }] }] }))
-    route('PATCH', '/api/system/identity/providers/p-oidc', () => fail ? apiFail(400, 'E_VALIDATION') : ({ retest: true }))
+    route('PATCH', '/api/system/identity/providers/p-oidc', () => fail ? apiFail(400, 'E_VALIDATION') : ({ retest: true, unlinked: 2 }))
     await mountIn(IdentityPage)
     await settle()
     await click(button('Modifier'))
-    expect(bodyText()).toContain('désactive ce fournisseur jusqu’au prochain essai')
+    expect(bodyText()).toContain('ferme les sessions de ses comptes jusqu’au prochain essai')
     expect((byPlaceholder('https://idp.exemple.test/realms/entreprise') as HTMLInputElement).value).toBe('https://idp.exemple.test/realms/entreprise')
     const remove = Array.from(document.body.querySelectorAll('button[role="checkbox"], input[type="checkbox"]')).at(-1)!
     await click(remove)
     await click(testid('identity-save')!)
     const body = callsTo('PATCH', '/api/system/identity/providers/p-oidc')[0]!.body as Record<string, unknown>
     expect(body).toMatchObject({ secret: null, config: { issuer: 'https://idp.exemple.test/realms/entreprise', client_id: 'scanoria', scopes: ['openid', 'profile'], groups_claim: 'groups' }, group_roles: [{ group: 'scanoria-lecture', role: 'viewer' }] })
-    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ color: 'warning' }))
+    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ color: 'warning', title: expect.stringContaining('2 rattachement(s) retiré(s)') }))
     fail = true
     await click(button('Modifier'))
     await click(button('Retirer ce groupe'))

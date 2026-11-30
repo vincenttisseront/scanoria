@@ -3,7 +3,7 @@
 //
 // 1.0 (chantier A) : fournisseurs d'identité en base (auth_providers,
 // migration 025). Le secret (liaison LDAP, secret client OIDC) est un
-// credential chiffré ; l'API n'en montre que la présence et l'indice.
+// credential chiffré ; l'API n'en montre que la présence (jamais d'indice).
 // Règles :
 // - un fournisseur naît désactivé ; changer sa configuration ou son secret le
 //   désactive et efface son dernier essai (un nouvel essai réussi est exigé) ;
@@ -60,7 +60,8 @@ export async function providerView(db: Queryable, row: ProviderRow): Promise<Pro
   const info = await secretInfo(db, row.credential_id)
   const { rows } = await db.query<{ n: number }>('SELECT count(*)::int AS n FROM user_identities WHERE provider_id = $1', [row.id])
   const { credential_id: _omit, ...rest } = row
-  return { ...rest, secret: { present: !!info, hint: info?.hint ?? null }, identities: rows[0]?.n ?? 0 }
+  // Présence seulement : même 4 caractères d'un mot de passe de liaison choisi par une personne en disent trop.
+  return { ...rest, secret: { present: !!info, hint: null }, identities: rows[0]?.n ?? 0 }
 }
 
 export class ProviderNameTakenError extends Error {}
@@ -113,7 +114,49 @@ export async function updateProvider(db: Queryable, row: ProviderRow, patch: Pro
             updated_at = now()
       WHERE id = $1 RETURNING ${COLS}`,
     [row.id, patch.config ? JSON.stringify(patch.config) : null, patch.group_roles ? JSON.stringify(patch.group_roles) : null, credentialId, retest])
+  // À réessayer : plus aucune session ouverte par ce fournisseur tant qu'il n'est pas réactivé.
+  if (retest) await revokeProviderSessions(db, row.id)
   return { row: rows[0]!, retest }
+}
+
+/**
+ * Sessions ouvertes par les comptes rattachés à ce fournisseur, révoquées
+ * (désactivation d'urgence, configuration à réessayer). Rend leur nombre.
+ */
+export async function revokeProviderSessions(db: Queryable, providerId: string): Promise<number> {
+  const { rowCount } = await db.query(
+    `UPDATE sessions s SET revoked_at = now()
+      WHERE s.revoked_at IS NULL
+        AND s.user_id IN (SELECT ui.user_id FROM user_identities ui JOIN users u ON u.id = ui.user_id
+                           WHERE ui.provider_id = $1 AND u.auth_source <> 'local')`,
+    [providerId])
+  return rowCount ?? 0
+}
+
+/**
+ * L'espace des sujets change-t-il ? OIDC : un « sub » n'est unique que pour son
+ * émetteur. LDAP : un sujet « dn: » ne vaut que pour l'annuaire et la base où il
+ * a été lu (entryUUID et objectGUID sont stables, eux).
+ */
+export function subjectSpaceChanged(kind: ProviderKind, before: Record<string, unknown>, after: Record<string, unknown>): boolean {
+  if (kind === 'oidc') return before.issuer !== after.issuer
+  const host = (u: unknown) => {
+    try {
+      return new URL(String(u)).hostname.toLowerCase()
+    }
+    catch {
+      return ''
+    }
+  }
+  return host(before.url) !== host(after.url) || String(before.user_base).toLowerCase() !== String(after.user_base).toLowerCase()
+}
+
+/** Rattachements qui ne valent plus dans le nouvel espace de sujets : supprimés, rend les comptes touchés. */
+export async function dropStaleIdentities(db: Queryable, providerId: string, kind: ProviderKind): Promise<number[]> {
+  const { rows } = await db.query<{ user_id: string }>(
+    `DELETE FROM user_identities WHERE provider_id = $1 AND ($2 OR subject LIKE 'dn:%') RETURNING user_id::text`,
+    [providerId, kind === 'oidc'])
+  return rows.map(r => Number(r.user_id))
 }
 
 export async function recordTest(db: Queryable, id: string, error: string | null): Promise<void> {
@@ -127,6 +170,7 @@ export class OidcAlreadyActiveError extends Error {}
 export async function setProviderEnabled(db: Queryable, id: string, enabled: boolean): Promise<void> {
   try {
     await db.query('UPDATE auth_providers SET enabled = $2 WHERE id = $1', [id, enabled])
+    if (!enabled) await revokeProviderSessions(db, id)
   }
   catch (err) {
     if ((err as { code?: string }).code === '23505') throw new OidcAlreadyActiveError()

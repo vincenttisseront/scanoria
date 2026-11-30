@@ -34,6 +34,8 @@ export interface FakeDirectory {
   binds: { dn: string, ok: boolean }[]
   /** Erreur levée par la prochaine connexion (réseau, TLS, délai). */
   failNext: (err: unknown) => void
+  /** Bases qui n'existent plus (recherche → code 32, « No Such Object »). */
+  missingBases: string[]
   /** Nombre de connexions ouvertes et non refermées. */
   open: () => number
 }
@@ -82,6 +84,7 @@ export function fakeDirectory(opts: { bindDn?: string, bindPassword?: string } =
     filters: [],
     binds: [],
     failNext: () => {},
+    missingBases: [],
     open: () => 0,
     connector: () => { throw new Error('unset') },
   }
@@ -112,6 +115,7 @@ export function fakeDirectory(opts: { bindDn?: string, bindPassword?: string } =
       },
       search: async (base: string, o: LdapSearchOptions) => {
         dir.filters.push(o.filter)
+        if (dir.missingBases.some(b => b.toLowerCase() === base.toLowerCase())) throw Object.assign(new Error('No Such Object'), { code: 32 })
         const inBase = (e: DirEntry) => e.dn.toLowerCase() === base.toLowerCase() || e.dn.toLowerCase().endsWith(`,${base.toLowerCase()}`)
         let found: DirEntry[]
         if (o.scope === 'base') {

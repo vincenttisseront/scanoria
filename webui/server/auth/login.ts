@@ -19,14 +19,15 @@ import { recordLoginFailure } from '../utils/users'
 import { notify } from '../notify'
 import { IdpError } from './errors'
 import { ldapProvider } from './providers'
-import { deactivateExternal, signInExternal, type SignInRefusal } from './provision'
+import { normalizeUsername } from './roles'
+import { signInExternal, type SignInRefusal } from './provision'
 import { listProviders, providerSecret, recordTest, type ProviderRow } from './store'
 
 export type LoginMethod = 'local' | 'ldap' | 'oidc'
 
 export type DirectoryOutcome
   = | { ok: true, userId: number, username: string, provider: ProviderRow, created: boolean }
-    | { ok: false, reason: SignInRefusal | 'bad-password' | 'unknown' | 'unavailable', provider: ProviderRow | null, userId?: number, lockedNow?: boolean, subject?: string }
+    | { ok: false, reason: SignInRefusal | 'bad-password' | 'unknown' | 'unavailable' | 'not-found', provider: ProviderRow | null, userId?: number, lockedNow?: boolean, subject?: string }
 
 interface ExternalUser {
   id: string
@@ -48,7 +49,9 @@ async function externalUser(db: Queryable, username: string): Promise<ExternalUs
 export async function directoryLogin(db: Queryable, username: string, password: string, settings: AuthSettings): Promise<DirectoryOutcome> {
   const providers = await listProviders(db, { enabledOnly: true, kind: 'ldap' })
   if (!providers.length) return { ok: false, reason: 'unknown', provider: null }
-  const known = await externalUser(db, username)
+  // Même forme que les identifiants enregistrés : la casse ne contourne pas le verrouillage.
+  const normalized = normalizeUsername(username)
+  const known = normalized ? await externalUser(db, normalized) : null
   if (known && (!known.is_active || known.locked)) {
     await burnPasswordCheck(password)
     return { ok: false, reason: known.is_active ? 'locked' : 'inactive', provider: null, userId: Number(known.id) }
@@ -63,10 +66,11 @@ export async function directoryLogin(db: Queryable, username: string, password: 
     catch (err) {
       const code = err instanceof IdpError ? err.code : 'E_IDP_CONFIG'
       if (code === 'E_IDP_USER_NOT_FOUND') {
-        // Compte de cet annuaire qui n'y figure plus : désactivé dès sa tentative de connexion.
+        // Jamais de désactivation ici (une connexion anonyme ne doit rien pouvoir fermer) :
+        // la synchronisation authentifiée s'en charge. Échec neutre pour un compte connu.
         if (known?.provider_ids?.includes(provider.id)) {
-          await deactivateExternal(db, Number(known.id))
-          return { ok: false, reason: 'inactive', provider, userId: Number(known.id) }
+          await burnPasswordCheck(password)
+          return { ok: false, reason: 'not-found', provider, userId: Number(known.id) }
         }
         continue
       }
@@ -102,6 +106,9 @@ export interface LoginTrace {
 
 /** Audit de toute connexion, et « login.failed » quand un compte vient d'être verrouillé. */
 export async function traceLogin(db: Queryable, t: LoginTrace, settings: AuthSettings): Promise<void> {
+  // Identifiant d'un compte inconnu jamais recopié : un mot de passe tapé par erreur dans ce champ n'entre pas dans l'audit.
+  const shown = t.userId ? t.username.slice(0, 64) : '(inconnu)'
+  t = { ...t, username: shown }
   await writeAudit(db, {
     actor: t.outcome === 'success'
       ? { type: 'user', userId: t.userId ?? null, username: t.username.slice(0, 64), ip: t.ip ?? null }

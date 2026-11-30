@@ -159,7 +159,7 @@ describe.skipIf(!DATABASE_URL || !LIVE)('b51-live : vrai OpenLDAP (LDAPS) et vra
   const ldapBody = (patch: Record<string, unknown> = {}) => ({
     kind: 'ldap', name: 'annuaire', secret: live.bind_password,
     config: { url: live.ldap_url, ca, bind_dn: live.bind_dn, user_base: `ou=personnes,${live.base}`, group_mode: 'memberOf', ...patch },
-    group_roles: [{ group: group('scanoria-admins'), role: 'admin' }, { group: 'scanoria-ops', role: 'operator' }],
+    group_roles: [{ group: group('scanoria-admins'), role: 'admin' }, { group: group('scanoria-ops'), role: 'operator' }],
   })
 
   it('LDAP en clair refusé ; certificat non reconnu (sans l\'AC) refusé', async () => {

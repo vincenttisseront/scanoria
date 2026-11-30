@@ -223,10 +223,11 @@ async function save() {
   try {
     if (editing.value) {
       const secret = form.removeSecret ? { secret: null } : form.secret ? { secret: form.secret } : {}
-      const r = await api<{ retest: boolean }>(`/api/system/identity/providers/${editing.value.id}`, {
+      const r = await api<{ retest: boolean, unlinked?: number }>(`/api/system/identity/providers/${editing.value.id}`, {
         method: 'PATCH', body: { config: buildConfig(), group_roles, ...secret },
       })
       if (r.retest) toast.add({ title: t('identity.retest'), color: 'warning' })
+      if (r.unlinked) toast.add({ title: t('identity.unlinkedStale', { n: r.unlinked }), color: 'warning' })
     }
     else {
       await api('/api/system/identity/providers', {
@@ -474,7 +475,7 @@ const unlink = () => run(() => api(`/api/system/identity/identities/${unlinkTarg
                   · {{ t('identity.mappings', { n: p.group_roles.length }) }}
                   · {{ t('identity.accounts', { n: p.identities }) }}
                   <template v-if="p.secret.present">
-                    · {{ t('identity.secretHint', { hint: p.secret.hint ?? '…' }) }}
+                    · {{ t('identity.secretHint') }}
                   </template>
                 </p>
                 <p
