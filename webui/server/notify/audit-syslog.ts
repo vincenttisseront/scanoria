@@ -11,7 +11,9 @@
 // - À l'activation de l'option, le flux part de la ligne d'audit la plus
 //   récente : aucun arriéré n'est déversé.
 // - Une ligne n'est prise que quelques secondes après son écriture, pour
-//   qu'une transaction un peu plus lente ne soit pas sautée.
+//   qu'une transaction un peu plus lente ne soit pas sautée. Limite connue :
+//   une ligne écrite par une transaction de plus de 5 secondes peut l'être
+//   (le curseur suit l'ordre des identifiants).
 // - Chaque trame porte l'identifiant de sa ligne (id="…") : le récepteur
 //   peut dédoublonner le seul cas restant (arrêt brutal de la console entre
 //   l'écriture et l'enregistrement du curseur, un lot au plus).

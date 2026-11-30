@@ -8,8 +8,8 @@
 //   de multidiffusion, ni de l'appliance elle-même (son nom, ses sous-noms,
 //   les adresses de ses interfaces). Le nom est résolu une seule fois, au
 //   moment de la connexion, et toutes ses adresses sont contrôlées.
-// - HTTPS : certificat vérifié (AC du canal en plus de celles du système),
-//   TLS 1.2 au moins, aucune redirection suivie, délai borné, réponse lue au
+// - HTTPS : certificat vérifié (par l'AC du canal si elle est fournie, à la place de celles du système),
+//   TLS 1.2 au moins, aucune redirection suivie, délai total borné, réponse lue au
 //   plus 64 Kio ; un code 2xx vaut réussite.
 // - Syslog : UDP (un datagramme par trame), TCP ou TLS (cadrage par
 //   comptage d'octets), TLS avec vérification du certificat et du nom.
@@ -155,7 +155,12 @@ export async function sendHttps(call: HttpsCall, policy: OutboundPolicy): Promis
       res.on('close', settle)
       res.on('error', settle)
     })
-    req.on('timeout', () => req.destroy(Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' })))
+    const expire = () => req.destroy(Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' }))
+    // Délai d'inactivité, et délai total : un récepteur qui répond au compte-gouttes ne retient pas l'envoi.
+    const total = setTimeout(expire, 2 * SEND_TIMEOUT_MS)
+    total.unref()
+    req.on('close', () => clearTimeout(total))
+    req.on('timeout', expire)
     req.on('error', err => reject(networkError(err, 'E_NOTIFY')))
     req.end(call.body)
   })
@@ -251,7 +256,11 @@ export async function sendSyslogFrames(t: SyslogTarget, frames: Buffer[], policy
     else {
       sock = netConnect({ host: target.address, port: t.port }, onReady)
     }
-    sock.setTimeout(SEND_TIMEOUT_MS, () => finish(fail('E_SYSLOG_SEND', 'network error (ETIMEDOUT)')))
+    const expire = () => finish(fail('E_SYSLOG_SEND', 'network error (ETIMEDOUT)'))
+    const total = setTimeout(expire, 2 * SEND_TIMEOUT_MS)
+    total.unref()
+    sock.on('close', () => clearTimeout(total))
+    sock.setTimeout(SEND_TIMEOUT_MS, expire)
     sock.on('error', err => finish(networkError(err, 'E_SYSLOG')))
   })
 }

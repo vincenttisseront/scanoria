@@ -30,13 +30,17 @@ export default defineEventHandler(async (event) => {
   let allowed = false
   if (authz) {
     const m = /^bearer\s+(\S+)$/i.exec(authz)
-    if (badMetricsTokenLimiter.isBlocked(ip)) {
-      setResponseStatus(event, 429)
-      setHeader(event, 'retry-after', badMetricsTokenLimiter.retryAfterSeconds(ip))
-      return 'rate limited\n'
-    }
+    // Un jeton valide passe toujours : seuls les échecs comptent, pour qu'une
+    // adresse de sortie partagée (NAT) ne bloque pas le Prometheus légitime.
     allowed = !!m && (await verifyToken(db, m[1]!)) !== null
-    if (!allowed) badMetricsTokenLimiter.hit(ip)
+    if (!allowed) {
+      if (badMetricsTokenLimiter.isBlocked(ip)) {
+        setResponseStatus(event, 429)
+        setHeader(event, 'retry-after', badMetricsTokenLimiter.retryAfterSeconds(ip))
+        return 'rate limited\n'
+      }
+      badMetricsTokenLimiter.hit(ip)
+    }
   }
   else if ((await getMetricsSettings(db)).allow_admin_networks) {
     allowed = inNetworks(clientAddress(event), await adminNetworks())

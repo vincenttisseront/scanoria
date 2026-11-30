@@ -98,6 +98,12 @@ const form = reactive({
 // 1.0 (J10) : champs des canaux natifs et syslog, saisis dans NotifyNativeChannelFields
 // (composant séparé : un seul gabarit dépassait la limite d'analyse de flux de vue-tsc).
 const native = ref<NativeChannelForm>(emptyNativeForm())
+/** Formulaire ouvert vierge : un jeton ou une URL saisis puis annulés ne réapparaissent pas. */
+function openAdd() {
+  native.value = emptyNativeForm()
+  form.password = ''
+  addOpen.value = true
+}
 const KINDS = ['smtp', 'webhook', 'mattermost', 'teams', 'matrix', 'syslog'] as const
 const kindItems = computed(() => KINDS.map(k => ({ label: t(`notify.kinds.${k}`), value: k })))
 function isKind(k: Channel['kind']): boolean {
@@ -288,7 +294,7 @@ const statusColor = (s: string) => (s === 'sent' ? 'success' : s === 'dead' ? 'e
               icon="i-lucide-plus"
               :label="t('notify.add')"
               data-testid="notify-add"
-              @click="addOpen = true"
+              @click="openAdd"
             />
           </div>
         </template>

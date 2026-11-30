@@ -172,7 +172,7 @@ const sessionsPart: Part = async (db, f) => {
   const logins = (await db.query<{ outcome: string, n: number }>(
     `SELECT outcome, count(*)::int AS n FROM audit_log WHERE action = 'auth.login' AND occurred_at > now() - interval '1 hour' GROUP BY outcome`)).rows
   f.gauge('scanoria_logins_1h', 'Sign-in attempts of the last hour, by outcome',
-    ['success', 'failure', 'denied'].map(o => ({ labels: { outcome: o }, value: logins.find(r => r.outcome === o)?.n ?? 0 })))
+    ['success', 'failure'].map(o => ({ labels: { outcome: o }, value: logins.find(r => r.outcome === o)?.n ?? 0 })))
   const locked = (await db.query<{ n: number }>(`SELECT count(*)::int AS n FROM users WHERE locked_until > now()`)).rows[0]
   f.gauge('scanoria_users_locked', 'Accounts currently locked after failed sign-ins', locked?.n ?? 0)
 }
