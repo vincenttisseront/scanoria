@@ -215,8 +215,9 @@ expect "avant SSO : OIDC indisponible" "$(dt "$API/api/v1/oidc/available")" fals
 # --- 2. Fournisseur en base et configure-service-sso -----------------------------------------
 runuser -u postgres -- psql -X -q -tAc "SELECT 1 FROM pg_database WHERE datname = 'scanoria'" | grep -q 1 \
 	|| runuser -u postgres -- createdb scanoria
-runuser -u postgres -- psql -X -q -c "ALTER USER postgres PASSWORD 'b52-live-postgres'" > /dev/null
-(cd "$ROOT/webui" && NUXT_DATABASE_URL="postgres://postgres:b52-live-postgres@127.0.0.1:5432/scanoria" node migrate.mjs > /dev/null)
+PGPW=$(openssl rand -hex 16)
+runuser -u postgres -- psql -X -q -v pw="$PGPW" > /dev/null <<< "ALTER USER postgres PASSWORD :'pw';"
+(cd "$ROOT/webui" && NUXT_DATABASE_URL="postgres://postgres:$PGPW@127.0.0.1:5432/scanoria" node migrate.mjs > /dev/null)
 ok "base scanoria migrée (migrations de la console)"
 PROVIDER=$(python3 -c 'import uuid; print(uuid.uuid4())')
 psql_s() { runuser -u postgres -- psql -X -q -v ON_ERROR_STOP=1 -d scanoria "$@"; }

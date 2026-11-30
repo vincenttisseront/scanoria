@@ -447,10 +447,21 @@ def dt_apply_groups(http, jwt, groups, managed):
     admin = dt_team(http, jwt, ADMIN_TEAM)
     reader = dt_team(http, jwt, READ_TEAM, READ_PERMISSIONS)
     existing = {g.get("name"): g for g in _dt_list(http, jwt, "api/v1/oidc/group", "oidc/group (list)")}
-    for name in sorted(set(managed or ()) - set(groups)):
+    # Seule la console décide qui est admin : tout groupe OIDC rattaché à l'une de
+    # nos deux équipes sans figurer dans la cible est retiré, y compris un reste
+    # d'une désactivation ou d'une activation échouée (jamais de droit hérité).
+    stale = set(managed or ()) - set(groups)
+    for name, g in existing.items():
+        if name in groups or name in stale or not isinstance(name, str):
+            continue
+        teams = {_uuid(t, "team") for t in _dt_list(http, jwt, "api/v1/oidc/group/%s/team" % _uuid(g, "group"),
+                                                      "oidc/group/team")}
+        if teams & {admin, reader}:
+            stale.add(name)
+    for name in sorted(stale):
         g = existing.get(name)
         if g is not None:
-            http.call("DELETE", "api/v1/oidc/group/%s" % _uuid(g, "group"), jwt=jwt)
+            _dt_delete(http, jwt, "api/v1/oidc/group/%s" % _uuid(g, "group"))
     for name in sorted(groups):
         g = existing.get(name)
         if g is None:
@@ -463,7 +474,7 @@ def dt_apply_groups(http, jwt, groups, managed):
                                                        "oidc/group/team")}
         for t in sorted(mapped - {want}):
             # Un groupe géré ne donne jamais qu'une seule équipe : la sienne.
-            http.call("DELETE", "api/v1/oidc/group/%s/team/%s/mapping" % (guuid, t), jwt=jwt)
+            _dt_delete(http, jwt, "api/v1/oidc/group/%s/team/%s/mapping" % (guuid, t))
         if want not in mapped:
             code, _, _ = http.call("PUT", "api/v1/oidc/mapping", body={"team": want, "group": guuid}, jwt=jwt)
             if code not in (200, 201, 304):
@@ -471,12 +482,18 @@ def dt_apply_groups(http, jwt, groups, managed):
     return sorted(groups)
 
 
+def _dt_delete(http, jwt, path):
+    code, _, _ = http.call("DELETE", path, jwt=jwt)
+    if code not in (200, 204, 404):
+        raise Fail(E_API, "Dependency-Track API %s failed (HTTP %d)" % (path.split("/")[2], code))
+
+
 def dt_remove_groups(http, jwt, managed):
     existing = {g.get("name"): g for g in _dt_list(http, jwt, "api/v1/oidc/group", "oidc/group (list)")}
     for name in sorted(set(managed or ())):
         g = existing.get(name)
         if g is not None:
-            http.call("DELETE", "api/v1/oidc/group/%s" % _uuid(g, "group"), jwt=jwt)
+            _dt_delete(http, jwt, "api/v1/oidc/group/%s" % _uuid(g, "group"))
 
 
 def dt_oidc_available(http, deadline):
@@ -588,6 +605,9 @@ def act_configure_service_sso(c):
     if conf is not None:
         fp = fingerprint(conf)
         if prev and prev.get("fingerprint") == fp:
+            # Fournisseur modifié sans effet pour le module : la console ne rejoue plus.
+            prev["applied_at"] = now
+            common.write_json(applied_path(mid), prev, 0o600, group_scanoria=False)
             publish(mid, dict(_public(prev), state="active", at=now))
             return {"module_id": mid, "state": "active", "changed": False}
         return _enable(c, reg, mid, e, conf, fp, prev, now)
@@ -610,7 +630,12 @@ def _enable(c, reg, mid, e, conf, fp, prev, now):
                "client_id": conf["client_id"], "host": conf["host"], "port": conf["port"],
                "addresses": addrs, "literal": literal, "fingerprint": fp, "applied_at": now,
                "groups_count": len(conf["groups"]), "managed_groups": (prev or {}).get("managed_groups") or []}
+    touched = False
     try:
+        # Groupes posés avant que l'OIDC soit actif : sans OIDC, ils ne donnent rien.
+        http, jwt = _dt_session(e)
+        touched = True
+        applied["managed_groups"] = dt_apply_groups(http, jwt, conf["groups"], applied["managed_groups"])
         os.makedirs(module_etc(mid), mode=0o700, exist_ok=True)
         common.atomic_write(env_path(mid), render_env(conf), 0o600, group_scanoria=False)
         if conf["ca"]:
@@ -626,14 +651,13 @@ def _enable(c, reg, mid, e, conf, fp, prev, now):
             wait = int(t) if t.isdigit() else 2
         if not dt_oidc_available(_dt_http(e), time.monotonic() + wait):
             raise Fail(E_ISSUER, "Dependency-Track cannot reach the issuer discovery document")
-        http, jwt = _dt_session(e)
-        applied["managed_groups"] = dt_apply_groups(http, jwt, conf["groups"], applied["managed_groups"])
-        common.write_json(applied_path(mid), applied, 0o600, group_scanoria=False)
     except Exception as exc:  # noqa: BLE001 — retour arrière dans tous les cas
         err = exc if isinstance(exc, Fail) else Fail("E_INTERNAL", "single sign-on of %s failed" % mid)
         common.log("sso: %s on %s, rolling back: %s" % (err.code, mid, err.message))
         _restore(snap)
         rolled = _rollback_units(reg, mid, e, c)
+        if prev is None and touched:
+            _drop_groups(e, set(conf["groups"]))
         publish(mid, {"state": "error" if prev is None else "active", "code": err.code, "error": err.message[:500],
                       "at": now, **({} if prev is None else _public(prev))})
         code = err.code if err.code.startswith("E_SSO_") else E_HEALTH
@@ -652,12 +676,9 @@ def _disable(c, reg, mid, e, prev, reason, now):
                 os.unlink(path)
         remove_nginx(mid)
         _apply_units(reg, mid, e, c)
-        try:
-            http, jwt = _dt_session(e)
-            dt_remove_groups(http, jwt, prev.get("managed_groups"))
-        except Fail as f:
-            # Sans effet tant que l'OIDC est coupé ; retenté à la prochaine activation.
-            common.log("sso: OIDC groups of %s not removed: %s" % (mid, f.message))
+        # Sans OIDC, un groupe restant ne donne rien ; la prochaine activation
+        # retire tout groupe rattaché à nos équipes hors de sa cible.
+        _drop_groups(e, prev.get("managed_groups"))
         if os.path.exists(applied_path(mid)):
             os.unlink(applied_path(mid))
     except Exception as exc:  # noqa: BLE001
@@ -673,6 +694,14 @@ def _disable(c, reg, mid, e, prev, reason, now):
         entry["reverted"] = True
     publish(mid, entry)
     return {"module_id": mid, "state": "disabled", "changed": True, "reason": reason}
+
+
+def _drop_groups(e, names):
+    try:
+        http, jwt = _dt_session(e)
+        dt_remove_groups(http, jwt, names)
+    except Fail as f:
+        common.log("sso: OIDC groups of %s not removed: %s" % (DT_ID, f.message))
 
 
 def _dt_http(e):

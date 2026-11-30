@@ -1095,12 +1095,12 @@ def act_uninstall_module(c):
             systemctl("daemon-reload")
             services.unregister_podman_secrets(m)
             dtmirror_unregister(m)
+        from . import sso
+        sso.forget(mid)  # 1.0 (B) : connexion unique retirée, données gardées ou non
         if not keep:
             op.step("data", 50)
             remove_data(m)
             forget_provisioned(m)
-            from . import sso
-            sso.forget(mid)  # 1.0 (B) : connexion unique retirée avec les données du module
         elif os.path.exists(os.path.join(quadlet.MODULE_ETC, mid, "env")):
             os.unlink(os.path.join(quadlet.MODULE_ETC, mid, "env"))
         del reg["modules"][mid]

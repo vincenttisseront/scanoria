@@ -227,7 +227,8 @@ export function ssoView(args: {
     state,
     reverted: status?.reverted === true && status.state !== 'active',
     reason: status?.reason ?? null,
-    error: status?.code ? { code: status.code, message: status.error ?? null } : null,
+    // Le message du helper peut citer l'émetteur : réservé aux administrateurs.
+    error: status?.code ? { code: status.code, message: isAdmin ? (status.error ?? null) : null } : null,
     provider: provider ? { id: provider.id, name: provider.name, public: provider.public } : null,
     wanted,
     client_id: isAdmin ? clientId : null,

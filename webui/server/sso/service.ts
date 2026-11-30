@@ -74,9 +74,17 @@ export async function changeSso(db: Queryable, cfg: ConsoleConfig, moduleId: str
   // « Plus tard » sur la proposition : rien à appliquer tant que rien n'était actif.
   const status = (await readSsoStatus(statusFile(cfg)))[moduleId]
   const apply = input.enabled || prev?.enabled === true || status?.state === 'active' || status?.state === 'error'
-  const req = apply
-    ? await submitRequest(db, cfg.requestsDir, 'configure-service-sso', { module_id: moduleId }, ctx.requester)
-    : null
+  let req: Awaited<ReturnType<typeof submitRequest>> | null = null
+  if (apply) {
+    try {
+      req = await submitRequest(db, cfg.requestsDir, 'configure-service-sso', { module_id: moduleId }, ctx.requester)
+    }
+    catch (err) {
+      // Demande non déposée : le réglage ne doit pas annoncer ce qui n'est pas appliqué.
+      await writeSsoSetting(db, moduleId, prev ?? { enabled: false, client_id: null, declined: false }, ctx.requester.userId || null)
+      throw err
+    }
+  }
   await writeAudit(db, {
     actor: ctx.actor,
     action: input.enabled ? 'sso.module.enable' : (apply ? 'sso.module.disable' : 'sso.module.decline'),

@@ -904,7 +904,14 @@ authentication »).
 - **rôles** : groupes du fournisseur rôle `admin` → équipe `Administrators` ;
   tout autre rôle → équipe `Scanoria (lecture)` (`VIEW_PORTFOLIO`,
   `VIEW_VULNERABILITY`), jamais plus. Synchronisation des équipes active : un
-  utilisateur sans groupe connu n'a aucune équipe, donc aucun droit ;
+  utilisateur sans groupe connu n'a aucune équipe, donc aucun droit. Les
+  groupes sont posés avant que l'OIDC soit actif, et tout groupe OIDC rattaché
+  à l'une de ces deux équipes sans figurer dans la cible est retiré : seule la
+  console décide qui est administrateur, même après une désactivation faite
+  pendant une panne de l'API ;
+- **clés de signature** : le document de découverte doit placer `jwks_uri` sur
+  l'hôte et le port de l'émetteur, seuls joignables depuis le module (cas de
+  Keycloak, Authentik et des fournisseurs courants) ;
 - **retour arrière** : configuration précédente remise si le module ne
   redevient pas sain ou si l'API ne voit pas l'émetteur (`E_SSO_ROLLED_BACK`) ;
 - **fournisseur retiré ou changé** : la console rejoue la demande ; le module

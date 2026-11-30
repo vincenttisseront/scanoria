@@ -336,6 +336,37 @@ expect "groupes gérés retirés" "$(groups_of)" ""
 row
 sso
 expect "réactivation" "$(code)/$(status .state)" OK/active
+# API indisponible pendant la désactivation : OIDC coupé quand même, groupes restés ;
+# la réactivation suivante retire tout groupe rattaché à nos équipes hors de sa cible.
+jq '.oidc_delete_error = true' "$STATE" > "$STATE.n" && mv "$STATE.n" "$STATE"
+row '.provider = null'
+sso
+expect "désactivation malgré l'API en erreur" "$(code)/$(status .state)" OK/disabled
+[[ ! -e "$ENVF" ]] && ok "OIDC coupé (aucun groupe ne donne de droit)" || ko "OIDC encore actif"
+expect "groupes restés dans Dependency-Track" "$(groups_of)" \
+	"admins-securite=Administrators,audit=Scanoria (lecture),dev=Scanoria (lecture)"
+jq '.oidc_delete_error = false' "$STATE" > "$STATE.n" && mv "$STATE.n" "$STATE"
+row '.provider.group_roles = [{group: "nouveaux-admins", role: "admin"}]'
+sso
+expect "réactivation : restes retirés, seule la cible donne des droits" "$(code)/$(groups_of)" "OK/nouveaux-admins=Administrators"
+# Fournisseur modifié sans effet : applied_at rafraîchi (la console ne rejoue pas sans fin).
+at1=$(status .applied_at)
+sleep 1
+sso
+expect "inchangé : idempotent" "$(code)/$(jq -r .output.changed <<< "$R")" OK/false
+[[ "$(status .applied_at)" > "$at1" ]] && ok "inchangé : applied_at rafraîchi" || ko "inchangé : applied_at ($at1 → $(status .applied_at))"
+# Première activation dont l'OIDC échoue : groupes posés puis retirés.
+row '.provider = null'
+sso
+jq '.oidc_available = false' "$STATE" > "$STATE.n" && mv "$STATE.n" "$STATE"
+row
+sso
+expect "première activation en échec" "$(code)/$(status .state)" E_SSO_ISSUER/error
+expect "première activation en échec : aucun groupe laissé" "$(groups_of)" ""
+jq '.oidc_available = true' "$STATE" > "$STATE.n" && mv "$STATE.n" "$STATE"
+row
+sso
+expect "réactivation" "$(code)/$(status .state)" OK/active
 row '.settings["dependency-track"].enabled = false'
 sso
 expect "désactivation voulue : compte local, sans « reverted »" "$(code)/$(status .state)/$(status .reverted)" OK/disabled/null

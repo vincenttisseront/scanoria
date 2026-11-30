@@ -20,6 +20,7 @@ ETAT.json (relu à chaque requête, réécrit après chaque changement) :
   reject_bom        true : PUT api/v1/bom répond 400
   oidc_available    réponse de api/v1/oidc/available (1.0, connexion unique)
   oidc_groups       [{uuid, name, teams: [uuid d'équipe]}]
+  oidc_delete_error vrai : les DELETE des groupes OIDC répondent 500
 Les clés et jetons sont aléatoires (jamais un motif connu de secret).
 """
 
@@ -208,6 +209,8 @@ class H(BaseHTTPRequestHandler):
                 return self.reply(401)
             groups = st.setdefault("oidc_groups", [])
             parts = p.split("/")
+            if method == "DELETE" and st.get("oidc_delete_error"):
+                return self.reply(500)
             if p.startswith("api/v1/permission/"):
                 t = next((x for x in st["teams"] if x["uuid"] == parts[5]), None)
                 if t is None:
