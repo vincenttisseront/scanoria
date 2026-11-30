@@ -80,6 +80,24 @@ bornes et arguments, puis cas hostiles de la politique de recette (vitest).
 de recette, rapport d'URL et décision de production. Tests console :
 `surface-*` et `recette-*` (unitaires, intégration, pages).
 
+### Durcissement et documentation (1.0)
+
+`tests/b55-durcissement.sh` (sans root, puis relancé en root par la CI pour
+`nginx -t` et `sshd -t` réels) : contrôles statiques de l'arbre source
+(`scanoria-selftest --hardening --source`), une mutation par durcissement
+(chaque contrôle doit échouer quand on retire ce qu'il garde), contrôles sur
+l'appliance en mode test (bouchons `sshd`, `nft`, `curl`,
+`systemd-analyze`), `scanoria-hardening apply` / `remove` (fichier étranger
+jamais écrasé, `sshd -t` refusé, gabarit nginx cassé avec retour au site
+précédent), puis le contrôle de la documentation
+(`.github/scripts/check-docs.py`) : liens relatifs et ancres, exemples
+`.scanoria.yml` valides contre `scanoria-config.schema.json`, commandes
+`scanoria-*` citées existantes, aucune infrastructure réelle, aucune mention
+de la distribution dans les documents destinés aux utilisateurs. Tests
+console : `hardening-*` (CSP, en-têtes, cookies, CSRF, limite de connexion)
+et `openapi-routes` (toute route de `server/api` est décrite dans l'OpenAPI,
+et seulement celles-là).
+
 ### Mesure des délais (0.6)
 
 `tests/b28-orchestration.sh` (sans root) couvre l'applicabilité (V6), le cache de résultats (V4), l'ordonnancement (V5) et le graphe SBOM (V3) du runner. `tests/bench/` mesure les délais réels sur 2 vCPU / 4 Go (workflow `bench.yml`, hors de `ci-ok`) : voir `tests/bench/README.md`.
@@ -122,6 +140,7 @@ de netpbm.
    - l'assistant se termine en `ok` ;
    - `scanoria-selftest` sort en 0 (`pass` ou `warn`), sans aucun contrôle
      `fail`, avec la bonne version ;
+   - `scanoria-selftest --hardening` (1.0) : aucun contrôle `fail` ;
    - `GET /api/health`, via nginx (port 443 redirigé), rend
      `{"status":"ok","version":"X.Y.Z","db":"ok"}`.
 

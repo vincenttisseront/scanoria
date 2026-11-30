@@ -23,7 +23,8 @@ ou gratuits d'analyse s'ajoutent ensuite depuis un catalogue modulaire :
 Chaque application installée répond sur son propre nom, par exemple
 `sonarqube.analyse.exemple.test`.
 
-> État : itération **0.1** (socle), en cours. Le catalogue arrive en 0.2.
+> État : version **1.0** en préparation. Le dépôt est public mais n'est pas
+> annoncé : aucune communication publique pour l'instant.
 
 ## Installer
 
@@ -35,11 +36,19 @@ Chaque application installée répond sur son propre nom, par exemple
    l'appliance, le fuseau, le clavier et les mots de passe. Il affiche ensuite
    l'adresse de la console et l'empreinte de son autorité de certification.
 
-Les mises à jour arrivent ensuite par la console, signées.
+Les mises à jour arrivent ensuite par la console, signées. Le détail, du DNS
+aux sauvegardes, est dans le [guide d'administration](docs/GUIDE-ADMINISTRATION.md).
 
 ## Documentation
 
+- [Guide d'administration](docs/GUIDE-ADMINISTRATION.md) ([English](docs/ADMINISTRATION-GUIDE.md))
+- [Guide d'utilisation](docs/GUIDE-UTILISATEUR.md) ([English](docs/USER-GUIDE.md))
 - [Architecture](docs/ARCHITECTURE.md)
+- [Modules et catalogue](docs/MODULES.md)
+- [Forges, webhooks et PR](docs/FORGES.md)
+- [Configuration en code](docs/CONFIGURATION.md)
+- [Déploiement après verdict](docs/DEPLOIEMENT.md)
+- [SDK de scanner](docs/SDK.md)
 - [Tests](docs/TESTING.md)
 - [CI et publication](docs/CI-CD.md)
 - [Publier une version](docs/RELEASING.md)

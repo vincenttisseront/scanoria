@@ -193,6 +193,8 @@ jobs:
           sudo env "PATH=$PATH" PYTHONDONTWRITEBYTECODE=1 bash tests/b03-ca.sh
           sudo env "PATH=$PATH" PYTHONDONTWRITEBYTECODE=1 bash tests/b04-system-static.sh
           sudo env "PATH=$PATH" PYTHONDONTWRITEBYTECODE=1 bash tests/b13-routing.sh
+          # 1.0 (E) : « nginx -t » réel du site de la console (limites de débit) et « sshd -t » du fichier d'appoint SSH.
+          sudo env "PATH=$PATH" PYTHONDONTWRITEBYTECODE=1 bash tests/b55-durcissement.sh
 
   iso-build:
     name: construction (lot et ISO, sans démarrage)

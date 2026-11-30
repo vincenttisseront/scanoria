@@ -93,7 +93,7 @@ export async function startHarness(prefix: string): Promise<Harness> {
       headers.set('cookie', init.client.cookie)
       if (init.method && init.method !== 'GET') headers.set('x-csrf-token', init.client.csrf)
     }
-    headers.set('x-real-ip', '192.0.2.10')
+    if (!headers.has('x-real-ip')) headers.set('x-real-ip', '192.0.2.10')
     let body = init.body
     if (init.json !== undefined) {
       headers.set('content-type', 'application/json')

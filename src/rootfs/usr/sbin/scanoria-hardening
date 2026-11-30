@@ -1,0 +1,10 @@
+#!/bin/bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Vincent Tisseront
+#
+# scanoria-hardening : lanceur de l'implémentation Python (bibliothèque standard),
+# /usr/lib/scanoria/py/scanoria/hardening.py : « apply » ou « remove »
+# (docs/SECURITE.md § 4).
+set -euo pipefail
+here=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")
+exec /usr/bin/python3 -I -B "$here/../lib/scanoria/py/run.py" hardening "$@"

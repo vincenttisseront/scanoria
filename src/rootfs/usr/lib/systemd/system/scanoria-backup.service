@@ -17,4 +17,8 @@ IOSchedulingClass=idle
 UMask=0077
 PrivateTmp=yes
 ProtectHome=read-only
+# 1.0 (E, docs/SECURITE.md H02) : socle de durcissement des services root.
+ProtectKernelLogs=yes
+ProtectClock=yes
+RestrictRealtime=yes
 TimeoutStartSec=4h

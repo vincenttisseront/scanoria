@@ -94,6 +94,8 @@ export default defineNuxtConfig({
       cookieKey: 'scanoria_locale',
       redirectOn: 'root',
       fallbackLocale: 'fr',
+      // 1.0 (E) : cookie de langue envoyé en HTTPS seulement, comme la session.
+      cookieSecure: true,
     },
   },
 

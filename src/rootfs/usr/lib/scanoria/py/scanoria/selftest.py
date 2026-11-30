@@ -3,6 +3,11 @@
 """scanoria-selftest : tests de fumée de l'appliance (ARCHITECTURE § 8).
 
   scanoria-selftest [--json] [--quick]
+  scanoria-selftest --hardening [--json] [--source <arbre>]
+
+--hardening (1.0, contrat 59) : contrôles de durcissement de docs/SECURITE.md
+(hardening.py) ; avec --source, contrôles statiques de l'arbre seulement,
+sans root (tests/b55-durcissement.sh).
 
 Codes de sortie : 0 = pass ou warn, 1 = au moins un fail, 2 = erreur d'usage
 ou interne. Avec --json, rapport conforme à schemas/selftest.schema.json.
@@ -452,6 +457,10 @@ def run_checks(quick):
     check_ai(rep)
     check_runner(rep)
     check_container_dns(rep)
+    # 1.0 (E) : dernière application du durcissement, avertissement seulement
+    # (jamais un échec : un retour arrière de mise à jour n'en dépend pas).
+    from . import hardening
+    hardening.check_applied(rep)
     if not quick:
         check_dns(rep, name)
         check_time(rep)
@@ -460,16 +469,42 @@ def run_checks(quick):
             "finished_at": common.iso(common.now()), "status": rep.status(), "checks": rep.checks}
 
 
+def run_hardening(source):
+    """Rapport des contrôles de durcissement, dans le schéma de selftest."""
+    from . import hardening
+    started = common.now()
+    rep = Report()
+    rep.checks = hardening.checks(source=source, name=None if source else fqdn())
+    version = "0.0.0" if source is not None else (common.installed_version() or "0.0.0")
+    return {"version": 1, "appliance_version": version, "started_at": common.iso(started),
+            "finished_at": common.iso(common.now()), "status": rep.status(), "checks": rep.checks}
+
+
+USAGE = "usage: scanoria-selftest [--json] [--quick] | --hardening [--json] [--source <dir>]\n"
+
+
 def main(argv):
+    source = None
+    if "--source" in argv:
+        i = argv.index("--source")
+        if i + 1 >= len(argv) or "--hardening" not in argv:
+            sys.stderr.write(USAGE)
+            return 2
+        source = argv[i + 1]
+        argv = argv[:i] + argv[i + 2:]
+        if not os.path.isabs(source) or not os.path.isdir(source):
+            sys.stderr.write("scanoria-selftest: --source must be an existing absolute directory\n")
+            return 2
     opts = set(argv)
-    if len(opts) != len(argv) or not opts <= {"--json", "--quick"}:
-        sys.stderr.write("usage: scanoria-selftest [--json] [--quick]\n")
+    if len(opts) != len(argv) or not opts <= {"--json", "--quick", "--hardening"} \
+            or {"--quick", "--hardening"} <= opts:
+        sys.stderr.write(USAGE)
         return 2
-    if not common.TEST_ROOT and os.geteuid() != 0:
+    if source is None and not common.TEST_ROOT and os.geteuid() != 0:
         sys.stderr.write("scanoria-selftest: root required\n")
         return 2
     try:
-        report = run_checks("--quick" in opts)
+        report = run_hardening(source) if "--hardening" in opts else run_checks("--quick" in opts)
         errs = schema.load("schemas", "selftest").errors(report)
         if errs:
             raise RuntimeError("report does not match its schema: %s" % errs[:3])

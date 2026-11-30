@@ -41,6 +41,16 @@ Il est alors listé dans [OPEN-SOURCE.md](OPEN-SOURCE.md).
 - **Tests** : chaque changement arrive avec ses tests ([docs/TESTING.md](docs/TESTING.md)).
   Une PR n'est fusionnée (en *squash*) que si `ci-ok`, CodeQL (`analyze`) et
   le quality gate de SonarQube Cloud sont verts.
+- **Documentation** : une fonctionnalité visible met à jour le guide
+  concerné, en français et en anglais ([docs/GUIDE-ADMINISTRATION.md](docs/GUIDE-ADMINISTRATION.md),
+  [docs/GUIDE-UTILISATEUR.md](docs/GUIDE-UTILISATEUR.md)). Les guides et le
+  README ne nomment pas la distribution sous-jacente : on parle
+  d'« appliance ». `.github/scripts/check-docs.py` vérifie les liens, les
+  ancres, les exemples `.scanoria.yml`, les commandes citées et l'absence
+  d'infrastructure réelle.
+- **Durcissement** : un service, un gabarit nginx ou un fichier d'appoint
+  système nouveau passe le contrôle `scanoria-selftest --hardening` et la
+  batterie `tests/b55-durcissement.sh` ([docs/SECURITE.md](docs/SECURITE.md#4-durcissement-de-lappliance-10)).
 - **Contrats** : un changement de protocole, de chemin ou de format modifie
   d'abord [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) et les schémas de
   `src/rootfs/usr/share/scanoria/`, dans la même PR.
@@ -51,6 +61,7 @@ Il est alors listé dans [OPEN-SOURCE.md](OPEN-SOURCE.md).
 cd webui && npm ci && npm run lint && npm run typecheck && npm run test && npm run build
 cd .. && .github/scripts/run-batteries.sh
 .github/scripts/check-repo.sh && .github/scripts/lint-shell.sh && actionlint
+python3 .github/scripts/check-docs.py
 ```
 
 Pour une vulnérabilité, ne passez pas par une PR publique : voir

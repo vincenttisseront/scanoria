@@ -43,6 +43,8 @@ LockPersonality=yes
 # interrompues sont publiées en erreur infra au redémarrage (E_RUNNER_RESTARTED).
 KillMode=mixed
 TimeoutStopSec=60
+# 1.0 (E, docs/SECURITE.md H02) : socle de durcissement des services root.
+RestrictRealtime=yes
 
 [Install]
 WantedBy=multi-user.target

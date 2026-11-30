@@ -78,7 +78,7 @@ describe.skipIf(!DATABASE_URL)('assistant « Demander à Scanoria » I21 (Postgr
     boutique = await mk('boutique')
     voisin = await mk('voisin')
     confidentiel = await mk('confidentiel', true)
-    ancien = await mk('ancien', false, true)
+    ancien = await mk('projet-archive', false, true)
     const f = async (project: string, fp: string, fields: { title: string, message?: string, snippet?: string, severity?: string, vulns?: string[] }) =>
       (await c.db.pool.query<{ id: string }>(
         `INSERT INTO findings (project_id, fingerprint, tool, rule_id, category, severity, title, message, snippet, path, start_line, cwe, vuln_ids)
@@ -187,7 +187,7 @@ describe.skipIf(!DATABASE_URL)('assistant « Demander à Scanoria » I21 (Postgr
     expect(await drainUntilSettled(r.task_id)).toBe('done')
     const { raw, data } = lastData()
     expect(raw).toContain('voisin')
-    expect(raw).not.toMatch(/VOISIN-SNIPPET|Message-VOISIN|Titre-VOISIN|db\.execute|confidentiel|CONF-SNIPPET|ancien/)
+    expect(raw).not.toMatch(/VOISIN-SNIPPET|Message-VOISIN|Titre-VOISIN|db\.execute|confidentiel|CONF-SNIPPET|projet-archive/)
     expect((data.sources as Json[]).every(s => ['overview', 'project', 'finding', 'doc'].includes(s.kind as string))).toBe(true)
     const t = await c.db.pool.query<{ project_id: string | null, kind: string }>('SELECT project_id, kind FROM ai_tasks WHERE id = $1', [r.task_id])
     expect(t.rows[0]).toEqual({ project_id: null, kind: 'assistant-global' })

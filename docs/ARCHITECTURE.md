@@ -152,6 +152,8 @@ absentes.
 | `scanoria-selfupdate check\|apply\|rollback\|install-local\|verify` | B | mises à jour (§ 6) ; `install-local <dir>` = installation initiale depuis l'ISO, refusée si `/opt/scanoria/current` existe, lancée dans le chroot de l'installation (sans systemd actif) depuis une copie extraite du lot ; `<dir>` contient l'archive, `release.json`, `SHA256SUMS` et éventuellement `.sig` (signature non exigée : le support d'installation fait foi) ; `verify <dir> <version>` contrôle des actifs sans rien installer. Sorties de `apply`/`rollback` : `from_version`, `to_version` |
 | `scanoria-state` | B | publie `/run/scanoria/state.json` |
 | `scanoria-selftest [--json] [--quick]` | B | tests de fumée (§ 8) |
+| `scanoria-selftest --hardening [--json] [--source <arbre>]` | 1.0 E | contrôles de durcissement H01… ([SECURITE.md](SECURITE.md#4-durcissement-de-lappliance-10)) ; `--source` : contrôles statiques d'un arbre `src/rootfs`, sans root |
+| `scanoria-hardening apply\|remove` | 1.0 E | fichiers d'appoint marqués Scanoria (SSH, noyau, journal, mises à jour automatiques) et sites nginx régénérés si leur gabarit change ; `remove` les retire |
 | `scanoria-firstboot` | C | assistant texte du premier démarrage ; mode sans intervention sous QEMU (fichier fw_cfg `opt/scanoria/unattended.json`, `docs/TESTING.md` § 4) |
 
 `scanoria-helper`, `scanoria-selfupdate`, `scanoria-state` et
@@ -180,6 +182,7 @@ canoniques).
 | `scanoria-dns-check.timer` + `.path` + `.service` | 0.2 : `exec --origin timer --type check-dns` toutes les heures, à chaque réécriture de `appliance.json` (changement de nom) et après chaque changement de routage (§ 4.1) |
 | `scanoria-canaries.timer` + `.service` | 0.6 : chaque nuit (02:30, délai aléatoire 90 min), `exec --origin timer --type run-canaries`, priorité basse (`Nice=15`, E/S `idle`) |
 | `scanoria-self-sbom.timer` + `.service` | 0.6 : 40 min après le démarrage puis chaque jour (05:00, délai aléatoire 1 h), `exec --origin timer --type self-sbom` |
+| `scanoria-hardening.service` | 1.0 : oneshot au démarrage et après chaque mise à jour (`units.list`), `scanoria-hardening apply` ; jamais bloquant ([SECURITE.md](SECURITE.md#42-scanoria-hardening)) |
 
 ### 3.6 Environnement de la console (`/etc/scanoria/console.env`)
 
@@ -573,6 +576,11 @@ Vérifications (identifiants stables, traduits par la console) :
 | `dns.resolve` | `<nom>` et `test.<nom>` résolus (`warn`) | non |
 | `time.sync` | horloge synchronisée (`warn`) | non |
 | `hardware.floor` | ≥ 2 vCPU, 4 Go, 40 Go (`warn`) | non |
+| `hardening.applied` | 1.0 : dernière exécution de `scanoria-hardening apply` sans étape refusée (`warn` seulement) | oui |
+
+`scanoria-selftest --hardening` (1.0) joue les contrôles `hardening.*` de
+[SECURITE.md § 4](SECURITE.md#4-durcissement-de-lappliance-10), dans le même
+schéma de rapport ; il n'est pas combinable avec `--quick`.
 
 ## 9. Base de données de la console
 

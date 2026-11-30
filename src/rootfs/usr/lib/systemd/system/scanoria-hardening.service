@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Vincent Tisseront
+#
+# Durcissement du système (1.0, docs/SECURITE.md § 4) : fichiers d'appoint
+# SSH, noyau, journal et mises à jour de sécurité, sites nginx régénérés si
+# leur gabarit a changé. Lancé au démarrage et après chaque mise à jour
+# (units.list). Ne fait jamais échouer le démarrage : une étape refusée est
+# journalisée et signalée par scanoria-selftest (hardening.applied).
+[Unit]
+Description=Scanoria system hardening
+After=local-fs.target systemd-tmpfiles-setup.service network.target ssh.service nginx.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/scanoria-hardening apply
+SuccessExitStatus=0 1 2
+TimeoutStartSec=600
+UMask=0022
+PrivateTmp=yes
+ProtectHome=read-only
+ProtectKernelLogs=yes
+ProtectClock=yes
+RestrictRealtime=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -16,3 +16,7 @@ UMask=0027
 PrivateTmp=yes
 ProtectHome=read-only
 KillMode=mixed
+# 1.0 (E, docs/SECURITE.md H02) : socle de durcissement des services root.
+ProtectKernelLogs=yes
+ProtectClock=yes
+RestrictRealtime=yes
