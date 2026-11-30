@@ -213,46 +213,67 @@ Fixed rules:
 
 ## 5. Single sign-on to modules
 
-When an OIDC provider is active, the page of each `service` module that
-supports it offers to enable **single sign-on**. Console administrators
-become module administrators, other roles get read access. The module's
-local administrator account remains valid as a fallback. Changing or
-removing the OIDC provider moves the affected modules back to local
-accounts, and the console says so. What each module actually supports is
-described in [MODULES.md](MODULES.md) (French).
+When an OIDC provider is active, the console itself offers **single
+sign-on** on the page of each module that supports it, with a confirmation.
+Console administrators become module administrators; other roles only get
+read access.
+
+| Module | Single sign-on |
+|---|---|
+| Dependency-Track | yes, as a public OIDC client (PKCE); the callback address to register with the provider is shown |
+| SonarQube Community Build | no: this edition has no OIDC, local account only |
+| DefectDojo | no: reserved for the Pro edition, local account only |
+
+Each module's local administrator account remains valid as a fallback, and
+**Reset the admin password** still works. If the OIDC provider is removed
+or changed, the affected modules go back to local accounts and the console
+says so. The technical reasons are in [MODULES.md](MODULES.md) (French).
 
 ## 6. Backups
 
 **Backups** (administrator):
 
-- **Destinations**: local disk (default), SMB or NFS share, S3-compatible
-  storage over HTTPS. "Test the destination" checks access.
-- **Backup key**: generated when the first destination is created and shown
-  **only once**. Copy it off the appliance: without it, no restore is
-  possible. Nothing leaves unencrypted.
-- **Content**: console database, databases and volumes of each module,
-  appliance configuration, the console secrets encryption key, certificates
-  and internal CA.
-- **Schedule**: daily by default, on demand too; retention by count and by
-  days, never deleting the last successful backup.
-- **Restore**: always preceded by a verification (decryption, checksums) and
-  confirmed in a dialog that says what will be replaced. A monthly trial
-  restore into a throwaway space proves backups are usable; the page flags a
-  backup that was never tested.
+- **Destinations**: local disk, SMB or NFS share, S3-compatible storage over
+  HTTPS. The local disk is enough to start; a share or S3 storage also
+  protects against losing the machine. **Test the destination** checks
+  access, and the firewall only opens towards that server and port.
+- **Encryption key**: created with the first destination and shown **only
+  once**. Store it off the appliance (password manager, vault), then confirm
+  it by pasting it back: no backup runs before that confirmation. Without
+  it, backups cannot be read, even by the appliance that made them after a
+  reinstall. On a reinstalled appliance, **Take over an existing key** lets you
+  read the old backups.
+- **Content**: console database, module databases and volumes,
+  configuration, internal CA and certificates, all encrypted before leaving
+  the appliance.
+- **Schedule**: daily without any setting, on demand (**Back up now**), and
+  before each appliance update. Retention by count and by age, never
+  deleting the last successful backup.
+- **Verify** then **Restore**: the backup is verified first (decryption,
+  checksums, database); the restore, confirmed in a dialog, sets the current
+  state aside, replaces the console with the backup and checks its health
+  before committing.
+- A monthly **trial restore** into a throwaway database proves backups can be
+  read. The page flags a failed backup, no success for more than 48 hours,
+  or a trial restore that is too old.
 
 ## 7. Monitoring
 
-**System > Monitoring**:
+**System > Monitoring** (administrator):
 
-- **Prometheus**: `GET https://analyse.exemple.test/metrics` with a token of
-  scope `metrics` (created and revoked on this page), or from a management
-  network. The page provides a sample configuration.
-- **Syslog RFC 5424** (UDP, TCP or TLS) to a SIEM: alerts and, optionally,
-  the audit log, without duplicates after an outage.
-- **Mattermost, Microsoft Teams, Matrix**, in addition to e-mail and the
-  signed webhook: **System > Notifications**, with a test send.
-
-No metric or message ever contains a secret.
+- **Prometheus**: `https://analyse.exemple.test/metrics` exposes the health of
+  services and modules, the scan queue, database ages, verdicts, backups,
+  sessions, AI tasks, DAST targets, certificates and disks, with no sensitive
+  data. By default, collection without a token is allowed from management
+  networks, and a **scrape token** (scope `metrics`, chosen validity) is
+  required everywhere else; a button requires the token everywhere. The
+  token value is only shown when it is created. The page gives a sample
+  Prometheus configuration; a sample Grafana dashboard and alert rules are in
+  `docs/exemples/supervision/`.
+- **Syslog RFC 5424** (UDP, TCP or TLS) to a SIEM, with the audit log as an
+  option, and **Mattermost, Microsoft Teams, Matrix**: these channels are set
+  in **System > Notifications**, like e-mail and the signed webhook, with the
+  same subscriptions and a test send.
 
 ## 8. Updates
 

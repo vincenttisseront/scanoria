@@ -217,48 +217,73 @@ Règles fixes :
 
 ## 5. Connexion unique aux modules
 
-Quand un fournisseur OIDC est actif, la page de chaque module `service` qui
-le permet propose d'activer la **connexion unique**. Les administrateurs de
-la console deviennent administrateurs du module, les autres rôles un accès
-en lecture. Le compte administrateur local du module reste valable en
-secours. Changer ou retirer le fournisseur OIDC fait repasser les modules
-concernés en compte local, et la console le signale. Ce que chaque module
-permet réellement est décrit dans [MODULES.md](MODULES.md).
+Quand un fournisseur OIDC est actif, la console propose d'elle-même la
+**connexion unique** sur la page des modules qui la permettent, avec une
+confirmation. Les administrateurs de la console deviennent administrateurs
+du module ; les autres rôles n'ont qu'un accès en lecture.
+
+| Module | Connexion unique |
+|---|---|
+| Dependency-Track | oui, en client OIDC public (PKCE) ; l'adresse de rappel à déclarer chez le fournisseur est affichée |
+| SonarQube Community Build | non : pas d'OIDC dans cette édition, compte local seulement |
+| DefectDojo | non : réservée à l'édition Pro, compte local seulement |
+
+Le compte administrateur local de chaque module reste valable en secours,
+et **Réinitialiser le mot de passe admin** fonctionne toujours. Si le
+fournisseur OIDC est retiré ou modifié, les modules concernés reviennent aux
+comptes locaux et la console le signale. Les raisons techniques sont dans
+[MODULES.md](MODULES.md).
 
 ## 6. Sauvegardes
 
 **Sauvegardes** (administrateur) :
 
-- **Destinations** : disque local (défaut), partage SMB ou NFS, stockage S3
-  compatible en HTTPS. « Tester la destination » vérifie l'accès.
-- **Clé de sauvegarde** : générée à la création de la première destination
-  et affichée **une seule fois**. Copiez-la hors de l'appliance : sans elle,
-  aucune restauration n'est possible. Rien ne part en clair.
-- **Contenu** : base de la console, bases et volumes de chaque module,
-  configuration de l'appliance, clé de chiffrement des secrets de la console,
-  certificats et AC interne.
-- **Planification** : quotidienne par défaut, à la demande aussi ;
-  rétention par nombre et par jours, sans jamais supprimer la dernière
+- **Destinations** : disque local, partage SMB ou NFS, stockage S3
+  compatible en HTTPS. Le disque local suffit pour commencer ; un partage ou
+  un stockage S3 protège aussi contre la perte de la machine. **Tester la
+  destination** vérifie l'accès, et le pare-feu ne s'ouvre que vers ce
+  serveur et ce port.
+- **Clé de chiffrement** : créée avec la première destination et affichée
+  **une seule fois**. Rangez-la hors de l'appliance (gestionnaire de mots de
+  passe, coffre), puis confirmez-la en la recollant : aucune sauvegarde ne se
+  fait avant cette confirmation. Sans elle, les sauvegardes sont illisibles,
+  même par l'appliance qui les a faites après une réinstallation. Sur une
+  appliance réinstallée, **Reprendre une clé existante** permet de relire les
+  anciennes sauvegardes.
+- **Contenu** : base de la console, bases et volumes des modules,
+  configuration, AC interne et certificats, tout chiffré avant de quitter
+  l'appliance.
+- **Planification** : quotidienne sans réglage, à la demande
+  (**Sauvegarder maintenant**), et avant chaque mise à jour de l'appliance.
+  Rétention par nombre et par âge, sans jamais supprimer la dernière
   sauvegarde réussie.
-- **Restauration** : toujours précédée d'une vérification (déchiffrement,
-  empreintes) et confirmée dans une modale qui dit ce qui sera remplacé. Une
-  restauration d'essai mensuelle sur un espace jetable prouve que les
-  sauvegardes sont utilisables ; la page signale une sauvegarde jamais
-  éprouvée.
+- **Vérifier** puis **Restaurer** : la sauvegarde est d'abord vérifiée
+  (déchiffrement, empreintes, base de données) ; la restauration, confirmée
+  dans une modale, met l'état actuel de côté, remplace la console par la
+  sauvegarde et contrôle sa santé avant de valider.
+- Une **restauration d'essai** mensuelle dans une base jetable prouve que les
+  sauvegardes sont relisibles. La page signale une sauvegarde en échec,
+  aucune réussite depuis plus de 48 heures, ou un essai de restauration trop
+  ancien.
 
 ## 7. Supervision
 
-**Système > Supervision** :
+**Système > Supervision** (administrateur) :
 
-- **Prometheus** : `GET https://analyse.exemple.test/metrics` avec un jeton de
-  portée `metrics` (créé et révoqué sur cette page), ou depuis un réseau
-  d'administration. La page fournit un exemple de configuration.
-- **Syslog RFC 5424** (UDP, TCP ou TLS) vers un SIEM : alertes et, en
-  option, le journal d'audit, sans doublon après une coupure.
-- **Mattermost, Microsoft Teams, Matrix**, en plus du courriel et du webhook
-  signé : **Système > Notifications**, avec un essai d'envoi.
-
-Aucune métrique ni aucun message ne contient de secret.
+- **Prometheus** : `https://analyse.exemple.test/metrics` expose la santé des
+  services et des modules, la file d'analyses, l'âge des bases, les verdicts,
+  les sauvegardes, les sessions, les tâches IA, les cibles DAST, les
+  certificats et les disques, sans donnée sensible. Par défaut, la collecte
+  sans jeton est permise depuis les réseaux d'administration, et un **jeton
+  de collecte** (portée `metrics`, durée de validité au choix) est exigé
+  partout ailleurs ; un bouton exige le jeton partout. La valeur du jeton
+  n'est montrée qu'à sa création. La page donne un exemple de configuration
+  Prometheus ; un tableau de bord Grafana et des règles d'alerte d'exemple
+  sont dans `docs/exemples/supervision/`.
+- **Syslog RFC 5424** (UDP, TCP ou TLS) vers un SIEM, avec le journal d'audit
+  en option, et **Mattermost, Microsoft Teams, Matrix** : ces canaux se
+  règlent dans **Système > Notifications**, comme le courriel et le webhook
+  signé, avec les mêmes abonnements et un essai d'envoi.
 
 ## 8. Mises à jour
 
