@@ -105,58 +105,120 @@ onMounted(() => void pending.refresh())
 watch(() => route.path, () => void pending.refreshIfStale())
 
 /**
- * Menu latéral en sections : une section = un groupe séparé, titré quand le
- * menu est déplié (le titre disparaît, le séparateur reste, quand il est replié).
- * Ajouter une entrée : la placer dans la section qui correspond à son usage.
+ * Menu latéral compact, en catégories et sous-catégories :
+ * - catégorie = titre (Analyse, Modules, Administration), visible déplié ;
+ * - sous-catégorie = groupe repliable (Suivi, Politiques, Intégrations…) ;
+ * - les entrées les plus utilisées restent directement visibles.
+ * Menu replié : chaque sous-catégorie ouvre au survol une liste de ses entrées.
+ * Les groupes ouverts sont mémorisés par navigateur ; le groupe de la page
+ * affichée s'ouvre de lui-même. Un groupe sans entrée visible (droits) disparaît.
+ * Ajouter une entrée : la placer dans la sous-catégorie qui correspond à son usage.
  */
-const sections = computed<NavigationMenuItem[][]>(() => {
+type NavEntry = NavigationMenuItem & { value?: string }
+const NAV_KEY = 'scanoria.nav.open'
+function readOpenGroups(): string[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(NAV_KEY) ?? '[]')
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
+  }
+  catch {
+    return []
+  }
+}
+const openGroups = ref<string[]>(readOpenGroups())
+// Menu replié (icônes seules) : suivi de la barre latérale, qui le mémorise elle-même.
+const sidebarCollapsed = ref(false)
+function setOpenGroups(value: string[] | string | undefined) {
+  openGroups.value = Array.isArray(value) ? value : value ? [value] : []
+  try {
+    localStorage.setItem(NAV_KEY, JSON.stringify(openGroups.value))
+  }
+  catch {
+    // mémorisation indisponible (navigation privée…) : sans conséquence
+  }
+}
+
+const navItems = computed<NavEntry[]>(() => {
   // Entrée active selon le chemin, sous-pages comprises (/scans/42 → Analyses).
   const under = (p: string) => route.path === p || route.path.startsWith(`${p}/`)
   const systemPages = ['/system/tls', '/system/users', '/system/ai', '/system/audit', '/system/about', '/system/licenses', '/system/offline', '/system/config', '/system/oidc', '/system/notifications', '/system/tickets', '/system/dast', '/system/registries', '/system/defectdojo', '/system/identity', '/system/monitoring']
-  const section = (label: string, items: (NavigationMenuItem | false)[]): NavigationMenuItem[] =>
-    [{ label, type: 'label' }, ...items.filter((i): i is NavigationMenuItem => !!i)]
+  const keep = (items: (NavEntry | false)[]) => items.filter((i): i is NavEntry => !!i)
+  const title = (label: string): NavEntry => ({ label, type: 'label' })
+  // Sous-catégorie repliable ; mise en évidence quand elle est fermée sur la page active.
+  const group = (value: string, label: string, icon: string, items: (NavEntry | false)[], badge?: string): NavEntry[] => {
+    const children = keep(items)
+    if (!children.length) return []
+    // Mis en évidence quand ses entrées ne se voient pas : groupe fermé, ou menu replié.
+    const hidden = sidebarCollapsed.value || !openGroups.value.includes(value)
+    const active = children.some(c => c.active) && hidden
+    // Menu replié : liste ouverte au clic (souris, toucher, Entrée ou Espace), pas seulement au survol.
+    return [{ value, label, icon, children, active, badge: hidden ? badge : undefined, popover: { mode: 'click' } }]
+  }
+  const pendingBadge = pending.count.value ? String(pending.count.value) : undefined
+  // Nom accessible explicite : le menu replié n'affiche que les icônes.
+  const named = (i: NavEntry): NavEntry => i.type === 'label'
+    ? i
+    : { ...i, 'aria-label': i.badge ? `${i.label} (${i.badge})` : i.label, ...(i.children ? { children: i.children.map(named) } : {}) }
 
-  return [
-    [{ label: t('nav.dashboard'), icon: 'i-lucide-layout-dashboard', to: '/', active: route.path === '/' }],
-    section(t('nav.groups.analysis'), [
-      { label: t('projects.nav'), icon: 'i-lucide-folder-git-2', to: '/projects', active: under('/projects') },
-      { label: t('scans.nav'), icon: 'i-lucide-scan-search', to: '/scans', active: under('/scans') && !under('/scans/health') },
-      { label: t('nav.findings'), icon: 'i-lucide-list-checks', to: '/findings', active: under('/findings') && !under('/findings/approvals') },
-      session.can('admin') && { label: t('triage.approvals.nav'), icon: 'i-lucide-stamp', to: '/findings/approvals', active: under('/findings/approvals'), badge: pending.count.value ? String(pending.count.value) : undefined },
+  return ([
+    { label: t('nav.dashboard'), icon: 'i-lucide-layout-dashboard', to: '/', active: route.path === '/' },
+
+    title(t('nav.groups.analysis')),
+    { label: t('projects.nav'), icon: 'i-lucide-folder-git-2', to: '/projects', active: under('/projects') },
+    { label: t('scans.nav'), icon: 'i-lucide-scan-search', to: '/scans', active: under('/scans') && !under('/scans/health') },
+    { label: t('nav.findings'), icon: 'i-lucide-list-checks', to: '/findings', active: under('/findings') && !under('/findings/approvals') },
+    ...group('follow', t('nav.groups.follow'), 'i-lucide-clipboard-list', [
+      session.can('admin') && { label: t('triage.approvals.nav'), icon: 'i-lucide-stamp', to: '/findings/approvals', active: under('/findings/approvals'), badge: pendingBadge },
       { label: t('components.nav'), icon: 'i-lucide-boxes', to: '/components', active: under('/components') },
+      { label: t('reports.nav'), icon: 'i-lucide-file-chart-column', to: '/reports', active: under('/reports') },
+      { label: t('health.nav'), icon: 'i-lucide-activity', to: '/scans/health', active: under('/scans/health') },
+    ], pendingBadge),
+    ...group('policies', t('nav.groups.policies'), 'i-lucide-gauge', [
       { label: t('gates.nav'), icon: 'i-lucide-gauge', to: '/gates', active: under('/gates') },
       { label: t('profiles.nav'), icon: 'i-lucide-layers', to: '/profiles', active: under('/profiles') },
       { label: t('rulesets.nav'), icon: 'i-lucide-file-code-2', to: '/rulesets', active: under('/rulesets') },
       { label: t('licenses.nav'), icon: 'i-lucide-scale', to: '/system/licenses', active: under('/system/licenses') },
-      { label: t('nav.short.health'), icon: 'i-lucide-activity', to: '/scans/health', active: under('/scans/health') },
-      { label: t('reports.nav'), icon: 'i-lucide-file-chart-column', to: '/reports', active: under('/reports') },
     ]),
-    section(t('nav.groups.modules'), [
-      { label: t('nav.catalog'), icon: 'i-lucide-layout-grid', to: '/catalog', active: under('/catalog') || under('/modules'), badge: installBadge.value },
-      ...serviceApps.value.map(app => ({ label: app.name, icon: 'i-lucide-app-window', to: app.url, target: '_blank' })),
-    ]),
-    section(t('nav.groups.admin'), [
-      { label: t('nav.system'), icon: 'i-lucide-server', to: '/system', active: under('/system') && !systemPages.some(under) },
-      { label: t('nav.tls'), icon: 'i-lucide-shield-check', to: '/system/tls', active: under('/system/tls') },
-      session.can('admin') && { label: t('nav.users'), icon: 'i-lucide-users', to: '/system/users', active: under('/system/users') },
-      session.can('admin') && { label: t('identity.nav'), icon: 'i-lucide-id-card', to: '/system/identity', active: under('/system/identity') },
-      session.can('operator') && { label: t('nav.short.ai'), icon: 'i-lucide-sparkles', to: '/system/ai', active: under('/system/ai') },
-      session.can('operator') && { label: t('nav.offline'), icon: 'i-lucide-package-open', to: '/system/offline', active: under('/system/offline') },
-      session.can('operator') && { label: t('nav.audit'), icon: 'i-lucide-scroll-text', to: '/system/audit', active: under('/system/audit') },
-      session.can('admin') && { label: t('oidcIssuers.nav'), icon: 'i-lucide-key-round', to: '/system/oidc', active: under('/system/oidc') },
+
+    title(t('nav.groups.modules')),
+    { label: t('nav.catalog'), icon: 'i-lucide-layout-grid', to: '/catalog', active: under('/catalog') || under('/modules'), badge: installBadge.value },
+    ...group('apps', t('nav.groups.apps'), 'i-lucide-app-window', serviceApps.value.map(app => ({ label: app.name, icon: 'i-lucide-app-window', to: app.url, target: '_blank' }))),
+
+    title(t('nav.groups.admin')),
+    ...group('integrations', t('nav.groups.integrations'), 'i-lucide-plug', [
       session.can('admin') && { label: t('tickets.nav'), icon: 'i-lucide-ticket', to: '/system/tickets', active: under('/system/tickets') },
+      session.can('admin') && { label: t('notify.nav'), icon: 'i-lucide-bell-ring', to: '/system/notifications', active: under('/system/notifications') },
       session.can('operator') && { label: t('dast.nav'), icon: 'i-lucide-radar', to: '/system/dast', active: under('/system/dast') },
       session.can('admin') && { label: t('registries.nav'), icon: 'i-lucide-container', to: '/system/registries', active: under('/system/registries') },
       session.can('admin') && { label: t('dojo.nav'), icon: 'i-lucide-bug', to: '/system/defectdojo', active: under('/system/defectdojo') },
+      session.can('admin') && { label: t('oidcIssuers.nav'), icon: 'i-lucide-key-round', to: '/system/oidc', active: under('/system/oidc') },
+    ]),
+    ...group('platform', t('nav.groups.platform'), 'i-lucide-server', [
+      { label: t('nav.system'), icon: 'i-lucide-server', to: '/system', active: under('/system') && !systemPages.some(under) },
+      { label: t('nav.tls'), icon: 'i-lucide-shield-check', to: '/system/tls', active: under('/system/tls') },
+      session.can('operator') && { label: t('nav.short.ai'), icon: 'i-lucide-sparkles', to: '/system/ai', active: under('/system/ai') },
+      session.can('operator') && { label: t('nav.offline'), icon: 'i-lucide-package-open', to: '/system/offline', active: under('/system/offline') },
       session.can('admin') && { label: t('appconfig.nav'), icon: 'i-lucide-file-cog', to: '/system/config', active: under('/system/config') },
-      session.can('admin') && { label: t('notify.nav'), icon: 'i-lucide-bell-ring', to: '/system/notifications', active: under('/system/notifications') },
+      { label: t('nav.updates'), icon: 'i-lucide-refresh-cw', to: '/updates', active: under('/updates') },
+    ]),
+    ...group('access', t('nav.groups.access'), 'i-lucide-shield-user', [
+      session.can('admin') && { label: t('nav.users'), icon: 'i-lucide-users', to: '/system/users', active: under('/system/users') },
+      session.can('admin') && { label: t('identity.nav'), icon: 'i-lucide-id-card', to: '/system/identity', active: under('/system/identity') },
+      session.can('operator') && { label: t('nav.audit'), icon: 'i-lucide-scroll-text', to: '/system/audit', active: under('/system/audit') },
+    ]),
+    ...group('operations', t('nav.groups.operations'), 'i-lucide-hard-drive', [
       session.can('admin') && { label: t('backup.nav'), icon: 'i-lucide-hard-drive-download', to: '/backups', active: under('/backups') },
       session.can('admin') && { label: t('monitoring.nav'), icon: 'i-lucide-activity', to: '/system/monitoring', active: under('/system/monitoring') },
-      { label: t('nav.updates'), icon: 'i-lucide-refresh-cw', to: '/updates', active: under('/updates') },
-      { label: t('nav.short.about'), icon: 'i-lucide-info', to: '/system/about', active: under('/system/about') },
     ]),
-  ]
+    { label: t('nav.short.about'), icon: 'i-lucide-info', to: '/system/about', active: under('/system/about') },
+  ] as NavEntry[]).map(named)
 })
+
+// Le groupe qui contient la page affichée s'ouvre de lui-même (et le reste).
+watch(() => route.path, () => {
+  const current = navItems.value.find(i => i.children?.some(c => c.active))?.value
+  if (current && !openGroups.value.includes(current)) setOpenGroups([...openGroups.value, current])
+}, { immediate: true })
 
 async function logout() {
   loggingOut.value = true
@@ -182,6 +244,7 @@ const userMenu = computed<DropdownMenuItem[][]>(() => [
 <template>
   <UDashboardGroup>
     <UDashboardSidebar
+      v-model:collapsed="sidebarCollapsed"
       collapsible
       :ui="{ footer: 'border-t border-default' }"
     >
@@ -201,17 +264,23 @@ const userMenu = computed<DropdownMenuItem[][]>(() => [
       <template #default="{ collapsed }">
         <UNavigationMenu
           :collapsed="collapsed"
-          :items="sections"
+          :items="navItems"
+          :model-value="openGroups"
           orientation="vertical"
           tooltip
           :aria-label="t('nav.label')"
           :ui="{
-            root: 'gap-0',
-            label: 'px-2.5 pt-3 pb-1 text-[11px]/4 font-semibold uppercase tracking-wide text-muted',
-            link: 'py-1',
+            // Menu replié : un trait sépare les catégories (titres masqués).
+            root: collapsed ? 'gap-0 [&_li:empty]:my-1.5 [&_li:empty]:mx-1 [&_li:empty]:border-t [&_li:empty]:border-default' : 'gap-0',
+            list: 'gap-px',
+            label: 'px-2.5 pt-3 pb-0.5 text-[10px]/4 font-semibold uppercase tracking-wider text-dimmed',
+            link: 'py-1 text-[13px]',
             linkLeadingIcon: 'size-4',
-            separator: collapsed ? 'my-1.5' : 'hidden',
+            childList: collapsed ? undefined : 'ms-[18px] mt-px border-default',
+            childItem: collapsed ? undefined : 'ps-1',
+            childLink: 'py-1 text-[13px]',
           }"
+          @update:model-value="setOpenGroups"
         />
       </template>
 

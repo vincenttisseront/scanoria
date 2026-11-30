@@ -26,6 +26,15 @@ Your role decides what you can do:
 - `operator`: start scans, triage, request exceptions;
 - `admin`: in addition, approve exceptions and administer the appliance.
 
+The side menu has three categories: **Analysis** (projects, scans, findings,
+then the *Follow-up* and *Policies* groups), **Modules** (catalog and the
+applications of installed modules) and **Administration** (*Integrations*,
+*Platform*, *Access* and *Operations* groups). A group opens with a click or
+from the keyboard (Enter, Space, arrows); the browser remembers open groups,
+and the group of the current page opens by itself. You only see the entries
+your role allows. With the menu collapsed (icons only), clicking a group (or
+pressing Enter) shows its entries.
+
 ## 2. Adding a project
 
 **Projects > Add a project**: enter the Git repository address (HTTPS with

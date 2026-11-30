@@ -130,29 +130,48 @@ describe('LocaleSwitch et PageShell', () => {
   })
 })
 
+type NavItem = { 'label': string, 'type'?: string, 'to'?: string, 'target'?: string, 'badge'?: string, 'active'?: boolean, 'value'?: string, 'children'?: NavItem[], 'popover'?: unknown, 'aria-label'?: string }
+const NAV_KEY = 'scanoria.nav.open'
+function navOf(w: Awaited<ReturnType<typeof mountSuspended>>) {
+  const nav = w.findComponent({ name: 'UNavigationMenu' })
+  const items = nav.props('items') as NavItem[]
+  // Toutes les entrées, sous-catégories dépliées (le DOM ne rend que les groupes ouverts).
+  const all = items.flatMap(i => [i, ...(i.children ?? [])])
+  return { nav, items, all, labels: all.map(i => i.label) }
+}
+
 describe('mise en page principale', () => {
+  beforeEach(() => localStorage.removeItem(NAV_KEY))
+
   it('menu selon le rôle : lecteur sans utilisateurs ni audit', async () => {
     setUser('viewer')
     const w = await mountSuspended(DefaultLayout, { slots: { default: () => h('main', 'page') } })
     expect(w.text()).toContain('Tableau de bord')
     expect(w.text()).toContain('À propos')
-    expect(w.text()).not.toContain('Utilisateurs')
-    expect(w.text()).not.toContain('Journal d’audit')
     expect(w.text()).toContain('Alice')
+    const { labels } = navOf(w)
+    expect(labels).not.toContain('Utilisateurs')
+    expect(labels).not.toContain('Journal d’audit')
+    // Sous-catégorie sans entrée visible pour ce rôle : retirée du menu.
+    expect(labels).not.toContain('Accès')
+    expect(labels).not.toContain('Exploitation')
+    expect(labels).not.toContain('Intégrations')
   })
 
   it('opérateur : audit ; administrateur : utilisateurs et audit', async () => {
     setUser('operator')
-    const op = await mountSuspended(DefaultLayout)
-    expect(op.text()).toContain('Journal d’audit')
-    expect(op.text()).not.toContain('Utilisateurs')
+    const op = navOf(await mountSuspended(DefaultLayout))
+    expect(op.labels).toContain('Journal d’audit')
+    expect(op.labels).not.toContain('Utilisateurs')
     setUser('admin', { display_name: null })
-    const ad = await mountSuspended(DefaultLayout)
-    expect(ad.text()).toContain('Utilisateurs')
-    expect(ad.text()).toContain('alice')
+    const w = await mountSuspended(DefaultLayout)
+    const ad = navOf(w)
+    expect(ad.labels).toContain('Utilisateurs')
+    expect(ad.labels).toContain('Journal d’audit')
+    expect(w.text()).toContain('alice')
   })
 
-  it('menu en sections : titres, ordre des entrées et applications des modules « service » sains', async () => {
+  it('menu en catégories et sous-catégories repliables, applications des modules « service » sains', async () => {
     setUser('admin')
     const svc = (id: string, name: string, extra: Record<string, unknown> = {}) => ({
       id,
@@ -170,21 +189,62 @@ describe('mise en page principale', () => {
         { id: 'trivy', name: 'Trivy', installed: { id: 'trivy', type: 'scanner', status: 'healthy', enabled: true } },
       ],
     }))
-    const w = await mountSuspended(DefaultLayout)
+    const w = await mountSuspended(DefaultLayout, { route: '/' })
     await settle()
-    const nav = w.findComponent({ name: 'UNavigationMenu' })
-    const lists = nav.props('items') as { label: string, type?: string, to?: string, target?: string }[][]
-    expect(lists.map(l => l.map(i => i.label))).toEqual([
-      ['Tableau de bord'],
-      ['Analyse', 'Projets', 'Analyses', 'Résultats', 'Exceptions à approuver', 'Composants', 'Quality gates', 'Profils', 'Jeux de règles', 'Licences', 'Santé', 'Rapports'],
-      ['Modules', 'Catalogue', 'Dependency-Track', 'SonarQube'],
-      ['Administration', 'Système', 'Certificats TLS', 'Utilisateurs', 'Identité', 'IA', 'Hors ligne', 'Journal d’audit', 'Émetteurs OIDC', 'Tickets', 'Cibles DAST', 'Registres', 'DefectDojo', 'Configuration', 'Notifications', 'Sauvegardes', 'Supervision', 'Mises à jour', 'À propos'],
+    const { nav, items } = navOf(w)
+    const tree = items.map(i => i.type === 'label' ? `# ${i.label}` : i.children ? { [i.label]: i.children.map(c => c.label) } : i.label)
+    expect(tree).toEqual([
+      'Tableau de bord',
+      '# Analyse',
+      'Projets',
+      'Analyses',
+      'Résultats',
+      { Suivi: ['Exceptions à approuver', 'Composants', 'Rapports', 'Santé des analyses'] },
+      { Politiques: ['Quality gates', 'Profils', 'Jeux de règles', 'Licences'] },
+      '# Modules',
+      'Catalogue',
+      { Applications: ['Dependency-Track', 'SonarQube'] },
+      '# Administration',
+      { Intégrations: ['Tickets', 'Notifications', 'Cibles DAST', 'Registres', 'DefectDojo', 'Émetteurs OIDC'] },
+      { Plateforme: ['Système', 'Certificats TLS', 'IA', 'Hors ligne', 'Configuration', 'Mises à jour'] },
+      { Accès: ['Utilisateurs', 'Identité', 'Journal d’audit'] },
+      { Exploitation: ['Sauvegardes', 'Supervision'] },
+      'À propos',
     ])
-    expect(lists.slice(1).every(l => l[0]!.type === 'label')).toBe(true)
-    const sonar = lists[2]!.find(i => i.label === 'SonarQube')!
-    expect(sonar).toMatchObject({ to: 'https://sonarqube.analyse.exemple.test/', target: '_blank' })
+    const apps = items.find(i => i.value === 'apps')!
+    expect(apps.children!.find(i => i.label === 'SonarQube')).toMatchObject({ to: 'https://sonarqube.analyse.exemple.test/', target: '_blank' })
+    // Tous les groupes fermés sur le tableau de bord : le menu tient sans défiler.
+    expect(nav.props('modelValue')).toEqual([])
+    expect(w.findAll('[data-slot="childList"]')).toHaveLength(0)
     expect(nav.props('tooltip')).toBe(true)
     expect(w.find('nav[aria-label="Menu principal"]').exists()).toBe(true)
+    // Nom accessible sur chaque entrée (menu replié : icônes seules).
+    expect(items.filter(i => i.type !== 'label').every(i => i['aria-label'] === i.label)).toBe(true)
+  })
+
+  it('groupe de la page affichée ouvert d’office, ouverture mémorisée, badge reporté sur le groupe fermé', async () => {
+    setUser('admin')
+    route('GET', '/api/exceptions/pending-count', () => ({ count: 2 }))
+    const w = await mountSuspended(DefaultLayout, { route: '/system/tls' })
+    await settle()
+    const { nav } = navOf(w)
+    expect(nav.props('modelValue')).toEqual(['platform'])
+    expect(JSON.parse(localStorage.getItem(NAV_KEY)!)).toEqual(['platform'])
+    expect(w.find('[data-slot="childList"]').text()).toContain('Certificats TLS')
+    const follow = navOf(w).items.find(i => i.value === 'follow')!
+    expect(follow).toMatchObject({ 'badge': '2', 'aria-label': 'Suivi (2)' })
+    expect(follow.children!.find(i => i.label === 'Exceptions à approuver')!.badge).toBe('2')
+    expect(follow.popover).toEqual({ mode: 'click' })
+    // Groupe ouvert : le compteur n'est affiché qu'une fois, sur l'entrée.
+    nav.vm.$emit('update:modelValue', ['platform', 'follow'])
+    await settle()
+    expect(navOf(w).items.find(i => i.value === 'follow')!.badge).toBeUndefined()
+    expect(JSON.parse(localStorage.getItem(NAV_KEY)!)).toEqual(['platform', 'follow'])
+    const again = navOf(await mountSuspended(DefaultLayout, { route: '/' }))
+    expect(again.nav.props('modelValue')).toEqual(['platform', 'follow'])
+    // Mémoire illisible : groupes fermés, sans erreur.
+    localStorage.setItem(NAV_KEY, '{oups')
+    expect(navOf(await mountSuspended(DefaultLayout, { route: '/' })).nav.props('modelValue')).toEqual([])
   })
 
   it('installation de modules en cours : avancement n/N sur l’entrée Catalogue', async () => {
@@ -198,23 +258,32 @@ describe('mise en page principale', () => {
     }))
     const w = await mountSuspended(DefaultLayout)
     await settle()
-    const lists = w.findComponent({ name: 'UNavigationMenu' }).props('items') as { label: string, badge?: string }[][]
-    expect(lists[2]!.find(i => i.label === 'Catalogue')!.badge).toBe('1/3')
+    const catalog = navOf(w).all.find(i => i.label === 'Catalogue')!
+    expect(catalog.badge).toBe('1/3')
+    expect(catalog['aria-label']).toBe('Catalogue (1/3)')
   })
 
-  it('entrée active selon la page, sous-pages comprises', async () => {
+  it('entrée active selon la page, sous-pages comprises ; groupe mis en évidence s’il est fermé', async () => {
     setUser('admin')
     const active = async (path: string) => {
+      localStorage.removeItem(NAV_KEY)
       const w = await mountSuspended(DefaultLayout, { route: path })
-      const lists = w.findComponent({ name: 'UNavigationMenu' }).props('items') as { label: string, active?: boolean }[][]
-      return lists.flat().filter(i => i.active).map(i => i.label)
+      return navOf(w).all.filter(i => i.active).map(i => i.label)
     }
     expect(await active('/')).toEqual(['Tableau de bord'])
     expect(await active('/scans/42')).toEqual(['Analyses'])
-    expect(await active('/scans/health')).toEqual(['Santé'])
+    expect(await active('/scans/health')).toEqual(['Santé des analyses'])
     expect(await active('/system/severities')).toEqual(['Système'])
     expect(await active('/system/tls')).toEqual(['Certificats TLS'])
     expect(await active('/catalog/trivy')).toEqual(['Catalogue'])
+    const w = await mountSuspended(DefaultLayout, { route: '/gates/3' })
+    const { nav } = navOf(w)
+    nav.vm.$emit('update:modelValue', [])
+    await settle()
+    expect(navOf(w).items.find(i => i.value === 'policies')!.active).toBe(true)
+    nav.vm.$emit('update:modelValue', ['policies'])
+    await settle()
+    expect(navOf(w).items.find(i => i.value === 'policies')!.active).toBe(false)
   })
 
   it('applique la langue du compte puis enregistre un changement de langue', async () => {

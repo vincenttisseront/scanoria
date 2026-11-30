@@ -14,8 +14,8 @@ export default {
   nav: {
     offline: 'Offline',
     label: 'Main menu',
-    short: { health: 'Health', ai: 'AI', about: 'About' },
-    groups: { analysis: 'Analysis', modules: 'Modules', admin: 'Administration' },
+    short: { ai: 'AI', about: 'About' },
+    groups: { analysis: 'Analysis', modules: 'Modules', admin: 'Administration', follow: 'Follow-up', policies: 'Policies', apps: 'Applications', integrations: 'Integrations', platform: 'Platform', access: 'Access', operations: 'Operations' },
     dashboard: 'Dashboard',
     findings: 'Findings',
     catalog: 'Catalog',
