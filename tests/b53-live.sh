@@ -216,6 +216,7 @@ MARK="MARQUEUR-B53-$(rnd 8)"
 echo "$MARK" > "$VOLDIR/marqueur.html"
 pq "CREATE TABLE b53 (x text); INSERT INTO b53 VALUES ('$MARK-base');" mod_web
 pq "INSERT INTO appliance_settings (key, value) VALUES ('b53live.marqueur', to_jsonb('$MARK-avant'::text))"
+marker() { pq "SELECT value #>> '{}' FROM appliance_settings WHERE key IN ('b53live.marqueur')"; }
 
 # --- 3. Serveurs SMB et S3 réels ------------------------------------------------------------
 podman network create --subnet 198.51.100.0/24 --gateway 198.51.100.1 "$NET" > /dev/null
@@ -314,7 +315,7 @@ tar -tf "$TMP/clair/etc.tar" | grep -q '^pki/' && ok "AC interne et certificats 
 runuser -u postgres -- pg_restore -f - "$TMP/clair/console.dump" 2> /dev/null | grep -qF "$MARK-avant" && ok "base de la console dans l'archive" || ko "base absente"
 
 # === 3. Vérification ; altération et troncature détectées ===============================
-pq "UPDATE appliance_settings SET value = to_jsonb('$MARK-apres'::text) WHERE key = 'b53live.marqueur'"
+pq "UPDATE appliance_settings SET value = to_jsonb('$MARK-apres'::text) WHERE key IN ('b53live.marqueur')"
 echo "modifié" > "$VOLDIR/marqueur.html"
 pq "UPDATE b53 SET x = 'modifié'" mod_web
 for r in "$RS3" "$RSMB"; do
@@ -323,7 +324,7 @@ for r in "$RS3" "$RSMB"; do
 done
 expect "restore_tested_at rempli" "$(pq "SELECT count(*) FROM backup_runs WHERE restore_tested_at IS NOT NULL")" 2
 expect "base jetable supprimée" "$(pq "SELECT count(*) FROM pg_database WHERE datname = 'scanoria_restore_check'" postgres)" 0
-expect "vérification sans toucher la base de la console" "$(pq "SELECT value #>> '{}' FROM appliance_settings WHERE key = 'b53live.marqueur'")" "$MARK-apres"
+expect "vérification sans toucher la base de la console" "$(marker)" "$MARK-apres"
 cp "$LF" "$TMP/local.orig"; cp "$SF" "$TMP/smb.orig"
 python3 -c 'import sys; p=sys.argv[1]; b=bytearray(open(p,"rb").read()); b[len(b)//2]^=1; open(p,"wb").write(b)' "$LF"
 hx restore-backup "{\"run_id\":\"$RL\",\"mode\":\"verify\"}"
@@ -341,7 +342,7 @@ hx restore-backup "{\"run_id\":\"$RL\",\"mode\":\"restore\",\"confirm\":true}"
 export SCANORIA_TEST_HEALTH_TIMEOUT=120
 rm "$TMP/unhealthy"
 expect "santé en échec : retour arrière" "$(code)" E_BACKUP_ROLLED_BACK
-expect "retour arrière : base de la console d'avant" "$(pq "SELECT value #>> '{}' FROM appliance_settings WHERE key = 'b53live.marqueur'")" "$MARK-apres"
+expect "retour arrière : base de la console d'avant" "$(marker)" "$MARK-apres"
 expect "retour arrière : historique d'avant" "$(pq "SELECT count(*) FROM backup_runs WHERE status = 'succeeded'")" 3
 cmp -s "$CKEY" "$TMP/console-key.orig" && ok "retour arrière : clé de la console intacte" || ko "clé de la console changée"
 expect "retour arrière : module jamais touché" "$(cat "$VOLDIR/marqueur.html")" modifié
@@ -351,7 +352,7 @@ rm -rf "$T/var/lib/scanoria/backups/modules/web"
 hx restore-backup "{\"run_id\":\"$RL\",\"mode\":\"restore\",\"confirm\":true}"
 expect "restauration confirmée" "$(code)" OK
 expect "module restauré depuis l'archive" "$(jq -r '.output.modules_restored[0] | "\(.id)/\(.status)"' <<< "$R")" web/restored
-expect "base de la console restaurée" "$(pq "SELECT value #>> '{}' FROM appliance_settings WHERE key = 'b53live.marqueur'")" "$MARK-avant"
+expect "base de la console restaurée" "$(marker)" "$MARK-avant"
 expect "base de la console : propriétaire et locale" "$(pq "SELECT pg_get_userbyid(datdba), datcollate FROM pg_database WHERE datname = 'scanoria'" postgres)" "scanoria|en_US.UTF-8"
 cmp -s "$CKEY" "$TMP/console-key.orig" && ok "clé de la console restaurée" || ko "clé de la console"
 expect "volume du module restauré" "$(cat "$VOLDIR/marqueur.html")" "$MARK"
