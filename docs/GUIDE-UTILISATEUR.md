@@ -1,0 +1,173 @@
+<!--
+SPDX-License-Identifier: AGPL-3.0-or-later
+Copyright (C) 2026 Vincent Tisseront
+-->
+
+# Guide d'utilisation
+
+*English version: [USER-GUIDE.md](USER-GUIDE.md).*
+
+Ce guide s'adresse aux équipes qui font analyser leurs dépôts par Scanoria
+et qui trient les résultats. L'installation et l'exploitation de l'appliance
+sont décrites dans [GUIDE-ADMINISTRATION.md](GUIDE-ADMINISTRATION.md).
+
+Dans les exemples, la console répond sur `https://analyse.exemple.test`.
+
+## 1. Se connecter
+
+Ouvrez la console dans un navigateur. Selon la configuration, connectez-vous
+avec un compte local, avec votre identifiant d'annuaire (même formulaire) ou
+avec le bouton du fournisseur d'identité de l'entreprise. La langue
+(français ou anglais) se règle dans **Mon compte**.
+
+Votre rôle détermine ce que vous pouvez faire :
+
+- `viewer` : consulter ;
+- `operator` : lancer des analyses, trier, demander des exceptions ;
+- `admin` : en plus, approuver les exceptions et administrer l'appliance.
+
+## 2. Ajouter un projet
+
+**Projets > Ajouter un projet** : indiquez l'adresse du dépôt Git (HTTPS avec jeton,
+ou SSH avec clé de déploiement), ou téléversez une archive. L'assistant
+détecte les langages, les gestionnaires de paquets, les Dockerfile, l'IaC et
+les workflows CI, puis propose un **profil** et les modules utiles. Rien
+n'est installé sans confirmation d'un administrateur.
+
+Quand la forge est connectée, les dépôts de l'organisation sont ajoutés
+automatiquement : vous n'avez souvent rien à faire.
+
+Un dépôt peut porter sa configuration dans un fichier `.scanoria.yml`
+facultatif, par exemple :
+
+```yaml
+version: 1
+profiles:
+  pr: rapide
+  release: release
+```
+
+Le format complet et ses limites sont dans
+[CONFIGURATION.md](CONFIGURATION.md).
+
+## 3. Lancer une analyse
+
+Une analyse démarre :
+
+- à la main, depuis la page du projet ;
+- selon un planning (chaque nuit, ou à chaque nouveau commit) ;
+- à chaque push ou PR, par le webhook de la forge ;
+- depuis votre CI, avec le client `scanoria-scan`.
+
+Les profils courants :
+
+| Profil | Contenu |
+|---|---|
+| `rapide` | secrets, dépendances, scripts shell, workflows |
+| `complet` | tous les modules installés et actifs |
+| `conteneur` | analyse d'une image |
+| `dast` | test d'une application en fonctionnement, sur une cible autorisée |
+| `release` | tous les modules applicables, pour décider de la publication |
+
+**Analyses** montre la file, l'historique et le journal de chaque analyse.
+
+## 4. Lire les résultats
+
+**Résultats** réunit ce que tous les outils ont trouvé, dans un format
+commun : outil, règle, gravité (`critical`, `high`, `medium`, `low`, `info`),
+fichier et ligne. Un même problème trouvé par plusieurs outils n'apparaît
+qu'une fois, avec un indice de confiance. Un résultat qui se déplace dans le
+code n'est pas compté comme nouveau.
+
+La valeur d'un secret trouvé n'est **jamais** conservée : seulement son
+emplacement et son type. Un secret reste « à révoquer » tant que personne ne
+l'a marqué révoqué.
+
+Si l'IA est activée, un résultat peut porter une explication, une
+suggestion de tri ou un correctif vérifié, toujours marqués « proposé par
+IA ». Ce ne sont que des propositions : le statut ne change que par votre
+clic.
+
+## 5. Trier
+
+Chaque résultat a un statut : `nouveau`, `confirmé`, `faux positif`,
+`accepté jusqu'au …` ou `corrigé`.
+
+- **Tri en masse** : une règle (chemin, outil, règle, gravité) applique un
+  statut à plusieurs résultats, avec justification et date de fin. Son effet
+  est montré avant application.
+- **Exception** : pour accepter un risque, demandez une exception avec un
+  motif et une date de fin. Un administrateur l'approuve ou la refuse ; elle
+  redevient bloquante à son échéance. Vous ne pouvez pas approuver votre
+  propre demande, ni une exception qui concerne votre propre commit.
+- **Mes résultats** : les résultats qui vous sont affectés par le fichier
+  `CODEOWNERS` du dépôt.
+
+## 6. Quality gate et verdict
+
+Le **quality gate** du projet rend un verdict pour chaque analyse :
+
+- **favorable** : aucun seuil franchi ;
+- **défavorable** : un seuil est franchi (secret, vulnérabilité au-dessus du
+  seuil, résultat SAST `high`…) ;
+- **non concluant** : un outil du profil a échoué, ou une base de
+  vulnérabilités est trop ancienne. Ce verdict bloque aussi.
+
+La page de l'analyse explique le verdict et liste les actions qui le
+débloqueraient. Le verdict est aussi publié en statut de commit dans la
+forge et en badge.
+
+## 7. Dans la CI
+
+Téléchargez le client depuis la console, puis appelez-le dans votre CI :
+
+```
+curl -fsSo scanoria-scan https://analyse.exemple.test/api/gates/client
+SCANORIA_TOKEN=… scanoria-scan --url https://analyse.exemple.test \
+    --project 12 --ref main --wait
+```
+
+Le jeton se lit dans `SCANORIA_TOKEN`, jamais en argument. Sur Forgejo,
+GitHub ou GitLab, `--oidc` remplace le jeton par l'identité de la CI.
+
+| Code de sortie | Signification |
+|---|---|
+| 0 | verdict favorable |
+| 1 | verdict défavorable |
+| 2 | verdict non concluant, analyse en erreur ou délai dépassé |
+| 3 | erreur d'utilisation, d'accès ou de réseau |
+
+Les modèles prêts à l'emploi (actions Forgejo et GitHub, GitLab CI, Jenkins,
+Tekton) et le gate de release sont décrits dans
+[RELEASING.md](RELEASING.md#7-gate-de-release-scanoria-pour-vos-dépôts-08).
+
+Dans une PR, les nouveaux résultats sont publiés en commentaire et sur les
+lignes du diff. Quand le gate bloque, un lien « demander une exception » ou
+la commande de commentaire `/scanoria accept` ouvre une demande
+([FORGES.md](FORGES.md#5-scanoria-accept-j15)).
+
+## 8. Releases
+
+Si votre dépôt passe ses releases par l'appliance, chaque tag candidat est
+analysé avec le profil `release`. La release n'est publiée qu'avec un
+verdict favorable. Le rapport de release, signé par l'appliance, se vérifie
+avec `scanoria-verify` :
+
+```
+curl -fsSo scanoria-verify https://analyse.exemple.test/api/releases/client
+scanoria-verify rapport.json --key appliance.pem --require-passed
+```
+
+## 9. Notifications
+
+**Mes notifications** : abonnez-vous aux événements des projets qui vous
+concernent (nouveau résultat critique, verdict défavorable, exception
+bientôt expirée…). Les canaux disponibles (courriel, webhook, messagerie)
+sont configurés par l'administrateur.
+
+## 10. Kit développeur
+
+La page du projet propose un kit à télécharger : hook pre-commit gitleaks
+avec la configuration du projet, client `scanoria-scan` local et réglages
+de lecture SARIF pour l'éditeur. Il permet de trouver un secret avant même
+le push.

@@ -21,7 +21,10 @@ Pour signaler une vulnérabilité, voir [SECURITY.md](../SECURITY.md).
 
   Le résultat rapporte un code d'une liste fermée, jamais un secret.
 - **Configuration** : `/etc/scanoria` est écrit par le helper seul. Une mise à
-  jour ne touche jamais `/etc`.
+  jour ne touche à `/etc` que par les **fichiers d'appoint marqués Scanoria**
+  (`managed-by: scanoria-hardening`) posés par `scanoria-hardening` (§ 4) :
+  SSH, noyau, journal et mises à jour automatiques. Un fichier de même nom
+  qui n'est pas marqué n'est jamais écrasé.
 - **Accès réseau** : nftables n'ouvre l'administration (22, 80, 443) qu'aux
   réseaux déclarés.
 - **TLS** : une AC interne (ECDSA P-256) émet le certificat de `<nom>` et
@@ -140,7 +143,7 @@ modèle sont retirés par le relais, comme tout outil.
   reconstruit. La promotion exige le statut de validation `scanoria/validation`
   et un `ci-ok` vert ([RELEASING.md](RELEASING.md)).
 
-## 3. Limites connues (0.1)
+## 3. Limites connues
 
 - Changer de clé de signature n'est pas prévu : cela demande une nouvelle ISO.
 - Le retour à N-1 restaure la base sauvegardée avant la mise à jour : les
@@ -160,3 +163,99 @@ modèle sont retirés par le relais, comme tout outil.
   elle correspond au modèle (cas hostiles : b50 et `recette-pattern.test.ts`).
   Aucun secret de la cible n'apparaît dans les journaux, le rapport ou l'API.
 
+
+## 4. Durcissement de l'appliance (1.0)
+
+Chaque contrôle ci-dessous est vérifié automatiquement par
+`scanoria-selftest --hardening` sur l'appliance (rapport au schéma de
+`scanoria-selftest`, option `--json`) et, pour les contrôles statiques, par
+`tests/b55-durcissement.sh` sur l'arbre source, sans root
+(`scanoria-selftest --hardening --source src/rootfs`). La batterie retire
+chaque durcissement l'un après l'autre et vérifie que le contrôle échoue.
+Le test de démarrage de l'ISO ([TESTING.md](TESTING.md)) relève le rapport
+`--hardening` de l'appliance installée : un contrôle en échec le fait échouer.
+
+### 4.1 Liste des contrôles
+
+| N° | Contrôle (`hardening.…`) | Ce qui est vérifié | Où |
+|---|---|---|---|
+| H01 | `units-unprivileged` | Console, worker et `scanoria-ai` : utilisateur dédié, `NoNewPrivileges`, `ProtectSystem=strict`, `ProtectHome`, `PrivateTmp`, `PrivateDevices`, `ProtectKernel*`, `ProtectClock`, `ProtectHostname`, `ProtectProc=invisible`, `RestrictNamespaces`, `RestrictRealtime`, `RestrictSUIDSGID`, `LockPersonality`, `RemoveIPC`, aucune capacité, `SystemCallFilter=@system-service ~@privileged`, `SystemCallArchitectures=native`, `RestrictAddressFamilies`, `IPAddressDeny`, `UMask=0077` | source, appliance |
+| H02 | `units-root` | Services root (helper, runner, minuteurs) : `PrivateTmp`, `ProtectHome`, `ProtectKernelLogs`, `ProtectClock`, `RestrictRealtime`, masque sans écriture pour les autres | source, appliance |
+| H03 | `exposure` | `systemd-analyze security` de chaque unité sous le niveau documenté (§ 4.3) | appliance |
+| H04 | `state-dirs` | Répertoires d'état (`tmpfiles.d`) : aucun droit pour les autres utilisateurs ; configuration, clés, mises à jour et sauvegardes à root | source, appliance |
+| H05 | `nginx-tls` | TLS 1.2 et 1.3 seulement, suites ECDHE + AEAD seulement, pas de tickets de session, sur la console, les modules et le miroir des bases | source, appliance |
+| H06 | `nginx-headers` | HSTS d'un an avec `includeSubDomains`, `nosniff`, `X-Frame-Options`, `Referrer-Policy`, `Cross-Origin-Opener-Policy`, `Permissions-Policy`, `server_tokens off` dans chaque serveur | source, appliance |
+| H07 | `nginx-limits` | Connexion limitée par adresse (POST `/api/auth/`, 30 par minute, rafale de 10, puis 429) ; corps limité à 1 Mio hors téléversements ; délais d'en-tête, de corps et d'envoi bornés | source, appliance |
+| H08 | `http-headers` | Page de la console servie par nginx : HSTS, `nosniff`, CSP sans `unsafe-inline` ni `unsafe-eval` pour les scripts, `object-src 'none'`, `frame-ancestors 'none'`, aucune version de serveur, aucun `X-Powered-By` | appliance |
+| H09 | `templates`, `ssh` | SSH : pas de connexion root, pas de mot de passe vide, 4 tentatives, 30 s pour s'authentifier, aucun transfert (X11, agent, TCP, tunnel), algorithmes sans CBC, SHA-1 ni MD5. Configuration effective lue par `sshd -T` | source, appliance |
+| H10 | `templates`, `sysctl` | Réglages noyau appliqués (pointeurs et `dmesg` masqués, BPF non privilégié coupé, liens et FIFO protégés, pas de vidage des programmes privilégiés, redirections ICMP et routage par la source refusés) | source, appliance |
+| H11 | `accounts`, `accounts-live` | Comptes de service sans shell ; aucun autre uid 0 ; aucun mot de passe vide ; `sudo` toujours avec mot de passe | source, appliance |
+| H12 | `templates`, `auto-updates` | Mises à jour de sécurité des paquets système automatiques (`unattended-upgrades`) | source, appliance |
+| H13 | `templates`, `journal` | Journal système persistant, compressé et borné (2 Gio, 4 Gio laissés libres, un an) | source, appliance |
+| H14 | `secrets` | Clé de la console, clé du certificat et clé de l'AC en 0600 au bon propriétaire ; répertoires de clés fermés | appliance |
+| H15 | `world-writable` | Aucun fichier inscriptible par tous dans `/opt/scanoria`, `/etc/scanoria`, `/var/lib/scanoria`, `/usr/lib/scanoria`, `/usr/share/scanoria` | appliance |
+| H16 | `firewall-input` | Table `inet scanoria` chargée, entrée refusée par défaut | appliance |
+| H17 | `residual` | Une fois le runner et le helper au repos : aucune règle DAST restante (`scanoria_dast`), aucun partage de sauvegarde monté sous `/run/scanoria/backup/` | appliance |
+| H18 | `applied` | Dernière exécution de `scanoria-hardening apply` sans étape refusée (avertissement seulement, aussi dans le `scanoria-selftest` ordinaire) | appliance |
+
+Les cookies (`__Host-`, `Secure`, `HttpOnly`, `SameSite=Strict`), le CSRF, la
+même origine, la limite de connexion de la console et la CSP sont vérifiés par
+les tests Vitest `hardening-*` ; `openapi-routes` garantit que toute route de
+l'API est décrite dans l'OpenAPI.
+
+### 4.2 `scanoria-hardening`
+
+Unité `scanoria-hardening.service` (oneshot), lancée au premier démarrage, à
+chaque démarrage et après chaque mise à jour ou retour arrière (`units.list`).
+
+- `scanoria-hardening apply` pose les fichiers d'appoint depuis
+  `/usr/share/scanoria/hardening/` :
+  `/etc/ssh/sshd_config.d/50-scanoria.conf`, `/etc/sysctl.d/99-scanoria.conf`,
+  `/etc/systemd/journald.conf.d/60-scanoria.conf`,
+  `/etc/apt/apt.conf.d/52scanoria-auto-upgrades`. Il régénère aussi les sites
+  nginx de la console et des modules quand leur gabarit a changé : jusqu'en
+  0.10, seul un changement de nom les réécrivait.
+- **Jamais bloquant** : chaque étape est indépendante ; une étape refusée est
+  journalisée (`journalctl -u scanoria-hardening`) et signalée par
+  `hardening.applied`, sans faire échouer le démarrage ni une mise à jour.
+- **SSH** : `sshd -t` contrôle le fichier avant le rechargement ; refusé, il
+  est retiré et la configuration précédente reste. Ni le port, ni
+  l'authentification par mot de passe, ni la liste des comptes ne changent ;
+  le rechargement ne coupe pas les sessions ouvertes.
+- **nginx** : `nginx -t` avant rechargement, site précédent remis sinon.
+- `scanoria-hardening remove` retire les seuls fichiers marqués
+  (désinstallation propre).
+
+### 4.3 Exposition des unités (`systemd-analyze security`)
+
+Relevé du 2026-11-30 (systemd 255), échelle de 0 (fermé) à 10 :
+
+| Unités | Exposition | Justification |
+|---|---|---|
+| `scanoria-console`, `scanoria-worker`, `scanoria-ai` | 1,4 | Sans privilège. Restent ouverts : réseau IP (PostgreSQL local, forges, Ollama) et écriture-exécution de la mémoire, exigée par le compilateur à la volée de Node.js (`MemoryDenyWriteExecute` impossible) |
+| `scanoria-runner` | 7,4 | Root par nature : lance Podman (espaces de noms, cgroups, réseau des conteneurs). `ProtectControlGroups=no` et `/run` en écriture sont exigés par Podman. Le confinement réel est celui de chaque conteneur (§ 6.4 de CLAUDE.md) |
+| `scanoria-helper` et ses minuteurs (`catalog-refresh`, `cert-renew`, `dns-check`, `feeds-refresh`, `prefetch-images`, `self-sbom`, `canaries`, `bundle-export`, `state`, `update-*`, `ai-check`, `hardening`) | 8,4 | Frontière de privilèges : ils écrivent `/etc`, pilotent systemd, nftables, Podman et `apt`. Ils ne lisent aucune entrée réseau directe : seulement des demandes validées strictement (§ 1). Les conteneurs qu'ils lancent héritent de leurs filtres : `SystemCallArchitectures`, `LockPersonality` et `ProtectSystem` ne leur sont pas imposés pour ne pas casser une image de module |
+| `scanoria-firewall` | 9,4 | Chargé avant le réseau (`DefaultDependencies=no`) : `/tmp` n'est pas encore monté. Une seule commande `nft`, sans entrée extérieure |
+| `scanoria-firstboot` | 9,4 | Assistant sur la console texte, une seule fois, avant toute exposition : règle l'heure, le réseau et les mots de passe |
+
+### 4.4 Revue de la surface exposée (1.0)
+
+| Constat | Gravité | Correction ou justification |
+|---|---|---|
+| Services root sans `ProtectKernelLogs`, `ProtectClock` ni `RestrictRealtime` ; `scanoria-ai-check` sans `/tmp` privé ni masque | moyenne | Corrigé (H02) |
+| Le gabarit nginx de la console n'était réappliqué qu'au changement de nom : une mise à jour ne livrait jamais un durcissement nginx | moyenne | Corrigé : `scanoria-hardening` régénère les sites quand le gabarit change (§ 4.2) |
+| Connexion limitée par la console seule, en mémoire (une adresse IPv6 tournante pouvait vider la table) | moyenne | Corrigé : limite par adresse dans nginx en plus (H07) ; la console garde sa limite et le verrouillage du compte |
+| Aucune politique de sécurité du contenu sur la console | moyenne | Corrigé : CSP par empreintes des trois scripts en ligne de Nuxt, calculée sur la page servie ; styles en ligne permis (attributs de Vue et de Nuxt UI), aucune autre origine (H08) |
+| HSTS sans `includeSubDomains`, alors que tous les modules répondent en HTTPS sous le nom de l'appliance | faible | Corrigé (H06) |
+| Miroir des bases (port 9790) sans liste de suites TLS explicite | faible | Corrigé (H05) |
+| Délais d'en-tête et de corps de nginx aux valeurs par défaut (60 s) | faible | Corrigé : 15 s pour les en-têtes, 60 s entre deux lectures du corps (H07) |
+| SSH aux réglages de la distribution : transferts permis, 6 tentatives, connexion root par clé permise | moyenne | Corrigé (H09) ; l'accès par mot de passe du compte de maintenance est gardé volontairement (seul accès de secours, pas de clé distribuée par l'ISO) |
+| Noyau aux réglages de la distribution | faible | Corrigé (H10), sans toucher `ip_forward` ni `rp_filter`, réglés par Podman |
+| Journal non borné explicitement ; mises à jour de sécurité dépendant de la seule installation de base | faible | Corrigé (H12, H13) ; `unattended-upgrades` ajouté aux paquets de l'ISO |
+| Cookie de langue de la console sans `Secure` | faible | Corrigé ; il ne porte que `fr` ou `en` |
+| Chaîne nftables de **sortie** ouverte (seuls `scanoria-ai` et le client du miroir sont restreints par `meta skuid`) | moyenne | **Reporté après la 1.0**, avec l'accord de l'intégrateur : le helper (catalogue, bases, images), la console (forges, SMTP, webhooks, annuaire, fournisseur OIDC) et les modules ont des destinations déclarées par l'administrateur ; un refus par défaut demande une refonte du pare-feu. Les conteneurs scanners n'ont aucun réseau (`--network=none`), et le DAST est limité à ses cibles (H17) |
+| `MemoryDenyWriteExecute` absent des services Node.js | info | Accepté : le compilateur à la volée de V8 l'exige |
+| PostgreSQL joignable depuis les réseaux des modules permanents (10.90.0.0/16, port 5432) | info | Accepté : nécessaire à SonarQube, Dependency-Track et DefectDojo ; `pg_hba` n'accepte que le sous-réseau propre à chaque module et sa base |
+| Cookies de session, CSRF, même origine, réponses sans cache | — | Déjà conformes (`__Host-`, `Secure`, `HttpOnly`, `SameSite=Strict`) ; désormais testés (`hardening-http`) |
+| Fichiers et répertoires d'état | — | Déjà conformes (aucun droit pour les autres) ; désormais vérifiés (H04, H14, H15) |
+| Dépendances npm et Python, images de l'appliance | — | Analysées par la CI (osv-scanner, dependency-review, Dependabot, CodeQL, SonarQube Cloud) et par l'appliance elle-même (SBOM de la console et des images installées, F19). Revue 1.0 (2026-11-30) : `npm audit` sans aucune vulnérabilité (production et développement) ; seules restent les exceptions datées et motivées de `osv-scanner.toml` (nuxt 4.6.4, échéance 2026-12-31). Les outils root n'utilisent que la bibliothèque standard de Python |

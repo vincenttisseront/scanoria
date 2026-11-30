@@ -331,6 +331,39 @@ if [[ "$(id -u)" -eq 0 ]] && command -v nginx > /dev/null 2>&1; then
 	if nginx -t -q -c "$TMP/nginx/nginx.conf" > "$TMP/nginx-t.log" 2>&1; then ok "nginx -t accepte le site de la console (limites de débit)"; else ko "nginx -t accepte le site de la console"; sed 's/^/     /' "$TMP/nginx-t.log"; fi
 fi
 
+# ── Contrôle automatique de la documentation (check-docs.py) ────────────────
+DOCS="$ROOT/.github/scripts/check-docs.py"
+if python3 -I -B "$DOCS" "$ROOT" > "$TMP/docs.log" 2>&1; then ok "check-docs : documentation du dépôt conforme"; else ko "check-docs : documentation du dépôt"; sed 's/^/     /' "$TMP/docs.log"; fi
+# Chaque contrôle échoue quand on le casse : dépôt Git minimal de documentation.
+D="$TMP/docs-repo"
+docs_case() { # libellé, motif attendu dans la sortie, fichier, contenu
+	rm -rf "$D"; mkdir -p "$D/docs" "$D/src/rootfs/usr/sbin"
+	cp "$ROOT/docs/scanoria-config.schema.json" "$D/docs/"
+	: > "$D/src/rootfs/usr/sbin/scanoria-selftest"
+	printf '# Titre\n\n## Section `code` (0.1)\n' > "$D/docs/CIBLE.md"
+	printf '%s\n' "$4" > "$D/$3"
+	git -C "$D" init -q && git -C "$D" add -A
+	if python3 -I -B "$DOCS" "$D" > "$TMP/docs-case.log" 2>&1; then
+		ko "check-docs refuse : $1 (accepté)"
+	elif grep -q -- "$2" "$TMP/docs-case.log"; then ok "check-docs refuse : $1"
+	else ko "check-docs refuse : $1 (motif « $2 » absent)"; sed 's/^/     /' "$TMP/docs-case.log"; fi
+}
+docs_case "lien cassé" "broken link" docs/A.md '[x](ABSENT.md)'
+docs_case "ancre inconnue" "unknown anchor" docs/A.md '[x](CIBLE.md#nulle-part)'
+docs_case "commande inexistante" "unknown command" docs/A.md $'```\nscanoria-inexistant --x\n```'
+docs_case "exemple .scanoria.yml invalide" "invalid against" docs/A.md $'```yaml\nversion: 1\nprofils: {}\n```'
+# Adresse et domaine construits à l'exécution : aucune valeur réelle dans le dépôt.
+docs_case "adresse publique" "public IPv4" docs/A.md "serveur $((200 + 3)).0.114.1 (hors RFC 5737)"
+docs_case "domaine de courriel réel" "e-mail domain" docs/A.md "contact : jean@societe-$$.$(printf fr)"
+docs_case "distribution nommée dans un guide" "underlying distribution" docs/GUIDE-UTILISATEUR.md 'Installé sur Ubuntu.'
+# Le témoin : les mêmes fichiers corrects passent (ancre avec code et parenthèses).
+rm -rf "$D"; mkdir -p "$D/docs" "$D/src/rootfs/usr/sbin"
+cp "$ROOT/docs/scanoria-config.schema.json" "$D/docs/"; : > "$D/src/rootfs/usr/sbin/scanoria-selftest"
+printf '# Titre\n\n## Section `code` (0.1)\n' > "$D/docs/CIBLE.md"
+printf '[x](CIBLE.md#section-code-01)\n\n```\nscanoria-selftest --quick\n```\n\n```yaml\nversion: 1\n```\n\nhttps://192.0.2.10 jean@exemple.test\n' > "$D/docs/GUIDE-UTILISATEUR.md"
+git -C "$D" init -q && git -C "$D" add -A
+if python3 -I -B "$DOCS" "$D" > "$TMP/docs-case.log" 2>&1; then ok "check-docs accepte une documentation correcte"; else ko "check-docs accepte une documentation correcte"; sed 's/^/     /' "$TMP/docs-case.log"; fi
+
 echo
 echo "b55 : $PASS ok, $FAIL en échec"
 [[ "$FAIL" -eq 0 ]]

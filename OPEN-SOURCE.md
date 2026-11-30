@@ -8,7 +8,7 @@ Copyright (C) 2026 Vincent Tisseront
 Scanoria est distribué sous [AGPL-3.0-or-later](LICENSE). L'ISO d'installation
 et les lots de mise à jour contiennent aussi des **composants tiers, non
 modifiés**, qui gardent chacun leur licence. Cette page les liste pour la
-version 0.1.
+version 1.0.
 
 Elle sert d'information : le texte qui fait foi est celui livré avec chaque
 composant.
@@ -38,6 +38,8 @@ fichier `copyright` du paquet fait foi.
 | PostgreSQL 16 | `postgresql-16`, `postgresql-client-16` | PostgreSQL License |
 | nginx | `nginx` | BSD-2-Clause |
 | Podman | `podman` | Apache-2.0 |
+| netavark, aardvark-dns (réseau et résolution des noms entre conteneurs) | `netavark`, `aardvark-dns` | Apache-2.0 |
+| skopeo (récupération et vérification des images par empreinte) | `skopeo` | Apache-2.0 |
 | shadow (uidmap) | `uidmap` | BSD-3-Clause (et GPL-2.0-or-later pour certains fichiers) |
 | slirp4netns | `slirp4netns` | GPL-2.0-or-later |
 | catatonit | `catatonit` | GPL-2.0-or-later |
@@ -52,6 +54,7 @@ fichier `copyright` du paquet fait foi.
 | console-setup, kbd | `console-setup`, `kbd` | GPL-2.0-or-later |
 | Fuseaux horaires | `tzdata` | domaine public |
 | Locales (glibc) | `locales` | LGPL-2.1-or-later |
+| unattended-upgrades (mises à jour de sécurité automatiques, 1.0) | `unattended-upgrades` | GPL-2.0 (voir son fichier `copyright`) |
 
 Les dépendances que ces paquets tirent viennent elles aussi de la
 distribution, chacune avec son fichier `copyright`.
@@ -85,10 +88,11 @@ partie des dépendances npm de production de `webui/package.json` :
 
 Ce qui est réellement livré est la sortie Nitro : le code de la console,
 regroupé, et les modules npm que le serveur charge à l'exécution
-(`webui/server/node_modules/` du lot). Pour la 0.1, ce sont une cinquantaine
-de paquets : 46 sous MIT, 2 sous ISC, 1 sous BSD-2-Clause et 1 sous
-BSD-3-Clause (relevé sur la construction du 2026-11-23 ; leur `package.json`
-et leur `LICENSE` voyagent avec eux dans le lot).
+(`webui/server/node_modules/` du lot). Pour la 1.0, ce sont 58 paquets :
+49 sous MIT, 3 sous ISC, 2 sous BSD-3-Clause, 1 sous BSD-2-Clause, 1 sous
+MIT-0, 1 sous MIT et Zlib, et 1 sous 0BSD (relevé sur la construction du
+2026-11-30 ; leur `package.json` et leur `LICENSE` voyagent avec eux dans le
+lot).
 
 L'arbre complet des dépendances de production (`npm ls --omit=dev --all`),
 utilisé seulement pendant la construction, compte environ 850 paquets. Ils

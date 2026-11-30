@@ -1,0 +1,170 @@
+<!--
+SPDX-License-Identifier: AGPL-3.0-or-later
+Copyright (C) 2026 Vincent Tisseront
+-->
+
+# User guide
+
+*Version française : [GUIDE-UTILISATEUR.md](GUIDE-UTILISATEUR.md).*
+
+This guide is for teams who have their repositories scanned by Scanoria and
+who triage the findings. Installing and running the appliance is covered in
+[ADMINISTRATION-GUIDE.md](ADMINISTRATION-GUIDE.md).
+
+In the examples, the console answers on `https://analyse.exemple.test`.
+
+## 1. Signing in
+
+Open the console in a browser. Depending on the configuration, sign in with
+a local account, with your directory login (same form) or with the button
+of the company identity provider. The language (French or English) is set
+in **My account**.
+
+Your role decides what you can do:
+
+- `viewer`: view;
+- `operator`: start scans, triage, request exceptions;
+- `admin`: in addition, approve exceptions and administer the appliance.
+
+## 2. Adding a project
+
+**Projects > Add a project**: enter the Git repository address (HTTPS with
+a token, or SSH with a deploy key), or upload an archive. The wizard detects
+languages, package managers, Dockerfiles, IaC and CI workflows, then
+suggests a **profile** and the useful modules. Nothing is installed without
+an administrator's confirmation.
+
+When the forge is connected, the organisation's repositories are added
+automatically: you often have nothing to do.
+
+A repository can carry its configuration in an optional `.scanoria.yml`
+file, for example:
+
+```yaml
+version: 1
+profiles:
+  pr: rapide
+  release: release
+```
+
+The full format and its limits are in [CONFIGURATION.md](CONFIGURATION.md)
+(French).
+
+## 3. Starting a scan
+
+A scan starts:
+
+- by hand, from the project page;
+- on a schedule (nightly, or on each new commit);
+- on each push or PR, through the forge webhook;
+- from your CI, with the `scanoria-scan` client.
+
+Common profiles:
+
+| Profile | Content |
+|---|---|
+| `rapide` | secrets, dependencies, shell scripts, workflows |
+| `complet` | all installed and active modules |
+| `conteneur` | scan of an image |
+| `dast` | test of a running application, on an authorised target |
+| `release` | all applicable modules, to decide on publication |
+
+**Scans** shows the queue, the history and the log of each scan.
+
+## 4. Reading findings
+
+**Findings** gathers what all tools found, in a common format: tool, rule,
+severity (`critical`, `high`, `medium`, `low`, `info`), file and line. The
+same problem found by several tools appears once, with a confidence score.
+A finding that moves in the code is not counted as new.
+
+The value of a detected secret is **never** stored: only its location and
+type. A secret stays "to revoke" until someone marks it revoked.
+
+When AI is enabled, a finding may carry an explanation, a triage suggestion
+or a verified fix, always marked "suggested by AI". They are only
+suggestions: the status only changes when you click.
+
+## 5. Triage
+
+Each finding has a status: `new`, `confirmed`, `false positive`, `accepted
+until …` or `fixed`.
+
+- **Bulk triage**: a rule (path, tool, rule, severity) applies a status to
+  several findings, with a justification and an end date. Its effect is
+  shown before it is applied.
+- **Exception**: to accept a risk, request an exception with a reason and an
+  end date. An administrator approves or refuses it; it becomes blocking
+  again when it expires. You cannot approve your own request, nor an
+  exception about your own commit.
+- **My findings**: findings assigned to you by the repository's
+  `CODEOWNERS` file.
+
+## 6. Quality gate and verdict
+
+The project **quality gate** gives a verdict for each scan:
+
+- **passed**: no threshold crossed;
+- **failed**: a threshold is crossed (secret, vulnerability above the
+  threshold, `high` SAST finding…);
+- **inconclusive**: a profile tool failed, or a vulnerability database is
+  too old. This verdict blocks too.
+
+The scan page explains the verdict and lists the actions that would unblock
+it. The verdict is also published as a commit status in the forge and as a
+badge.
+
+## 7. In CI
+
+Download the client from the console, then call it in your CI:
+
+```
+curl -fsSo scanoria-scan https://analyse.exemple.test/api/gates/client
+SCANORIA_TOKEN=… scanoria-scan --url https://analyse.exemple.test \
+    --project 12 --ref main --wait
+```
+
+The token is read from `SCANORIA_TOKEN`, never from an argument. On Forgejo,
+GitHub or GitLab, `--oidc` replaces the token with the CI identity.
+
+| Exit code | Meaning |
+|---|---|
+| 0 | passed |
+| 1 | failed |
+| 2 | inconclusive, scan error or timeout |
+| 3 | usage, access or network error |
+
+Ready-made templates (Forgejo and GitHub actions, GitLab CI, Jenkins,
+Tekton) and the release gate are described in
+[RELEASING.md](RELEASING.md#7-gate-de-release-scanoria-pour-vos-dépôts-08)
+(French).
+
+In a PR, new findings are posted as a comment and on the diff lines. When
+the gate blocks, a "request an exception" link or the `/scanoria accept`
+comment command opens a request
+([FORGES.md](FORGES.md#5-scanoria-accept-j15), French).
+
+## 8. Releases
+
+If your repository sends its releases through the appliance, each candidate
+tag is scanned with the `release` profile. The release is only published
+with a passed verdict. The release report, signed by the appliance, is
+checked with `scanoria-verify`:
+
+```
+curl -fsSo scanoria-verify https://analyse.exemple.test/api/releases/client
+scanoria-verify rapport.json --key appliance.pem --require-passed
+```
+
+## 9. Notifications
+
+**My notifications**: subscribe to events of the projects you care about
+(new critical finding, failed verdict, exception about to expire…). The
+available channels (e-mail, webhook, chat) are configured by the
+administrator.
+
+## 10. Developer kit
+
+The project page offers a kit to download: a gitleaks pre-commit hook with
+the project configuration, a local `scanoria-scan` client and SARIF viewer
+settings for your editor. It catches a secret before it is even pushed.
