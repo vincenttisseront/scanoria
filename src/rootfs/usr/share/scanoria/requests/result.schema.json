@@ -75,7 +75,10 @@
             "register-runner",
             "unregister-runner",
             "resolve-dast-target",
-            "set-private-catalog"
+            "set-private-catalog",
+            "run-backup",
+            "restore-backup",
+            "test-backup-destination"
           ]
         }
       ]
@@ -222,7 +225,18 @@
         "E_PRIVCAT_CONFLICT",
         "E_PRIVCAT_VERSION",
         "E_PRIVCAT_TESTBED",
-        "E_PRIVCAT_IN_USE"
+        "E_PRIVCAT_IN_USE",
+        "E_BACKUP_DESTINATION",
+        "E_BACKUP_UNRESOLVED",
+        "E_BACKUP_FORBIDDEN_ADDRESS",
+        "E_BACKUP_MOUNT",
+        "E_BACKUP_S3",
+        "E_BACKUP_UNREACHABLE",
+        "E_BACKUP_KEY",
+        "E_BACKUP_DECRYPT",
+        "E_BACKUP_STATE",
+        "E_BACKUP_SCHEMA",
+        "E_BACKUP_ROLLED_BACK"
       ]
     },
     "message": {

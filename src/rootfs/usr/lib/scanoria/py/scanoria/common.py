@@ -80,6 +80,8 @@ REQUEST_TYPES = (
     "resolve-dast-target",
     # 0.10 (C, contrat 52) : catalogues privés.
     "set-private-catalog",
+    # 1.0 (C, contrat 57) : sauvegardes globales.
+    "run-backup", "restore-backup", "test-backup-destination",
 )
 REJECT_CODES = frozenset((
     "E_INVALID_NAME", "E_NOT_REGULAR_FILE", "E_BAD_OWNER", "E_TOO_LARGE", "E_INVALID_JSON",
@@ -124,6 +126,10 @@ ERROR_CODES = frozenset((
     "E_PRIVCAT_SIGNATURE", "E_PRIVCAT_CHECKSUM", "E_PRIVCAT_SCHEMA", "E_PRIVCAT_IMAGE",
     "E_PRIVCAT_OFFICIAL_ID", "E_PRIVCAT_CONFLICT", "E_PRIVCAT_VERSION", "E_PRIVCAT_TESTBED",
     "E_PRIVCAT_IN_USE",
+    # 1.0 (C, contrat 57) : sauvegardes globales.
+    "E_BACKUP_DESTINATION", "E_BACKUP_UNRESOLVED", "E_BACKUP_FORBIDDEN_ADDRESS", "E_BACKUP_MOUNT",
+    "E_BACKUP_S3", "E_BACKUP_UNREACHABLE", "E_BACKUP_KEY", "E_BACKUP_DECRYPT", "E_BACKUP_STATE",
+    "E_BACKUP_SCHEMA", "E_BACKUP_ROLLED_BACK",
 ))
 ALL_CODES = frozenset(("OK",)) | REJECT_CODES | ERROR_CODES
 

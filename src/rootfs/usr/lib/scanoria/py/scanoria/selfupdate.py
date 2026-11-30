@@ -753,6 +753,20 @@ def backup_db(cur, new, timeout=1800):
     return dump
 
 
+def pre_update_backup():
+    """1.0 (C) : sauvegarde globale « pre-update » quand une destination existe,
+    par la même voie que les autres (gbackup, chiffrée, rétention). Jamais
+    bloquante : la copie locale de la base ci-dessus suffit au retour arrière ;
+    sautée s'il ne reste pas le temps de l'installer et d'en revenir."""
+    try:
+        t = budget(1200, POST_STOP_RESERVE + 300)
+    except Fail:
+        common.log("pre-update backup skipped: not enough time left")
+        return
+    from . import gbackup
+    gbackup.pre_update(t)
+
+
 def restore_db(dump):
     if not os.path.isfile(dump):
         raise Fail("E_PRECONDITION", "database backup missing")
@@ -1023,6 +1037,7 @@ def _apply(cur, old_prev, stg, version, upload_id):
     set_step("backup")
     try:
         dump = backup_db(cur, new, timeout=budget(1800))
+        pre_update_backup()
         # Point de non-retour : ne pas arrêter la console sans le temps de revenir en arrière.
         budget(0)
     except Fail:

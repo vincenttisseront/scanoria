@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Vincent Tisseront
+#
+# 1.0 (chantier C, § 10) : sauvegarde globale quotidienne de chaque destination
+# active (chiffrée avant tout envoi), puis restauration d'essai mensuelle de la
+# dernière sauvegarde de chaque destination dans une base jetable. Rien à faire
+# tant qu'aucune destination n'est déclarée. Basse priorité CPU et E/S.
+[Unit]
+Description=Scanoria global backup
+After=postgresql.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/scanoria-helper scheduled backup
+Nice=10
+IOSchedulingClass=idle
+UMask=0077
+PrivateTmp=yes
+ProtectHome=read-only
+TimeoutStartSec=4h
