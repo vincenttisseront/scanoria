@@ -124,6 +124,13 @@ const canSave = computed(() => {
   }
 })
 
+/** Retire les « / » finaux (sans expression rationnelle à retour arrière). */
+function trimSlashes(s: string): string {
+  let end = s.length
+  while (end > 0 && s[end - 1] === '/') end--
+  return s.slice(0, end)
+}
+
 function channelBody(ca: string | null): Record<string, unknown> {
   const name = form.name.trim()
   const locale = form.locale
@@ -131,7 +138,7 @@ function channelBody(ca: string | null): Record<string, unknown> {
     case 'webhook': return { kind: 'webhook', name, config: { url: form.url.trim(), ca_pem: ca, locale } }
     case 'mattermost': return { kind: 'mattermost', name, url: native.value.hook_url.trim(), config: { host: null, channel: native.value.mm_channel.trim() || null, ca_pem: ca, locale } }
     case 'teams': return { kind: 'teams', name, url: native.value.hook_url.trim(), config: { host: null, format: native.value.teams_format, ca_pem: ca, locale } }
-    case 'matrix': return { kind: 'matrix', name, token: native.value.matrix_token, config: { homeserver: native.value.homeserver.trim().replace(/\/+$/, ''), room_id: native.value.room_id.trim(), ca_pem: ca, locale } }
+    case 'matrix': return { kind: 'matrix', name, token: native.value.matrix_token, config: { homeserver: trimSlashes(native.value.homeserver.trim()), room_id: native.value.room_id.trim(), ca_pem: ca, locale } }
     case 'syslog': return {
       kind: 'syslog', name,
       config: {

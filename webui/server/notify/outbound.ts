@@ -44,7 +44,7 @@ const LOOPBACK_NAME_RE = /^(localhost|.+\.localhost|localhost\.localdomain|ip6-l
 export function applianceAddresses(): Set<string> {
   const out = new Set<string>()
   for (const list of Object.values(networkInterfaces())) {
-    for (const a of list ?? []) out.add(a.address.toLowerCase().replace(/%.*$/, ''))
+    for (const a of list ?? []) out.add(a.address.toLowerCase().split('%')[0]!)
   }
   return out
 }
@@ -61,7 +61,7 @@ function normHost(h: string): string {
 }
 
 export function defaultRefuse(address: string): boolean {
-  const a = address.toLowerCase().replace(/%.*$/, '')
+  const a = address.toLowerCase().split('%')[0]!
   return forbiddenResolvedAddress(a) || applianceAddresses().has(a)
 }
 
