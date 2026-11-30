@@ -291,6 +291,9 @@ mkdir -p "$TMP/fakevh/vulnhuntr" "$TMP/tbsrc" "$TMP/tbout"
 cat > "$TMP/fakevh/vulnhuntr/__init__.py" <<'EOF'
 EOF
 cat > "$TMP/fakevh/vulnhuntr/LLMs.py" <<'EOF'
+class openai:
+    class OpenAI:
+        def __init__(self, **kw): self.kw = kw
 class ChatGPT:
     def send_message(self, messages, max_tokens, response_model=None):
         return max_tokens
@@ -301,7 +304,8 @@ from vulnhuntr import LLMs
 def run():
     work = sys.argv[sys.argv.index("-r") + 1]
     info = {"readme": os.path.exists(os.path.join(work, "README.md")), "passes": len(list(range(7))),
-            "tokens": LLMs.ChatGPT().send_message([], 4096)}
+            "tokens": LLMs.ChatGPT().send_message([], 4096),
+            "client": sorted(LLMs.openai.OpenAI(api_key="k").kw.items())}
     sys.stderr.write(json.dumps(info) + " ")
     with open("vulnhuntr.log", "w") as fh:
         fh.write(json.dumps({"event": "Performing initial analysis", "file": "app.py"}) + "\n")
@@ -312,7 +316,7 @@ tbinfo=$(cd "$TMP" && SCANORIA_TESTBED=1 OPENAI_BASE_URL=http://127.0.0.1:1/v1 O
 spec = importlib.util.spec_from_file_location("conv", sys.argv[1]); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
 m.VENDOR = sys.argv[2]; m.OUT_DIR = sys.argv[3]
 print("rc", m.analyse(sys.argv[4], sys.argv[3] + "/o.sarif", 7))' "$VH" "$TMP/fakevh" "$TMP/tbout" "$TMP/tbsrc" 2>&1 | tr '\n' ' ')
-expect "vulnhuntr : banc d'essai sans README, sans passe de contexte, réponses bornées" "$tbinfo" 'vulnhuntr: 1 result(s) rc 0 {"readme": false, "passes": 0, "tokens": 2048} '
+expect "vulnhuntr : banc d'essai sans README, sans passe de contexte, réponses bornées" "$tbinfo" 'vulnhuntr: requête 1 au modèle vulnhuntr: réponse après 0 s vulnhuntr: 1 result(s) rc 0 {"readme": false, "passes": 0, "tokens": 2048, "client": [["api_key", "k"], ["max_retries", 0], ["timeout", 240]]} '
 rc=0; env -u OPENAI_BASE_URL -u OPENAI_API_KEY python3 -I "$VH" /src /out/vx.sarif > /dev/null 2>&1 || rc=$?
 expect "vulnhuntr : sans relais, panne d'infrastructure" "$rc" 3
 rc=0; python3 -I "$VH" /src /out/vx.sarif 11 > /dev/null 2>&1 || rc=$?
