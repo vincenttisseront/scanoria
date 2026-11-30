@@ -10,7 +10,101 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
-## 0.10.1 — non publiée
+## 1.0.0 — non publiée
+
+Identité d'entreprise (annuaire LDAP / Active Directory et OIDC), connexion unique à Dependency-Track, sauvegardes globales chiffrées avec restauration, raccordement à la supervision, durcissement de l'appliance et documentation complète. Catalogue 33.
+
+### Corrigé
+- Les bancs d'essai de vulnhuntr et de mcp-scanner-llm ne dépendent plus du modèle (0.10.1).
+
+### Ajouté : connexion par l'annuaire de l'entreprise et par OIDC (§ 3.3)
+- **Système > Identité** (administrateur seulement) : fournisseurs d'identité, correspondance groupes → rôles, identités rattachées, URI de redirection OIDC à copier, nombre de comptes locaux administrateurs de secours.
+- **Annuaire LDAP / Active Directory, en LDAPS seulement** :
+  - jamais de LDAP en clair ni de STARTTLS silencieux ;
+  - certificat toujours vérifié, AC propre facultative ;
+  - compte de liaison dont le mot de passe est chiffré (`ldap-bind`), jamais réaffiché (présence seulement) ;
+  - filtres échappés (RFC 4515), gabarits de filtre contrôlés (`{username}`, `{dn}`), défaut adapté à OpenLDAP et à Active Directory ;
+  - groupes par l'attribut `memberOf` ou par une recherche (`member` / `uniqueMember`), désignés par leur DN complet dans la correspondance ;
+  - délais et tailles de réponse bornés, aucune référence suivie, bouclage et lien local refusés ;
+  - aucune dépendance à un produit d'annuaire particulier.
+- **OpenID Connect** :
+  - découverte HTTPS (`/.well-known/openid-configuration`), émetteur exact ;
+  - flux code avec **PKCE S256**, `state` et `nonce` liés à un cookie de navigateur **à usage unique** (10 minutes) ;
+  - jeton d'identité vérifié par le vérificateur commun (`server/ci/jwt.ts` : RS256 ou ES256, JWKS, `iss`, `aud`, `azp`, `exp`, `nonce`) ;
+  - revendication des groupes configurable (chemin pointé possible), lue dans `userinfo` si le jeton ne la porte pas ;
+  - secret client chiffré (`idp-secret`) ou client public ; déconnexion locale ;
+  - un seul fournisseur OIDC actif à la fois.
+- **Rôles (contrat 55)** :
+  - rôle donné seulement par la correspondance groupes → rôles (le plus élevé l'emporte) ; sans groupe correspondant, la connexion est refusée et aucun compte n'est créé ;
+  - rôle relu à chaque connexion : un groupe retiré retire le rôle et ferme les sessions ;
+  - compte créé à la première connexion, sans mot de passe local ;
+  - une identité externe n'est **jamais** rattachée à un compte existant par ressemblance de nom : seul un administrateur la rattache, explicitement. Un compte local rattaché devient externe (mot de passe effacé, sessions fermées).
+- **Garde-fous** :
+  - un fournisseur ne s'active qu'**après un essai de connexion réussi de l'administrateur qui l'active** ; changer l'adresse, les réglages ou le secret le désactive et ferme les sessions de ses comptes jusqu'au prochain essai ;
+  - désactiver un fournisseur ferme aussitôt les sessions de ses comptes ; changer d'émetteur OIDC, d'annuaire ou de base des utilisateurs retire les rattachements qui n'y valent plus ;
+  - une tentative de connexion ne désactive jamais un compte : seule la synchronisation authentifiée le fait ;
+  - **un compte local administrateur actif reste toujours possible** : rattachement, rétrogradation, désactivation ou suppression du dernier sont refusés (`E_LAST_ADMIN`) ;
+  - le mot de passe d'un compte externe ne se change pas dans la console (`E_EXTERNAL_ACCOUNT`).
+- **Page de connexion** :
+  - formulaire habituel, l'annuaire n'étant essayé que si aucun compte local ne porte cet identifiant ;
+  - un bouton par fournisseur OIDC actif ;
+  - même réponse pour tout échec ; verrouillage commun aux comptes locaux et d'annuaire ;
+  - chaque connexion (réussie, refusée, verrouillée) auditée avec la méthode, le fournisseur et la raison, **sans mot de passe ni jeton** ;
+  - notification `login.failed` au verrouillage.
+- **Synchronisation quotidienne** des annuaires : comptes disparus désactivés, rôles mis à jour, comptes sans groupe déconnectés. Une base des utilisateurs introuvable ou une disparition massive (plus de 5 comptes et de 20 % d'un coup) suspend la synchronisation sans rien désactiver, et l'erreur s'affiche sur le fournisseur.
+- **API** : toutes les routes documentées dans OpenAPI ; aucun secret de fournisseur dans les réponses, l'audit, les journaux ni l'export de configuration (J8).
+
+### Tests
+- Vitest `auth-ext-*` : règles pures, fournisseurs contre un faux annuaire et un faux OIDC (jetons falsifiés, rejeu, PKCE, découverte hostile), parcours complets contre PostgreSQL, pages.
+- `tests/b51-identite.sh` (sans root) et `tests/b51-live.sh` : vrai OpenLDAP en LDAPS (overlay memberOf) et vrai Dex en conteneur adossé au même annuaire. Nouveau job CI `identity-live`, requis par `ci-ok`.
+
+### Dépendance
+- `ldapts` 9.2.0 (MIT), épinglé à la version exacte.
+
+### Connexion unique des modules (contrat 56)
+
+- **Dependency-Track** se connecte par le fournisseur OIDC de la console : demande `configure-service-sso`, émetteur épinglé (sortie nftables vers lui seul, AC importée dans le magasin Java), configuration 0600 lue par l'unité, `config.json` du frontal servi par l'appliance, retour arrière si le module ne redevient pas sain ou ne voit pas l'émetteur (codes `E_SSO_*`).
+- Rôles sans surprise : groupes « admin » de la console → équipe `Administrators`, tout autre rôle → équipe en lecture seule ; un utilisateur sans groupe connu n'a aucun droit.
+- Console : état de la connexion unique sur la page du module (désactivée, active, en erreur, non disponible), activation proposée d'elle-même quand un fournisseur est actif, modale de confirmation et indicateur d'attente ; fournisseur changé ou retiré → retour aux comptes locaux, signalé par une alerte et dans l'audit.
+- Le compte administrateur local reste valable en secours, et `reset-service-admin` fonctionne connexion unique active.
+- SonarQube Community Build (pas d'OIDC) et DefectDojo OSS (connexion unique réservée à Pro) restent sur leurs comptes locaux ; la console l'explique (étude dans `docs/MODULES.md` § 13).
+- Tests : `tests/b52-sso-modules.sh`, `tests/b52-live.sh` (vrai fournisseur OIDC, vrai Dependency-Track, job CI `sso-live`), Vitest `sso-*`.
+
+### Sauvegardes globales
+
+- **Contenu** : base de la console, clé des secrets de la console (et clé du jeton IA), `/etc/scanoria` (AC interne, certificats, configuration) et sauvegarde de chaque module permanent (base et volumes), dans une seule archive avec manifeste SHA-256 ; inventaire sans secret dans l'historique.
+- **Chiffrement avant tout départ** : archive tar + zstd chiffrée en flux (AES-256-GCM par blocs, clé dérivée par HKDF, `crypt.mjs` sur le Node.js déjà livré, aucune dépendance nouvelle) avant d'être écrite, même en local. Toute altération, troncature ou autre clé est refusée. La clé de sauvegarde est générée avec la première destination (ou importée), **affichée une seule fois**, utilisable seulement après avoir été recollée en entier, et **jamais écrite dans une destination** (seule son empreinte publique accompagne chaque archive).
+- **Destinations** : locale (défaut), SMB 3, NFS 4.1/4.2 et S3 compatible (HTTPS, signature v4, AC facultative). Adresse validée (aucun bouclage, lien local, adresse de l'appliance ni réseau interne), résolue et épinglée par « Tester la destination » ; montages `nosuid,nodev,noexec` vers l'adresse épinglée, jamais de lien suivi ; nftables n'ouvre SMB, NFS et S3 que vers les serveurs épinglés (S3 par le compte dédié `scanoria-backup`). Mot de passe SMB et secret S3 chiffrés, jamais renvoyés.
+- **Planification et rétention** : sauvegarde quotidienne et à la demande, sauvegarde avant chaque mise à jour de l'appliance ; rétention par nombre et par jours propre à chaque destination, jamais la dernière sauvegarde réussie ; les sauvegardes de module suivent désormais cette rétention (au lieu des 3 dernières).
+- **Restauration** : toujours précédée d'une vérification complète (restauration d'essai de la base dans une base jetable) ; restauration confirmée dans une modale, avec copie de l'état courant et **retour arrière automatique** si la console ne redevient pas saine ; modules restaurés depuis l'archive ; historique réconcilié. Vérification mensuelle automatique de chaque destination ; une sauvegarde jamais vérifiée, ancienne ou en échec est signalée sur le tableau de bord, et l'échec envoie la notification `backup.failed`.
+- **Console** : page Sauvegardes (administrateurs, français et anglais) : clé, destinations avec essai, historique, vérification et restauration ; API `/api/backups` décrite dans l'OpenAPI.
+- **Tests** : `tests/b53-sauvegardes.sh` (138 cas : demandes hostiles, chiffrement, archives piégées, rétention, SMB/NFS/S3, retour arrière, aucun secret journalisé), `tests/b53-live.sh` (vrais PostgreSQL, module, Samba et S3 en conteneurs, nftables réel : chiffrement, vérification, altération détectée, retour arrière, restauration complète), Vitest `backup-api` et `backup-pages` (droits administrateur humain, clé affichée une seule fois, aucun secret dans l'API ni les journaux).
+- **Limites connues** : la clé de sauvegarde confirmée ne peut pas encore être remplacée ; une sauvegarde est bornée par le délai d'une demande du helper (55 min) ; supprimer une destination laisse ses archives en place ; le réseau et le nom de l'appliance ne sont pas restaurés (la configuration PKI seulement si le nom est le même) ; un objet S3 envoyé n'est pas relu aussitôt (la vérification mensuelle le relit) ; les métadonnées en clair qui accompagnent une archive ne sont pas authentifiées : seul le contenu chiffré l'est, et toute altération y est détectée.
+
+### Raccordement à la supervision (J10)
+
+- **Métriques Prometheus** : `GET /metrics` au format texte 0.0.4, une quarantaine de familles `scanoria_*` (santé des services et des modules, file d'analyses, verdicts sur 24 h, âge et état des bases, résultats ouverts par gravité, secrets à révoquer, sauvegardes, sessions et connexions, tâches et disjoncteur IA, cibles DAST, notifications, certificats, disques, selftest, version). Étiquettes à cardinalité bornée, jamais de nom de projet, d'utilisateur ni de secret ; réponse en cache 10 s, collecte bornée à 8 s.
+- **Accès** : jeton de portée `metrics` (créé et révoqué dans la page Supervision, affiché une seule fois, empreinte seule en base, expiration par défaut 365 jours), ou adresse source dans un réseau d'administration déclaré (option active par défaut, désactivable) ; jamais d'accès anonyme ailleurs, tentatives de jeton invalide limitées par adresse (429).
+- **Syslog RFC 5424** : nouveau canal `syslog` des notifications, TLS par défaut avec certificat vérifié (port 6514), TCP ou UDP en clair seulement avec une case explicite ; APP-NAME `scanoria`, MSGID = événement, données structurées échappées, trames bornées (2048 octets en UDP, 8192 en flux), cadrage par comptage d'octets. **Flux du journal d'audit** en option, repris après redémarrage sans doublon (curseur en base, identifiant de la ligne dans chaque trame), aucun secret dans les détails.
+- **Mattermost, Microsoft Teams, Matrix** : canaux natifs des notifications (webhook entrant, carte adaptative ou texte pour Teams, salon et jeton d'accès Matrix) en français ou en anglais, texte nettoyé (mentions neutralisées, seuls liens vers la console), relances du notifier ; adresses en HTTPS seulement, jamais vers le bouclage, un lien local ni l'appliance et ses applications. URL et jeton chiffrés en base, jamais réaffichés.
+- **Console** : page Système > Supervision (jetons, exemple de configuration Prometheus, accès par réseau), nouveaux canaux et message d'essai dans la page Notifications ; événements `backup.failed` et `login.failed` disponibles pour les abonnements.
+- **Exemples** : `docs/exemples/supervision/` (collecte Prometheus, règles d'alerte, tableau de bord Grafana).
+- **Tests** : `tests/b54-supervision.sh` (analyseur Prometheus et récepteurs syslog UDP, TCP et TLS, faux Mattermost, Teams et Matrix, tous indépendants en Python ; adresses interdites refusées), Vitest `metrics-*` et `syslog-*`.
+- **Limites connues** : la page ne permet pas encore de remplacer l'URL d'un webhook Mattermost ou Teams ni le jeton Matrix (l'API le permet) ; Matrix attend l'identifiant du salon (`!…`), pas un alias ; une ligne d'audit écrite par une transaction de plus de 5 secondes peut échapper au flux syslog.
+
+### Durcissement et documentation
+
+- **Durcissement de l'appliance** (`scanoria-hardening`, unité oneshot au démarrage et après chaque mise à jour, jamais bloquante) : fichiers d'appoint marqués pour SSH (pas de connexion `root`, algorithmes modernes, port et mots de passe inchangés, `sshd -t` avant rechargement), noyau (`99-scanoria.conf`), journal persistant borné et mises à jour de sécurité automatiques (`unattended-upgrades`) ; gabarits nginx régénérés passés par `nginx -t` avec retour arrière. Retrait propre par `scanoria-hardening remove`.
+- **Services systemd** : `ProtectKernelLogs`, `ProtectClock`, `RestrictRealtime` ajoutés aux unités root ; exposition mesurée par `systemd-analyze security` et bornée par unité.
+- **nginx** : limite de débit sur `POST /api/auth/` (30/min, rafale 10, réponse 429), HSTS avec `includeSubDomains`, délais d'en-tête et de corps, chiffrements explicites sur le miroir des bases.
+- **Console** : politique CSP stricte (scripts par empreinte SHA-256, `frame-ancestors 'none'`, `base-uri 'none'`, `form-action 'self'`), cookie de langue `Secure`.
+- **`scanoria-selftest --hardening [--json] [--source <dir>]`** : 20 contrôles (unités, exposition, TLS, en-têtes, limites, SSH, sysctl, comptes, secrets, fichiers modifiables par tous, pare-feu, restes DAST et sauvegardes, mises à jour automatiques, journal) ; repris par le test de démarrage de l'ISO.
+- **Documentation** : guides d'administration et d'utilisation en français et en anglais ; `docs/SECURITE.md` § 4 (contrôles, exposition, tableau des constats) ; README, OPEN-SOURCE et CONTRIBUTING à jour.
+- **Contrôle automatique de la documentation** (`.github/scripts/check-docs.py`) : liens et ancres, exemples `.scanoria.yml` contre le schéma, commandes citées, aucune infrastructure réelle, aucune mention de la distribution dans les documents destinés aux utilisateurs.
+- **Tests** : `tests/b55-durcissement.sh` (chaque contrôle échoue quand son durcissement est retiré), Vitest `hardening-*` et `openapi-routes` (chaque route documentée, aucune route fantôme).
+- **Limite connue** : sortie nftables par défaut refusée reportée après la 1.0 (justification dans `docs/SECURITE.md` § 4.4) ; création DNS par RFC 2136 non disponible.
+
+## 0.10.1 — 2026-11-30
 
 ### Corrigé
 
