@@ -51,6 +51,8 @@ export type ApiErrorCode
     | 'E_PRIVCAT_IN_USE' | 'E_PRIVCAT_KEY'
     // 0.10 (E) : surface d'attaque (I22) et recette éphémère (J14).
     | 'E_SURFACE_NONE' | 'E_SURFACE_AI_UNAVAILABLE' | 'E_RECETTE_POLICY' | 'E_RECETTE_URL' | 'E_RECETTE_STATE' | 'E_NOT_HUMAN'
+    // 1.0 (B, contrat 56) : connexion unique des modules.
+    | 'E_SSO_UNSUPPORTED' | 'E_SSO_PROVIDER' | 'E_SSO_CLIENT'
     // 1.0 (A) : fournisseurs d'identité (raison détaillée dans data.reason, jamais un secret).
     | 'E_EXTERNAL_ACCOUNT' | 'E_IDP' | 'E_IDP_NOT_TESTED' | 'E_IDP_OIDC_ACTIVE'
 

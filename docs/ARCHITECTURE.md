@@ -995,3 +995,14 @@ branché par le plugin `server/plugins/recette.ts`), et l'analyse par
 `enqueueScan` avec le profil `dast` en mode passif. Détail du flux :
 [DEPLOIEMENT.md](DEPLOIEMENT.md#j14--recette-éphémère-et-dast-avant-production-010).
 
+**Connexion unique d'un module (contrat 56).** Demande
+`configure-service-sso {module_id}` (délai 1800 s) : le helper relit le
+fournisseur OIDC actif et le réglage `sso.modules` par `psql`, active ou retire
+la configuration du module (`sso.py`), redémarre l'unité, attend sa santé et
+remet la configuration précédente en cas d'échec. Écart assumé au contrat :
+Dependency-Track est un client public, le secret du fournisseur n'est jamais
+lu. État publié dans `/var/lib/scanoria/sso/status.json` (0640, groupe
+`scanoria`), relu par `GET /api/catalog/modules/:id/sso` ; le plugin
+`server/plugins/sso.ts` rejoue la demande quand le fournisseur change ou
+disparaît. Détail : [MODULES.md](MODULES.md#13-connexion-unique-des-modules-10-chantier-b-contrat-56).
+

@@ -35,6 +35,10 @@ server {
 	proxy_set_header Connection $scanoria_connection_upgrade;
 	proxy_read_timeout 300s;
 
+	# 1.0 (connexion unique, sso.py) : configuration du frontal servie par l'appliance,
+	# présente seulement quand la connexion unique du module est active.
+	include /etc/nginx/scanoria-sso/@ID@.inc*;
+
 	location / {
 		proxy_pass http://127.0.0.1:@PORT@;
 	}

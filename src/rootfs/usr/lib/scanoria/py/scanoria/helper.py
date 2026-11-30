@@ -35,6 +35,8 @@ from . import release
 from . import runners
 from . import dast
 from . import privcatalog
+from . import gbackup
+from . import sso
 from .common import Fail
 
 MAX_SIZE = 128 * 1024
@@ -65,6 +67,8 @@ TIMEOUTS = {
     "register-runner": 1200, "unregister-runner": 300,
     "resolve-dast-target": 120,
     "set-private-catalog": 900,
+    "run-backup": 3300, "restore-backup": 3300, "test-backup-destination": 300,
+    "configure-service-sso": 1800,
 }
 # Marge laissée entre l'échéance passée à scanoria-selfupdate et l'arrêt forcé
 # du helper : selfupdate ne franchit le point de non-retour (arrêt de la
@@ -542,6 +546,11 @@ ACTIONS = {
     # 0.10 (A, contrat 49) : cibles DAST autorisées.
     "resolve-dast-target": dast.act_resolve_dast_target,
     "set-private-catalog": privcatalog.act_set_private_catalog,
+    "run-backup": gbackup.act_run_backup,
+    "restore-backup": gbackup.act_restore_backup,
+    "test-backup-destination": gbackup.act_test_backup_destination,
+    # 1.0 (B, contrat 56) : connexion unique d'un module.
+    "configure-service-sso": sso.act_configure_service_sso,
 }
 
 
@@ -783,13 +792,17 @@ def cmd_scheduled(job):
         common.write_json(marker, {"version": latest, "code": "OK" if rc == 0 else "failed",
                                    "at": common.iso(common.now())}, 0o600, group_scanoria=False)
         return rc
+    if job == "backup":
+        # 1.0 (C) : sauvegarde quotidienne de chaque destination active, puis
+        # restauration d'essai mensuelle ; rien sans destination.
+        return gbackup.scheduled(lambda t, p: cmd_exec("timer", t, common.dumps(p)))
     sys.stderr.write("scanoria-helper: unknown job\n")
     return 2
 
 
 USAGE = """usage: scanoria-helper run
        scanoria-helper exec --origin timer|firstboot|cli --type TYPE --params JSON
-       scanoria-helper scheduled update-check|update-apply|cert-renew|bundle-export
+       scanoria-helper scheduled update-check|update-apply|cert-renew|bundle-export|backup
 """
 
 

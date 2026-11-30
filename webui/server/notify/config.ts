@@ -7,6 +7,7 @@
 
 import { z } from 'zod'
 import { NOTIFY_EVENTS } from './render'
+import { MatrixConfig, MattermostConfig, SyslogConfig, TeamsConfig, httpsUrl } from './native'
 
 const HOST_RE = /^(?=.{1,253}$)(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)*[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$|^\d{1,3}(?:\.\d{1,3}){3}$|^\[[0-9A-Fa-f:.]{2,45}\]$/
 const EMAIL_RE = /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$/
@@ -44,6 +45,11 @@ const name = z.string().trim().min(1).max(100)
 export const ChannelCreate = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('smtp'), name, config: SmtpConfig, password: z.string().min(1).max(1000).nullable().default(null) }),
   z.strictObject({ kind: z.literal('webhook'), name, config: WebhookConfig }),
+  // 1.0 (J10) : l'adresse d'un webhook entrant et le jeton Matrix sont chiffrés à part.
+  z.strictObject({ kind: z.literal('mattermost'), name, config: MattermostConfig, url: httpsUrl }),
+  z.strictObject({ kind: z.literal('teams'), name, config: TeamsConfig, url: httpsUrl }),
+  z.strictObject({ kind: z.literal('matrix'), name, config: MatrixConfig, token: z.string().min(8).max(2000).regex(/^[\x21-\x7E]+$/) }),
+  z.strictObject({ kind: z.literal('syslog'), name, config: SyslogConfig }),
 ])
 export type ChannelCreate = z.infer<typeof ChannelCreate>
 
@@ -56,6 +62,10 @@ export const ChannelPatch = z.strictObject({
   password: z.string().min(1).max(1000).nullable().optional(),
   /** Webhook : nouveau secret HMAC généré par l'appliance (montré une fois). */
   rotate_secret: z.literal(true).optional(),
+  /** Mattermost, Teams (1.0) : nouvelle adresse du webhook entrant. */
+  url: httpsUrl.optional(),
+  /** Matrix (1.0) : nouveau jeton d'accès. */
+  token: z.string().min(8).max(2000).regex(/^[\x21-\x7E]+$/).optional(),
 })
 
 const event = z.enum(NOTIFY_EVENTS)

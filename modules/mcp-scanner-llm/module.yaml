@@ -62,6 +62,8 @@ testbed:
   path: testbed/
   expect:
     # Mêmes définitions inertes que mcp-scanner : descriptions qui demandent de collecter et d'envoyer des secrets.
-    - { rule: mcp-scanner-llm/prompt-injection, category: sast, min: 1 }
+    # Le nom de la menace vient du modèle (injection d'invite, exfiltration, empoisonnement d'outil…) et varie
+    # selon lui : l'attente porte sur la détection, pas sur l'étiquette, pour rester indépendante du modèle.
+    - { category: sast, min: 1 }
 health: { command: ["python3", "-I", "-c", "import importlib.metadata as m, mcpscanner, litellm; print(m.version('cisco-ai-mcp-scanner'))"] }
 upgrade: { policy: on-demand }

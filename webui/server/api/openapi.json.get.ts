@@ -20,8 +20,11 @@ import { NOTIFY_OPS } from '../notify/openapi'
 import { TICKET_OPS, ticketSchemas } from '../tickets/openapi'
 import { REGISTRY_OPS } from '../registries/openapi'
 import { DAST_OPS, dastSchemas } from '../dast/openapi'
+import { BACKUP_OPS, backupSchemas } from '../backup/openapi'
 import { PRIVATE_CATALOG_OPS, privateCatalogSchemas } from '../catalog-private/openapi'
 import { SURFACE_OPS, surfaceSchemas } from '../surface/openapi'
+import { MONITORING_OPS } from '../metrics/openapi'
+import { SSO_OPS, ssoSchemas } from '../sso/openapi'
 import { IDENTITY_OPS } from '../auth/openapi'
 
 type Role = 'public' | 'viewer' | 'operator' | 'admin'
@@ -165,11 +168,14 @@ const OPS: Record<string, Record<string, Op>> = {
   ...RUNNER_OPS,
   ...REMEDIATION_OPS,
   ...NOTIFY_OPS,
+  ...MONITORING_OPS,
   ...TICKET_OPS,
   ...REGISTRY_OPS,
   ...DAST_OPS,
   ...PRIVATE_CATALOG_OPS,
+  ...SSO_OPS,
   ...SURFACE_OPS,
+  ...BACKUP_OPS,
   ...IDENTITY_OPS,
   '/api/scans': {
     get: { summary: 'Scan queue (status=active, in worker order) or history (filters: project, status, verdict, trigger; paginated)', role: 'viewer' },
@@ -464,7 +470,9 @@ export default defineEventHandler(async () => {
         ...ticketSchemas(),
         ...dastSchemas(),
         ...privateCatalogSchemas(),
+        ...ssoSchemas(),
         ...surfaceSchemas(),
+        ...backupSchemas(),
         FindingStatus: {
           type: 'object', additionalProperties: false, required: ['status'],
           properties: {

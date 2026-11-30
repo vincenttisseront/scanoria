@@ -80,6 +80,10 @@ REQUEST_TYPES = (
     "resolve-dast-target",
     # 0.10 (C, contrat 52) : catalogues privés.
     "set-private-catalog",
+    # 1.0 (C, contrat 57) : sauvegardes globales.
+    "run-backup", "restore-backup", "test-backup-destination",
+    # 1.0 (B, contrat 56) : connexion unique des modules.
+    "configure-service-sso",
 )
 REJECT_CODES = frozenset((
     "E_INVALID_NAME", "E_NOT_REGULAR_FILE", "E_BAD_OWNER", "E_TOO_LARGE", "E_INVALID_JSON",
@@ -124,6 +128,13 @@ ERROR_CODES = frozenset((
     "E_PRIVCAT_SIGNATURE", "E_PRIVCAT_CHECKSUM", "E_PRIVCAT_SCHEMA", "E_PRIVCAT_IMAGE",
     "E_PRIVCAT_OFFICIAL_ID", "E_PRIVCAT_CONFLICT", "E_PRIVCAT_VERSION", "E_PRIVCAT_TESTBED",
     "E_PRIVCAT_IN_USE",
+    # 1.0 (C, contrat 57) : sauvegardes globales.
+    "E_BACKUP_DESTINATION", "E_BACKUP_UNRESOLVED", "E_BACKUP_FORBIDDEN_ADDRESS", "E_BACKUP_MOUNT",
+    "E_BACKUP_STORAGE", "E_BACKUP_UNREACHABLE", "E_BACKUP_KEY", "E_BACKUP_DECRYPT", "E_BACKUP_STATE",
+    "E_BACKUP_SCHEMA", "E_BACKUP_ROLLED_BACK",
+    # 1.0 (B, contrat 56) : connexion unique des modules.
+    "E_SSO_PROVIDER", "E_SSO_CLIENT", "E_SSO_CLAIM", "E_SSO_ISSUER", "E_SSO_UNSUPPORTED", "E_SSO_API",
+    "E_SSO_ROLLED_BACK",
 ))
 ALL_CODES = frozenset(("OK",)) | REJECT_CODES | ERROR_CODES
 
@@ -396,6 +407,7 @@ SYSTEM_CMDS = {
     "ip": "/usr/sbin/ip",
     "resolvectl": "/usr/bin/resolvectl",
     "podman": "/usr/bin/podman",
+    "journalctl": "/usr/bin/journalctl",
     "sysctl": "/usr/sbin/sysctl",
     "skopeo": "/usr/bin/skopeo",
     # 0.6 (V9) : tmpfs de l'espace de travail d'une analyse.

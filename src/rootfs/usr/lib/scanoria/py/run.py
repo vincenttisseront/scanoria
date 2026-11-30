@@ -20,6 +20,8 @@ COMMANDS = {
     "ai-setup": "scanoria.aiendpoint",
     "runner": "scanoria.runner",
     "hardening": "scanoria.hardening",
+    # 1.0 (C) : client S3 des sauvegardes, lancé par le helper comme scanoria-backup.
+    "backup-s3": "scanoria.s3",
 }
 
 
