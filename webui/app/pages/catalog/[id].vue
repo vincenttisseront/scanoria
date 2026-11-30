@@ -365,6 +365,13 @@ const testbedDetails = computed(() => {
         :is-admin="isAdmin"
       />
 
+      <ModuleSso
+        v-if="inst?.type === 'service'"
+        :module-id="id"
+        :name="title"
+        :is-admin="isAdmin"
+      />
+
       <AiApplianceDiagnosis
         v-if="diag.has(`install:${id}`)"
         :subject-id="`install:${id}`"
