@@ -10,7 +10,13 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
-## 0.10.0 — non publiée
+## 0.10.1 — non publiée
+
+### Corrigé
+
+- Les bancs d'essai de vulnhuntr (2 passes de contexte au lieu de 7, il atteignait le délai de 10 min sur un modèle local) et de mcp-scanner-llm (attente sur la détection, plus sur l'étiquette de menace du modèle) ne dépendent plus du modèle ; un conteneur arrêté par le délai est dit « timed out » (#151, catalogue 33).
+
+## 0.10.0 — 2026-11-30
 
 DAST sur cibles autorisées, DefectDojo et surveillance des registres, catalogue privé et SDK de scanner, modules IA de test, cartographie de la surface d'attaque et recette éphémère avant la production. Catalogue 32.
 
