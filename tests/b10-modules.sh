@@ -177,7 +177,7 @@ declare -A WHY=(
 	[licence-url-http]=https [type-inconnu]=plugin [categorie-inconnue]=magie [scanner-sans-banc]=testbed
 	[scanner-sans-sortie]=outputs [sarif-mauvaise-version]=2.1.0 [sortie-hors-out]=passwd
 	[sortie-absente-commande]="absent de scan.command" [reseau-cible-hors-dast]=dast [reseau-hote]=network
-	[banc-attente-vide]=expect [banc-attente-sans-regle]=rule [feed-https-sans-https]=https [banc-attente-zero]=minimum [banc-chemin-sortant]=trivy [banc-chemin-absolu]=/etc
+	[banc-attente-vide]=expect [banc-attente-sans-regle]=anyOf [feed-https-sans-https]=https [banc-attente-zero]=minimum [banc-chemin-sortant]=trivy [banc-chemin-absolu]=/etc
 	[appliance-sans-operateur]=0.2.0 [requires-incomplet]=feeds [needs-feeds]="Additional properties" [env-nom-invalide]=LD_PRELOAD
 	[commande-point-point]="chemin avec" [ressources-negatives]=minimum [scanner-avec-hostname]=null
 	[feed-avec-scan]=schéma [feed-sans-bloc-feed]="'feed' is a required" [feed-montage-hors-feeds]=/etc/trivy

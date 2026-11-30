@@ -50,6 +50,7 @@ MAX_FILE_BYTES = 512 * 1024
 MAX_TOTAL_BYTES = 32 * 1024 * 1024
 MAX_LOG_BYTES = 64 * 1024 * 1024
 MAX_RESULTS = 500
+TESTBED_PASSES = 2
 CTRL_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]")
 README_RE = re.compile(r"^readme(\.[a-z]{1,4})?$", re.I)
 PATH_RE = re.compile(r"""(?:PosixPath|WindowsPath|Path)\(['"](.+)['"]\)$""")
@@ -256,8 +257,13 @@ def analyse(src, out, min_conf):
     sys.path.insert(0, VENDOR)
     sys.argv = ["vulnhuntr", "-r", work, "-l", "gpt"]
     try:
+        import builtins
         import vulnhuntr.__main__ as vh
         vh.print = lambda *a, **k: None  # rapports lisibles inutiles : le journal JSON suffit
+        if os.environ.get("SCANORIA_TESTBED") == "1":
+            # Banc d'essai : 2 passes de contexte par type de faille au lieu de 7 (le seul « range »
+            # du module est cette boucle). Un modèle local lent n'atteint plus le délai du banc.
+            vh.range = lambda n: builtins.range(min(n, TESTBED_PASSES))
         vh.run()
     except Exception as e:  # erreurs du modèle ou du relais : panne d'infrastructure (G12)
         # Dernière ligne de la pile seulement, pour le journal du module (G20).

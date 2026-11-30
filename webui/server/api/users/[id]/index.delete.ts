@@ -8,7 +8,7 @@ import { defineEventHandler, getRouterParam } from 'h3'
 import { getPool, withTransaction } from '../../../utils/db'
 import { apiError, clientAddress, idParam, requireRole } from '../../../utils/http'
 import { writeAudit } from '../../../utils/audit'
-import { countActiveAdmins, deleteUser, getUser } from '../../../utils/users'
+import { countActiveAdmins, countActiveLocalAdmins, deleteUser, getUser } from '../../../utils/users'
 
 export default defineEventHandler(async (event) => {
   const auth = requireRole(event, 'admin')
@@ -20,6 +20,10 @@ export default defineEventHandler(async (event) => {
     const user = await getUser(client, id)
     if (!user) throw apiError(404, 'E_NOT_FOUND')
     if (user.role === 'admin' && user.is_active && (await countActiveAdmins(client, id)) === 0) {
+      throw apiError(409, 'E_LAST_ADMIN')
+    }
+    // 1.0 (A) : un administrateur local actif reste toujours (compte de secours).
+    if (user.role === 'admin' && user.is_active && user.auth_source === 'local' && (await countActiveLocalAdmins(client, id)) === 0) {
       throw apiError(409, 'E_LAST_ADMIN')
     }
     await deleteUser(client, id)

@@ -335,6 +335,14 @@ const CASES: Record<RequestType, { valid: unknown[], invalid: unknown[] }> = {
     valid: [{ destination_id: ID }],
     invalid: [{}, { destination_id: '../x' }, { destination_id: ID, host: 'nas.exemple.test' }],
   },
+  // 1.0 (B, contrat 56) : identifiant du module seul ; jamais de secret ni d'émetteur.
+  'configure-service-sso': {
+    valid: [{ module_id: 'dependency-track' }],
+    invalid: [
+      {}, { module_id: '../etc' }, { module_id: 'dependency-track', client_secret: 'x' },
+      { module_id: 'dependency-track', issuer: 'https://idp.exemple.test' }, { module_id: 'A' },
+    ],
+  },
 }
 
 describe('expressions régulières identiques au contrat', () => {

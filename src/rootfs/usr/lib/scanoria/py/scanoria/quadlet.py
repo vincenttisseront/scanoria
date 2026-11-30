@@ -96,7 +96,8 @@ def volumes(manifest):
     return res
 
 
-def render(manifest, host_port, enabled, has_env, subnet=None, secrets=(), ulimits=None, trust=None, hosts=()):
+def render(manifest, host_port, enabled, has_env, subnet=None, secrets=(), ulimits=None, trust=None, hosts=(),
+           env_files=()):
     """Contenu des fichiers Quadlet : {nom de fichier: texte}.
 
     subnet : ipaddress.IPv4Network du réseau du module (None : laissé à Podman) ;
@@ -104,7 +105,8 @@ def render(manifest, host_port, enabled, has_env, subnet=None, secrets=(), ulimi
     ulimits : {nofile|nproc: valeur} déjà validées (services.requirements) ;
     trust : (secret Podman, chemin absolu) d'un magasin de certificats monté en
     lecture seule (dtmirror, 0.6) ; hosts : [(nom, adresse IPv4)] ajoutés au
-    /etc/hosts du conteneur."""
+    /etc/hosts du conteneur ; env_files : EnvironmentFile supplémentaires, chemins
+    absolus (1.0, connexion unique : sso.env_files)."""
     mid = _need(ID_RE, manifest.get("id"), "module id")
     image = manifest.get("image")
     from .catalogverify import IMAGE_RE
@@ -180,6 +182,8 @@ def render(manifest, host_port, enabled, has_env, subnet=None, secrets=(), ulimi
         lines.append("Ulimit=%s=%d:%d" % (k, v, v))
     if has_env:
         lines.append("EnvironmentFile=%s/%s/env" % (MODULE_ETC, mid))
+    for path in env_files:
+        lines.append("EnvironmentFile=%s" % _need(PATH_RE, path, "environment file"))
     lines += ["", "[Service]", "Restart=on-failure", "TimeoutStartSec=900"]
     if enabled:
         lines += ["", "[Install]", "WantedBy=multi-user.target"]

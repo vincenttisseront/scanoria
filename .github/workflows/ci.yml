@@ -981,6 +981,71 @@ jobs:
       - name: tests/b47-live.sh
         run: sudo env "PATH=$PATH" PYTHONDONTWRITEBYTECODE=1 bash tests/b47-live.sh
 
+  sso-live:
+    # Connexion unique des modules (1.0, chantier B, contrat 56) : vrai
+    # fournisseur OIDC en HTTPS, vrai Dependency-Track installé par le helper,
+    # configure-service-sso (émetteur épinglé, AC, nftables, équipes),
+    # connexions OIDC réelles par groupe, compte admin local conservé, retour
+    # arrière et retour aux comptes locaux (tests/b52-live.sh).
+    name: sso-live (OIDC réel et Dependency-Track, b52-live)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: webui/package-lock.json
+      - name: Dépendances (podman, PostgreSQL 16, nftables, jq, zstd, console)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends jq podman netavark aardvark-dns postgresql-16 \
+            python3-yaml python3-jsonschema curl openssl zstd nftables
+          sudo podman --version
+          free -m
+          cd webui && npm ci --ignore-scripts && npm run postinstall
+      # Machine jetable : helper en root avec le vrai podman, Quadlet, nftables et PostgreSQL.
+      - name: tests/b52-live.sh
+        run: sudo env "PATH=$PATH" PYTHONDONTWRITEBYTECODE=1 bash tests/b52-live.sh
+
+  identity-live:
+    # Identité de la 1.0 (chantier A) contre de vrais serveurs : OpenLDAP en
+    # LDAPS seulement (overlay memberOf, groupes groupOfNames) et Dex en
+    # conteneur adossé au même annuaire ; console, vrai PostgreSQL, vrai client
+    # LDAP et vrai transport HTTPS : clair et certificat inconnu refusés,
+    # injection neutralisée, rôles par groupe relus, synchronisation, parcours
+    # OIDC complet avec PKCE, rejeu refusé, aucun secret journalisé
+    # (tests/b51-live.sh).
+    name: identity-live (vrais OpenLDAP LDAPS et Dex OIDC, b51-live)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: webui/package-lock.json
+      - name: Dépendances (podman, PostgreSQL 16, slapd, ldap-utils, console)
+        run: |
+          sudo apt-get update -q
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends jq podman netavark aardvark-dns \
+            postgresql-16 curl openssl slapd ldap-utils
+          sudo podman --version
+          cd webui && npm ci --ignore-scripts && npm run postinstall
+      # Machine jetable : slapd et Dex de test, PostgreSQL réel, /etc/hosts modifié.
+      - name: tests/b51-live.sh
+        run: sudo env "PATH=$PATH" PYTHONDONTWRITEBYTECODE=1 bash tests/b51-live.sh
+
   backup-live:
     # Sauvegardes globales de la 1.0 (chantier C) : vraie base de la console,
     # vrai module, vrais serveurs SMB 3 (montage cifs du noyau) et S3 en HTTPS,
@@ -1017,7 +1082,7 @@ jobs:
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [lint, gitleaks, osv-scanner, dependency-review, console, batteries, iso-build, sonarqube, modules-live, runner-live, feeds-live, services-live, sonarqube-live, sbom-live, reach-live, modelscan-live, execution-live, vigilance-live, bundle-live, forges-live, relay-live, sast-live, ia-modules-live, release-live, deploy-live, ci-live, notify-live, tickets-live, remediation-live, ci-runners-live, dast-live, recette-live, dast-ia-live, registry-live, backup-live]
+    needs: [lint, gitleaks, osv-scanner, dependency-review, console, batteries, iso-build, sonarqube, modules-live, runner-live, feeds-live, services-live, sonarqube-live, sbom-live, reach-live, modelscan-live, execution-live, vigilance-live, bundle-live, forges-live, relay-live, sast-live, ia-modules-live, release-live, deploy-live, ci-live, notify-live, tickets-live, remediation-live, ci-runners-live, dast-live, recette-live, dast-ia-live, registry-live, identity-live, sso-live, backup-live]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}

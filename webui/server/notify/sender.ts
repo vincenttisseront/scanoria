@@ -18,6 +18,8 @@ import { BURST_EVENTS, NOTIFY_EVENTS, SUMMARY_EVENTS, renderEmail, roleAllows, w
 import { canonicalJson, webhookHeaders } from './signature'
 import { SmtpConfig, WebhookConfig } from './config'
 import { postWebhook, safeError, sendEmail } from './transport'
+import { appliancePolicy, defaultNativeTransports, isNativeKind, sendNative, type ChannelKind, type NativeTransports } from './native'
+import type { OutboundPolicy } from './outbound'
 
 export const MAX_ATTEMPTS = 20
 /** Attente maximale du résumé IA (I5) avant d'envoyer sans lui. */
@@ -38,6 +40,9 @@ export interface SenderDeps {
   consoleUrl: () => Promise<string | null>
   aiEnabled: () => Promise<boolean>
   now: () => number
+  /** 1.0 (J10) : transports des canaux natifs et syslog, politique d'adresses (défauts si absents). */
+  native?: NativeTransports
+  policy?: () => Promise<OutboundPolicy>
 }
 
 export const defaultDeps: SenderDeps = {
@@ -59,7 +64,7 @@ interface DueRow {
   created_at: Date
 }
 
-interface ChannelRow { id: string, kind: 'smtp' | 'webhook', config: unknown, credential_id: string | null, enabled: boolean }
+interface ChannelRow { id: string, kind: ChannelKind, config: unknown, credential_id: string | null, enabled: boolean }
 interface UserRow { id: string, role: string, is_active: boolean, email: string | null, locale: 'fr' | 'en' }
 
 export interface PassResult { sent: number, failed: number, dead: number, postponed: number }
@@ -183,6 +188,19 @@ async function sendGroup(db: Queryable, group: DueRow[], deps: SenderDeps): Prom
       }
       secret = ch.credential_id ? (await decryptSecret(db, ch.credential_id)).value : null
       await deps.sendEmail(cfg, secret, to, renderEmail(first.event, data, ctx))
+    }
+    else if (isNativeKind(ch.kind)) {
+      const locale = (ch.config as { locale?: 'fr' | 'en' } | null)?.locale === 'en' ? 'en' : 'fr'
+      const ctx: RenderContext = { locale, consoleUrl: url, ai: await summaryNotes(db, scanIdsOf(data, first.event), locale) }
+      if (ch.kind !== 'syslog') {
+        if (!ch.credential_id) throw new Error('channel secret missing')
+        secret = (await decryptSecret(db, ch.credential_id)).value
+      }
+      const policy = await (deps.policy ?? appliancePolicy)()
+      await sendNative({
+        kind: ch.kind, config: ch.config, secret, event: first.event, group: data, ctx, deliveryId: first.id,
+        hostname: policy.fqdn, policy, now: new Date(deps.now()),
+      }, deps.native ?? defaultNativeTransports)
     }
     else {
       const cfg = WebhookConfig.parse(ch.config)

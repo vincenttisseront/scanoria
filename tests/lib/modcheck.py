@@ -325,7 +325,7 @@ def expect_report(manifest, sarif):
         keys = [r.get("ruleId") for r in sarif_results(sarif)]
     report = []
     for exp in manifest["testbed"]["expect"]:
-        n = sum(1 for k in keys if k == exp["rule"])
+        n = sum(1 for k in keys if "rule" not in exp or k == exp["rule"])
         report.append((exp, n, n >= exp["min"]))
     return report
 

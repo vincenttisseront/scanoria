@@ -10,13 +10,13 @@ interface Op { summary: string, role: Role, body?: string, status?: number, toke
 export const NOTIFY_OPS: Record<string, Record<string, Op>> = {
   '/api/notifications/channels': {
     get: { summary: 'Notification channels (SMTP, signed webhook) with delivery counts; never the password nor the HMAC secret', role: 'admin' },
-    post: { summary: 'New channel {kind: smtp|webhook, name, config, password?} → 201 {id, secret}; a webhook HMAC secret is generated and returned only here; SMTP: administrators get the default subscriptions', role: 'admin', status: 201 },
+    post: { summary: 'New channel {kind: smtp|webhook|mattermost|teams|matrix|syslog, name, config, password? (smtp), url? (mattermost, teams: incoming webhook address, stored encrypted), token? (matrix, stored encrypted)} → 201 {id, secret}; addresses must be HTTPS (syslog: TLS by default), never loopback nor the appliance; a webhook HMAC secret is generated and returned only here; SMTP: administrators get the default subscriptions', role: 'admin', status: 201 },
   },
   '/api/notifications/channels/{id}': {
-    patch: { summary: 'Rename, enable or disable, replace config, change the SMTP password, rotate the webhook secret (returned once)', role: 'admin' },
+    patch: { summary: 'Rename, enable or disable, replace config, change the SMTP password, rotate the webhook secret (returned once), replace the Mattermost or Teams address {url} or the Matrix token {token}', role: 'admin' },
     delete: { summary: 'Delete a channel, its subscriptions, pending deliveries and secret', role: 'admin' },
   },
-  '/api/notifications/channels/{id}/test': { post: { summary: 'Send a test message now (email to the administrator, or signed webhook) → {ok, error}', role: 'admin' } },
+  '/api/notifications/channels/{id}/test': { post: { summary: 'Send a test message now (email to the administrator, signed webhook, Mattermost, Teams, Matrix or syslog frame) → {ok, error}', role: 'admin' } },
   '/api/notifications/subscriptions': {
     get: { summary: 'All subscriptions (query channel_id)', role: 'admin' },
     post: { summary: 'Subscribe a channel, or a user on an SMTP channel, to events {channel_id, events, project_id?, user_id?}; a user only gets events their role may see', role: 'admin' },

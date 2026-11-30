@@ -36,6 +36,7 @@ DEFAULT_TIMEOUT = 900
 AI_TESTBED_TIMEOUT = 600
 # 128 + SIGKILL : délai dépassé (podman --timeout) ou limite mémoire atteinte.
 KILLED_RC = 137
+PODMAN_TIMEOUT_RC = 255
 SCANNER_OK_RC = (0, 1)
 
 
@@ -580,7 +581,8 @@ def run(manifest, timeout=None):
                 # conteneur. Le message le dit, avec la limite appliquée.
                 msg = ("scanner %s was killed on its testbed, most likely out of memory "
                        "(container limit %d MB from resources.min_ram_mb)" % (manifest["id"], memory_mb(manifest)))
-            elif rc == KILLED_RC:
+            elif rc == KILLED_RC or (rc == PODMAN_TIMEOUT_RC and time.monotonic() - started >= t - 15):
+                # Délai écoulé : podman --timeout arrête le conteneur (code 255 chez lui).
                 msg = "scanner %s timed out on its testbed after %d s" % (manifest["id"], t)
             if airelay.uses_relay(manifest):
                 # Module d'IA : un outil qui s'arrête en erreur vient le plus souvent du

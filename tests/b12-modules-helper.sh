@@ -731,6 +731,10 @@ EOF
 )
 expect "service pas sain : sortie du conteneur jointe, secret masqué" "$hint" "E_HEALTH_ROLLED_BACK True False True"
 
+# Le diagnostic d'un service lit journalctl : la commande doit être déclarée (sinon KeyError avalée)
+jc=$(python3 -I -B -c 'import sys; sys.path.insert(0, sys.argv[1]); from scanoria import common; print(common.SYSTEM_CMDS.get("journalctl"))' "$ROOT/src/rootfs/usr/lib/scanoria/py")
+expect "diagnostic de service : journalctl déclaré" "$jc" "/usr/bin/journalctl"
+
 # Attente de santé : unité arrêtée → échec immédiat, sans attendre le délai
 dead=$(python3 -I -B - "$ROOT/src/rootfs/usr/lib/scanoria/py" <<-'EOF'
 	import sys

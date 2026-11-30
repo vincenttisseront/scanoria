@@ -72,6 +72,8 @@ export const REQUEST_TYPES = [
   'run-backup',
   'restore-backup',
   'test-backup-destination',
+  // 1.0 (B, contrat 56) : connexion unique des modules.
+  'configure-service-sso',
 ] as const
 export type RequestType = (typeof REQUEST_TYPES)[number]
 
@@ -118,6 +120,9 @@ export const RESULT_CODES = [
   'E_BACKUP_DESTINATION', 'E_BACKUP_UNRESOLVED', 'E_BACKUP_FORBIDDEN_ADDRESS', 'E_BACKUP_MOUNT',
   'E_BACKUP_STORAGE', 'E_BACKUP_UNREACHABLE', 'E_BACKUP_KEY', 'E_BACKUP_DECRYPT', 'E_BACKUP_STATE',
   'E_BACKUP_SCHEMA', 'E_BACKUP_ROLLED_BACK',
+  // 1.0 (B, contrat 56) : connexion unique des modules.
+  'E_SSO_PROVIDER', 'E_SSO_CLIENT', 'E_SSO_CLAIM', 'E_SSO_ISSUER', 'E_SSO_UNSUPPORTED', 'E_SSO_API',
+  'E_SSO_ROLLED_BACK',
 ] as const
 export type ResultCode = (typeof RESULT_CODES)[number]
 
@@ -307,6 +312,8 @@ export const requestParamSchemas = {
   'run-backup': z.strictObject({ run_id: uuidSchema }),
   'restore-backup': z.strictObject({ run_id: uuidSchema, mode: z.enum(['verify', 'restore']), confirm: z.literal(true).optional() }),
   'test-backup-destination': z.strictObject({ destination_id: uuidSchema }),
+  // 1.0 (B, contrat 56) : identifiant seul ; le helper relit le fournisseur OIDC et le réglage.
+  'configure-service-sso': z.strictObject({ module_id: z.string().regex(MODULE_ID_RE) }),
 } satisfies Record<RequestType, z.ZodType>
 
 export type RequestParams<T extends RequestType> = z.infer<(typeof requestParamSchemas)[T]>

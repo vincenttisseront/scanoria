@@ -36,6 +36,7 @@ from . import runners
 from . import dast
 from . import privcatalog
 from . import gbackup
+from . import sso
 from .common import Fail
 
 MAX_SIZE = 128 * 1024
@@ -67,6 +68,7 @@ TIMEOUTS = {
     "resolve-dast-target": 120,
     "set-private-catalog": 900,
     "run-backup": 3300, "restore-backup": 3300, "test-backup-destination": 300,
+    "configure-service-sso": 1800,
 }
 # Marge laissée entre l'échéance passée à scanoria-selfupdate et l'arrêt forcé
 # du helper : selfupdate ne franchit le point de non-retour (arrêt de la
@@ -547,6 +549,8 @@ ACTIONS = {
     "run-backup": gbackup.act_run_backup,
     "restore-backup": gbackup.act_restore_backup,
     "test-backup-destination": gbackup.act_test_backup_destination,
+    # 1.0 (B, contrat 56) : connexion unique d'un module.
+    "configure-service-sso": sso.act_configure_service_sso,
 }
 
 
