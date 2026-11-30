@@ -313,7 +313,7 @@ node "$CRYPT" decrypt "$CKEY" "$KID" "$TMP/key.b64" < "$OF" | zstd -q -d -c | ta
 expect "manifeste : empreintes justes" "$(cd "$TMP/clair" && jq -r '.files[] | "\(.sha256)  \(.name)"' manifest.json | sha256sum -c --quiet - && echo oui)" oui
 cmp -s "$TMP/clair/keys/secret.key" "$CKEY" && ok "clé de la console dans l'archive" || ko "clé de la console absente"
 tar -tf "$TMP/clair/etc.tar" | grep -q '^pki/' && ok "AC interne et certificats dans etc.tar" || ko "pki absente d'etc.tar"
-runuser -u postgres -- pg_restore -f - "$TMP/clair/console.dump" 2> /dev/null | grep -qF "$MARK-avant" && ok "base de la console dans l'archive" || ko "base absente"
+pg_restore -f - "$TMP/clair/console.dump" | grep -qF "$MARK-avant" && ok "base de la console dans l'archive" || ko "base absente"
 
 # === 3. Vérification ; altération et troncature détectées ===============================
 pq "UPDATE appliance_settings SET value = to_jsonb('$MARK-apres'::text) WHERE key IN ('b53live.marqueur')"
