@@ -50,7 +50,11 @@ MAX_FILE_BYTES = 512 * 1024
 MAX_TOTAL_BYTES = 32 * 1024 * 1024
 MAX_LOG_BYTES = 64 * 1024 * 1024
 MAX_RESULTS = 500
-TESTBED_PASSES = 2
+# Banc d'essai : une seule requête au modèle (analyse initiale), sans résumé du README ni passes
+# de contexte, réponse bornée. Il vérifie que l'outil démarre, joint le relais et sait lire une
+# réponse structurée ; sa durée ne dépend plus de la vitesse du modèle local.
+TESTBED_PASSES = 0
+TESTBED_MAX_TOKENS = 2048
 CTRL_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]")
 README_RE = re.compile(r"^readme(\.[a-z]{1,4})?$", re.I)
 PATH_RE = re.compile(r"""(?:PosixPath|WindowsPath|Path)\(['"](.+)['"]\)$""")
@@ -70,12 +74,12 @@ def clean(value, limit=1000):
     return CTRL_RE.sub(" ", str(value if value is not None else "")).strip()[:limit]
 
 
-def copy_tree(src, work):
+def copy_tree(src, work, readme=True):
     """Copie les fichiers Python réguliers et le README du dépôt ; nombre de fichiers copiés."""
     count, total = 0, 0
     for name in sorted(os.listdir(src)):
         p = os.path.join(src, name)
-        if README_RE.match(name) and stat.S_ISREG(os.lstat(p).st_mode) and os.lstat(p).st_size <= MAX_FILE_BYTES:
+        if readme and README_RE.match(name) and stat.S_ISREG(os.lstat(p).st_mode) and os.lstat(p).st_size <= MAX_FILE_BYTES:
             shutil.copyfile(p, os.path.join(work, name), follow_symlinks=False)
     for root, dirs, files in os.walk(src, followlinks=False):
         dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and not os.path.islink(os.path.join(root, d)))
@@ -248,7 +252,10 @@ def analyse(src, out, min_conf):
     base = tempfile.mkdtemp(prefix="vulnhuntr-")
     work = os.path.join(base, "repo")
     os.makedirs(work)
-    n = copy_tree(src, work)
+    testbed = os.environ.get("SCANORIA_TESTBED") == "1"
+    if testbed:
+        min_conf = 1  # le banc vérifie la détection, pas la confiance que le modèle lui accorde
+    n = copy_tree(src, work, readme=not testbed)
     if n == 0:
         write(sarif({}, work, min_conf), out)
         return 0
@@ -260,10 +267,13 @@ def analyse(src, out, min_conf):
         import builtins
         import vulnhuntr.__main__ as vh
         vh.print = lambda *a, **k: None  # rapports lisibles inutiles : le journal JSON suffit
-        if os.environ.get("SCANORIA_TESTBED") == "1":
-            # Banc d'essai : 2 passes de contexte par type de faille au lieu de 7 (le seul « range »
-            # du module est cette boucle). Un modèle local lent n'atteint plus le délai du banc.
+        if testbed:
+            # Aucune passe de contexte (le seul « range » du module est cette boucle) et réponses bornées.
             vh.range = lambda n: builtins.range(min(n, TESTBED_PASSES))
+            from vulnhuntr import LLMs
+            send = LLMs.ChatGPT.send_message
+            LLMs.ChatGPT.send_message = lambda self, messages, max_tokens, response_model=None: send(
+                self, messages, min(max_tokens, TESTBED_MAX_TOKENS), response_model)
         vh.run()
     except Exception as e:  # erreurs du modèle ou du relais : panne d'infrastructure (G12)
         # Dernière ligne de la pile seulement, pour le journal du module (G20).
