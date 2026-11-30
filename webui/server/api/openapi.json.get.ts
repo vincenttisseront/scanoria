@@ -22,6 +22,7 @@ import { REGISTRY_OPS } from '../registries/openapi'
 import { DAST_OPS, dastSchemas } from '../dast/openapi'
 import { PRIVATE_CATALOG_OPS, privateCatalogSchemas } from '../catalog-private/openapi'
 import { SURFACE_OPS, surfaceSchemas } from '../surface/openapi'
+import { MONITORING_OPS } from '../metrics/openapi'
 import { SSO_OPS, ssoSchemas } from '../sso/openapi'
 import { IDENTITY_OPS } from '../auth/openapi'
 
@@ -166,6 +167,7 @@ const OPS: Record<string, Record<string, Op>> = {
   ...RUNNER_OPS,
   ...REMEDIATION_OPS,
   ...NOTIFY_OPS,
+  ...MONITORING_OPS,
   ...TICKET_OPS,
   ...REGISTRY_OPS,
   ...DAST_OPS,
