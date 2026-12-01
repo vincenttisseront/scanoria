@@ -10,7 +10,13 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
-## 1.0.2 — non publiée
+## 1.0.3 — non publiée
+
+### Modifié
+
+- **Menu latéral de la console** : 37 entrées à plat deviennent 3 catégories (Analyse, Modules, Administration) et 7 sous-catégories repliables ; fermé, le menu tient en 17 lignes au lieu de 41. Les groupes ouverts sont mémorisés dans le navigateur, le groupe de la page affichée s'ouvre de lui-même et un groupe fermé qui la contient est mis en évidence (le badge des exceptions à approuver passe sur « Suivi »). Menu replié : un groupe ouvre sa liste au clic ou au clavier. Routes, droits par rôle et entrées actives inchangés (#164).
+
+## 1.0.2 — 2026-12-01
 
 ### Corrigé
 
