@@ -40,8 +40,10 @@ license:
 upstream:
   homepage: https://www.promptfoo.dev
   source: https://github.com/promptfoo/promptfoo
-image: ghcr.io/vincenttisseront/scanoria-promptfoo@sha256:6f2e3961145564a55717b744e8f002d8635a17ea796a1a92e1c3c4235a6a8deb
-version: "0.126.0"
+# Reconstruite le 2026-12-02 : « overrides » (cross-spawn 7.1.2, ws 8.23.1) pour les avis
+# GHSA-ghv9-86vm-4v8m et ws 8.21.x figés par l'amont ; nouvelle étiquette, pas de remplacement.
+image_pending: true
+version: "0.126.0+scanoria.1"
 resources: { min_ram_mb: 1536, min_cpu: 1, disk_mb: 2000 }
 hostname: null
 requires: { modules: [git-fetch], feeds: [], appliance: ">=0.10.0" }
