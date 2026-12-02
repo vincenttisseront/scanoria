@@ -18,6 +18,13 @@ jamais reconstruits : une version rejetée est remplacée par la suivante.
 - **Un seul message pour une analyse dont seul un module a échoué** : « Quality gate bloquant » ne part plus en double quand le verdict n'est non concluant qu'à cause des modules en échec, déjà décrits par « Analyse en échec ». Le diagnostic I15 est aussi demandé pour une analyse arrêtée en erreur avant tout module (runner, source) et pour un module dont l'image manque.
 - **Abonnement par défaut des administrateurs** à « Analyse en échec » sur le canal personnel (principe 8), y compris pour les administrateurs déjà abonnés aux premiers défauts, une seule fois : un abonnement retiré n'est jamais remis.
 
+## 1.0.9 — non publiée
+
+### Corrigé
+
+- **File IA bloquée par les bancs d'essai nocturnes** : chaque nuit, tous les bancs d'essai IA déjà passés (une quinzaine, plusieurs cas chacun) étaient remis en file d'un coup. Avec un modèle lent, la file restait occupée des heures et les demandes des personnes attendaient la fin du banc d'essai en cours. Au plus 3 bancs d'essai sont désormais rejoués par nuit, à tour de rôle (le plus anciennement vérifié d'abord, chaque tâche repasse en quelques nuits), et aucun n'est ajouté quand 20 tâches IA attendent déjà. Un banc d'essai nocturne rend la main entre deux cas dès qu'une demande interactive attend, puis repart en file sans perdre de tentative (il reprend alors au premier cas). Quand une demande attend le banc d'essai de son modèle et qu'un banc d'essai nocturne de la même tâche est déjà en file, celui-ci est remplacé par un banc d'essai prioritaire (motif `superseded`) : la demande ne repasse plus sans fin devant lui.
+- **Tâches IA périmées jamais retirées** : la console expire désormais, tous les quarts d'heure, les tâches restées en file trop longtemps (banc d'essai nocturne après 20 h, demande interactive après 6 h, précalcul après 30 jours), qui passent en « écartée » avec le motif `expired`. La découverte des modèles et le banc d'essai d'un nouveau modèle restent gérés par `scanoria-ai`. Les lignes terminées sans valeur durable sont purgées par lots : erreurs et tâches écartées de plus de 30 jours, bancs d'essai remplacés par un plus récent pour la même tâche et le même modèle (après 7 jours), découvertes remplacées (après 30 jours). Les sorties des tâches réussies ordinaires, qui servent de cache, la dernière ligne du banc d'essai de chaque tâche et de chaque modèle, et la dernière découverte sont toujours gardées. Les embeddings remis en file après un changement de modèle n'expirent pas. Les motifs `expired` et `superseded` sont traduits dans la console.
+
 ## 1.0.8 — non publiée
 
 ### Ajouté
