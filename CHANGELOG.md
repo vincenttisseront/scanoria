@@ -10,6 +10,16 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.1.3 — non publiée
+
+### Corrigé
+
+- **Dépôts témoins instables** : les faux secrets des témoins étaient tirés au hasard à chaque exécution, et la règle `generic-api-key` de gitleaks en manquait parfois un, ce qui faisait échouer `temoins-live` sans régression. Ils sont désormais calculés avec une graine fixe, dans une forme sans voyelle (aucun mot de la liste d'exclusion de la règle) ; ils ne figurent toujours pas dans le dépôt.
+
+### Tests
+
+- **Parcours de bout en bout dans une machine virtuelle à chaque version** (`.github/scripts/vm-e2e.sh`, `tests/lib/vm_e2e.py`) : après installation de l'ISO, la console est pilotée par son API comme un administrateur : catalogue, installation de modules (gitleaks, OSV-Scanner, Trivy, Bandit, ShellCheck), projet créé avec le dépôt témoin Python, analyse attendue jusqu'au bout avec chaque module `ok` et les résultats attendus. Avant toute publication (`release.yml`, job `vm-update`), la dernière version publiée est installée puis mise à jour par le lot signé de la nouvelle, et la même analyse est rejouée. Les analyses tournent sous les vraies unités systemd : l'erreur `EROFS` du runner corrigée en 1.0.7 aurait été vue ici.
+
 ## 1.1.2 — non publiée
 
 ### Ajouté

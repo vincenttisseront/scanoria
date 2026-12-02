@@ -230,6 +230,60 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  vm-update:
+    # Test de bout en bout de chaque version (docs/TESTING.md § 4) : la dernière
+    # version publiée est installée dans QEMU/KVM, mise à jour par le lot signé
+    # de cette version téléversé dans la console, puis des modules sont
+    # installés et le dépôt témoin Python est analysé (tests/lib/vm_e2e.py).
+    name: VM (installation, mise à jour, analyse d'un témoin)
+    needs: [prepare, sign-bundle]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Place disque
+        run: .github/scripts/free-disk-space.sh
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: bundle-signed
+          path: bundle
+      - name: KVM et QEMU
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends \
+            qemu-system-x86 qemu-utils socat netpbm jq python3-yaml
+      - name: ISO de la version précédente (signée, vérifiée)
+        id: previous
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          prev=$(.github/scripts/fetch-previous-iso.sh "$VERSION" "$RUNNER_TEMP/previous")
+          echo "version=$prev" >> "$GITHUB_OUTPUT"
+      - name: Installation de la précédente, mise à jour, analyse d'un témoin
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          PREV: ${{ steps.previous.outputs.version }}
+        run: |
+          .github/scripts/vm-e2e.sh update "$RUNNER_TEMP/previous/scanoria-$PREV-amd64.iso" \
+            bundle "$VERSION" "$RUNNER_TEMP/vm"
+      - name: Journaux du test de bout en bout
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vm-update-logs
+          path: ${{ runner.temp }}/vm/logs
+          if-no-files-found: ignore
+          retention-days: 30
+
   sign-iso:
     name: signature des empreintes de l'ISO
     needs: [prepare, iso]
@@ -264,7 +318,7 @@ jobs:
 
   publish:
     name: publication de la pré-version
-    needs: [prepare, ci-green, sign-bundle, iso, sign-iso]
+    needs: [prepare, ci-green, sign-bundle, iso, sign-iso, vm-update]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:

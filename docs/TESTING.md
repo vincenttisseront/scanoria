@@ -145,8 +145,9 @@ problème connu, ou qui se met à trouver sur un témoin propre.
 Les fichiers des témoins portent le suffixe `.temoin`, retiré à la
 matérialisation : les outils qui analysent le dépôt Scanoria (dependency-review,
 SonarQube Cloud, CodeQL, osv-scanner, shellcheck) ne les voient pas. Les
-secrets ne sont que des marqueurs `@@SECRET:<forme>@@`, tirés au hasard à
-chaque essai : aucune exception gitleaks.
+secrets ne sont que des marqueurs `@@SECRET:<forme>@@`, remplacés à la
+matérialisation par une valeur pseudo-aléatoire de graine fixe (toujours la
+même, donc un résultat de gitleaks stable) : aucune exception gitleaks.
 
 ### Mesure des délais (0.6)
 
@@ -196,6 +197,31 @@ de netpbm.
 
 Journaux (port série, captures d'écran toutes les 5 min, rapport selftest) :
 artefact `iso-boot-logs`.
+
+### Parcours de bout en bout dans la machine virtuelle (1.1.3)
+
+`.github/scripts/vm-e2e.sh` prolonge le test de démarrage par un parcours
+complet, piloté par la seule API de la console comme un administrateur
+(`tests/lib/vm_e2e.py`, lancé par `iso-boot-test.sh` pendant que la machine
+tourne, `ISO_BOOT_HOOK`) :
+
+- `vm-e2e.sh fresh ISO DIR` (`iso.yml`, sur `main` et chaque semaine) :
+  installation de l'ISO, premier démarrage, selftest, puis catalogue
+  rafraîchi, modules installés (gitleaks, OSV-Scanner, Trivy, Bandit,
+  ShellCheck, banc d'essai F12 compris), projet « archive » créé avec le dépôt
+  témoin Python, analyse lancée et attendue ;
+- `vm-e2e.sh update ISO_PRÉCÉDENTE LOT X.Y.Z DIR` (`release.yml`, job
+  `vm-update`, avant toute publication) : la dernière version publiée
+  (`fetch-previous-iso.sh`, ISO signée vérifiée comme l'appliance) est
+  installée, mise à jour par le lot signé de la nouvelle version téléversé
+  dans la console, puis la même analyse.
+
+L'analyse doit finir `done`, chaque module installé en `ok`, avec les règles
+attendues du témoin (`tests/temoins/python/attendus.yaml`). Les analyses
+tournent sous les vraies unités systemd : l'erreur `EROFS` du runner (1.0.7)
+aurait échoué ici. Le mot de passe administrateur ne passe que par
+l'environnement du parcours. Journaux : `e2e.log` et `scan.json` dans
+l'artefact des journaux.
 
 ### Contrat avec l'assistant de premier démarrage (lot ISO)
 
