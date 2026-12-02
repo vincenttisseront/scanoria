@@ -13,7 +13,7 @@ recharger la page. Toutes les confirmations sont des modales de la console.
 import { KEY_FINGERPRINT_RE, MIRROR_URL_RE, PUBLIC_KEY_B64_RE } from '#shared/schemas'
 
 const { t, te } = useI18n()
-const { api, errorMessage } = useApi()
+const { api, errorMessage, errorToast } = useApi()
 const toast = useToast()
 const fmt = useFormat()
 const session = useSession()
@@ -256,7 +256,7 @@ async function runImport() {
     if (r) await load()
   }
   catch (err) {
-    toast.add({ title: errorMessage(err), color: 'error' })
+    toast.add(errorToast(err))
   }
   finally {
     uploading.value = false

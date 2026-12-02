@@ -15,7 +15,7 @@ recalculé sans réanalyse ; la liste se rafraîchit sans recharger la page.
 const { t } = useI18n()
 useHead({ title: computed(() => t('triage.approvals.title')) })
 
-const { api, errorMessage } = useApi()
+const { api, errorMessage, errorToast } = useApi()
 const session = useSession()
 const toast = useToast()
 const fmt = useFormat()
@@ -90,7 +90,7 @@ async function decide() {
     await refreshPendingCount()
   }
   catch (err) {
-    toast.add({ title: errorMessage(err), color: 'error' })
+    toast.add(errorToast(err))
   }
   finally {
     deciding.value = false

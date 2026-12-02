@@ -24,7 +24,7 @@ interface Remediation {
 }
 
 const { t } = useI18n()
-const { api, errorMessage } = useApi()
+const { api, errorToast } = useApi()
 const session = useSession()
 const toast = useToast()
 const items = ref<Remediation[]>([])
@@ -37,7 +37,7 @@ async function load() {
     items.value = (await api<{ remediations: Remediation[] }>(`/api/projects/${encodeURIComponent(props.projectId)}/remediations`)).remediations
   }
   catch (err) {
-    toast.add({ title: errorMessage(err), color: 'error' })
+    toast.add(errorToast(err))
   }
   finally {
     loading.value = false
@@ -51,7 +51,7 @@ async function runRenovate() {
     toast.add({ title: t('remediation.project.queued'), color: 'success' })
   }
   catch (err) {
-    toast.add({ title: errorMessage(err), color: 'error' })
+    toast.add(errorToast(err))
   }
   finally {
     running.value = false

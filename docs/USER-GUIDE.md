@@ -177,3 +177,23 @@ administrator.
 The project page offers a kit to download: a gitleaks pre-commit hook with
 the project configuration, a local `scanoria-scan` client and SARIF viewer
 settings for your editor. It catches a secret before it is even pushed.
+
+## 11. Finding your way in the console
+
+- **Global search**: `Ctrl+K` (`⌘K` on a Mac), or the *Search* button at the
+  top of the menu, finds a page, a project, a recent scan, an open finding or
+  a glossary term.
+- **Display**: the sun and moon button in the header picks the theme
+  (system, light, dark) and density (comfortable, compact). The browser
+  remembers the choice.
+- **Glossary**: a word with a dotted underline, or the help icon next to a
+  title, shows its definition on hover; the **Glossary** page lists them all.
+- **Errors**: an error message gives the likely cause, what to do, a
+  diagnostic command to run on the appliance (to pass on to the
+  administrator) and a link to the help section.
+- **Dashboard**: the trend of open findings per project over 30 days,
+  including critical and high ones, with the change over the period.
+- **Findings**: *Group by* file, module or severity gives each group's
+  counts; clicking a group filters the list.
+- **Scan**: the timeline shows when each module ran and for how long, live
+  during the scan.

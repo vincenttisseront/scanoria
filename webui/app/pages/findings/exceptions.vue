@@ -23,7 +23,7 @@ const { t } = useI18n()
 useHead({ title: computed(() => t('findings.exceptions.title')) })
 
 const route = useRoute()
-const { api, errorMessage } = useApi()
+const { api, errorMessage, errorToast } = useApi()
 const session = useSession()
 const toast = useToast()
 const fmt = useFormat()
@@ -71,7 +71,7 @@ async function loadProjects() {
     if (!projectId.value && projects.value.length === 1) projectId.value = projects.value[0]!.project_id
   }
   catch (err) {
-    toast.add({ title: errorMessage(err), color: 'error' })
+    toast.add(errorToast(err))
   }
 }
 const loadError = ref('')
@@ -189,7 +189,7 @@ async function create() {
     await load()
   }
   catch (err) {
-    toast.add({ title: errorMessage(err), color: 'error' })
+    toast.add(errorToast(err))
   }
   finally {
     saving.value = false
@@ -214,7 +214,7 @@ async function revoke() {
     await load()
   }
   catch (err) {
-    toast.add({ title: errorMessage(err), color: 'error' })
+    toast.add(errorToast(err))
   }
   finally {
     revoking.value = false
@@ -223,7 +223,10 @@ async function revoke() {
 </script>
 
 <template>
-  <PageShell :title="t('findings.exceptions.title')">
+  <PageShell
+    :title="t('findings.exceptions.title')"
+    term="exception"
+  >
     <UAlert
       v-if="loadError"
       color="error"

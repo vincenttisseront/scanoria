@@ -35,20 +35,17 @@ const description = computed(() => {
 </script>
 
 <template>
-  <UAlert
+  <ErrorAlert
     v-if="failed"
-    color="error"
-    variant="subtle"
-    icon="i-lucide-wifi-off"
+    code="network"
     :title="t('state.loadFailed')"
   />
-  <UAlert
+  <ErrorAlert
     v-if="data && !data.available"
+    code="E_STATE_UNAVAILABLE"
     color="warning"
-    variant="subtle"
-    icon="i-lucide-triangle-alert"
     :title="t('state.unavailable')"
-    :description="description"
+    :detail="description"
   />
   <UAlert
     v-if="updateAlert"

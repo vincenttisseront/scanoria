@@ -25,6 +25,7 @@ const { api, message, label, sourceLabel } = useProjects()
 
 const detail = ref<Detail | null>(null)
 const loadError = ref('')
+const loadErr = ref<unknown>(null)
 const id = computed(() => String(route.params.id))
 useHead({ title: computed(() => detail.value?.project.name ?? t('projects.title')) })
 
@@ -43,6 +44,7 @@ async function load() {
   }
   catch (err) {
     loadError.value = message(err)
+    loadErr.value = err
   }
 }
 onMounted(load)
@@ -199,10 +201,9 @@ async function remove() {
       :project-id="project.id"
     />
 
-    <UAlert
+    <ErrorAlert
       v-if="loadError"
-      color="error"
-      variant="subtle"
+      :error="loadErr"
       :title="loadError"
     />
     <div

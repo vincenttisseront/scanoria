@@ -2,7 +2,8 @@
 SPDX-License-Identifier: AGPL-3.0-or-later
 Copyright (C) 2026 Vincent Tisseront
 
-Tableau de bord minimal : santé lue dans l'état publié par le service root.
+Tableau de bord : tendance des vulnérabilités par projet (1.1), puis santé
+lue dans l'état publié par le service root.
 -->
 
 <script setup lang="ts">
@@ -76,6 +77,9 @@ async function runSelftest() {
         compact
       />
     </div>
+
+    <!-- 1.1 : tendance des vulnérabilités par projet sur 30 jours. -->
+    <DashboardTrends />
 
     <div
       v-if="!data && loading"

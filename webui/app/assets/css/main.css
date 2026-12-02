@@ -10,3 +10,11 @@
   --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
 }
+
+/*
+ * Densité compacte (préférence d'affichage) : texte de base à 14 px, donc tous
+ * les espacements exprimés en rem réduits d'autant.
+ */
+html.density-compact {
+  font-size: 87.5%;
+}

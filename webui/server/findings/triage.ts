@@ -85,7 +85,7 @@ export interface FindingRow {
 
 const TS = (col: string) => `to_char(${col} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')`
 
-function where(f: Omit<FindingFilter, 'limit' | 'offset'>, params: unknown[]): string {
+export function findingsWhere(f: Omit<FindingFilter, 'limit' | 'offset'>, params: unknown[]): string {
   const clauses: string[] = []
   const add = (sql: string, value: unknown) => {
     params.push(value)
@@ -141,7 +141,7 @@ function orderBy(): string {
 
 export async function listFindings(db: Queryable, filter: FindingFilter): Promise<{ items: FindingRow[], total: number }> {
   const params: unknown[] = []
-  const clause = where(filter, params)
+  const clause = findingsWhere(filter, params)
   const from = `FROM findings f JOIN projects p ON p.id = f.project_id ${intelJoin('f')} ${clause}`
   // F16 : en mode groupé, un seul résultat par (projet, clé de recoupement) : le plus grave.
   const group = `PARTITION BY f.project_id, COALESCE(f.correlation_key, f.id::text)`
