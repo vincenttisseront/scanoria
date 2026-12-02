@@ -10,7 +10,8 @@
 //    commit n'a pas encore été analysé sur cette branche ;
 // 4. daily : une analyse par jour et par branche, à une heure étalée de façon
 //    déterministe par projet (aussi pour un dépôt sans accès à l'API de sa
-//    forge, qui ne peut pas être interrogé à chaque commit).
+//    forge, qui ne peut pas être interrogé à chaque commit) ; une branche dont
+//    le commit a déjà été analysé n'est pas réanalysée (unchanged.ts).
 // Le cycle ne lève jamais : chaque erreur est comptée et le cycle continue.
 
 import { createHash } from 'node:crypto'
@@ -23,6 +24,7 @@ import { runCiIntegration } from '../ci/integration'
 import { nightlyFullScans, pollPullRequests } from '../forges/poll'
 import { pollReleases } from '../release/poll'
 import { getProject, projectClient, refreshDetection, type ProjectRow } from './service'
+import { branchState } from './unchanged'
 
 /** Contrat 4 (chantier C) : webui/server/scans/enqueue.ts. */
 /** Base passée à enqueueScan : un pool (il ouvre sa propre transaction). */
@@ -41,6 +43,8 @@ export interface ScheduleResult {
   discovered: number
   detected: number
   enqueued: number
+  /** Analyses planifiées non lancées : branche inchangée depuis sa dernière analyse. */
+  skipped: number
   errors: number
 }
 
@@ -112,21 +116,38 @@ async function pollOnCommit(db: ScheduleDb, p: ProjectRow, now: Date, enqueue: E
   return { enqueued, polled: true, failed }
 }
 
-async function runDaily(db: ScheduleDb, p: ProjectRow, now: Date, enqueue: EnqueueScan): Promise<number> {
-  if (!(await claimPoll(db, p.id, now))) return 0
+async function runDaily(db: ScheduleDb, p: ProjectRow, now: Date, enqueue: EnqueueScan): Promise<{ enqueued: number, skipped: number }> {
+  if (!(await claimPoll(db, p.id, now))) return { enqueued: 0, skipped: 0 }
   const slot = currentDailySlot(p.id, now)
+  // Créneau déjà traité au passage précédent (analyse lancée ou sautée car rien n'a changé).
+  if (p.last_polled_at && Date.parse(p.last_polled_at) >= slot.getTime()) return { enqueued: 0, skipped: 0 }
   const { rows } = await db.query<{ n: string }>(
     `SELECT count(*) AS n FROM scans WHERE project_id = $1 AND trigger = 'schedule' AND queued_at >= $2`,
     [p.id, slot.toISOString()],
   )
-  if (Number(rows[0]?.n ?? 0) > 0) return 0
-  const refs = p.source_kind === 'archive' ? (p.upload_id ? ['archive'] : []) : branchesOf(p)
-  for (const ref of refs) await enqueue(db, { projectId: p.id, ref, trigger: 'schedule' })
-  return refs.length
+  if (Number(rows[0]?.n ?? 0) > 0) return { enqueued: 0, skipped: 0 }
+  if (p.source_kind === 'archive') {
+    if (!p.upload_id) return { enqueued: 0, skipped: 0 }
+    await enqueue(db, { projectId: p.id, ref: 'archive', trigger: 'schedule' })
+    return { enqueued: 1, skipped: 0 }
+  }
+  let enqueued = 0
+  let skipped = 0
+  for (const ref of branchesOf(p)) {
+    // Planification intelligente : une branche inchangée depuis sa dernière analyse n'est pas réanalysée.
+    const state = await branchState(db, p, ref, now)
+    if (state.unchanged) {
+      skipped++
+      continue
+    }
+    await enqueue(db, { projectId: p.id, ref, trigger: 'schedule', ...(state.commit ? { commit: state.commit } : {}) })
+    enqueued++
+  }
+  return { enqueued, skipped }
 }
 
 export async function runProjectSchedules(db: ScheduleDb, now: Date, enqueue: EnqueueScan): Promise<ScheduleResult> {
-  const result: ScheduleResult = { discovered: 0, detected: 0, enqueued: 0, errors: 0 }
+  const result: ScheduleResult = { discovered: 0, detected: 0, enqueued: 0, skipped: 0, errors: 0 }
 
   for (const forge of await dueForges(db, now).catch(() => [])) {
     const r = await discoverForge(db, forge).catch(() => null)
@@ -173,7 +194,9 @@ export async function runProjectSchedules(db: ScheduleDb, now: Date, enqueue: En
         }
       }
       // daily, ou on-commit sans accès à l'API de la forge (URL libre).
-      result.enqueued += await runDaily(db, p, now, enqueue)
+      const d = await runDaily(db, p, now, enqueue)
+      result.enqueued += d.enqueued
+      result.skipped += d.skipped
     }
     catch (err) {
       result.errors++
@@ -186,7 +209,9 @@ export async function runProjectSchedules(db: ScheduleDb, now: Date, enqueue: En
     result.enqueued += pr.scans
     result.errors += pr.errors
   }
-  result.enqueued += await nightlyFullScans(db, now).catch(() => 0)
+  const nightly = await nightlyFullScans(db, now).catch(() => ({ enqueued: 0, skipped: 0 }))
+  result.enqueued += nightly.enqueued
+  result.skipped += nightly.skipped
   // 0.8 (A, § 7.2) : mode tiré des releases (tags et pré-versions) ; ne lève jamais.
   // Ses erreurs (forge injoignable, tags illisibles) sont journalisées et retentées avec recul.
   const rel = await pollReleases(db, now).catch(() => null)

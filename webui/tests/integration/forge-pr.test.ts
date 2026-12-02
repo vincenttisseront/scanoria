@@ -16,6 +16,7 @@ import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { DATABASE_URL, createTestDatabase, type TestDatabase } from '../helpers/db'
+import { fakeSha } from '../helpers/fake-forge'
 import { addComment, addPr, addRepo, startFakePrForge, type FakePrForge, type FakeRepoState } from '../helpers/fake-pr-forge'
 import { loadConfig, setConfig } from '../../server/utils/config'
 import { setForgeRetryDelays } from '../../server/forges/http'
@@ -331,12 +332,30 @@ describe.skipIf(!DATABASE_URL)('forges, PR et webhooks (chantier D, PostgreSQL)'
     it('analyse complète nocturne de la branche principale après des analyses de PR', async () => {
       const night = new Date()
       night.setUTCHours(2, 0, 0, 0)
-      expect(await nightlyFullScans(db.pool, night)).toBe(1)
+      expect(await nightlyFullScans(db.pool, night)).toEqual({ enqueued: 1, skipped: 0 })
       const s = await db.pool.query(`SELECT ref, trigger, incremental FROM scans WHERE project_id = $1 AND trigger = 'schedule'`, [projectId])
       expect(s.rows[0]).toMatchObject({ ref: 'main', incremental: false })
       const noon = new Date()
       noon.setUTCHours(12, 0, 0, 0)
-      expect(await nightlyFullScans(db.pool, noon)).toBe(0)
+      expect(await nightlyFullScans(db.pool, noon)).toEqual({ enqueued: 0, skipped: 0 })
+    })
+
+    it('planification intelligente : branche principale inchangée → nuit suivante sautée, puis relancée sur un nouveau commit', async () => {
+      const head = fakeSha()
+      app.branches = { main: head }
+      const night = new Date()
+      night.setUTCHours(2, 0, 0, 0)
+      // Analyse nocturne de la veille, terminée sur le commit de tête ; une analyse de PR depuis.
+      await db.pool.query(
+        `UPDATE scans SET commit_sha = $2, status = 'done', queued_at = $3::timestamptz - interval '21 hours'
+          WHERE project_id = $1 AND trigger = 'schedule'`, [projectId, head, night.toISOString()])
+      await db.pool.query(`UPDATE scans SET queued_at = $2::timestamptz - interval '2 hours' WHERE project_id = $1 AND incremental`, [projectId, night.toISOString()])
+      expect(await nightlyFullScans(db.pool, night)).toEqual({ enqueued: 0, skipped: 1 })
+      app.branches = { main: fakeSha() }
+      expect(await nightlyFullScans(db.pool, night)).toEqual({ enqueued: 1, skipped: 0 })
+      const s = await db.pool.query(`SELECT commit_sha FROM scans WHERE project_id = $1 AND trigger = 'schedule' ORDER BY queued_at DESC LIMIT 1`, [projectId])
+      expect(s.rows[0]!.commit_sha).toBe(app.branches.main)
+      delete app.branches
     })
   })
 

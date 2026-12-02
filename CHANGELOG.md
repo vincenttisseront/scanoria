@@ -10,6 +10,13 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.0.9 — non publiée
+
+### Ajouté
+
+- **Planification intelligente des analyses** : une analyse planifiée (quotidienne, ou complète nocturne après des analyses de PR) ne se lance plus si la branche n'a pas changé depuis sa dernière analyse complète. Au créneau du projet, la console lit le commit de tête de la branche par l'API de la forge et le compare à celui de la dernière analyse (hors PR, hors analyse incrémentale, ni annulée ni en erreur) ; une branche inchangée est sautée, une branche modifiée est analysée sur ce commit précis. Aucun réglage : sans accès à l'API de la forge (URL libre), ou si la forge ne répond pas, l'analyse part comme avant. Un même commit est tout de même réanalysé au bout de 7 jours, pour qu'un module installé ou une règle modifiée depuis y entre ; une base de vulnérabilités plus récente n'a pas besoin de réanalyse, la re-corrélation (F3) recompare déjà les SBOM. Le créneau quotidien n'interroge la forge qu'une fois par jour et par branche.
+- **Cache des modules étendu à l'historique Git** (V4) : un module qui lit tout l'historique (gitleaks) n'était jamais repris du cache et retournait à chaque analyse, même sur un commit déjà vu. Sa sortie est désormais rangée sous une clé qui porte l'empreinte du commit analysé en plus de celle de l'arbre : l'historique complet jusqu'à ce commit en est entièrement déterminé (clone complet, `/git` n'a que ce commit pour tête). Une release, une relance manuelle ou une analyse planifiée d'un commit déjà analysé reprend la sortie, revalidée (G2) et attestée par le runner comme les autres. Un commit inconnu, une analyse de PR incrémentale ou une analyse d'essai (F13) ne passent jamais par le cache ; le plan figé d'une analyse (G11) et le rejeu à l'identique sont inchangés.
+
 ## 1.0.8 — non publiée
 
 ### Ajouté
