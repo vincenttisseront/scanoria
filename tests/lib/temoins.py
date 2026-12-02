@@ -44,7 +44,7 @@ sys.path.insert(0, os.path.join(ROOT, "tests", "lib"))
 
 # Formes de secrets factices : (alphabet, longueur, préfixe).
 SECRETS = {
-    "aws-key": (string.ascii_uppercase + string.digits, 16, "AKIA"),
+    "aws-key": (string.ascii_uppercase + "234567", 16, "AKIA"),
     "generic": (string.ascii_letters + string.digits, 40, ""),
 }
 

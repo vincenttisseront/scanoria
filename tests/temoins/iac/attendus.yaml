@@ -23,9 +23,10 @@ modules:
   hadolint:
     expect:
       - { rule: hadolint/DL3007, min: 1 }
-      - { rule: hadolint/DL3020, min: 1 }   # ADD au lieu de COPY
-  gitleaks: { empty: true, reason: "aucun secret (mot de passe de faible entropie seulement)" }
-  osv-scanner: { empty: true, reason: "aucune dépendance" }
+      - { rule: hadolint/DL3008, min: 1 }   # apt-get sans version épinglée
+  gitleaks:
+    expect:
+      - { rule: hashicorp-tf-password, min: 1 }   # mot de passe RDS en clair
   opengrep: { empty: true, reason: "aucun code applicatif" }
   semgrep: { empty: true, reason: "aucun code applicatif" }
   scorecard:
