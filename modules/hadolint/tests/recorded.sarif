@@ -292,7 +292,9 @@
           "wrapper": "sast_run",
           "wrapper_version": "1.0.0",
           "tool": "hadolint",
-          "files": 1
+          "files": 1,
+          "files_skipped": 0,
+          "truncated": false
         }
       }
     }

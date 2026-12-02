@@ -136,7 +136,9 @@
           "wrapper": "sast_run",
           "wrapper_version": "1.0.0",
           "tool": "actionlint",
-          "files": 2
+          "files": 2,
+          "files_skipped": 0,
+          "truncated": false
         }
       }
     }

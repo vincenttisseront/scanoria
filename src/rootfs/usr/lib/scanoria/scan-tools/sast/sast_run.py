@@ -663,7 +663,7 @@ def lint_targets(kind, root=None):
         out = [f for f in files if DOCKERFILE_RE.match(f.rsplit("/", 1)[-1]) and not f.lower().endswith(DOCKERFILE_NOT)]
     else:
         out = [f for f in files if f.rsplit("/", 1)[0] in WORKFLOW_DIRS and f.endswith((".yml", ".yaml"))]
-    return out[:LINT_MAX_FILES]
+    return out
 
 
 def lint_batches(files):
@@ -671,8 +671,9 @@ def lint_batches(files):
         yield files[i:i + LINT_BATCH]
 
 
-def run_capture(argv, ok_codes):
-    """Lance l'outil depuis /src, sortie standard en JSON ; [] si rien."""
+def run_capture(argv, ok_codes, kind, allow_null=False):
+    """Lance l'outil depuis /src, sortie standard en JSON du type attendu (kind) ;
+    une sortie vide ou d'un autre type est un échec de l'outil (G2, G13)."""
     with tempfile.TemporaryFile() as f:
         rc = run(argv, stdout=f, cwd=SRC)
         if rc not in ok_codes:
@@ -681,12 +682,18 @@ def run_capture(argv, ok_codes):
             raise ToolError(RC_TOOL, "%s output too large" % os.path.basename(argv[0]))
         f.seek(0)
         raw = f.read().decode("utf-8", "replace").strip()
-    if not raw or raw == "null":
-        return None
+    name = os.path.basename(argv[0])
+    if not raw:
+        raise ToolError(RC_TOOL, "%s wrote no output" % name)
     try:
-        return json.loads(raw)
+        doc = json.loads(raw)
     except ValueError:
-        raise ToolError(RC_TOOL, "%s output is not JSON" % os.path.basename(argv[0]))
+        raise ToolError(RC_TOOL, "%s output is not JSON" % name)
+    if doc is None and allow_null:
+        return kind()
+    if not isinstance(doc, kind):
+        raise ToolError(RC_TOOL, "%s output has an unexpected type" % name)
+    return doc
 
 
 def pos_int(v, default=1):
@@ -827,45 +834,52 @@ def tool_version(argv, pattern):
     return m.group(1) if m else "unknown"
 
 
-def lint_write(engine, doc, files):
-    doc["runs"][0]["properties"]["scanoria"]["files"] = len(files)
+def lint_write(engine, doc, files, total):
+    # Couverture (G15) : fichiers analysés, et ceux laissés au-delà du plafond.
+    doc["runs"][0]["properties"]["scanoria"].update({"files": len(files), "files_skipped": total - len(files),
+                                                     "truncated": total > len(files)})
     write_json(os.path.join(OUT, engine + ".sarif"), doc)
 
 
 def run_shellcheck(args):
     binary = os.environ.get("SCANORIA_SHELLCHECK_BIN") or "shellcheck"
-    files = lint_targets("shellcheck")
+    found = lint_targets("shellcheck")
+    files = found[:LINT_MAX_FILES]
     reports = []
     # 0 : rien ; 1 : remarques ; 2 : un fichier illisible ; 3 et 4 : options refusées.
     for batch in lint_batches(files):
-        rep = run_capture([binary, "--format=json1", "--severity=style", "--color=never", "--"] + batch, (0, 1))
-        reports.append(rep if rep is not None else {"comments": []})
+        reports.append(run_capture([binary, "--format=json1", "--severity=style", "--color=never", "--"] + batch, (0, 1), dict))
     version = tool_version([binary, "--version"], r"version:\s*([0-9][0-9A-Za-z.+-]*)")
-    lint_write("shellcheck", convert_shellcheck(reports, version), files)
+    lint_write("shellcheck", convert_shellcheck(reports, version), files, len(found))
 
 
 def run_hadolint(args):
     binary = os.environ.get("SCANORIA_HADOLINT_BIN") or "hadolint"
-    files = lint_targets("hadolint")
+    found = lint_targets("hadolint")
+    files = found[:LINT_MAX_FILES]
     report = []
     for batch in lint_batches(files):
-        rep = run_capture([binary, "--no-fail", "--no-color", "--format", "json", "--"] + batch, (0,))
-        report.extend(rep or [])
+        report.extend(run_capture([binary, "--no-fail", "--no-color", "--format", "json", "--"] + batch, (0,), list))
     version = tool_version([binary, "--version"], r"Linter\s+v?([0-9][0-9A-Za-z.+-]*)")
-    lint_write("hadolint", convert_hadolint(report, version), files)
+    lint_write("hadolint", convert_hadolint(report, version), files, len(found))
 
 
 def run_actionlint(args):
     binary = os.environ.get("SCANORIA_ACTIONLINT_BIN") or "actionlint"
-    sc = shutil.which("shellcheck") or ""
-    files = lint_targets("actionlint")
+    # ShellCheck est livré dans l'image : sans lui, les scripts « run: » ne
+    # seraient plus vérifiés sans que rien ne le dise.
+    sc = os.environ.get("SCANORIA_SHELLCHECK_BIN") or shutil.which("shellcheck")
+    if not sc:
+        raise ToolError(RC_TOOL, "shellcheck not found in the image (needed by actionlint for run: scripts)")
+    found = lint_targets("actionlint")
+    files = found[:LINT_MAX_FILES]
     report = []
     # 0 : rien ; 1 : erreurs trouvées ; 2 : ligne de commande ; 3 : erreur fatale.
     for batch in lint_batches(files):
-        rep = run_capture([binary, "-format", "{{json .}}", "-no-color", "-shellcheck=" + sc, "-pyflakes=", "--"] + batch, (0, 1))
-        report.extend(rep or [])
+        report.extend(run_capture([binary, "-format", "{{json .}}", "-no-color", "-shellcheck=" + sc, "-pyflakes=", "--"] + batch,
+                                  (0, 1), list, allow_null=True))
     version = tool_version([binary, "--version"], r"^\s*v?([0-9][0-9A-Za-z.+-]*)")
-    lint_write("actionlint", convert_actionlint(report, version), files)
+    lint_write("actionlint", convert_actionlint(report, version), files, len(found))
 
 
 ENGINES = {

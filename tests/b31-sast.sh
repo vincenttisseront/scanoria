@@ -265,6 +265,42 @@ expect "actionlint : dossiers de workflows seulement" "$(jq -c '.[2]' <<< "$R")"
 expect "actionlint : bruit Forgejo et Gitea écarté, GitHub gardé, chemin « .. » écarté" "$(jq -c '.[3]' <<< "$R")" '[["actionlint/runner-label",".github/workflows/ci.yml"],["actionlint/syntax-check",null]]'
 expect "lint : sortie native malformée → code 2" "$(jq -c '.[4:]' <<< "$R")" '[2,2]'
 
+# Moteurs lint de bout en bout avec un faux outil : sortie vide, type inattendu, plafond, ShellCheck absent.
+cat > "$TMP/fakelint" <<-'EOF'
+	#!/usr/bin/env python3
+	import json, os, sys
+	if "--version" in sys.argv:
+	    print("version: 0.0.1"); sys.exit(0)
+	mode = os.environ.get("FAKE_MODE", "ok")
+	if mode == "empty":
+	    sys.exit(0)
+	if mode == "dict":
+	    print(json.dumps({"x": 1})); sys.exit(0)
+	files = sys.argv[sys.argv.index("--") + 1:]
+	print(json.dumps({"comments": [{"file": f, "line": 1, "level": "warning", "code": 2086, "message": "m"} for f in files]}))
+	EOF
+chmod 0755 "$TMP/fakelint"
+R=$(SCANORIA_SHELLCHECK_BIN="$TMP/fakelint" st '
+import os
+for i in range(3):
+    open(os.path.join(s.SRC, "s%d.sh" % i), "w").write("echo")
+s.LINT_MAX_FILES = 2
+out = []
+for mode in ("empty", "dict", "ok"):
+    os.environ["FAKE_MODE"] = mode
+    out.append(rc(s.run_shellcheck, []))
+doc = json.load(open(os.path.join(s.OUT, "shellcheck.sarif")))
+p = doc["runs"][0]["properties"]["scanoria"]
+out += [len(doc["runs"][0]["results"]), p["files"], p["files_skipped"], p["truncated"]]
+os.environ.pop("SCANORIA_SHELLCHECK_BIN")
+os.environ["PATH"] = "/nonexistent"
+out.append(rc(s.run_actionlint, []))
+print(json.dumps(out, separators=(",", ":")))
+')
+expect "lint : sortie vide ou d'un autre type → code 2, plafond noté en couverture" "$R" '[2,2,0,2,2,1,true,2]'
+grep -q '^COPY --from=shellcheck /bin/shellcheck /usr/local/bin/shellcheck$' "$ROOT/modules/actionlint/image/Containerfile" \
+	&& ok "actionlint : ShellCheck livré dans l'image (scripts run:)" || ko "actionlint : ShellCheck absent de l'image"
+
 # --- 4. Jeux de règles côté runner (rulesets.py) ------------------------------------------------
 export SCANORIA_TEST_ROOT="$TMP/root"
 mkdir -p "$TMP/root"
