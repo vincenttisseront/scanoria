@@ -67,6 +67,8 @@ export default {
     ssoError: 'Sign-in through the identity provider failed. Try again.',
   },
   errors: {
+    E_PROJECT_ARCHIVED: 'This project is archived.',
+    E_SCAN_REFUSED: 'The scan could not be queued.',
     E_EXTERNAL_ACCOUNT: 'Directory or identity provider account: it has no password in the console.',
     E_IDP: 'The identity provider refused the request or does not answer.',
     E_IDP_NOT_TESTED: 'First run a successful login test yourself, since the last change.',
@@ -3726,6 +3728,19 @@ export default {
       accepted: 'Billing note accepted.',
       required: 'Accept the billing note first.',
     },
+  },
+  scanLaunch: {
+    open: 'Run a scan',
+    title: 'Run a scan',
+    help: 'The scan goes through the usual queue and the project quality gate.',
+    ref: 'Branch, tag or commit',
+    refHelp: 'Defaults to the repository default branch.',
+    profile: 'Profile',
+    profileHelp: 'Defaults to the project profile.',
+    archive: 'The project uploaded archive will be scanned.',
+    submit: 'Run',
+    queued: 'Scan #{number} queued.',
+    merged: 'An identical scan was already queued: #{number}.',
   },
   devkit: {
     open: 'Developer kit',

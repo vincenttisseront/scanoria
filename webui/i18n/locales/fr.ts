@@ -67,6 +67,8 @@ export default {
     ssoError: 'La connexion par le fournisseur d’identité a échoué. Réessayez.',
   },
   errors: {
+    E_PROJECT_ARCHIVED: 'Ce projet est archivé.',
+    E_SCAN_REFUSED: 'L’analyse n’a pas pu être déposée.',
     E_EXTERNAL_ACCOUNT: 'Compte de l’annuaire ou du fournisseur d’identité : il n’a pas de mot de passe dans la console.',
     E_IDP: 'Le fournisseur d’identité a refusé la requête ou ne répond pas.',
     E_IDP_NOT_TESTED: 'Faites d’abord un essai de connexion réussi vous-même, depuis la dernière modification.',
@@ -3726,6 +3728,19 @@ export default {
       accepted: 'Note de facturation acceptée.',
       required: 'Acceptez d’abord la note de facturation.',
     },
+  },
+  scanLaunch: {
+    open: 'Lancer une analyse',
+    title: 'Lancer une analyse',
+    help: 'L’analyse passe par la file habituelle et le quality gate du projet.',
+    ref: 'Branche, tag ou commit',
+    refHelp: 'Par défaut, la branche par défaut du dépôt.',
+    profile: 'Profil',
+    profileHelp: 'Par défaut, le profil du projet.',
+    archive: 'L’archive téléversée du projet sera analysée.',
+    submit: 'Lancer',
+    queued: 'Analyse n° {number} mise en file.',
+    merged: 'Une analyse identique était déjà en file : n° {number}.',
   },
   devkit: {
     open: 'Kit développeur',

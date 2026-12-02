@@ -16,7 +16,8 @@ export default defineEventHandler(async (event) => {
   const pool = getPool()
   const project = await requireProject(pool, getRouterParam(event, 'id'))
   const [profiles, gates] = await Promise.all([
-    pool.query<{ id: string, slug: string, builtin: boolean }>('SELECT id::text, slug, builtin FROM profiles ORDER BY builtin DESC, slug'),
+    pool.query<{ id: string, slug: string, builtin: boolean, archived: boolean }>(
+      'SELECT id::text, slug, builtin, archived_at IS NOT NULL AS archived FROM profiles ORDER BY builtin DESC, slug'),
     pool.query<{ id: string, slug: string, builtin: boolean }>('SELECT id::text, slug, builtin FROM gates ORDER BY builtin DESC, slug'),
   ])
   const minute = dailySlotMinute(project.id)

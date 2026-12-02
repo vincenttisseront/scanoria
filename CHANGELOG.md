@@ -10,6 +10,16 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.0.6 — non publiée
+
+### Ajouté
+
+- **Lancer une analyse depuis la page d'un projet** : la console ne permettait de lancer une analyse que par l'API, la planification ou un webhook. Un bouton « Lancer une analyse » (rôle `operator`, projet non archivé) ouvre une modale qui dépose `POST /api/projects/:id/scans`, avec par défaut la branche par défaut du dépôt (ou la première branche suivie) et le profil du projet ; les deux se changent dans la modale, les profils archivés ne sont pas proposés. Une archive téléversée est analysée sans référence. L'analyse s'ouvre aussitôt mise en file ; une demande identique déjà en file est signalée et rejointe.
+
+### Corrigé
+
+- Les erreurs « projet archivé » et « analyse refusée » s'affichent avec leur message au lieu du message générique.
+
 ## 1.0.5 — non publiée
 
 ### Ajouté
