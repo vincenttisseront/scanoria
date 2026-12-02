@@ -385,6 +385,17 @@ export default {
     updateAlertDetail: 'Le {date}, version {version} : l’appliance demande une intervention (journal : {message}).',
   },
   dashboard: {
+    trends: {
+      title: 'Tendance des vulnérabilités sur 30 jours',
+      open: 'Résultats ouverts',
+      severe: 'Critiques et élevés',
+      empty: 'Aucun résultat ouvert sur les 30 derniers jours.',
+      point: '{date} : {open} ouverts, dont {severe} critiques ou élevés',
+      aria: '{name} : {open} résultats ouverts aujourd’hui, dont {severe} critiques ou élevés',
+      severeCount: '{count} graves',
+      deltaHelp: 'Écart sur 30 jours',
+      more: 'et {count} autres projets.',
+    },
     title: 'Tableau de bord',
     appliance: 'Appliance',
     fqdn: 'Nom',
@@ -1420,6 +1431,9 @@ export default {
     },
   },
   scans: {
+    timeline: {
+      total: 'Durée totale : {time}',
+    },
     agents: {
       title: 'Workflows d’agents IA',
       help: 'Relevés par Agentic Radar {version}, sans exécution ni appel de modèle.',
@@ -1458,7 +1472,7 @@ export default {
     verdictPending: 'Le verdict sera rendu à la fin de l’analyse.',
     verdictNone: 'Aucun verdict pour cette analyse.',
     tabs: { queue: 'File', history: 'Historique' },
-    filters: { all: 'Tous' },
+    filters: { all: 'Tous', project: 'Projet : {name}', clearProject: 'Retirer le filtre de projet' },
     plan: {
       title: 'Plan de l’analyse',
       help: 'Modules choisis automatiquement à partir des catégories du profil et des modules installés et actifs. Le plan est figé pour pouvoir rejouer l’analyse à l’identique.',
@@ -1628,6 +1642,14 @@ export default {
     },
   },
   findings: {
+    groups: {
+      label: 'Regrouper par',
+      by: { none: 'Aucun', file: 'Fichier', tool: 'Module', severity: 'Gravité' },
+      summary: '{groups} groupes',
+      hint: 'Cliquez sur un groupe pour afficher ses résultats.',
+      total: '{count} au total',
+      noLocation: 'Sans emplacement',
+    },
     title: 'Résultats',
     total: '{total} résultat(s)',
     clickHint: 'cliquez sur une ligne pour le détail',
@@ -1813,6 +1835,25 @@ export default {
     },
   },
   projects: {
+    launch: 'Lancer une analyse',
+    quick: {
+      label: 'Actions rapides pour {name}',
+      findings: 'Voir les résultats',
+      history: 'Historique des analyses',
+      lastScan: 'Dernière analyse (n° {number})',
+      settings: 'Réglages du projet',
+    },
+    wizard: {
+      source: '1. Source',
+      sourceHelp: 'Forge connectée, URL Git ou archive.',
+      connection: '2. Connexion et détection',
+      connectionHelp: 'Accès au dépôt vérifié, contenu détecté.',
+      add: '3. Ajout',
+      addHelp: 'Profil et gate choisis automatiquement.',
+      test: 'Tester la connexion',
+      testOk: 'Connexion réussie : {count} branches trouvées.',
+      defaultBranch: 'Branche par défaut : {branch}.',
+    },
     nav: 'Projets',
     title: 'Projets',
     help: 'Chaque dépôt d’une forge connectée devient un projet automatiquement, avec un profil, un quality gate et une planification adaptés à son contenu. Vous pouvez aussi ajouter un dépôt par son URL ou une archive.',
@@ -1936,6 +1977,9 @@ export default {
       archive: 'Une archive est analysée telle quelle : la détection se fait lors de l’analyse.',
     },
     new: {
+      firstScan: 'Lancer la première analyse dès l’ajout',
+      firstScanQueued: 'Projet ajouté, analyse n° {number} lancée.',
+      firstScanFailed: 'Projet ajouté, mais la première analyse n’a pas pu être lancée.',
       title: 'Ajouter un projet',
       help: 'Choisissez un dépôt : la console détecte son contenu et choisit le profil, le quality gate et la planification. Rien n’est installé sans votre confirmation.',
       fromForge: 'Depuis une forge',

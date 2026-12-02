@@ -385,6 +385,17 @@ export default {
     updateAlertDetail: 'On {date}, version {version}: the appliance needs manual intervention (log: {message}).',
   },
   dashboard: {
+    trends: {
+      title: 'Vulnerability trend over 30 days',
+      open: 'Open findings',
+      severe: 'Critical and high',
+      empty: 'No open finding over the last 30 days.',
+      point: '{date}: {open} open, {severe} critical or high',
+      aria: '{name}: {open} open findings today, {severe} critical or high',
+      severeCount: '{count} severe',
+      deltaHelp: 'Change over 30 days',
+      more: 'and {count} more projects.',
+    },
     title: 'Dashboard',
     appliance: 'Appliance',
     fqdn: 'Name',
@@ -1420,6 +1431,9 @@ export default {
     },
   },
   scans: {
+    timeline: {
+      total: 'Total duration: {time}',
+    },
     agents: {
       title: 'AI agent workflows',
       help: 'Found by Agentic Radar {version}, without running anything or calling any model.',
@@ -1458,7 +1472,7 @@ export default {
     verdictPending: 'The verdict will be given when the scan ends.',
     verdictNone: 'No verdict for this scan.',
     tabs: { queue: 'Queue', history: 'History' },
-    filters: { all: 'All' },
+    filters: { all: 'All', project: 'Project: {name}', clearProject: 'Remove the project filter' },
     plan: {
       title: 'Scan plan',
       help: 'Modules chosen automatically from the profile categories and the installed, enabled modules. The plan is frozen so the scan can be replayed identically.',
@@ -1628,6 +1642,14 @@ export default {
     },
   },
   findings: {
+    groups: {
+      label: 'Group by',
+      by: { none: 'None', file: 'File', tool: 'Module', severity: 'Severity' },
+      summary: '{groups} groups',
+      hint: 'Click a group to list its findings.',
+      total: '{count} in total',
+      noLocation: 'No location',
+    },
     title: 'Findings',
     total: '{total} finding(s)',
     clickHint: 'click a row for details',
@@ -1813,6 +1835,25 @@ export default {
     },
   },
   projects: {
+    launch: 'Run a scan',
+    quick: {
+      label: 'Quick actions for {name}',
+      findings: 'View findings',
+      history: 'Scan history',
+      lastScan: 'Last scan (#{number})',
+      settings: 'Project settings',
+    },
+    wizard: {
+      source: '1. Source',
+      sourceHelp: 'Connected forge, Git URL or archive.',
+      connection: '2. Connection and detection',
+      connectionHelp: 'Repository access checked, content detected.',
+      add: '3. Add',
+      addHelp: 'Profile and gate chosen automatically.',
+      test: 'Test the connection',
+      testOk: 'Connection succeeded: {count} branches found.',
+      defaultBranch: 'Default branch: {branch}.',
+    },
     nav: 'Projects',
     title: 'Projects',
     help: 'Every repository of a connected forge becomes a project automatically, with a profile, a quality gate and a schedule suited to its content. You can also add a repository by URL or an archive.',
@@ -1936,6 +1977,9 @@ export default {
       archive: 'An archive is scanned as is: detection happens during the scan.',
     },
     new: {
+      firstScan: 'Run the first scan right after adding',
+      firstScanQueued: 'Project added, scan #{number} started.',
+      firstScanFailed: 'Project added, but the first scan could not be started.',
       title: 'Add a project',
       help: 'Pick a repository: the console detects its content and chooses the profile, quality gate and schedule. Nothing is installed without your confirmation.',
       fromForge: 'From a forge',

@@ -10,6 +10,8 @@ passent par une modale de la console, avec indicateur d'attente.
 -->
 
 <script setup lang="ts">
+import type { TimelineRow } from '~/components/scans/Timeline.vue'
+
 const route = useRoute()
 const id = computed(() => String(route.params.id ?? ''))
 const { t } = useI18n()
@@ -149,6 +151,20 @@ const livePhase = computed(() => {
   if (!scan.value.live && (scan.value.status === 'dispatched' || scan.value.status === 'running')) return 'waiting'
   return 'modules'
 })
+// 1.1 : frise chronologique (Gantt) des modules, en direct pendant l'analyse.
+const timelineRows = computed<TimelineRow[]>(() => planModules.value.map((m) => {
+  const v = moduleView(m.id)
+  const start = v?.started_at ? Date.parse(v.started_at) : Number.NaN
+  const ok = Number.isFinite(start)
+  return {
+    id: m.id,
+    status: v?.status ?? 'pending',
+    label: label('moduleStatus', v?.status ?? 'pending'),
+    start: ok ? start : null,
+    end: ok && v?.duration_ms !== null && v?.duration_ms !== undefined ? start + v.duration_ms : null,
+    running: !!v?.running,
+  }
+}))
 const openLogs = ref(new Set<string>())
 function toggleLog(id: string) {
   const next = new Set(openLogs.value)
@@ -426,6 +442,12 @@ const reasonText = (m: PlanModule) => (m.reason === 'included'
             size="sm"
           />
         </div>
+        <ScansTimeline
+          v-if="scan.plan"
+          :rows="timelineRows"
+          :now="now"
+          class="mb-4"
+        />
         <ul
           v-if="scan.plan"
           class="divide-y divide-default text-sm"

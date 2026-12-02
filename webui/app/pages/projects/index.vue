@@ -43,6 +43,44 @@ const shown = computed(() => {
   return q ? list.filter(p => `${p.name} ${p.slug} ${p.repo_full_name ?? ''} ${p.repo_url ?? ''}`.toLowerCase().includes(q)) : list
 })
 
+// 1.1 : lancer une analyse depuis la liste (défauts déduits : branche par
+// défaut, profil du projet), et actions rapides par projet.
+const launch = reactive({ open: false, project: null as Project | null, profiles: [] as string[], loadingId: '' })
+async function openLaunch(p: Project) {
+  launch.loadingId = p.id
+  try {
+    const d = await api<{ choices: { profiles: { slug: string, archived?: boolean }[] } }>(`/api/projects/${p.id}`)
+    launch.profiles = d.choices.profiles.filter(x => !x.archived).map(x => x.slug)
+  }
+  catch {
+    launch.profiles = p.profile_slug ? [p.profile_slug] : []
+  }
+  finally {
+    launch.loadingId = ''
+  }
+  launch.project = p
+  launch.open = true
+}
+const launchRef = computed(() => launch.project?.default_branch ?? launch.project?.tracked_branches[0] ?? '')
+const launchBranches = computed(() => {
+  const p = launch.project
+  return p ? [...new Set([...(p.default_branch ? [p.default_branch] : []), ...p.tracked_branches])] : []
+})
+const launchProfile = computed(() => {
+  const slug = launch.project?.profile_slug ?? ''
+  return launch.profiles.includes(slug) ? slug : (launch.profiles[0] ?? '')
+})
+
+function quickActions(p: Project) {
+  return [[
+    { label: t('projects.quick.findings'), icon: 'i-lucide-list-checks', to: `/findings?project_id=${p.id}` },
+    { label: t('projects.quick.history'), icon: 'i-lucide-history', to: `/scans?project=${p.id}` },
+    ...(p.last_scan ? [{ label: t('projects.quick.lastScan', { number: p.last_scan.number }), icon: 'i-lucide-scan-search', to: `/scans/${p.last_scan.id}` }] : []),
+  ], [
+    { label: t('projects.quick.settings'), icon: 'i-lucide-settings', to: `/projects/${p.id}` },
+  ]]
+}
+
 function languages(p: Project): string {
   return p.detection?.languages?.slice(0, 4).join(', ') || '—'
 }
@@ -118,6 +156,9 @@ function languages(p: Project): string {
             <th>{{ t('projects.languages') }}</th>
             <th>{{ t('projects.scheduleTitle') }}</th>
             <th>{{ t('projects.lastScan') }}</th>
+            <th class="text-right">
+              <span class="sr-only">{{ t('common.actions') }}</span>
+            </th>
           </tr>
         </thead>
         <tbody>
@@ -156,9 +197,46 @@ function languages(p: Project): string {
                 class="text-muted"
               >{{ t('projects.noScan') }}</span>
             </td>
+            <td class="py-1 text-right whitespace-nowrap">
+              <UButton
+                v-if="session.can('operator') && !p.archived_at"
+                size="xs"
+                icon="i-lucide-play"
+                variant="soft"
+                :loading="launch.loadingId === p.id"
+                :label="t('projects.launch')"
+                :data-testid="`launch-${p.id}`"
+                @click="openLaunch(p)"
+              />
+              <UDropdownMenu
+                :items="quickActions(p)"
+                :content="{ align: 'end' }"
+              >
+                <UButton
+                  size="xs"
+                  color="neutral"
+                  variant="ghost"
+                  icon="i-lucide-ellipsis-vertical"
+                  class="ms-1"
+                  :aria-label="t('projects.quick.label', { name: p.name })"
+                  :data-testid="`quick-${p.id}`"
+                />
+              </UDropdownMenu>
+            </td>
           </tr>
         </tbody>
       </table>
     </div>
+
+    <ScanLaunchModal
+      v-if="launch.project"
+      v-model:open="launch.open"
+      :project-id="launch.project.id"
+      :is-archive="launch.project.source_kind === 'archive'"
+      :default-ref="launchRef"
+      :branches="launchBranches"
+      :profiles="launch.profiles"
+      :default-profile="launchProfile"
+    />
   </PageShell>
 </template>

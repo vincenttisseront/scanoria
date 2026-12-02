@@ -180,3 +180,24 @@ La page du projet propose un kit à télécharger : hook pre-commit gitleaks
 avec la configuration du projet, client `scanoria-scan` local et réglages
 de lecture SARIF pour l'éditeur. Il permet de trouver un secret avant même
 le push.
+
+## 11. Se repérer dans la console
+
+- **Recherche globale** : `Ctrl+K` (`⌘K` sur Mac), ou le bouton *Rechercher*
+  en haut du menu, retrouve une page, un projet, une analyse récente, un
+  résultat ouvert ou un terme du glossaire.
+- **Affichage** : le bouton soleil et lune de l'en-tête choisit le thème
+  (système, clair, sombre) et la densité (confortable, compacte). Le choix
+  est retenu par le navigateur.
+- **Glossaire** : un mot souligné en pointillés, ou l'icône d'aide à côté
+  d'un titre, montre sa définition au survol ; la page **Glossaire** les
+  réunit tous.
+- **Erreurs** : un message d'erreur donne la cause probable, ce qu'il faut
+  faire, une commande de diagnostic à lancer sur l'appliance (à transmettre à
+  l'administrateur) et un lien vers la section d'aide.
+- **Tableau de bord** : la tendance des résultats ouverts par projet sur
+  30 jours, dont les critiques et élevés, avec l'écart sur la période.
+- **Résultats** : *Regrouper par* fichier, module ou gravité donne les
+  compteurs de chaque groupe ; un clic sur un groupe filtre la liste.
+- **Analyse** : la frise chronologique montre quand chaque module a tourné
+  et combien de temps, en direct pendant l'analyse.

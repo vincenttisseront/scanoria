@@ -59,6 +59,13 @@ export const projectPreviewSchema = z.union([
   z.strictObject({ url: z.string().min(8).max(1024) }),
 ])
 
+// 1.1 : test de connexion d'un dépôt HTTPS (assistant d'ajout) ; jeton facultatif.
+export const testConnectionSchema = z.strictObject({
+  url: z.string().min(8).max(1024),
+  token: tokenSchema.optional(),
+  username: username.optional(),
+})
+
 export const hostKeysSchema = z.strictObject({ url: z.string().min(8).max(1024) })
 
 export const projectUpdateSchema = z.strictObject({

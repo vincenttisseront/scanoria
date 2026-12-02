@@ -114,6 +114,20 @@ const filters = reactive({
   mine: q.mine === 'true',
   owner: str(q.owner).slice(0, 255),
 })
+// 1.1 : vue regroupée (fichier, module, gravité) ; un groupe choisi filtre la liste.
+type GroupBy = 'none' | 'file' | 'tool' | 'severity'
+const groupBy = ref<GroupBy>((['file', 'tool', 'severity'] as const).find(v => v === q.group_by) ?? 'none')
+const groupByItems = computed(() => (['none', 'file', 'tool', 'severity'] as const).map(v => ({ label: t(`findings.groups.by.${v}`), value: v })))
+const groupQuery = computed<Record<string, unknown>>(() => {
+  const { limit: _l, offset: _o, grouped: _g, ...rest } = query()
+  return rest
+})
+function pickGroup(by: Exclude<GroupBy, 'none'>, key: string) {
+  if (by === 'tool') filters.tool = key
+  else if (by === 'severity') filters.severity = key
+  else filters.q = key.slice(0, 200)
+  groupBy.value = 'none'
+}
 const items = ref<FindingRow[]>([])
 const total = ref(0)
 const loading = ref(false)
@@ -606,7 +620,26 @@ const setSecret = (state: 'to-revoke' | 'false-positive') => post('secret', { st
       v-model:grouped="filters.grouped"
     />
 
-    <UCard>
+    <div class="flex flex-wrap items-center gap-2">
+      <span class="text-sm text-muted">{{ t('findings.groups.label') }}</span>
+      <UTabs
+        v-model="groupBy"
+        :items="groupByItems"
+        :content="false"
+        size="xs"
+        color="neutral"
+        variant="pill"
+        data-testid="group-by"
+      />
+    </div>
+
+    <FindingsGroupView
+      v-if="groupBy !== 'none'"
+      :by="groupBy"
+      :query="groupQuery"
+      @pick="pickGroup"
+    />
+    <UCard v-else>
       <p class="mb-2 text-xs text-muted">
         {{ t('findings.total', { total }) }} · {{ t('findings.clickHint') }}
       </p>

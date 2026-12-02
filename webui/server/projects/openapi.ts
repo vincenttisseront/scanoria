@@ -7,7 +7,7 @@
 
 import { z } from 'zod'
 import {
-  archiveSchema, deleteSchema, forgeCreateSchema, forgeUpdateSchema, hostKeysSchema, projectCreateSchema,
+  archiveSchema, deleteSchema, forgeCreateSchema, forgeUpdateSchema, hostKeysSchema, testConnectionSchema, projectCreateSchema,
   projectPreviewSchema, projectUpdateSchema,
 } from './schemas'
 
@@ -36,6 +36,7 @@ export const PROJECT_OPS: Record<string, Record<string, Op>> = {
   },
   '/api/projects/preview': { post: { summary: 'Repository detection (F1) before adding it, without saving', role: 'operator', body: 'ProjectPreview' } },
   '/api/projects/ssh-hostkeys': { post: { summary: 'Scan the SSH host keys of a repository URL for confirmation', role: 'operator', body: 'SshHostKeys' } },
+  '/api/projects/test-connection': { post: { summary: 'Test access to an HTTPS Git repository (token optional): one smart-HTTP request (info/refs), returns default_branch and branches; nothing is cloned or saved (1.1)', role: 'operator', body: 'TestConnection' } },
   '/api/projects/uploads': { put: { summary: 'Upload a source archive (raw body: zip, tar or tar.gz, 512 MiB max)', role: 'operator', status: 201 } },
   '/api/projects/{id}': {
     get: { summary: 'Project, detection and available profiles and gates', role: 'viewer' },
@@ -56,6 +57,7 @@ export function projectSchemas(): Record<string, Record<string, unknown>> {
     ProjectCreate: json(projectCreateSchema),
     ProjectPreview: json(projectPreviewSchema),
     SshHostKeys: json(hostKeysSchema),
+    TestConnection: json(testConnectionSchema),
     ProjectUpdate: json(projectUpdateSchema),
     ProjectDelete: json(deleteSchema),
     ProjectArchive: json(archiveSchema),
