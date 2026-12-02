@@ -12,12 +12,14 @@
 //   nouveau modèle (priorité ≥ 80) sont gérés par scanoria-ai lui-même.
 // - Purge : les lignes terminées sans valeur durable sont supprimées par lots
 //   (erreurs et tâches écartées anciennes, bancs d'essai et découvertes
-//   remplacés par un plus récent). Les sorties « done » des tâches servent de
-//   cache (I2, I5…) : elles ne sont jamais purgées ici, et le dernier banc
-//   d'essai par tâche et par modèle reste, sinon I23 serait rejoué.
+//   remplacés par un plus récent). Les sorties « done » des tâches ordinaires
+//   servent de cache (I2, I5…) : elles ne sont jamais purgées ici. La dernière
+//   ligne du banc d'essai de chaque tâche et de chaque modèle, et la dernière
+//   découverte, restent toujours, sinon I23 serait rejoué.
 
 import type { Queryable } from '../utils/db'
 import { AI_PRIORITY } from './enqueue'
+import { EMBED_KINDS } from './tasks'
 
 /** Délais d'expiration des tâches en file, en heures. */
 export const AI_QUEUE_EXPIRY = {
@@ -57,9 +59,11 @@ export async function expireAiTasks(db: Queryable): Promise<number> {
       WHERE status = 'queued' AND priority < $1 AND (
             (kind = 'testbed' AND priority < $2 AND created_at < now() - make_interval(hours => $3))
          OR (kind NOT IN ('probe', 'testbed') AND priority >= $4 AND created_at < now() - make_interval(hours => $5))
-         OR (kind NOT IN ('probe', 'testbed') AND priority < $4 AND created_at < now() - make_interval(hours => $6)))`,
+         OR (kind NOT IN ('probe', 'testbed') AND priority < $4 AND created_at < now() - make_interval(hours => $6)
+             -- embeddings remis en file par scanoria-ai après un changement de modèle (created_at inchangé)
+             AND NOT (kind = ANY($7::text[]))))`,
     [SERVICE_PRIORITY, AI_PRIORITY.precompute, AI_QUEUE_EXPIRY.nightlyTestbedHours,
-      AI_PRIORITY.interactive, AI_QUEUE_EXPIRY.interactiveHours, AI_QUEUE_EXPIRY.precomputeHours],
+      AI_PRIORITY.interactive, AI_QUEUE_EXPIRY.interactiveHours, AI_QUEUE_EXPIRY.precomputeHours, [...EMBED_KINDS]],
   )
   return r.rowCount ?? 0
 }
@@ -69,7 +73,12 @@ export async function purgeAiTasks(db: Queryable, batch = AI_PURGE_BATCH): Promi
   const r = await db.query(
     `DELETE FROM ai_tasks WHERE id IN (
        SELECT t.id FROM ai_tasks t
-        WHERE (t.status IN ('error', 'skipped') AND t.finished_at < now() - make_interval(days => $1))
+        WHERE (t.status IN ('error', 'skipped') AND t.finished_at < now() - make_interval(days => $1)
+               -- jamais la dernière ligne d'un banc d'essai (tâche, modèle) ni la dernière découverte
+               AND (t.kind NOT IN ('testbed', 'probe') OR EXISTS (
+                 SELECT 1 FROM ai_tasks n WHERE n.kind = t.kind AND n.subject_id = t.subject_id
+                    AND n.model_digest IS NOT DISTINCT FROM t.model_digest AND n.status IN ('done', 'error')
+                    AND n.finished_at > t.finished_at)))
            OR (t.kind = 'testbed' AND t.status = 'done' AND t.finished_at < now() - make_interval(days => $2)
                AND EXISTS (SELECT 1 FROM ai_tasks n WHERE n.kind = 'testbed' AND n.subject_id = t.subject_id
                               AND n.model_digest IS NOT DISTINCT FROM t.model_digest AND n.status IN ('done', 'error')

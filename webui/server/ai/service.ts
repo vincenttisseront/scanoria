@@ -192,6 +192,13 @@ export class AiService {
 
   /** Dépose une tâche du service si aucune identique n'attend déjà. */
   async enqueueInternal(kind: 'probe' | 'testbed', subjectId: string, priority: number): Promise<void> {
+    // Un banc d'essai nocturne déjà en file, de priorité plus basse, est remplacé : sinon la
+    // demande interactive qui l'attend repasserait sans fin devant lui (famine).
+    await this.deps.db.query(
+      `UPDATE ai_tasks SET status = 'skipped', error = 'superseded', finished_at = now()
+        WHERE kind = $1 AND subject_type = 'testbed' AND subject_id = $2 AND status = 'queued' AND priority < $3`,
+      [kind, subjectId, priority],
+    )
     await this.deps.db.query(
       `INSERT INTO ai_tasks (kind, subject_type, subject_id, priority)
        SELECT $1, 'testbed', $2, $3

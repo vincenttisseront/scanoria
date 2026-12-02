@@ -114,9 +114,11 @@ describe.skipIf(!DATABASE_URL)('entretien de la file IA (PostgreSQL réel)', () 
       const oldPrecompute = await task({ kind: 'diagnose-appliance', subject: 'z', priority: 10, status: 'queued', createdH: AI_QUEUE_EXPIRY.precomputeHours + 1 })
       const midPrecompute = await task({ kind: 'diagnose-appliance', subject: 'w', priority: 10, status: 'queued', createdH: 48 })
       const running = await task({ kind: 'diagnose-appliance', subject: 'v', priority: 50, status: 'running', createdH: 100 })
+      // Embedding remis en file après un changement de modèle (created_at ancien) : jamais expiré.
+      const requeuedEmbed = await task({ kind: 'embed-finding', subjectType: 'finding', subject: 'e1', priority: 2, status: 'queued', createdH: AI_QUEUE_EXPIRY.precomputeHours + 100 })
       expect(await expireAiTasks(db.pool)).toBe(3)
       for (const id of [oldNightly, oldInteractive, oldPrecompute]) expect(await statusOf(id)).toEqual({ status: 'skipped', error: 'expired' })
-      for (const id of [freshNightly, newModelTestbed, probe, freshInteractive, midPrecompute]) expect((await statusOf(id))!.status).toBe('queued')
+      for (const id of [freshNightly, newModelTestbed, probe, freshInteractive, midPrecompute, requeuedEmbed]) expect((await statusOf(id))!.status).toBe('queued')
       expect((await statusOf(running))!.status).toBe('running')
     })
   })
@@ -134,7 +136,14 @@ describe.skipIf(!DATABASE_URL)('entretien de la file IA (PostgreSQL réel)', () 
       await task({ kind: 'testbed', subject: 'summarize-scan', priority: 5, status: 'done', createdH: 1 * day, finishedH: 1 * day, digest: DIGEST, output: { passed: true } })
       const probeOld = await task({ kind: 'probe', priority: 90, status: 'done', createdH: 40 * day, finishedH: 40 * day, output: { selection: {} } })
       const probeLatest = await task({ kind: 'probe', priority: 90, status: 'done', createdH: 35 * day, finishedH: 35 * day, output: { selection: {} } })
-      expect(await purgeAiTasks(db.pool)).toBe(3)
+      // Banc d'essai réussi il y a 45 j puis en erreur il y a 35 j (même modèle) : la ligne en erreur, la plus récente, reste.
+      const tbDone45 = await task({ kind: 'testbed', subject: 'classify-secret', priority: 5, status: 'done', createdH: 45 * day, finishedH: 45 * day, digest: DIGEST, output: { passed: true } })
+      const tbError35 = await task({ kind: 'testbed', subject: 'classify-secret', priority: 5, status: 'error', createdH: 35 * day, finishedH: 35 * day, digest: DIGEST })
+      const probeErrorOnly = await task({ kind: 'probe', subject: 'other', priority: 90, status: 'error', createdH: 90 * day, finishedH: 90 * day })
+      expect(await purgeAiTasks(db.pool)).toBe(4)
+      expect(await statusOf(tbDone45)).toBeUndefined()
+      expect(await statusOf(tbError35)).toBeDefined()
+      expect(await statusOf(probeErrorOnly)).toBeDefined()
       for (const id of [oldError, tbOld, probeOld]) expect(await statusOf(id)).toBeUndefined()
       for (const id of [recentError, oldDone, tbLatest, tbOtherModel, tbRecentSuperseded, probeLatest]) expect(await statusOf(id)).toBeDefined()
       // Passage suivant : rien de plus.
@@ -150,6 +159,19 @@ describe.skipIf(!DATABASE_URL)('entretien de la file IA (PostgreSQL réel)', () 
   })
 
   describe('banc d’essai nocturne et demande interactive', () => {
+    it('banc d’essai attendu par une demande : le banc nocturne en file est remplacé à haute priorité', async () => {
+      const s = new AiService({ db: db.pool, loadEndpoint: () => loadEndpoint(join(dir, 'ai.json')), clientFor: async () => {
+        throw new Error('unused')
+      } })
+      const nightly = await task({ kind: 'testbed', subject: 'explain-finding', priority: NIGHTLY_AI_TESTBED_PRIORITY, status: 'queued', createdH: 1 })
+      await s.enqueueInternal('testbed', 'explain-finding', 80)
+      expect(await statusOf(nightly)).toEqual({ status: 'skipped', error: 'superseded' })
+      const rows = (await q(`SELECT priority FROM ai_tasks WHERE kind = 'testbed' AND status = 'queued'`)).rows
+      expect(rows).toEqual([{ priority: 80 }])
+      // Déjà à haute priorité : pas de doublon.
+      await s.enqueueInternal('testbed', 'explain-finding', 80)
+      expect((await q(`SELECT count(*)::int AS n FROM ai_tasks WHERE kind = 'testbed' AND status = 'queued'`)).rows[0].n).toBe(1)
+    })
     it('le banc d’essai rend la main entre deux cas, sans perdre de tentative', async () => {
       const kind = Object.keys(SUITES).find(k => SUITES[k]!.cases.length >= 2)!
       await task({ kind: 'probe', priority: 90, status: 'done', createdH: 1, finishedH: 1, output: {
