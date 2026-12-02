@@ -534,6 +534,15 @@ for d in 'ProtectSystem=strict' 'ProtectHome=yes' 'PrivateTmp=yes' 'ProtectKerne
 done
 # EXDEV (#29) : une seule entrée ReadWritePaths par arborescence de file.
 expect "scanoria-runner.service : un seul montage pour la file d'analyses" "$(sed -n 's/^ReadWritePaths=//p' "$U" | tr ' ' '\n' | grep -c '^/var/lib/scanoria/scans' || true)" 1
+# 1.0.7 : baux des bases, miroirs Git et cache des modules écrits par le runner
+# (EROFS sur l'appliance sinon), répertoires créés par tmpfiles.
+for d in feeds git-mirrors scan-cache; do
+	if grep -qx "ReadWritePaths=/var/lib/scanoria/$d" "$U" && grep -qE "^d /var/lib/scanoria/$d " "$ROOT/src/rootfs/usr/lib/tmpfiles.d/scanoria.conf"; then
+		ok "scanoria-runner.service : /var/lib/scanoria/$d en écriture"
+	else
+		ko "scanoria-runner.service : /var/lib/scanoria/$d en lecture seule"
+	fi
+done
 expect "codes et types identiques dans common.py, schemas.ts et result.schema.json" "$(pyrun '
 import json, re
 from scanoria import common
