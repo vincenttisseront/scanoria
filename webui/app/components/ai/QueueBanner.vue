@@ -45,8 +45,8 @@ async function load() {
   }
 }
 onMounted(() => {
-  load()
-  timer = setInterval(load, props.refreshMs)
+  void load()
+  timer = setInterval(() => void load(), props.refreshMs)
 })
 onBeforeUnmount(() => clearInterval(timer))
 
