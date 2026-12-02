@@ -10,6 +10,16 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.0.9 — non publiée
+
+### Corrigé
+
+- **Découverte d'un registre d'images en échec sur l'appliance (`EROFS`)** : la console dépose les images à analyser dans `/var/lib/scanoria/images` (H10), mais son unité (`ProtectSystem=strict`) n'ouvrait pas ce répertoire en écriture. Il est ajouté aux `ReadWritePaths` de `scanoria-console.service`. Trouvé par le nouveau contrôle ci-dessous.
+
+### Tests
+
+- **Chaque service n'écrit que dans ses chemins déclarés** (`tests/b56-ecritures.sh`) : en CI, toutes les batteries relèvent les écritures réelles des commandes Python (crochet d'audit actif seulement en mode test), comparées à la fin aux `ReadWritePaths` des unités systemd ; un contrôle statique vérifie aussi la cohérence entre les unités et `tmpfiles.d`, services Node compris. Rejoué contre les unités de la 1.0.6, le contrôle signale les trois arborescences du runner qui faisaient échouer toute analyse.
+
 ## 1.0.8 — non publiée
 
 ### Ajouté

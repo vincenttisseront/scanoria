@@ -98,6 +98,33 @@ console : `hardening-*` (CSP, en-têtes, cookies, CSRF, limite de connexion)
 et `openapi-routes` (toute route de `server/api` est décrite dans l'OpenAPI,
 et seulement celles-là).
 
+### Chemins écrits par chaque service (1.0.9)
+
+Les batteries lancent les services hors de systemd : un chemin écrit sans
+`ReadWritePaths=` passe en test puis échoue en `EROFS` sur l'appliance (1.0.7,
+runner). Deux contrôles le rattrapent, dans `tests/b56-ecritures.sh` :
+
+- **relevé réel** : en mode test (`SCANORIA_TEST_ROOT`), `run.py` installe un
+  crochet d'audit Python (`scanoria/writeaudit.py`, PEP 578) quand
+  `SCANORIA_TEST_WRITE_LOG` est défini. Chaque ouverture en écriture,
+  création, renommage, suppression ou changement de droits est notée, chemin
+  ramené à l'appliance. `run-batteries.sh` l'active pour **toutes** les
+  batteries, puis `tests/lib/write_paths.py check` compare chaque écriture aux
+  unités en `ProtectSystem=strict` qui lancent la commande (`ReadWritePaths`,
+  `RuntimeDirectory`…, `/tmp` avec `PrivateTmp`). Un `mkdir` d'un répertoire de
+  `tmpfiles.d` n'est pas une écriture (il existe déjà, le noyau répond
+  `EEXIST`). Limite : les processus enfants (git, podman) ne sont pas suivis ;
+- **cohérence statique** (`write_paths.py static`), qui couvre aussi les
+  services Node (console, worker, `scanoria-ai`) : un répertoire de
+  `tmpfiles.d` appartenant à un utilisateur de service et inscriptible pour
+  lui doit être ouvert par une de ses unités strictes ; chaque
+  `ReadWritePaths` d'une unité non root désigne un répertoire où son
+  utilisateur peut écrire ; chaque `ReadWritePaths` d'une unité root existe.
+
+b56 rejoue `b27-execution` sous le crochet, puis contre les unités de la
+1.0.6 : `feeds`, `git-mirrors` et `scan-cache` y sont signalés, comme l'erreur
+de l'appliance. Il prouve aussi chaque contrôle statique par une mutation.
+
 ### Mesure des délais (0.6)
 
 `tests/b28-orchestration.sh` (sans root) couvre l'applicabilité (V6), le cache de résultats (V4), l'ordonnancement (V5) et le graphe SBOM (V3) du runner. `tests/bench/` mesure les délais réels sur 2 vCPU / 4 Go (workflow `bench.yml`, hors de `ci-ok`) : voir `tests/bench/README.md`.

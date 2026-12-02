@@ -35,6 +35,9 @@ ReadWritePaths=/var/lib/scanoria/requests
 ReadWritePaths=/var/lib/scanoria/uploads /var/lib/scanoria/console /var/lib/scanoria/bootstrap
 # Versions figées par projet (0.6, G6) : pins.json écrit par la console.
 ReadWritePaths=/var/lib/scanoria/pins
+# Images de registre déposées pour leur analyse (0.10, H10, registries/stage.ts) :
+# absentes jusqu'en 1.0.8, la découverte d'un registre échouait en EROFS (b56).
+ReadWritePaths=/var/lib/scanoria/images
 ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes
