@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Vincent Tisseront
+#
+# Résultats attendus des modules sur ce dépôt témoin (docs/TESTING.md, b57).
+# Chaque module applicable (V6) a une entrée : des attentes { rule, min }, ou
+# « empty: true » et un motif. Un résultat attendu qui disparaît après une
+# montée de version du module est une régression.
+modules:
+  opengrep: &go-sast
+    expect:
+      - { rule: scanoria-go-exec-shell, min: 1 }
+      - { rule: scanoria-go-sql-format, min: 1 }
+      - { rule: scanoria-go-tls-insecure, min: 1 }
+  semgrep: *go-sast
+  osv-scanner:
+    expect:
+      - { rule: CVE-2020-27813, min: 1 }   # gorilla/websocket 1.4.0
+      - { rule: CVE-2021-38561, min: 1 }   # golang.org/x/text 0.3.6
+  trivy:
+    expect:
+      - { rule: CVE-2020-27813, min: 1 }
+  surface-index:
+    expect:
+      - { rule: surface-index/route, min: 3 }
+  reach-index:
+    expect:
+      - { rule: reach-index/import, min: 1 }
+  gitleaks: { empty: true, reason: "aucun secret" }
+  checkov: { empty: true, reason: "aucune IaC" }
+  kics: { empty: true, reason: "aucune IaC" }
+  scorecard:
+    expect:
+      - { rule: scorecard/score-below-threshold, min: 1 }

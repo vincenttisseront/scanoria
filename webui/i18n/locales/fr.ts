@@ -1452,6 +1452,7 @@ export default {
     },
   },
   scans: {
+    findings: 'Résultats de l’analyse',
     agents: {
       title: 'Workflows d’agents IA',
       help: 'Relevés par Agentic Radar {version}, sans exécution ni appel de modèle.',
@@ -1660,6 +1661,13 @@ export default {
     },
   },
   findings: {
+    export: {
+      button: 'Exporter',
+      preparing: 'Préparation…',
+      csv: 'CSV (tableur)',
+      json: 'JSON',
+      sarif: 'SARIF 2.1.0 fusionné',
+    },
     title: 'Résultats',
     total: '{total} résultat(s)',
     clickHint: 'cliquez sur une ligne pour le détail',

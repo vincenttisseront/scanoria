@@ -1,0 +1,28 @@
+// Dépôt témoin Scanoria : code piégé volontairement, jamais exécuté.
+const express = require('express')
+const cp = require('child_process')
+const { pool } = require('./db')
+const _ = require('lodash')
+const minimist = require('minimist')
+
+const app = express()
+const token = '@@SECRET:generic@@'
+
+app.get('/users', async (req, res) => {
+  const rows = await pool.query('SELECT * FROM users WHERE name = \'' + req.query.name + '\'')
+  res.json(rows)
+})
+
+app.get('/run', (req, res) => {
+  cp.exec(req.query.cmd, (err, out) => res.send(out))
+})
+
+app.post('/calc', (req, res) => {
+  res.send(String(eval(req.body.expr)))
+})
+
+const args = minimist(process.argv.slice(2))
+app.get('/greet', (req, res) => res.send(_.template(req.query.tpl)({ name: args.name })))
+app.listen(3000)
+
+module.exports = { app, token }
