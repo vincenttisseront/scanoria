@@ -48,7 +48,7 @@ export async function readArtifact(scanId: string, name: ArtifactName, dir = rel
 
 const LEVEL: Record<string, 'error' | 'warning' | 'note'> = { critical: 'error', high: 'error', medium: 'warning', low: 'note', info: 'note' }
 
-interface SarifRow {
+export interface SarifRow {
   tool: string
   rule_id: string
   severity: string
@@ -78,20 +78,34 @@ export async function mergedSarif(db: Queryable, scanId: string): Promise<{ doc:
       ORDER BY f.tool, f.rule_id, f.path NULLS FIRST, f.start_line NULLS FIRST, f.fingerprint
       LIMIT $2`, [scanId, MAX_SARIF_RESULTS + 1])
   const truncated = r.rows.length > MAX_SARIF_RESULTS
-  const byTool = new Map<string, SarifRow[]>()
-  for (const f of r.rows.slice(0, MAX_SARIF_RESULTS)) {
+  return { doc: sarifDocument(r.rows.slice(0, MAX_SARIF_RESULTS), versions, truncated), truncated }
+}
+
+/**
+ * Document SARIF 2.1.0 : un « run » par outil, dans l'ordre des lignes reçues.
+ * Partagé par le SARIF de release et l'export de la vue des résultats.
+ * `extra` ajoute des propriétés à un résultat (jamais la valeur d'un secret).
+ */
+export function sarifDocument(
+  rows: SarifRow[],
+  versions: Map<string, string>,
+  truncated: boolean,
+  extra?: (row: SarifRow, index: number) => Record<string, unknown>,
+): Record<string, unknown> {
+  const byTool = new Map<string, { row: SarifRow, index: number }[]>()
+  rows.forEach((f, index) => {
     if (!byTool.has(f.tool)) byTool.set(f.tool, [])
-    byTool.get(f.tool)!.push(f)
-  }
+    byTool.get(f.tool)!.push({ row: f, index })
+  })
   const runs = [...byTool].map(([tool, list]) => ({
     tool: {
       driver: {
         name: tool,
         ...(versions.get(tool) ? { version: versions.get(tool) } : {}),
-        rules: [...new Set(list.map(f => f.rule_id))].map(id => ({ id })),
+        rules: [...new Set(list.map(({ row }) => row.rule_id))].map(id => ({ id })),
       },
     },
-    results: list.map(f => ({
+    results: list.map(({ row: f, index }) => ({
       ruleId: f.rule_id,
       level: LEVEL[f.severity] ?? 'note',
       // Titre et message seulement : un secret n'a jamais sa valeur en base.
@@ -107,17 +121,15 @@ export async function mergedSarif(db: Queryable, scanId: string): Promise<{ doc:
         ...(f.cwe.length ? { 'scanoria/cwe': f.cwe } : {}),
         ...(f.vuln_ids.length ? { 'scanoria/vulnerabilities': f.vuln_ids } : {}),
         ...(f.secret_type ? { 'scanoria/secret-type': f.secret_type } : {}),
+        ...(extra ? extra(f, index) : {}),
       },
     })),
   }))
   return {
-    doc: {
-      $schema: 'https://json.schemastore.org/sarif-2.1.0.json',
-      version: '2.1.0',
-      runs,
-      ...(truncated ? { properties: { 'scanoria/truncated': true } } : {}),
-    },
-    truncated,
+    $schema: 'https://json.schemastore.org/sarif-2.1.0.json',
+    version: '2.1.0',
+    runs,
+    ...(truncated ? { properties: { 'scanoria/truncated': true } } : {}),
   }
 }
 

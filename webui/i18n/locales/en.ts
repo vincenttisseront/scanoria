@@ -1445,6 +1445,7 @@ export default {
     },
   },
   scans: {
+    findings: 'Scan findings',
     agents: {
       title: 'AI agent workflows',
       help: 'Found by Agentic Radar {version}, without running anything or calling any model.',
@@ -1653,6 +1654,13 @@ export default {
     },
   },
   findings: {
+    export: {
+      button: 'Export',
+      preparing: 'Preparing…',
+      csv: 'CSV (spreadsheet)',
+      json: 'JSON',
+      sarif: 'Merged SARIF 2.1.0',
+    },
     title: 'Findings',
     total: '{total} finding(s)',
     clickHint: 'click a row for details',

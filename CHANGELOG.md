@@ -10,6 +10,12 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.0.12 — non publiée
+
+### Ajouté
+
+- **Export des résultats d'une analyse, en vue consolidée** : la console n'offrait aucun moyen d'exporter les résultats d'une analyse (seul le SBOM CycloneDX et le SARIF des releases signées étaient téléchargeables). La page d'une analyse terminée propose désormais « Résultats de l'analyse » (la page Résultats filtrée sur l'analyse) et « Exporter », en trois formats : **CSV** (tableur ; point-virgule et BOM UTF-8 pour un tableur en français, virgule en anglais), **JSON** (`scanoria/findings-export/1`, avec les résultats fusionnés de chaque ligne) et **SARIF 2.1.0 fusionné** (un « run » par outil, versions des modules de l'analyse, propriété `scanoria/confirmed-by`). La vue consolidée (F16) est celle par défaut : un problème par ligne, avec les outils qui le confirment. La page Résultats reçoit le même bouton, qui exporte la vue affichée avec tous ses filtres. Route `GET /api/findings/export` (rôle `viewer`, mêmes filtres que `GET /api/findings`, `format=csv|json|sarif`, au plus 20 000 lignes, dépassement signalé `truncated`), auditée (`findings.export`). Jamais la valeur d'un secret ; une cellule CSV qui commencerait une formule de tableur est préfixée d'une apostrophe.
+
 ## 1.0.11 — non publiée
 
 ### Ajouté

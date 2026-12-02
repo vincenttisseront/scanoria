@@ -4,7 +4,8 @@ Copyright (C) 2026 Vincent Tisseront
 
 Détail d'une analyse : état, plan figé (G11) avec la raison de chaque module
 (décidé automatiquement), modules (état, durée, journal téléchargeable, G20),
-couverture (G15) et verdict ; résumé (I5) et diagnostic d'un échec (I15)
+couverture (G15) et verdict ; lien vers ses résultats et export de la vue
+consolidée (CSV, JSON, SARIF fusionné) ; résumé (I5) et diagnostic d'un échec (I15)
 proposés par IA quand le connecteur est actif. Annuler, relancer et rejouer à l'identique
 passent par une modale de la console, avec indicateur d'attente.
 -->
@@ -200,6 +201,18 @@ const reasonText = (m: PlanModule) => (m.reason === 'included'
 <template>
   <PageShell :title="title">
     <template #actions>
+      <!-- § 6.3 : résultats de l'analyse, vue consolidée (F16) et export. -->
+      <template v-if="scan && !active">
+        <UButton
+          icon="i-lucide-list-checks"
+          color="neutral"
+          variant="soft"
+          :to="`/findings?scan_id=${scan.id}&status=all`"
+          :label="t('scans.findings')"
+          data-testid="scan-findings-link"
+        />
+        <FindingsExportMenu :query="{ scan_id: scan.id, grouped: 'true' }" />
+      </template>
       <template v-if="scan && canAct">
         <UButton
           v-if="active && scan.status !== 'ingesting'"
