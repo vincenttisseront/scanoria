@@ -313,6 +313,7 @@ export default {
     stepLabel: 'Step: {step}',
   },
   steps: {
+    'watch': 'health watch after update',
     'runners': 'runner removal',
     'runner-user': 'dedicated runner user',
     'runner-firewall': 'runner firewall',
