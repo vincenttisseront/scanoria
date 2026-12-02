@@ -19,7 +19,7 @@ useHead({ title: computed(() => t('updates.title')) })
 const session = useSession()
 const isAdmin = computed(() => session.can('admin'))
 const fmt = useFormat()
-const { api, errorMessage } = useApi()
+const { api, errorToast } = useApi()
 const toast = useToast()
 const { data, state, failed, refresh } = useApplianceState(15_000)
 
@@ -186,7 +186,7 @@ async function uploadAndInstall() {
     await afterLongRequest(r)
   }
   catch (err) {
-    toast.add({ title: errorMessage(err), color: 'error' })
+    toast.add(errorToast(err))
   }
   finally {
     uploading.value = ''

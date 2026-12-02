@@ -54,7 +54,7 @@ interface View {
 
 const SHOWN = 50
 const { t } = useI18n()
-const { api, errorMessage } = useApi()
+const { api, errorToast } = useApi()
 const session = useSession()
 const toast = useToast()
 const view = ref<View | null>(null)
@@ -68,7 +68,7 @@ async function load() {
     view.value = await api<View>(`/api/projects/${encodeURIComponent(props.projectId)}/surface`)
   }
   catch (err) {
-    toast.add({ title: errorMessage(err), color: 'error' })
+    toast.add(errorToast(err))
   }
   finally {
     loading.value = false
@@ -95,7 +95,7 @@ async function ask() {
     await load()
   }
   catch (err) {
-    toast.add({ title: errorMessage(err), color: 'error' })
+    toast.add(errorToast(err))
   }
   finally {
     asking.value = false

@@ -11,7 +11,7 @@ produire à nouveau le rapport d'un mois écoulé.
 <script setup lang="ts">
 const { t } = useI18n()
 useHead({ title: computed(() => t('reports.title')) })
-const { api, errorMessage } = useApi()
+const { api, errorToast } = useApi()
 const toast = useToast()
 const session = useSession()
 const route = useRoute()
@@ -39,7 +39,7 @@ async function load() {
     if (session.can('admin') && !projects.value.length) projects.value = (await api<{ items: { id: string, name: string }[] }>('/api/projects')).items
   }
   catch (err) {
-    toast.add({ title: errorMessage(err), color: 'error' })
+    toast.add(errorToast(err))
   }
   finally {
     loading.value = false
@@ -79,7 +79,7 @@ async function generate() {
     await load()
   }
   catch (err) {
-    toast.add({ title: errorMessage(err), color: 'error' })
+    toast.add(errorToast(err))
   }
   finally {
     generating.value = false

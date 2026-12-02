@@ -171,7 +171,8 @@ describe('utilisateurs', () => {
     route('DELETE', '/api/users/2', () => ({ ok: true }))
     const w = await mountIn(UsersPage)
     await settle()
-    const menus = w.findAllComponents({ name: 'UDropdownMenu' })
+    // Menus d'actions des lignes (le menu Affichage de l'en-tête est exclu).
+    const menus = w.findAllComponents({ name: 'UDropdownMenu' }).filter(m => !m.find('[data-testid="display-prefs"]').exists())
     expect(menus).toHaveLength(2)
     type Item = { label: string, disabled?: boolean, onSelect: () => void }
     const itemsOf = (i: number) => (menus[i]!.props('items') as Item[][]).flat()
@@ -213,7 +214,7 @@ describe('utilisateurs', () => {
     const w = await mountIn(UsersPage)
     await settle()
     type Item = { label: string, onSelect: () => void }
-    const itemsOf = (i: number) => (w.findAllComponents({ name: 'UDropdownMenu' })[i]!.props('items') as Item[][]).flat()
+    const itemsOf = (i: number) => (w.findAllComponents({ name: 'UDropdownMenu' }).filter(m => !m.find('[data-testid="display-prefs"]').exists())[i]!.props('items') as Item[][]).flat()
     itemsOf(0).find(i => i.label === 'Modifier')!.onSelect()
     await settle()
     await click(button('Enregistrer'))

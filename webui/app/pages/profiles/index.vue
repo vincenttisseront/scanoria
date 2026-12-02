@@ -134,7 +134,10 @@ async function create() {
 </script>
 
 <template>
-  <PageShell :title="t('profiles.title')">
+  <PageShell
+    :title="t('profiles.title')"
+    term="profile"
+  >
     <template #actions>
       <USwitch
         v-model="showArchived"

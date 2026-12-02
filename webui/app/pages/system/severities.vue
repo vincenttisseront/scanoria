@@ -14,7 +14,7 @@ import { SEVERITIES, type Severity } from '#shared/analysis'
 const { t } = useI18n()
 useHead({ title: computed(() => t('findings.severities.title')) })
 
-const { api, errorMessage } = useApi()
+const { api, errorToast } = useApi()
 const session = useSession()
 const toast = useToast()
 const fmt = useFormat()
@@ -40,7 +40,7 @@ async function load() {
     rows.value = (await api<{ items: Row[] }>('/api/severity-maps')).items
   }
   catch (err) {
-    toast.add({ title: errorMessage(err), color: 'error' })
+    toast.add(errorToast(err))
   }
   finally {
     loading.value = false
@@ -65,7 +65,7 @@ async function save(r: Row, severity: Severity | null) {
     await load()
   }
   catch (err) {
-    toast.add({ title: errorMessage(err), color: 'error' })
+    toast.add(errorToast(err))
     await load()
   }
   finally {

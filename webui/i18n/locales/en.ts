@@ -386,6 +386,17 @@ export default {
     updateAlertDetail: 'On {date}, version {version}: the appliance needs manual intervention (log: {message}).',
   },
   dashboard: {
+    trends: {
+      title: 'Vulnerability trend over 30 days',
+      open: 'Open findings',
+      severe: 'Critical and high',
+      empty: 'No open finding over the last 30 days.',
+      point: '{date}: {open} open, {severe} critical or high',
+      aria: '{name}: {open} open findings today, {severe} critical or high',
+      severeCount: '{count} severe',
+      deltaHelp: 'Change over 30 days',
+      more: 'and {count} more projects.',
+    },
     title: 'Dashboard',
     appliance: 'Appliance',
     fqdn: 'Name',
@@ -1452,6 +1463,9 @@ export default {
     },
   },
   scans: {
+    timeline: {
+      total: 'Total duration: {time}',
+    },
     findings: 'Scan findings',
     agents: {
       title: 'AI agent workflows',
@@ -1491,7 +1505,7 @@ export default {
     verdictPending: 'The verdict will be given when the scan ends.',
     verdictNone: 'No verdict for this scan.',
     tabs: { queue: 'Queue', history: 'History' },
-    filters: { all: 'All' },
+    filters: { all: 'All', project: 'Project: {name}', clearProject: 'Remove the project filter' },
     plan: {
       title: 'Scan plan',
       help: 'Modules chosen automatically from the profile categories and the installed, enabled modules. The plan is frozen so the scan can be replayed identically.',
@@ -1661,6 +1675,14 @@ export default {
     },
   },
   findings: {
+    groups: {
+      label: 'Group by',
+      by: { none: 'None', file: 'File', tool: 'Module', severity: 'Severity' },
+      summary: '{groups} groups',
+      hint: 'Click a group to list its findings.',
+      total: '{count} in total',
+      noLocation: 'No location',
+    },
     export: {
       button: 'Export',
       preparing: 'Preparing…',
@@ -1853,6 +1875,25 @@ export default {
     },
   },
   projects: {
+    launch: 'Run a scan',
+    quick: {
+      label: 'Quick actions for {name}',
+      findings: 'View findings',
+      history: 'Scan history',
+      lastScan: 'Last scan (#{number})',
+      settings: 'Project settings',
+    },
+    wizard: {
+      source: '1. Source',
+      sourceHelp: 'Connected forge, Git URL or archive.',
+      connection: '2. Connection and detection',
+      connectionHelp: 'Repository access checked, content detected.',
+      add: '3. Add',
+      addHelp: 'Profile and gate chosen automatically.',
+      test: 'Test the connection',
+      testOk: 'Connection succeeded: {count} branches found.',
+      defaultBranch: 'Default branch: {branch}.',
+    },
     nav: 'Projects',
     title: 'Projects',
     help: 'Every repository of a connected forge becomes a project automatically, with a profile, a quality gate and a schedule suited to its content. You can also add a repository by URL or an archive.',
@@ -1976,6 +2017,9 @@ export default {
       archive: 'An archive is scanned as is: detection happens during the scan.',
     },
     new: {
+      firstScan: 'Run the first scan right after adding',
+      firstScanQueued: 'Project added, scan #{number} started.',
+      firstScanFailed: 'Project added, but the first scan could not be started.',
       title: 'Add a project',
       help: 'Pick a repository: the console detects its content and chooses the profile, quality gate and schedule. Nothing is installed without your confirmation.',
       fromForge: 'From a forge',
@@ -4600,6 +4644,353 @@ export default {
       E_IDP_LINK_REQUIRED: 'An account with this name exists: explicit link required.',
       E_IDP_INACTIVE: 'Account deactivated.',
       E_IDP_LOCKED: 'Account locked.',
+    },
+  },
+  display: {
+    title: 'Display',
+    theme: 'Theme',
+    system: 'System',
+    light: 'Light',
+    dark: 'Dark',
+    density: 'Density',
+    comfortable: 'Comfortable',
+    compact: 'Compact',
+  },
+  search: {
+    button: 'Search…',
+    placeholder: 'Search a page, project, scan, finding or term…',
+    empty: 'Nothing matches.',
+    actions: 'Quick actions',
+    pages: 'Pages',
+    projects: 'Projects',
+    scans: 'Recent scans',
+    findings: 'Open findings',
+    glossary: 'Glossary',
+    addProject: 'Add a project',
+    openFindings: 'View findings',
+    openQueue: 'View the scan queue',
+    densityCompact: 'Switch to compact density',
+    densityComfortable: 'Switch to comfortable density',
+  },
+  glossary: {
+    nav: 'Glossary',
+    title: 'Glossary',
+    help: 'Console terms explained simply. Hover a word with a dotted underline to see its definition where it appears.',
+    filter: 'Filter terms',
+    empty: 'No term matches.',
+    terms: {
+      qualityGate: {
+        term: 'Quality gate',
+        short: 'Rules that decide whether a scan passes: no secret, no vulnerability above a threshold, and so on.',
+        long: 'Each project has a quality gate. At the end of a scan it compares open findings to its thresholds (often on new code only) and returns a verdict. Approved, dated exceptions are taken into account.',
+      },
+      verdict: {
+        term: 'Verdict',
+        short: 'Quality gate outcome: passed, failed or inconclusive.',
+        long: 'The verdict is shown in the console, the API, the project badge and the commit status sent to the forge. A release is only published with a passing verdict.',
+      },
+      inconclusive: {
+        term: 'Inconclusive',
+        short: 'Blocking verdict when a profile tool failed, is missing or used an outdated database.',
+        long: 'Fail-closed principle: an incomplete scan can never pass as a clean one. Fix the cause (failing module, database to update) and run it again.',
+      },
+      profile: {
+        term: 'Profile',
+        short: 'Set of categories to cover (secrets, dependencies, SAST…), resolved to installed modules.',
+        long: 'A profile such as “quick” or “full” lists categories, not tools. A module added to the catalog joins it automatically; a category without a module is reported as a coverage gap.',
+      },
+      module: {
+        term: 'Module',
+        short: 'Tool added from the catalog: scanner, web application, database or CI runner.',
+        long: 'Each module declares its license, resources and digest-pinned image. A scanner runs in a disposable container without network; a service module has its own address.',
+      },
+      feed: {
+        term: 'Feed',
+        short: 'Vulnerability or rule database kept up to date offline (OSV, trivy-db, EPSS…).',
+        long: 'Feeds are updated on a schedule, or imported from a signed bundle on an appliance without Internet. An outdated feed makes the verdict inconclusive.',
+      },
+      category: {
+        term: 'Category',
+        short: 'Kind of analysis: secrets, dependencies, SAST, IaC, containers, SBOM, DAST, quality, lint.',
+        long: 'Categories link profiles to modules and are used as a findings filter.',
+      },
+      sast: {
+        term: 'SAST',
+        short: 'Static analysis of source code looking for flaws, without running it.',
+        long: 'Examples: Semgrep, Opengrep, Bandit, SonarQube. Findings point to a file and a line.',
+      },
+      sca: {
+        term: 'Dependencies (SCA)',
+        short: 'Search for known vulnerabilities in the libraries a project uses.',
+        long: 'Tools read lockfiles (package-lock.json, poetry.lock…) and match each version against vulnerability databases. Without a lockfile the analysis is less precise.',
+      },
+      secrets: {
+        term: 'Secrets',
+        short: 'Passwords, tokens or keys found in code or Git history.',
+        long: 'A secret value is never stored: only its type, location and fingerprint. A secret found must be revoked, then marked as such.',
+      },
+      iac: {
+        term: 'IaC',
+        short: 'Infrastructure described as code: Terraform, Kubernetes, Dockerfile, Ansible…',
+        long: 'IaC tools (Checkov, KICS, Trivy) report risky settings: open ports, excessive permissions, missing encryption.',
+      },
+      container: {
+        term: 'Containers',
+        short: 'Analysis of container images: vulnerable system packages and libraries.',
+        long: 'Trivy and Grype read the image content without running it.',
+      },
+      dast: {
+        term: 'DAST',
+        short: 'Testing a running application from the outside, on authorized targets only.',
+        long: 'DAST targets are declared by an administrator with an authorization statement; active mode requires explicit confirmation.',
+      },
+      sbom: {
+        term: 'SBOM',
+        short: 'Inventory of a project’s software components (name, version, license).',
+        long: 'The SBOM is produced once per scan in CycloneDX format and reused by the other tools. It tells who uses which component, and allows re-matching without a new scan when a database changes.',
+      },
+      sarif: {
+        term: 'SARIF',
+        short: 'Standard format for static analysis results (version 2.1.0).',
+        long: 'Every scanner produces SARIF, or a tested converter builds it. The console then unifies all findings.',
+      },
+      cyclonedx: {
+        term: 'CycloneDX',
+        short: 'Standard format for SBOMs and VEX statements.',
+        long: 'CycloneDX SBOMs are sent to Dependency-Track and attached to the release report.',
+      },
+      cve: {
+        term: 'CVE',
+        short: 'Public identifier of a known vulnerability (CVE-2024-…).',
+        long: 'The same flaw may also have a GHSA or OSV identifier. Component search finds every affected project.',
+      },
+      cwe: {
+        term: 'CWE',
+        short: 'Software weakness category (SQL injection, XSS…) attached to a rule.',
+        long: 'The CWE helps correlate findings from several tools about the same problem.',
+      },
+      osv: {
+        term: 'OSV',
+        short: 'Open vulnerability database for package ecosystems (npm, PyPI, Go…).',
+        long: 'OSV-Scanner uses it offline. OSV MAL- advisories flag malicious packages.',
+      },
+      epss: {
+        term: 'EPSS',
+        short: 'Probability that a CVE is exploited within 30 days (FIRST).',
+        long: 'EPSS helps handle first what is likely to be exploited; above the threshold, the quality gate blocks even below the severity threshold.',
+      },
+      kev: {
+        term: 'KEV',
+        short: 'CISA catalog of actively exploited vulnerabilities.',
+        long: 'A CVE listed in KEV blocks by default, whatever its severity.',
+      },
+      malicious: {
+        term: 'Malicious package',
+        short: 'Dependency published with malicious intent (OSV MAL- advisory).',
+        long: 'A release containing a malicious package is always blocked, with no exception possible.',
+      },
+      quarantine: {
+        term: 'Quarantine',
+        short: 'Dependency published less than 7 days ago: reported in PRs, blocking in releases.',
+        long: 'The delay leaves time to detect a compromised version. It is lifted automatically when it expires.',
+      },
+      vex: {
+        term: 'VEX',
+        short: 'Statement saying whether a vulnerability really affects the product.',
+        long: 'VEX documents are built from justified exceptions and attached to the signed release report (OpenVEX or CycloneDX VEX).',
+      },
+      triage: {
+        term: 'Triage',
+        short: 'Status given to a finding: new, confirmed, false positive, accepted until…, fixed.',
+        long: 'Triage stays a human decision; AI can only suggest. Bulk triage rules apply a status to several findings with a justification and an end date.',
+      },
+      falsePositive: {
+        term: 'False positive',
+        short: 'Finding reported by a tool that is not a real problem.',
+        long: 'Marking a finding as a false positive requires a reason; it then leaves the verdict calculation.',
+      },
+      exception: {
+        term: 'Exception',
+        short: 'Risk accepted until a date, with a reason, approved by an administrator.',
+        long: 'An expired exception becomes blocking again. The requester and the commit author cannot approve it themselves.',
+      },
+      fingerprint: {
+        term: 'Fingerprint',
+        short: 'Stable identifier of a finding, based on code context rather than the line number.',
+        long: 'Thanks to the fingerprint, moving code does not create a “new” finding, and a finding keeps its triage from one scan to the next.',
+      },
+      correlation: {
+        term: 'Correlation',
+        short: 'Same problem found by several tools, grouped with a confidence score.',
+        long: 'The more tools confirm a problem, the more likely it is a true positive.',
+      },
+      coverage: {
+        term: 'Coverage',
+        short: 'What was analyzed, and above all what was not (uncovered language, skipped file…).',
+        long: 'Coverage makes blind spots visible: no tool for a language, a missing lockfile, a maximum size exceeded.',
+      },
+      newCode: {
+        term: 'New code',
+        short: 'Findings introduced since the reference branch: most thresholds apply to them.',
+        long: 'The quality gate focuses on what was just introduced so a project is not blocked by its existing debt.',
+      },
+      releaseGate: {
+        term: 'Release gate',
+        short: 'Check of every release by all installed modules before it is published.',
+        long: 'In pull mode the appliance sets the scanoria/release-gate status on the commit; in push mode the CI waits for the verdict. The release report is signed.',
+      },
+      aiResult: {
+        term: 'AI finding',
+        short: 'Finding from an AI analysis module: informational until a person confirms it.',
+        long: 'An AI finding never counts in the verdict without human confirmation; once confirmed it becomes a normal finding.',
+      },
+    },
+  },
+  errorHelp: {
+    cause: 'Likely cause',
+    action: 'What to do',
+    command: 'Diagnostic command (on the appliance)',
+    copy: 'Copy the command',
+    copied: 'Command copied.',
+    help: 'Help',
+    open: 'Open the related page',
+    codes: {
+      network: {
+        cause: 'the browser can no longer reach the console (network, firewall or stopped service).',
+        action: 'check this computer’s connection, then the appliance services.',
+      },
+      generic: {
+        cause: 'unexpected console error.',
+        action: 'try again; if the error persists, check the console log.',
+      },
+      E_UNAVAILABLE: {
+        cause: 'the console is restarting (update, database migration).',
+        action: 'wait a minute, then reload the page.',
+      },
+      E_INTERNAL: {
+        cause: 'internal console error, recorded in its log.',
+        action: 'check the console log; the AI appliance diagnosis can explain it when enabled.',
+      },
+      E_HELPER_BUSY: {
+        cause: 'the system service is already handling a request (installation, update…).',
+        action: 'wait for the current operation, shown on the dashboard, to finish, then try again.',
+      },
+      E_STATE_UNAVAILABLE: {
+        cause: 'the system service no longer publishes its state (stopped or stuck).',
+        action: 'check the scanoria-helper service on the appliance.',
+      },
+      E_CATALOG_UNAVAILABLE: {
+        cause: 'the signed catalog index has not been downloaded or imported yet.',
+        action: 'check the appliance’s Internet access, or import a signed offline bundle.',
+      },
+      E_PLAN: {
+        cause: 'not enough resources, module conflict or DNS name that does not resolve.',
+        action: 'open the installation plan: it names the blocker; also check the DNS records.',
+      },
+      E_DEPENDENTS: {
+        cause: 'other installed modules use this one.',
+        action: 'first remove the modules that depend on it, shown in the catalog graph.',
+      },
+      E_PRECONDITION: {
+        cause: 'the module is not in a state that allows this action (installation or update running, module stopped).',
+        action: 'wait for the current operation to finish, or check the system service log.',
+      },
+      E_CSRF: {
+        cause: 'the page stayed open too long or the session changed.',
+        action: 'reload the page and try again.',
+      },
+      E_UNAUTHENTICATED: {
+        cause: 'session expired.',
+        action: 'sign in again.',
+      },
+      E_FORBIDDEN: {
+        cause: 'your role (viewer, operator, administrator) does not allow this action.',
+        action: 'ask an administrator for the action, or for the role.',
+      },
+      E_RATE_LIMITED: {
+        cause: 'too many attempts in a short time.',
+        action: 'wait a few minutes before trying again.',
+      },
+      E_TOO_LARGE: {
+        cause: 'the file or request exceeds the allowed size.',
+        action: 'reduce the size (archive without dependencies or binaries) or use the forge.',
+      },
+      E_UPLOAD: {
+        cause: 'upload interrupted or invalid file.',
+        action: 'try again with a complete zip or tar.gz archive.',
+      },
+      E_IDP: {
+        cause: 'the identity provider or directory does not answer, or rejects the configuration.',
+        action: 'check the address, certificate and service account in Identity, then run a sign-in test.',
+      },
+      E_SSO_PROVIDER: {
+        cause: 'no active OIDC provider in the console.',
+        action: 'first configure and enable an OIDC provider in Identity.',
+      },
+      E_REGISTRY: {
+        cause: 'the registry denies access or answers unexpectedly.',
+        action: 'check the registry address, token and certificate.',
+      },
+      E_REMEDIATION_UNAVAILABLE: {
+        cause: 'Renovate module missing or unhealthy, unusable forge, or nothing to update.',
+        action: 'check the Renovate module in the catalog and the project’s forge.',
+      },
+      E_FIX_AI_UNAVAILABLE: {
+        cause: 'AI connector inactive, or project marked “never send to AI”.',
+        action: 'enable the AI connector in System, or handle the finding manually.',
+      },
+      E_SCAN_REFUSED: {
+        cause: 'the scan queue refused the request (archived project, quota reached or service stopped).',
+        action: 'check the project and scan health, then the worker log.',
+      },
+      E_BACKUP_INVALID: {
+        cause: 'the backup comes from another version of the module.',
+        action: 'restore a backup made with the installed version, or install the original version.',
+      },
+      E_NO_FORGE_ACCESS: {
+        cause: 'no connected forge gives access to this repository.',
+        action: 'connect the repository’s forge, or add it by URL with a token.',
+      },
+      E_FORGE_NOT_FOUND: {
+        cause: 'repository or forge not found with the token’s permissions.',
+        action: 'check the repository name and the forge token’s permissions.',
+      },
+      E_FORGE_AUTH: {
+        cause: 'the repository denies access: token missing, expired or without read permission.',
+        action: 'create a read-only token on the forge and paste it, or use an SSH deploy key.',
+      },
+      E_FORGE_UNREACHABLE: {
+        cause: 'the appliance cannot reach the Git server (name does not resolve, firewall, certificate).',
+        action: 'check the URL, DNS resolution and server certificate from the appliance.',
+      },
+      E_FORGE_DNS: {
+        cause: 'the server name does not resolve from the appliance.',
+        action: 'check the URL spelling and the DNS server configured on the appliance.',
+      },
+      E_FORGE_TLS: {
+        cause: 'server certificate rejected (expired, self-signed or issued by an unknown CA).',
+        action: 'trust the company CA on the appliance, or fix the server certificate.',
+      },
+      E_FORGE_BLOCKED: {
+        cause: 'outbound traffic blocked by the appliance firewall.',
+        action: 'allow traffic to this server in System, or use an already connected forge.',
+      },
+      E_FORGE_TIMEOUT: {
+        cause: 'the server does not answer in time.',
+        action: 'try again; if it happens again, check the network route and any proxy.',
+      },
+      infra: {
+        cause: 'infrastructure problem (memory, timeout, missing image): the scan is retried automatically.',
+        action: 'if it happens again, look at scan health and the worker log.',
+      },
+      tool: {
+        cause: 'the tool failed on this repository.',
+        action: 'open the failing module’s log below; the AI diagnosis can suggest a fix.',
+      },
+      input: {
+        cause: 'unusable source or plan (repository unreachable, missing branch, invalid archive).',
+        action: 'check repository access and the branch in the project settings.',
+      },
     },
   },
 }

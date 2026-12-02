@@ -28,7 +28,7 @@ interface FixView { remediation: Remediation | null, task: { id: string, status:
 interface AiStatus { enabled: boolean, opt_out: boolean }
 
 const { t } = useI18n()
-const { api, errorMessage } = useApi()
+const { api, errorToast } = useApi()
 const session = useSession()
 const toast = useToast()
 const { locale } = useI18n()
@@ -75,7 +75,7 @@ async function ask() {
     await api(`/api/findings/${encodeURIComponent(props.findingId)}/fix`, { method: 'POST', body: { locale: locale.value } })
   }
   catch (err) {
-    toast.add({ title: errorMessage(err), color: 'error' })
+    toast.add(errorToast(err))
   }
   finally {
     asking.value = false

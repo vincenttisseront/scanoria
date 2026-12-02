@@ -15,7 +15,7 @@ gestes mesurent l'accord IA/humain, I24).
 const props = defineProps<{ findingId: string, origin: string | null | undefined }>()
 const emit = defineEmits<{ confirmed: [] }>()
 const { t } = useI18n()
-const { api, errorMessage } = useApi()
+const { api, errorToast } = useApi()
 const session = useSession()
 const fmt = useFormat()
 const toast = useToast()
@@ -57,7 +57,7 @@ async function confirmFinding() {
     emit('confirmed')
   }
   catch (err) {
-    toast.add({ title: errorMessage(err), color: 'error' })
+    toast.add(errorToast(err))
   }
   finally {
     busy.value = false

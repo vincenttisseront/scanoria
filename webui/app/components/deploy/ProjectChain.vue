@@ -60,7 +60,7 @@ interface Chain {
 interface Proposal { kind: 'cd-trigger', environment: string, config: Record<string, unknown>, reason: { workflow: string, path: string, inputs: string[] } }
 
 const { t } = useI18n()
-const { api, errorMessage } = useApi()
+const { api, errorToast } = useApi()
 const toast = useToast()
 const apiBase = computed(() => `/api/deploy/projects/${encodeURIComponent(props.projectId)}`)
 const chain = ref<Chain | null>(null)
@@ -79,7 +79,7 @@ async function load(withProposals = true) {
     if (props.isAdmin && withProposals) proposals.value = (await api<{ items: Proposal[] }>(`${apiBase.value}/proposals`)).items
   }
   catch (err) {
-    toast.add({ title: errorMessage(err), color: 'error' })
+    toast.add(errorToast(err))
   }
   finally {
     loading.value = false
@@ -118,7 +118,7 @@ async function act(fn: () => Promise<unknown>, done: string) {
     return true
   }
   catch (err) {
-    toast.add({ title: errorMessage(err), color: 'error' })
+    toast.add(errorToast(err))
     return false
   }
   finally {

@@ -25,7 +25,7 @@ interface ModuleVigilance {
 }
 
 const { t, te } = useI18n()
-const { api, errorMessage } = useApi()
+const { api, errorMessage, errorToast } = useApi()
 const fmt = useFormat()
 const toast = useToast()
 const data = ref<ModuleVigilance | null>(null)
@@ -39,7 +39,7 @@ async function load() {
     data.value = await api<ModuleVigilance>(`/api/catalog/modules/${encodeURIComponent(props.moduleId)}/vigilance`)
   }
   catch (err) {
-    toast.add({ title: errorMessage(err), color: 'error' })
+    toast.add(errorToast(err))
   }
 }
 onMounted(load)
