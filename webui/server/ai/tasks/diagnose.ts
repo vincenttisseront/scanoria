@@ -21,7 +21,9 @@ import { oneOf, text, UUID_RE, type TaskDefinition } from '../task-kit'
 import { AiLogContext } from '../context'
 
 export const DIAGNOSE_CAUSES = ['memory', 'timeout', 'image', 'invalid-input', 'invalid-output', 'tool-error', 'infrastructure', 'unknown'] as const
-const FAILED = ['error', 'timeout', 'oom', 'invalid-output', 'missing'] as const
+/** États d'un module en échec qui demandent le diagnostic (et l'alerte « Analyse en échec »). */
+export const DIAGNOSE_FAILED_STATES = ['error', 'timeout', 'oom', 'invalid-output', 'missing'] as const
+const FAILED = DIAGNOSE_FAILED_STATES
 /** Plafond d'un délai proposé (secondes). */
 export const MAX_PROPOSED_TIMEOUT_S = 3 * 3600
 

@@ -67,8 +67,23 @@ export const BURST_EVENTS: ReadonlySet<NotifyEvent> = new Set<NotifyEvent>([
 ])
 export const BURST_WINDOW_MS = 10 * 60_000
 
-/** Événements qui joignent le résumé IA de l'analyse (I5) quand il existe. */
-export const SUMMARY_EVENTS: ReadonlySet<NotifyEvent> = new Set<NotifyEvent>(['scan.summary', 'gate.blocked'])
+/**
+ * Texte IA joint au moment de l'envoi, par événement : le résumé de
+ * l'analyse (I5) ou, pour une analyse en échec, son diagnostic (I15).
+ */
+export type AiNoteTask = 'summarize-scan' | 'diagnose-scan'
+export const AI_NOTE_TASK: Partial<Record<NotifyEvent, AiNoteTask>> = {
+  'scan.summary': 'summarize-scan',
+  'gate.blocked': 'summarize-scan',
+  'scan.failed': 'diagnose-scan',
+}
+
+/**
+ * Cause d'un échec d'analyse, déduite sans IA des états des modules (G12) :
+ * le code est porté par les faits (« cause ») et traduit au rendu.
+ */
+export const FAILURE_CAUSES = ['memory', 'timeout', 'image', 'invalid-input', 'invalid-output', 'tool-error', 'infrastructure', 'unknown'] as const
+export type FailureCause = (typeof FAILURE_CAUSES)[number]
 
 export const SEVERITIES = ['critical', 'high', 'medium', 'low', 'info'] as const
 
@@ -101,7 +116,7 @@ export interface AiNote {
 export interface RenderContext {
   locale: 'fr' | 'en'
   consoleUrl: string | null
-  /** Résumé IA par analyse (scan.id), pour SUMMARY_EVENTS. */
+  /** Texte IA par analyse (scan.id) : résumé (I5) ou diagnostic (I15), selon AI_NOTE_TASK. */
   ai?: Record<string, AiNote>
 }
 
@@ -217,16 +232,36 @@ const EVENT_LABELS: Record<'fr' | 'en', Record<NotifyEvent, Labels>> = {
 const WORDS = {
   fr: {
     project: 'Projet', scan: 'Analyse', ref: 'Référence', verdict: 'Verdict', status: 'État', open: 'Ouvrir dans la console',
-    ai: 'Résumé proposé par IA', aiNote: 'proposé par IA, à vérifier', more: 'autres éléments dans la console', events: 'événements',
+    ai: 'Résumé proposé par IA', aiDiagnosis: 'Diagnostic proposé par IA', aiNote: 'proposé par IA, à vérifier', more: 'autres éléments dans la console', events: 'événements',
     verdicts: { passed: 'favorable', failed: 'défavorable', inconclusive: 'non concluant' } as Record<string, string>,
     footer: 'Message envoyé par l\'appliance Scanoria. Gérez vos abonnements depuis votre compte dans la console.',
   },
   en: {
     project: 'Project', scan: 'Scan', ref: 'Reference', verdict: 'Verdict', status: 'Status', open: 'Open in the console',
-    ai: 'Summary proposed by AI', aiNote: 'proposed by AI, to be checked', more: 'more items in the console', events: 'events',
+    ai: 'Summary proposed by AI', aiDiagnosis: 'Diagnosis proposed by AI', aiNote: 'proposed by AI, to be checked', more: 'more items in the console', events: 'events',
     verdicts: { passed: 'passed', failed: 'failed', inconclusive: 'inconclusive' } as Record<string, string>,
     footer: 'Message sent by the Scanoria appliance. Manage your subscriptions from your account in the console.',
   },
+}
+
+/** Cause d'un échec, en clair : une ligne par cause, les deux langues côte à côte. */
+const CAUSE_LABELS: Record<FailureCause, { fr: string, en: string }> = {
+  'memory': { fr: 'mémoire insuffisante : le module a dépassé la mémoire qui lui est allouée', en: 'out of memory: the module exceeded the memory it is given' },
+  'timeout': { fr: 'délai dépassé : le module n\'a pas fini dans le temps qui lui est accordé', en: 'time limit exceeded: the module did not finish in the time it is given' },
+  'image': { fr: 'image du module absente : le module doit être réinstallé ou mis à jour', en: 'module image missing: the module must be reinstalled or updated' },
+  'invalid-input': { fr: 'entrée refusée par l\'outil (dépôt, archive ou référence)', en: 'input refused by the tool (repository, archive or reference)' },
+  'invalid-output': { fr: 'sortie de l\'outil illisible ou non conforme', en: 'tool output unreadable or invalid' },
+  'tool-error': { fr: 'l\'outil s\'est arrêté en erreur', en: 'the tool stopped with an error' },
+  'infrastructure': { fr: 'incident de l\'appliance (conteneur, disque ou réseau interne)', en: 'appliance incident (container, disk or internal network)' },
+  'unknown': { fr: 'inconnue, voir le journal de l\'analyse', en: 'unknown, see the scan log' },
+}
+
+/** Libellés des faits connus ; les autres s'affichent par leur clé. */
+const FACT_LABELS: Record<string, { fr: string, en: string }> = {
+  cause: { fr: 'Cause', en: 'Cause' },
+  failed_modules: { fr: 'Modules en échec', en: 'Failed modules' },
+  error: { fr: 'Code d\'erreur', en: 'Error code' },
+  error_class: { fr: 'Classe d\'erreur', en: 'Error class' },
 }
 
 const MAX_ITEMS_SHOWN = 20
@@ -253,7 +288,11 @@ function block(event: NotifyEvent, d: NotifyData, ctx: RenderContext): Block {
   }
   for (const [k, v] of Object.entries(d.facts ?? {}).slice(0, 30)) {
     if (!/^[a-z0-9_]{1,40}$/.test(k)) continue
-    lines.push(`${k.replace(/_/g, ' ')}${sep}${c(v === null ? '—' : v, 200)}`)
+    if (k === 'cause' && typeof v === 'string' && (FAILURE_CAUSES as readonly string[]).includes(v)) {
+      lines.push(`${FACT_LABELS.cause![ctx.locale]}${sep}${CAUSE_LABELS[v as FailureCause][ctx.locale]}`)
+      continue
+    }
+    lines.push(`${FACT_LABELS[k]?.[ctx.locale] ?? k.replace(/_/g, ' ')}${sep}${c(v === null ? '—' : v, 200)}`)
   }
   const items = d.items ?? []
   for (const it of items.slice(0, MAX_ITEMS_SHOWN)) {
@@ -261,7 +300,7 @@ function block(event: NotifyEvent, d: NotifyData, ctx: RenderContext): Block {
     lines.push(`- ${sev}${c(it.label, 200)}${it.detail ? ` · ${c(it.detail, 200)}` : ''}`)
   }
   if (items.length > MAX_ITEMS_SHOWN) lines.push(`… ${items.length - MAX_ITEMS_SHOWN} ${w.more}`)
-  const ai = SUMMARY_EVENTS.has(event) && d.scan ? ctx.ai?.[d.scan.id] ?? null : null
+  const ai = AI_NOTE_TASK[event] && d.scan ? ctx.ai?.[d.scan.id] ?? null : null
   return { heading: d.title ? c(d.title, 200) : '', lines, link: consoleLink(d.link, ctx.consoleUrl), ai }
 }
 
@@ -275,6 +314,11 @@ export interface RenderedBlocks {
   blocks: Block[]
 }
 
+/** Libellé du texte IA joint : diagnostic (I15) pour une analyse en échec, résumé (I5) sinon. */
+export function aiLabel(event: NotifyEvent, locale: 'fr' | 'en'): string {
+  return AI_NOTE_TASK[event] === 'diagnose-scan' ? WORDS[locale].aiDiagnosis : WORDS[locale].ai
+}
+
 export function renderBlocks(event: NotifyEvent, group: NotifyData[], ctx: RenderContext): RenderedBlocks {
   const w = WORDS[ctx.locale]
   const l = EVENT_LABELS[ctx.locale][event]
@@ -282,7 +326,7 @@ export function renderBlocks(event: NotifyEvent, group: NotifyData[], ctx: Rende
     subject: l.subject,
     intro: l.intro,
     open: w.open,
-    aiLabel: w.ai,
+    aiLabel: aiLabel(event, ctx.locale),
     footer: w.footer,
     blocks: group.map(d => block(event, d, ctx)).map(b => ({ ...b, ai: b.ai ? { text: cleanText(b.ai.text, 1500, ctx.consoleUrl), model: cleanText(b.ai.model, 100), digest: b.ai.digest ? cleanText(b.ai.digest, 19) : null } : null })),
   }
@@ -314,7 +358,7 @@ export function renderEmail(event: NotifyEvent, group: NotifyData[], ctx: Render
     html.push(`<ul style="margin:0;padding-left:18px">${b.lines.map(x => `<li>${escapeHtml(x.replace(/^- /, ''))}</li>`).join('')}</ul>`)
     if (b.ai) {
       const aiText = cleanText(b.ai.text, 1500, ctx.consoleUrl)
-      const mark = `${w.ai} · ${cleanText(b.ai.model, 100)}${b.ai.digest ? ` (${cleanText(b.ai.digest, 19)})` : ''}`
+      const mark = `${aiLabel(event, ctx.locale)} · ${cleanText(b.ai.model, 100)}${b.ai.digest ? ` (${cleanText(b.ai.digest, 19)})` : ''}`
       text.push('', `${mark} :`, aiText)
       html.push(`<blockquote style="border-left:3px solid #8b5cf6;margin:8px 0;padding:4px 10px"><p style="margin:0;font-size:12px;color:#6b21a8">${escapeHtml(mark)}</p><p style="margin:4px 0 0">${escapeHtml(aiText)}</p></blockquote>`)
     }
@@ -340,7 +384,11 @@ function cleanData(d: NotifyData, ctx: RenderContext, event: NotifyEvent): Recor
     if (!/^[a-z0-9_]{1,40}$/.test(k)) continue
     facts[k] = typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'boolean' || v === null ? v : c(v, 200)
   }
-  const ai = SUMMARY_EVENTS.has(event) && d.scan ? ctx.ai?.[d.scan.id] : undefined
+  const task = AI_NOTE_TASK[event]
+  const ai = task && d.scan ? ctx.ai?.[d.scan.id] : undefined
+  const aiOut = ai
+    ? { text: cleanText(ai.text, 1500, ctx.consoleUrl), proposed_by_ai: true, model: cleanText(ai.model, 100), model_digest: ai.digest ? cleanText(ai.digest, 80) : null }
+    : undefined
   return {
     title: d.title ? c(d.title, 200) : undefined,
     project: d.project ? { id: c(d.project.id, 40), slug: c(d.project.slug, 64), name: c(d.project.name, 100) } : undefined,
@@ -356,9 +404,8 @@ function cleanData(d: NotifyData, ctx: RenderContext, event: NotifyEvent): Recor
         }))
       : undefined,
     url: consoleLink(d.link, ctx.consoleUrl) ?? undefined,
-    ai_summary: ai
-      ? { text: cleanText(ai.text, 1500, ctx.consoleUrl), proposed_by_ai: true, model: cleanText(ai.model, 100), model_digest: ai.digest ? cleanText(ai.digest, 80) : null }
-      : undefined,
+    ai_summary: task === 'summarize-scan' ? aiOut : undefined,
+    ai_diagnosis: task === 'diagnose-scan' ? aiOut : undefined,
   }
 }
 

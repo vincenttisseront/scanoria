@@ -11,7 +11,7 @@ import { DATABASE_URL } from '../helpers/db'
 import { startHarness, type Client, type Harness } from '../helpers/console-harness'
 import { notify } from '../../server/notify/index'
 import { deliverDue, MAX_ATTEMPTS, type SenderDeps } from '../../server/notify/sender'
-import { applyDefaultSubscriptions, DEFAULT_ADMIN_EVENTS, testChannel } from '../../server/notify/channels'
+import { applyDefaultSubscriptions, DEFAULT_ADMIN_EVENTS, DEFAULT_GENERATIONS, testChannel } from '../../server/notify/channels'
 import { notifyScan } from '../../server/notify/scan'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -100,8 +100,14 @@ describe.skipIf(!DATABASE_URL)('notifications (F10, PostgreSQL réel)', () => {
   it('principe 8 : chaque administrateur abonné une fois aux événements par défaut', async () => {
     const subs = await q<{ event: string }>(`SELECT event FROM notification_subscriptions WHERE user_id = $1 ORDER BY event`, [ids['n-admin']])
     expect(subs.map(s => s.event)).toEqual([...DEFAULT_ADMIN_EVENTS].sort((a, b) => a.localeCompare(b)))
+    // Appliance d'avant la 1.0.10 : la génération qui ajoute l'analyse en échec atteint
+    // aussi l'administrateur déjà abonné aux premiers défauts, une seule fois.
+    await h.db.pool.query(`DELETE FROM notification_subscriptions WHERE user_id = $1 AND event = 'scan.failed'`, [ids['n-admin']])
+    await h.db.pool.query(`DELETE FROM appliance_settings WHERE key = $1`, [DEFAULT_GENERATIONS[1]!.setting])
+    expect(await applyDefaultSubscriptions(h.db.pool)).toBe(1)
+    expect(await applyDefaultSubscriptions(h.db.pool)).toBe(0)
     // Retiré par l'administrateur : jamais remis.
-    await h.db.pool.query(`DELETE FROM notification_subscriptions WHERE user_id = $1 AND event = 'report.monthly'`, [ids['n-admin']])
+    await h.db.pool.query(`DELETE FROM notification_subscriptions WHERE user_id = $1 AND event IN ('report.monthly', 'scan.failed')`, [ids['n-admin']])
     expect(await applyDefaultSubscriptions(h.db.pool)).toBe(0)
   })
 
@@ -240,7 +246,8 @@ describe.skipIf(!DATABASE_URL)('notifications (F10, PostgreSQL réel)', () => {
     await h.db.pool.query('INSERT INTO scan_findings (scan_id, finding_id, is_new) VALUES ($1, $2, true)', [scan, f])
     await notifyScan(h.db.pool, scan)
     const events = (await q<{ event: string }>(`SELECT DISTINCT event FROM notification_deliveries WHERE dedup_key LIKE $1 ORDER BY event`, ['%' + scan.slice(0, 8) + '%'])).map(e => e.event)
-    expect(events).toEqual(['gate.blocked', 'scan.failed'])
+    // Gate non concluant du seul fait d'un module en échec : un seul message, « Analyse en échec ».
+    expect(events).toEqual(['scan.failed'])
     expect((await q(`SELECT 1 FROM notification_deliveries WHERE dedup_key = $1`, [`secret.new:${f}`])).length).toBe(2)
     await notifyScan(h.db.pool, scan) // une seule fois par clé
     expect((await q(`SELECT 1 FROM notification_deliveries WHERE dedup_key = $1`, [`scan.failed:${scan}`])).length).toBe(2)
@@ -258,6 +265,31 @@ describe.skipIf(!DATABASE_URL)('notifications (F10, PostgreSQL réel)', () => {
     // Identifiants et lien de console intacts (le masquage des secrets ne les touche pas).
     expect(hook.items[0].project.id).toBe(projectId)
     expect(hook.items[0].url).toBe(`https://analyse.exemple.test/scans/${scan}`)
+  })
+
+  it('analyse terminée avec un module en échec d\'infrastructure : cause en clair et diagnostic IA (I15)', async () => {
+    sent.length = 0
+    const scan = (await q<{ id: string }>(
+      `INSERT INTO scans (project_id, number, trigger, priority, ref, profile_id, gate_id, status, finished_at, verdict, verdict_details)
+       VALUES ($1, 43, 'manual', 50, 'main', (SELECT id FROM profiles WHERE slug = 'rapide'), (SELECT id FROM gates WHERE slug = 'defaut'), 'done', now(), 'inconclusive',
+               '{"reasons": [{"code": "module-error", "blocking": true, "module": "trivy"}]}') RETURNING id`, [projectId]))[0]!.id
+    await h.db.pool.query(
+      `INSERT INTO scan_modules (scan_id, module_id, module_version, status, error_class) VALUES ($1, 'trivy', '1', 'oom', 'infra'), ($1, 'gitleaks', '1', 'ok', NULL)`, [scan])
+    await notifyScan(h.db.pool, scan)
+    const d = (await q<{ data: { facts: Record<string, unknown>, items: { label: string }[] } }>(
+      `SELECT data FROM notification_deliveries WHERE dedup_key = $1 AND channel_id = $2`, [`scan.failed:${scan}`, hookId]))[0]!
+    expect(d.data.facts).toMatchObject({ cause: 'memory', failed_modules: 1 })
+    expect(d.data.items.map(i => i.label)).toEqual(['trivy'])
+    expect((await q(`SELECT 1 FROM notification_deliveries WHERE dedup_key = $1`, [`gate.blocked:${scan}`])).length).toBe(0)
+    await h.db.pool.query(
+      `INSERT INTO ai_tasks (kind, project_id, subject_type, subject_id, locale, status, model, model_digest, output, finished_at)
+       VALUES ('diagnose-scan', $1, 'scan', $2, 'fr', 'done', 'modele', 'sha256:abc',
+               '{"cause": "memory", "module": "trivy", "summary": "Trivy a manqué de mémoire.", "fix": "Relancez l’analyse.", "steps": []}', now())`, [projectId, scan])
+    await drain()
+    const hook = sent.filter(s => s.kind === 'webhook').map(s => JSON.parse(s.body!)).find(b => b.event === 'scan.failed')
+    expect(hook.items[0].ai_diagnosis).toMatchObject({ proposed_by_ai: true, model: 'modele' })
+    expect(hook.items[0].ai_diagnosis.text).toContain('Trivy a manqué de mémoire.')
+    expect(hook.items[0].facts.cause).toBe('memory')
   })
 
   it('relevé périodique : secrets non révoqués, modules vulnérables', async () => {
