@@ -10,7 +10,7 @@
 packs:
   - id: selection-conseillee
     name: Sélection conseillée
-    modules: [gitleaks, osv-scanner, trivy, syft, grype]
+    modules: [gitleaks, osv-scanner, trivy, syft, grype, shellcheck, actionlint]
     technologies: []
   - id: node
     name: Node.js
@@ -26,9 +26,9 @@ packs:
     technologies: [java, maven, gradle]
   - id: iac
     name: IaC
-    modules: [gitleaks, trivy]
+    modules: [gitleaks, trivy, hadolint]
     technologies: [terraform, kubernetes, helm, dockerfile]
   - id: conteneurs
     name: Conteneurs
-    modules: [trivy]
+    modules: [trivy, hadolint]
     technologies: [dockerfile, container-image]
