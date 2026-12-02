@@ -12,7 +12,7 @@ import type { Project } from '~/composables/useProjects'
 
 interface Detail {
   project: Project
-  choices: { profiles: { id: string, slug: string }[], gates: { id: string, slug: string }[] }
+  choices: { profiles: { id: string, slug: string, archived?: boolean }[], gates: { id: string, slug: string }[] }
   schedule: { daily_time_utc: string, last_daily_slot: string, poll_interval_s: number }
 }
 
@@ -52,7 +52,17 @@ const project = computed(() => detail.value?.project ?? null)
 const aiLocked = ref(false)
 const importOpen = ref(false)
 const devkitOpen = ref(false)
+const launchOpen = ref(false)
 const canEdit = computed(() => session.can('operator') && !!project.value && !project.value.archived_at)
+// Défauts du lancement à la demande : branche par défaut, sinon première branche suivie.
+const launchRef = computed(() => project.value?.default_branch ?? project.value?.tracked_branches[0] ?? '')
+const launchBranches = computed(() => [...new Set([...(project.value?.default_branch ? [project.value.default_branch] : []), ...(project.value?.tracked_branches ?? [])])])
+// Un profil archivé est refusé à la mise en file : il n'est pas proposé.
+const launchProfiles = computed(() => detail.value?.choices.profiles.filter(p => !p.archived).map(p => p.slug) ?? [])
+const launchProfile = computed(() => {
+  const slug = project.value?.profile_slug ?? ''
+  return launchProfiles.value.includes(slug) ? slug : (launchProfiles.value[0] ?? '')
+})
 const isAdmin = computed(() => canEdit.value && session.can('admin'))
 const scheduleItems = computed(() => (['on-commit', 'daily', 'none'] as const).map(s => ({ label: label('schedule', s), value: s })))
 const profileItems = computed(() => detail.value?.choices.profiles.map(p => ({ label: p.slug, value: p.id })) ?? [])
@@ -156,6 +166,13 @@ async function remove() {
         :label="t('projects.title')"
       />
       <UButton
+        v-if="canEdit"
+        icon="i-lucide-play"
+        :label="t('scanLaunch.open')"
+        data-scan-launch-open
+        @click="launchOpen = true"
+      />
+      <UButton
         v-if="project"
         icon="i-lucide-package"
         color="neutral"
@@ -166,6 +183,16 @@ async function remove() {
       />
     </template>
 
+    <ScanLaunchModal
+      v-if="project && canEdit"
+      v-model:open="launchOpen"
+      :project-id="project.id"
+      :is-archive="project.source_kind === 'archive'"
+      :default-ref="launchRef"
+      :branches="launchBranches"
+      :profiles="launchProfiles"
+      :default-profile="launchProfile"
+    />
     <DevkitModal
       v-if="project"
       v-model:open="devkitOpen"

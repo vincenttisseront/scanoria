@@ -1,0 +1,151 @@
+<!--
+SPDX-License-Identifier: AGPL-3.0-or-later
+Copyright (C) 2026 Vincent Tisseront
+
+Lancement d'une analyse à la demande depuis la page d'un projet (operator).
+Défauts déduits : branche par défaut du dépôt (ou première branche suivie)
+et profil du projet ; l'utilisateur peut les changer. Une archive téléversée
+n'a pas de référence Git. Dépose POST /api/projects/:id/scans puis ouvre
+l'analyse.
+-->
+
+<script setup lang="ts">
+const props = defineProps<{
+  projectId: string
+  isArchive: boolean
+  defaultRef: string
+  branches: string[]
+  profiles: string[]
+  defaultProfile: string
+}>()
+const open = defineModel<boolean>('open', { default: false })
+const { t } = useI18n()
+const { api, errorMessage } = useApi()
+const toast = useToast()
+
+const form = reactive({ ref: '', profile: '' })
+const submitting = ref(false)
+const failed = ref('')
+watch(open, (o) => {
+  if (!o) return
+  form.ref = props.defaultRef
+  form.profile = props.defaultProfile
+  failed.value = ''
+}, { immediate: true })
+
+const profileItems = computed(() => props.profiles.map(p => ({ label: p, value: p })))
+const otherBranches = computed(() => props.branches.filter(b => b !== form.ref.trim()).slice(0, 8))
+const canSubmit = computed(() => !submitting.value && (props.isArchive || form.ref.trim().length > 0))
+
+async function submit() {
+  if (!canSubmit.value) return
+  submitting.value = true
+  failed.value = ''
+  try {
+    const res = await api<{ scan_id: string, number: number, url: string, merged: boolean }>(
+      `/api/projects/${encodeURIComponent(props.projectId)}/scans`,
+      { method: 'POST', body: { ref: props.isArchive ? 'archive' : form.ref.trim(), ...(form.profile ? { profile: form.profile } : {}) } },
+    )
+    toast.add({ title: t(res.merged ? 'scanLaunch.merged' : 'scanLaunch.queued', { number: res.number }), color: 'success' })
+    open.value = false
+    await navigateTo(`/scans/${res.scan_id}`)
+  }
+  catch (err) {
+    failed.value = errorMessage(err)
+  }
+  finally {
+    submitting.value = false
+  }
+}
+</script>
+
+<template>
+  <UModal
+    v-model:open="open"
+    :title="t('scanLaunch.title')"
+    :description="t('scanLaunch.help')"
+  >
+    <template #body>
+      <form
+        id="scan-launch-form"
+        class="space-y-4"
+        data-scan-launch
+        @submit.prevent="submit"
+      >
+        <UFormField
+          v-if="!isArchive"
+          :label="t('scanLaunch.ref')"
+          :help="t('scanLaunch.refHelp')"
+          required
+        >
+          <UInput
+            v-model="form.ref"
+            class="w-full font-mono"
+            autocomplete="off"
+            data-scan-ref
+          />
+        </UFormField>
+        <div
+          v-if="!isArchive && otherBranches.length"
+          class="flex flex-wrap gap-1"
+        >
+          <UButton
+            v-for="b in otherBranches"
+            :key="b"
+            size="xs"
+            color="neutral"
+            variant="soft"
+            class="font-mono"
+            :label="b"
+            @click="form.ref = b"
+          />
+        </div>
+        <p
+          v-if="isArchive"
+          class="text-sm text-muted"
+        >
+          {{ t('scanLaunch.archive') }}
+        </p>
+        <UFormField
+          v-if="profileItems.length"
+          :label="t('scanLaunch.profile')"
+          :help="t('scanLaunch.profileHelp')"
+        >
+          <USelect
+            v-model="form.profile"
+            :items="profileItems"
+            class="w-full"
+            data-scan-profile
+          />
+        </UFormField>
+        <p
+          v-if="failed"
+          class="text-sm text-error"
+          role="alert"
+        >
+          {{ failed }}
+        </p>
+      </form>
+    </template>
+    <template #footer>
+      <div class="flex w-full justify-end gap-2">
+        <UButton
+          color="neutral"
+          variant="ghost"
+          :disabled="submitting"
+          :label="t('common.cancel')"
+          @click="open = false"
+        />
+        <UButton
+          type="submit"
+          form="scan-launch-form"
+          icon="i-lucide-play"
+          :loading="submitting"
+          :disabled="!canSubmit"
+          :label="t('scanLaunch.submit')"
+          data-scan-launch-submit
+        />
+      </div>
+    </template>
+  </UModal>
+</template>
