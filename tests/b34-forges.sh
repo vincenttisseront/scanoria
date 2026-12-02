@@ -165,6 +165,10 @@ fetch.write_live_tail(live, [b"x" * 40000 + b"\nmot TOPSECRETVALUE fin\n"], ["TO
 tail = open(live, "rb").read()
 check("journal en direct : borné, masqué, sans ligne coupée", len(tail) <= fetch.LIVE_TAIL_BYTES and b"TOPSECRETVALUE" not in tail
       and tail == b"mot *** fin\n")
+fetch.write_live_tail(live, [b"ligne 1\njeton TOPSEC"], ["TOPSECRETVALUE"])
+check("journal en direct : ligne en cours d'écriture gardée en réserve", open(live, "rb").read() == b"ligne 1\n")
+fetch.write_live_tail(live, [b"ligne 1\njeton TOPSECRETVALUE"], ["TOPSECRETVALUE"], final=True)
+check("journal en direct : fin du module, dernière ligne masquée publiée", open(live, "rb").read() == b"ligne 1\njeton ***")
 EOF
 
 # --- 5. Schémas --------------------------------------------------------------------------------

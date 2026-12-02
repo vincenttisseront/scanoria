@@ -698,12 +698,17 @@ LIVE_EVERY_S = 2
 LIVE_TAIL_BYTES = 32 * 1024
 
 
-def write_live_tail(path, chunks, secrets=()):
+def write_live_tail(path, chunks, secrets=(), final=False):
     """Fin du journal en cours (1.0.8), lue en direct par la console : tout le
     texte reçu est masqué avant d'en couper la fin, puis la première ligne,
-    peut-être incomplète, est retirée ; jamais une partie de secret coupée."""
-    text = redact(b"".join(chunks).decode("utf-8", "replace"), secrets)
-    data = text.encode("utf-8")
+    peut-être incomplète, est retirée. Avant la fin du module, la dernière
+    ligne, pas encore terminée, est gardée en réserve : un secret en cours
+    d'écriture n'est jamais publié à moitié."""
+    data = b"".join(chunks)
+    if not final:
+        nl = data.rfind(b"\n")
+        data = data[:nl + 1] if nl >= 0 else b""
+    data = redact(data.decode("utf-8", "replace"), secrets).encode("utf-8")
     if len(data) > LIVE_TAIL_BYTES:
         data = data[-LIVE_TAIL_BYTES:]
         nl = data.find(b"\n")
@@ -761,7 +766,7 @@ def run_logged(args, log_path, timeout, env=None, secrets=(), watch=None, live_p
                 break
     t.join(10)
     if live_path:
-        write_live_tail(live_path, list(chunks), secrets)
+        write_live_tail(live_path, list(chunks), secrets, final=True)
     text = redact(b"".join(chunks).decode("utf-8", "replace"), secrets)
     if len(text.encode()) > MAX_LOG:
         text = text.encode()[:MAX_LOG].decode("utf-8", "ignore") + "\n[journal tronqué à 1 Mo]\n"

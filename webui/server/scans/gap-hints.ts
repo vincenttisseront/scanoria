@@ -38,7 +38,7 @@ export async function categoryModules(scan: ScanLike, file = getConfig().catalog
     const ids = new Set<string>()
     for (const e of catalog.values()) {
       if (NOT_SUGGESTED_TYPES.has(e.type) || e.categories.some(x => NOT_SUGGESTED_CATEGORIES.has(x))) continue
-      if (e.categories.includes(c) || (c === 'licenses' && e.type === 'scanner' && e.outputs.includes('cyclonedx'))) ids.add(e.id)
+      if (e.categories.includes(c) || (c === 'licenses' && e.type === 'scanner' && e.categories.includes('sbom') && e.outputs.includes('cyclonedx') && !e.scan?.inputs.includes('sbom'))) ids.add(e.id)
     }
     out[c] = [...ids].sort((a, b) => a.localeCompare(b)).slice(0, 8)
   }

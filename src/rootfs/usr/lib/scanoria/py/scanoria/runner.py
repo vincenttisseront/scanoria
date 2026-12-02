@@ -1210,12 +1210,12 @@ def write_progress(rdir, entries, live=None, phase="modules"):
     portent des sorties : V8 n'en lit pas d'autres."""
     live = live or {}
     with PROGRESS_LOCK:
-        mods = [_progress_entry(e, live) for e in entries]
         try:
+            mods = [_progress_entry(e, live) for e in entries]
             write_result_file(os.path.join(rdir, "progress.json"),
                               json.dumps({"schema": 1, "phase": phase, "updated_at": common.iso(common.now()),
                                           "modules": mods}, sort_keys=True).encode("utf-8"))
-        except OSError as e:
+        except Exception as e:  # noqa: BLE001 — l'avancement ne fait jamais échouer l'analyse
             common.log("runner: progress not written: %r" % e)
 
 
@@ -1234,9 +1234,9 @@ def run_modules(job, runnable, ws, rdir, reg, secrets, ctx=None):
             write_progress(rdir, entries, live)
 
     def one(ent, spec):
-        live.setdefault(ent["id"], {})["started_at"] = common.iso(common.now())
-        write_progress(rdir, entries, live)
         try:
+            live.setdefault(ent["id"], {})["started_at"] = common.iso(common.now())
+            write_progress(rdir, entries, live)
             run_module(job, ent, spec, ws, rdir, reg, secrets, ctx)
         except Exception as e:  # noqa: BLE001 — une erreur d'un module n'arrête pas les autres
             common.log("runner: module %s failed: %r" % (ent["id"], e))
@@ -1379,6 +1379,7 @@ def execute(job):
             source.pop("masks", None)
             for ent, _ in runnable:
                 ent.update(status="skipped", error=None)
+            write_progress(rdir, entries)
             result.update(status="error", error=e.as_error())
             _copy_fetch_log(ws, rdir)
             return result
@@ -1390,6 +1391,7 @@ def execute(job):
                 source.pop("masks", None)
                 for ent, _ in runnable:
                     ent.update(status="skipped", error=None)
+                write_progress(rdir, entries)
                 result.update(status="error", error=failure)
                 return result
         # F6 (0.7, B) : CODEOWNERS copié tel quel pour la console, sans rien exécuter.

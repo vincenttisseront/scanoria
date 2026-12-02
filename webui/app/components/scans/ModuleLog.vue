@@ -20,8 +20,16 @@ const error = ref('')
 const loading = ref(true)
 const box = ref<HTMLElement | null>(null)
 let timer: ReturnType<typeof setInterval> | undefined
+let inflight = false
+let again = false
 
 async function load() {
+  // Une seule lecture à la fois : une réponse lente n'écrase jamais une plus récente.
+  if (inflight) {
+    again = true
+    return
+  }
+  inflight = true
   const base = `/api/scans/${encodeURIComponent(props.scanId)}/modules/${encodeURIComponent(props.moduleId)}`
   try {
     const el = box.value
@@ -39,6 +47,11 @@ async function load() {
   }
   finally {
     loading.value = false
+    inflight = false
+    if (again) {
+      again = false
+      void load()
+    }
   }
 }
 

@@ -304,8 +304,10 @@ export function resolveProfile(input: ResolveInput): { modules: PlannedModule[],
     }
   }
   // 1.0.8 : les licences sont vérifiées par la console elle-même (politique F8) sur le SBOM
-  // de l'analyse ; un module planifié qui produit du CycloneDX couvre donc la catégorie.
-  if (modules.some(m => m.outputs.includes('cyclonedx'))) covered.add('licenses')
+  // de l'analyse ; un module planifié qui PRODUIT le SBOM (CycloneDX sans lire l'entrée
+  // « sbom », Syft) couvre donc la catégorie ; dtrack-upload, qui le relit, ne compte pas.
+  if (modules.some(m => m.categories.includes('sbom') && m.outputs.includes('cyclonedx')
+    && !input.catalog.get(`${m.id}@${m.version}`)?.scan?.inputs.includes('sbom'))) covered.add('licenses')
   for (const c of profile.categories) {
     if (covered.has(c)) continue
     if (c === DAST_CATEGORY && !input.dastTarget) {

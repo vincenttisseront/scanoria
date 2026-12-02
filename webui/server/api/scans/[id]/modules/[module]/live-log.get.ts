@@ -4,8 +4,9 @@
 // GET /api/scans/:id/modules/:module/live-log (operator, 1.0.8) : fin du
 // journal d'un module pendant l'analyse (64 Kio au plus), relue toutes les
 // quelques secondes par la page de l'analyse. Le runner l'a masquée avec les
-// secrets de la source ; le masquage commun est repassé. Rien n'est stocké ;
-// le journal complet reste téléchargeable (et audité) à la fin de l'analyse.
+// secrets de la source ; le masquage commun est repassé. La console n'en garde
+// rien (le fichier part avec les résultats du runner) ; le journal complet
+// reste téléchargeable (et audité) à la fin de l'analyse.
 // 204 : rien à montrer (module pas encore lancé, analyse terminée).
 
 import { defineEventHandler, getRouterParam, setHeader, setResponseStatus } from 'h3'
