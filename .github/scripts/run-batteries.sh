@@ -17,6 +17,14 @@ if [[ "$(id -u)" -eq 0 ]]; then
 	exit 1
 fi
 
+# Relevé des écritures des commandes Python en mode test (scanoria/writeaudit.py),
+# comparé aux unités systemd à la fin (b56, docs/TESTING.md) : une écriture hors
+# des ReadWritePaths d'une unité en ProtectSystem=strict échoue en EROFS sur
+# l'appliance, jamais hors de systemd.
+writes=$(mktemp)
+trap 'rm -f "$writes"' EXIT
+export SCANORIA_TEST_WRITE_LOG="$writes"
+
 shopt -s nullglob
 # Le motif est volontairement développé par le shell.
 # shellcheck disable=SC2206
@@ -43,6 +51,14 @@ if [[ "$ran" -eq 0 ]]; then
 	echo "run-batteries: aucune batterie pour le motif $pattern"
 	exit 0
 fi
+echo "::group::écritures relevées et unités systemd"
+if ! python3 "$root/tests/lib/write_paths.py" check --units "$root/src/rootfs/usr/lib/systemd/system" \
+	--tmpfiles "$root/src/rootfs/usr/lib/tmpfiles.d/scanoria.conf" --log "$writes"; then
+	failed+=("écritures hors des chemins déclarés")
+fi
+python3 "$root/tests/lib/write_paths.py" summary --units "$root/src/rootfs/usr/lib/systemd/system" --log "$writes" | head -n 60
+echo "::endgroup::"
+
 if [[ ${#failed[@]} -gt 0 ]]; then
 	echo "::error::batteries en échec : ${failed[*]}"
 	exit 1
