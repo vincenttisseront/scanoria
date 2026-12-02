@@ -142,6 +142,15 @@ describe('SMTP', () => {
     expect(head.some(l => /^bcc:/i.test(l))).toBe(false)
   })
 
+  it('pièce jointe CSV transmise (vue consolidée de la semaine)', async () => {
+    const mail = { ...renderTestEmail('fr'), attachments: [{ filename: 'scanoria-vue-consolidee-2026-W50.csv', content: 'a;b\r\n1;2\r\n', contentType: 'text/csv; charset=utf-8' }] }
+    await sendEmail(cfg(), PASSWORD, ['secu@exemple.test'], mail)
+    const body = mails.at(-1)!.lines.join('\n')
+    expect(body).toMatch(/content-type: multipart\/mixed/i)
+    expect(body).toContain('filename=scanoria-vue-consolidee-2026-W50.csv')
+    expect(body).toMatch(/content-type: text\/csv/i)
+  })
+
   it('mot de passe faux ou AC absente : erreur sans le mot de passe', async () => {
     const wrong = `${PASSWORD}-faux`
     const err = await sendEmail(cfg(), wrong, ['secu@exemple.test'], renderTestEmail('en')).then(() => null, (e: unknown) => e as TransportError)

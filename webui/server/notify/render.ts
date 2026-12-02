@@ -22,6 +22,8 @@ export const NOTIFY_EVENTS = [
   // 1.0 (socle, migration 025) : sauvegarde globale en échec (C), compte
   // verrouillé après des échecs de connexion répétés (A).
   'backup.failed', 'login.failed',
+  // 1.1.3 : vue consolidée de la semaine (problèmes ouverts, CSV joint au courriel).
+  'findings.weekly',
 ] as const
 export type NotifyEvent = (typeof NOTIFY_EVENTS)[number]
 
@@ -52,6 +54,7 @@ export const EVENT_MIN_ROLE: Record<NotifyEvent, NotifyRole> = {
   'report.monthly': 'viewer',
   'backup.failed': 'admin',
   'login.failed': 'admin',
+  'findings.weekly': 'viewer',
 }
 
 export function roleAllows(role: string, event: NotifyEvent): boolean {
@@ -206,6 +209,7 @@ const EVENT_LABELS: Record<'fr' | 'en', Record<NotifyEvent, Labels>> = {
     'report.monthly': { subject: 'Rapport mensuel', intro: 'Le rapport mensuel est prêt.' },
     'backup.failed': { subject: 'Sauvegarde en échec', intro: 'Une sauvegarde de l\'appliance a échoué : la dernière sauvegarde réussie vieillit.' },
     'login.failed': { subject: 'Compte verrouillé', intro: 'Un compte est verrouillé après des échecs de connexion répétés.' },
+    'findings.weekly': { subject: 'Vue consolidée de la semaine', intro: 'Problèmes de sécurité ouverts, un par ligne avec les outils qui le confirment. Le fichier CSV est joint au courriel.' },
   },
   en: {
     'scan.failed': { subject: 'Scan failed', intro: 'A scan could not complete.' },
@@ -226,6 +230,7 @@ const EVENT_LABELS: Record<'fr' | 'en', Record<NotifyEvent, Labels>> = {
     'report.monthly': { subject: 'Monthly report', intro: 'The monthly report is ready.' },
     'backup.failed': { subject: 'Backup failed', intro: 'An appliance backup failed: the last successful backup is getting older.' },
     'login.failed': { subject: 'Account locked', intro: 'An account is locked after repeated failed sign-ins.' },
+    'findings.weekly': { subject: 'Weekly consolidated view', intro: 'Open security problems, one per line with the tools that confirm it. The CSV file is attached to the email.' },
   },
 }
 
@@ -262,6 +267,12 @@ const FACT_LABELS: Record<string, { fr: string, en: string }> = {
   failed_modules: { fr: 'Modules en échec', en: 'Failed modules' },
   error: { fr: 'Code d\'erreur', en: 'Error code' },
   error_class: { fr: 'Classe d\'erreur', en: 'Error class' },
+  week: { fr: 'Semaine', en: 'Week' },
+  open: { fr: 'Problèmes ouverts', en: 'Open problems' },
+  open_critical: { fr: 'Dont critiques', en: 'Of which critical' },
+  open_high: { fr: 'Dont élevés', en: 'Of which high' },
+  new_this_week: { fr: 'Nouveaux cette semaine', en: 'New this week' },
+  truncated: { fr: 'Liste partielle (plus de 20 000 problèmes)', en: 'Partial list (more than 20,000 problems)' },
 }
 
 const MAX_ITEMS_SHOWN = 20
@@ -336,6 +347,8 @@ export interface RenderedEmail {
   subject: string
   text: string
   html: string
+  /** Pièces jointes produites par l'appliance (vue consolidée de la semaine : CSV). */
+  attachments?: { filename: string, content: string, contentType: string }[]
 }
 
 /** Courriel (texte et HTML échappé) d'un groupe d'envois du même événement. */
