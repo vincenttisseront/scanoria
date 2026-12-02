@@ -20,6 +20,7 @@ jamais reconstruits : une version rejetée est remplacée par la suivante.
 
 ### Tests
 
+- **Dépôts témoins de référence** (`tests/temoins/`, `tests/b57-temoins.sh`, `tests/b57-live.sh`) : quatre dépôts piégés (Python, Node, Go, IaC) avec, pour chaque module applicable, les résultats attendus (`attendus.yaml`). La CI (`temoins-live`) lance chaque module réel sur chaque témoin, dans le même confinement que l'appliance, et échoue si un module ne trouve plus un résultat attendu : une régression d'outil ou d'image se voit avant la publication. Les faux secrets sont générés à chaque exécution et ne figurent jamais dans le dépôt.
 - **Chaque service n'écrit que dans ses chemins déclarés** (`tests/b56-ecritures.sh`) : en CI, toutes les batteries relèvent les écritures réelles des commandes Python (crochet d'audit actif seulement en mode test), comparées à la fin aux `ReadWritePaths` des unités systemd ; un contrôle statique vérifie aussi la cohérence entre les unités et `tmpfiles.d`, services Node compris. Rejoué contre les unités de la 1.0.6, le contrôle signale les trois arborescences du runner qui faisaient échouer toute analyse.
 
 ## 1.0.8 — non publiée

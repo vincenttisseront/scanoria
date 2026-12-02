@@ -308,6 +308,28 @@ jobs:
       - name: tests/b10-live.sh
         run: bash tests/b10-live.sh
 
+  temoins-live:
+    # Dépôts témoins de référence (tests/temoins/, docs/TESTING.md) : chaque
+    # module applicable sur chaque témoin (Python, Node, Go, IaC), en vrai
+    # conteneur Podman confiné, résultats comparés à attendus.yaml. Une montée de
+    # version d'un module qui ne trouve plus un problème connu échoue ici.
+    name: dépôts témoins (modules, podman)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Dépendances
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends jq python3-yaml python3-jsonschema
+          podman --version
+      - name: tests/b57-live.sh
+        run: bash tests/b57-live.sh
+
   modules-live:
     name: modules-live (podman réel, b12-live)
     runs-on: ubuntu-24.04
@@ -1084,7 +1106,7 @@ jobs:
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [lint, gitleaks, osv-scanner, dependency-review, console, batteries, iso-build, sonarqube, modules-live, runner-live, feeds-live, services-live, sonarqube-live, sbom-live, reach-live, modelscan-live, execution-live, vigilance-live, bundle-live, forges-live, relay-live, sast-live, ia-modules-live, release-live, deploy-live, ci-live, notify-live, tickets-live, remediation-live, ci-runners-live, dast-live, recette-live, dast-ia-live, registry-live, identity-live, sso-live, backup-live]
+    needs: [lint, gitleaks, osv-scanner, dependency-review, console, batteries, iso-build, sonarqube, modules-live, runner-live, feeds-live, services-live, sonarqube-live, sbom-live, reach-live, modelscan-live, execution-live, vigilance-live, bundle-live, forges-live, relay-live, sast-live, ia-modules-live, release-live, deploy-live, ci-live, notify-live, tickets-live, remediation-live, ci-runners-live, dast-live, recette-live, dast-ia-live, registry-live, identity-live, sso-live, backup-live, temoins-live]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}

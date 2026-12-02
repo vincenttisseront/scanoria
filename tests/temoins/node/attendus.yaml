@@ -1,0 +1,56 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Vincent Tisseront
+#
+# Résultats attendus des modules sur ce dépôt témoin (docs/TESTING.md, b57).
+# Chaque module applicable (V6) a une entrée : des attentes { rule, min }, ou
+# « empty: true » et un motif. Un résultat attendu qui disparaît après une
+# montée de version du module est une régression.
+modules:
+  opengrep: &js-sast
+    expect:
+      - { rule: scanoria-js-sql-concat, min: 1 }
+      - { rule: scanoria-js-child-process, min: 1 }
+      - { rule: scanoria-js-eval, min: 1 }
+  semgrep: *js-sast
+  gitleaks:
+    expect:
+      - { rule: generic-api-key, min: 1 }
+  osv-scanner:
+    expect:
+      - { rule: CVE-2021-44906, min: 1 }   # minimist 1.2.5
+      - { rule: CVE-2020-8203, min: 1 }    # lodash 4.17.15
+  trivy:
+    expect:
+      - { rule: CVE-2021-44906, min: 1 }
+      - { rule: CVE-2020-8203, min: 1 }
+      - { rule: DS-0002, min: 1 }          # Dockerfile sans USER
+  hadolint:
+    expect:
+      - { rule: hadolint/DL3007, min: 1 }  # étiquette latest
+      - { rule: hadolint/DL3008, min: 1 }  # paquets apt non épinglés
+  checkov:
+    expect:
+      - { rule: CKV_DOCKER_3, min: 1 }
+  kics:
+    expect:
+      - { rule: fd54f200-402c-4333-a5a4-36ef6709af2f, min: 1 }   # Dockerfile sans USER
+      - { rule: f45ea400-6bbe-4501-9fc7-1c3d75c32067, min: 1 }   # étiquette latest
+  actionlint:
+    expect:
+      - { rule: actionlint/expression, min: 1 }
+  zizmor:
+    expect:
+      - { rule: zizmor/template-injection, min: 1 }
+      - { rule: zizmor/dangerous-triggers, min: 1 }
+  surface-index:
+    expect:
+      - { rule: surface-index/route, min: 4 }
+  reach-index:
+    expect:
+      - { rule: reach-index/import, min: 2 }
+      - { rule: reach-index/call, min: 1 }
+  scorecard:
+    expect:
+      - { rule: scorecard/Token-Permissions, min: 1 }
+  agentic-radar: { empty: true, reason: "aucun workflow d'agent" }
+  mcp-scanner: { empty: true, reason: "aucune configuration MCP" }

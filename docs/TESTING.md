@@ -125,6 +125,29 @@ b56 rejoue `b27-execution` sous le crochet, puis contre les unités de la
 1.0.6 : `feeds`, `git-mirrors` et `scan-cache` y sont signalés, comme l'erreur
 de l'appliance. Il prouve aussi chaque contrôle statique par une mutation.
 
+### Dépôts témoins de référence (1.0.9)
+
+`tests/temoins/` contient quatre dépôts piégés volontairement (Python, Node,
+Go, IaC : dépendances anciennes, code et IaC fautifs, faux secrets) et, pour
+chacun, `attendus.yaml` : les résultats attendus de **chaque module
+applicable** (applicabilité de l'appliance, V6), soit des règles avec un
+nombre minimal, soit « aucun résultat » avec un motif. Ils détectent les
+régressions des modules : une nouvelle version d'outil qui ne trouve plus un
+problème connu, ou qui se met à trouver sur un témoin propre.
+
+- `tests/b57-temoins.sh` (sans root) : attendus cohérents avec le catalogue
+  (un module ajouté doit dire ce qu'il trouve sur chaque témoin), mutations,
+  matérialisation ;
+- `tests/b57-live.sh` (job `temoins-live`, dans `ci-ok`) : chaque module en
+  vrai conteneur Podman confiné, comme `b10-live`, sur chaque témoin ; le
+  relevé de chaque module est affiché pour écrire les attendus.
+
+Les fichiers des témoins portent le suffixe `.temoin`, retiré à la
+matérialisation : les outils qui analysent le dépôt Scanoria (dependency-review,
+SonarQube Cloud, CodeQL, osv-scanner, shellcheck) ne les voient pas. Les
+secrets ne sont que des marqueurs `@@SECRET:<forme>@@`, tirés au hasard à
+chaque essai : aucune exception gitleaks.
+
 ### Mesure des délais (0.6)
 
 `tests/b28-orchestration.sh` (sans root) couvre l'applicabilité (V6), le cache de résultats (V4), l'ordonnancement (V5) et le graphe SBOM (V3) du runner. `tests/bench/` mesure les délais réels sur 2 vCPU / 4 Go (workflow `bench.yml`, hors de `ci-ok`) : voir `tests/bench/README.md`.

@@ -1,0 +1,10 @@
+# Dépôt témoin Scanoria : rôle fautif volontairement, jamais joué.
+- name: Télécharger l'outil
+  ansible.builtin.get_url:
+    url: https://exemple.test/outil.tar.gz
+    dest: /tmp/outil.tar.gz
+    validate_certs: false
+- name: Ouvrir les droits
+  ansible.builtin.file:
+    path: /srv/app
+    mode: "0777"
