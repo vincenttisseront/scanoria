@@ -34,6 +34,11 @@ export interface ApplianceState {
     source_url?: string | null
     /** Alerte permanente après un échec du retour arrière (E_ROLLBACK_FAILED). */
     alert?: { code: 'E_ROLLBACK_FAILED', message: string, at: string, version?: string } | null
+    /** Santé revérifiée 5 min après une mise à jour (F18) : en cours, et dernier résultat. */
+    watch?: {
+      active: { from_version: string | null, to_version: string, installed_at: string | null, check_after: string } | null
+      last: { from_version: string | null, to_version: string, state: 'healthy' | 'unhealthy', at: string, failed: string[] } | null
+    }
   }
   tls: {
     mode: 'internal' | 'imported' | 'none'

@@ -10,6 +10,7 @@ scanoria-firewall.service
 scanoria-state.timer
 scanoria-update-check.timer
 scanoria-update-apply.timer
+scanoria-update-watch.timer
 scanoria-cert-renew.timer
 scanoria-dns-check.timer
 scanoria-dns-check.path

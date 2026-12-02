@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Vincent Tisseront
+[Unit]
+Description=Scanoria health watch after an update (automatic rollback if still failing 5 minutes later)
+
+[Service]
+Type=oneshot
+# Rien à surveiller sans mise à jour récente (et une version antérieure, après un
+# retour arrière, ne connaît pas cette tâche).
+ExecCondition=/usr/bin/test -e /var/lib/scanoria/updates/watch.json
+ExecStart=/usr/sbin/scanoria-helper scheduled update-watch
+UMask=0027
+PrivateTmp=yes
+ProtectHome=read-only
+# 1.0 (E, docs/SECURITE.md H02) : socle de durcissement des services root.
+ProtectKernelLogs=yes
+ProtectClock=yes
+RestrictRealtime=yes
