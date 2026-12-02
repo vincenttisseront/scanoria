@@ -221,7 +221,7 @@ expect "relevé : disque mesuré (base comprise)" "$(jq -r '.[0].usage.disk_mb >
 # === Podman root sous le durcissement de scanoria-runner.service ============
 mapfile -t PROPS < <(sed -n '/^\[Service\]/,/^\[/p' "$ROOT/src/rootfs/usr/lib/systemd/system/scanoria-runner.service" \
 	| grep -E '^(Protect|ReadWritePaths|NoNewPrivileges|PrivateTmp|RestrictSUIDSGID|LockPersonality|UMask)' | sed 's/^/-p/')
-mkdir -p /var/lib/scanoria/scans /etc/containers/networks
+mkdir -p /var/lib/scanoria/scans /var/lib/scanoria/feeds /var/lib/scanoria/git-mirrors /var/lib/scanoria/scan-cache /etc/containers/networks
 if systemd-run --wait --pipe --quiet "${PROPS[@]}" /bin/sh -c "
 	podman network create --driver bridge --subnet 10.89.251.0/24 b16-hardening > /dev/null || exit 10
 	podman run --rm --network=b16-hardening --read-only --cap-drop=ALL --security-opt=no-new-privileges \
