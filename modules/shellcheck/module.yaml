@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 Vincent Tisseront
 #
-# Module shellcheck (1.0.4, catégorie lint) : analyse statique des scripts
+# Module shellcheck (1.0.5, catégorie lint) : analyse statique des scripts
 # shell (citations manquantes, cd sans contrôle, boucles sur ls, syntaxe non
 # POSIX sous sh…). Fichiers retenus par l'enveloppe sast_run.py : extensions
 # .sh, .bash, .ksh, .dash, .bats, et fichiers sans extension dont la première

@@ -49,9 +49,9 @@ qui est risqué ou irréversible (licence restrictive, désinstallation).
 | `bandit` | scanner | sast | 1.9.4 | Apache-2.0 | — |
 | `zizmor` | scanner (image construite, § 8) | ci | 1.33.1 | MIT | — |
 | `scorecard` | scanner (image construite, § 8) | ci | 5.7.0 | Apache-2.0 | — |
-| `shellcheck` | scanner (image construite, § 8, 1.0.4) | lint | 0.11.0 | GPL-3.0-only | — |
-| `hadolint` | scanner (image construite, § 8, 1.0.4) | lint | 2.15.1 | GPL-3.0-only | — |
-| `actionlint` | scanner (image construite, § 8, 1.0.4) | lint | 1.7.12 | MIT (ShellCheck inclus : GPL-3.0-only) | — |
+| `shellcheck` | scanner (image construite, § 8, 1.0.5) | lint | 0.11.0 | GPL-3.0-only | — |
+| `hadolint` | scanner (image construite, § 8, 1.0.5) | lint | 2.15.1 | GPL-3.0-only | — |
+| `actionlint` | scanner (image construite, § 8, 1.0.5) | lint | 1.7.12 | MIT (ShellCheck inclus : GPL-3.0-only) | — |
 | `forgejo-runner` | runner (0.9) | ci | relevée par la CI (b44-live) | GPL-3.0-or-later | — |
 | `github-runner` | runner (0.9, dépôts privés seulement) | ci | 2.338.2 | MIT | — |
 | `zap` | scanner (DAST, 0.10) | dast | 2.17.1 | Apache-2.0 | cible DAST autorisée |
@@ -497,7 +497,7 @@ revérifier la licence, remplir le gabarit commenté de
   seules règles du jeu (règles intégrées retirées quand l'outil le permet) et
   rend `ok`, les erreurs du moteur et le nombre de résultats par exemple.
 
-### 4.7 Lint : ShellCheck, hadolint, actionlint (1.0.4)
+### 4.7 Lint : ShellCheck, hadolint, actionlint (1.0.5)
 
 La catégorie `lint` est demandée par les profils `rapide`, `complet` et
 `release` et par la détection F1 (scripts shell, Dockerfile, workflows) ; sans

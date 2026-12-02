@@ -10,7 +10,7 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
-## 1.0.4 — non publiée
+## 1.0.5 — non publiée
 
 ### Ajouté
 
@@ -20,7 +20,14 @@ jamais reconstruits : une version rejetée est remplacée par la suivante.
   - **actionlint 1.7.12** (MIT) : workflows GitHub, Forgejo et Gitea Actions, avec ShellCheck sur les scripts `run:` ; pour Forgejo et Gitea, les étiquettes de runner, la clé `enable-openid-connect` et le contexte `forge`, refusés à tort par actionlint, sont écartés.
   Résultats de catégorie `lint`, informatifs : jamais bloquants dans le quality gate. Images d'outil Scanoria (binaire officiel copié d'une image amont épinglée par empreinte) : les modules entrent dans le catalogue, et le message disparaît, quand leurs images sont publiées (version suivante du catalogue).
 
-## 1.0.3 — 2026-12-01
+## 1.0.4 — non publiée
+
+### Corrigé
+
+- La découverte des modèles IA passe avant les bancs d'essai dans la file (priorité 90) : elle ne reste plus bloquée derrière eux quand Ollama ne répond pas ; le message d'attente dit que le service peut être occupé ou attendre Ollama (#167).
+- Avis de sécurité sur des dépendances : `tar` 8.0.5 dans la console (dépendance de développement et de construction de nuxt), `cross-spawn` 7.1.2 et `ws` 8.23.1 dans l'image du module promptfoo, reconstruite et épinglée par empreinte (version `0.126.0+scanoria.1`, catalogue 35) (#166, #168, #169).
+
+## 1.0.3 — 2026-12-02
 
 ### Modifié
 

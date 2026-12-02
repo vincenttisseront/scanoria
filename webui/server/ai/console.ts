@@ -171,7 +171,7 @@ export async function requestProbe(db: Queryable): Promise<boolean> {
   if (!(await connectorEnabled(0))) return false
   await db.query(
     `INSERT INTO ai_tasks (kind, subject_type, subject_id, priority)
-     SELECT 'probe', 'testbed', 'connector', 70
+     SELECT 'probe', 'testbed', 'connector', 90
       WHERE NOT EXISTS (SELECT 1 FROM ai_tasks WHERE kind = 'probe' AND status IN ('queued', 'running'))`,
   )
   return true

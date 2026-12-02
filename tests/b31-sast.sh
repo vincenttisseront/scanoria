@@ -73,7 +73,7 @@ for cf in "$ROOT"/modules/{opengrep,zizmor,scorecard,shellcheck,hadolint,actionl
 	grep -q 'ARG SOURCE_DATE_EPOCH' "$cf" && ok "$id : SOURCE_DATE_EPOCH" || ko "$id : SOURCE_DATE_EPOCH absent"
 	grep -q 'org.opencontainers.image.licenses' "$cf" && ok "$id : étiquettes OCI" || ko "$id : étiquettes OCI absentes"
 done
-# Lint (1.0.4) : binaire statique copié d'une image officielle épinglée par empreinte (étape nommée).
+# Lint (1.0.5) : binaire statique copié d'une image officielle épinglée par empreinte (étape nommée).
 for id in shellcheck hadolint actionlint; do
 	cf="$ROOT/modules/$id/image/Containerfile"
 	grep -qE "^COPY --from=upstream /[a-z/]+/$id /usr/local/bin/$id\$" "$cf" && grep -qE '^FROM docker\.io/[a-z0-9/-]+@sha256:[0-9a-f]{64} AS upstream$' "$cf" \

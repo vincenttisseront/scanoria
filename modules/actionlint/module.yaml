@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 Vincent Tisseront
 #
-# Module actionlint (1.0.4, catégorie lint) : vérification des workflows
+# Module actionlint (1.0.5, catégorie lint) : vérification des workflows
 # GitHub Actions et Forgejo Actions (syntaxe, expressions ${{ }} et leurs
 # types, étiquettes de runner, matrices, ShellCheck sur les scripts « run: »).
 # Complète zizmor (H1), qui audite la sécurité des mêmes fichiers. Pour

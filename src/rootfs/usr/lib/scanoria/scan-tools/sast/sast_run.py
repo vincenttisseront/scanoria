@@ -6,7 +6,7 @@ Usage (dans le conteneur confiné du module, outil monté sur /scanoria) :
     python3 -I /scanoria/sast_run.py <moteur> [options]
 
 Moteurs : opengrep, semgrep, checkov, bandit, zizmor, scorecard ;
-lint : shellcheck, hadolint, actionlint (1.0.4).
+lint : shellcheck, hadolint, actionlint (1.0.5).
 
 Disposition (CLAUDE.md § 6.4, contrat 34) :
   /src    sources, lecture seule ;

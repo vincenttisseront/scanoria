@@ -1060,7 +1060,7 @@ export default {
       use: 'Utiliser',
       contextK: 'contexte {k} k',
       contextTokens: 'contexte {n} jetons',
-      stalled: 'Le service IA ne traite pas la demande depuis plus de deux minutes : vérifiez qu’il est démarré (Système › Santé).',
+      stalled: 'Le service IA ne traite pas la demande depuis plus de deux minutes : il est peut-être occupé par d’autres tâches ou attend le serveur Ollama (Système › Santé).',
       discovering: 'Découverte des modèles en cours sur le serveur…',
       discovered: 'Liste des modèles à jour : {n} modèle(s).',
       stillRunning: 'Découverte toujours en cours : la liste se mettra à jour seule.',

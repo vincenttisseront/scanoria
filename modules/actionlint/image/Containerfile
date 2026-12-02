@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 Vincent Tisseront
 #
-# Image d'outil Scanoria pour actionlint (1.0.4, catégorie lint). L'image amont
+# Image d'outil Scanoria pour actionlint (1.0.5, catégorie lint). L'image amont
 # (rhysd/actionlint) n'a pas d'interpréteur Python, nécessaire à l'enveloppe sast_run.py de
 # l'appliance (recherche des fichiers, conversion du JSON natif en SARIF).
 # Cette image part de python:3.13-slim (épinglée par empreinte, déjà utilisée

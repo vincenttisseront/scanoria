@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 Vincent Tisseront
 #
-# Module hadolint (1.0.4, catégorie lint) : bonnes pratiques des Dockerfile et
+# Module hadolint (1.0.5, catégorie lint) : bonnes pratiques des Dockerfile et
 # Containerfile (image « latest », paquets non épinglés, WORKDIR relatif, CMD
 # hors notation JSON…) et ShellCheck intégré sur les instructions RUN. Fichiers
 # retenus par l'enveloppe sast_run.py : Dockerfile, Containerfile, leurs

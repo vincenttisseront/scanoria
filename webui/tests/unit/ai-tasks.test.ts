@@ -18,6 +18,7 @@ import { pathHints, quoteFound } from '../../server/ai/task-kit'
 import { buildMessages, promptView } from '../../server/ai/prompt'
 import { TASK_KINDS, TASKS } from '../../server/ai/tasks'
 import { SUITES } from '../../server/ai/testbed'
+import { PRIORITY } from '../../server/ai/service'
 
 const fakeToken = () => ['gh', 'p_'].join('') + randomBytes(27).toString('base64url').replace(/[^A-Za-z0-9]/g, 'q').slice(0, 36)
 
@@ -208,5 +209,14 @@ describe('I17 traduction des règles', () => {
   it('sujet transverse sans projet, sortie échappée', () => {
     expect(translateRule.projectScoped).toBe(false)
     expect(translateRule.finalize({ translation: '<i>Requête</i> SQL' }, { tool: 't', rule_id: 'r', text: 'x' })).toEqual({ translation: 'Requête SQL' })
+  })
+})
+
+describe('priorités de la file IA', () => {
+  it('la découverte des modèles passe avant les bancs d\'essai, eux-mêmes avant le reste', () => {
+    // Une file de bancs d'essai lents (serveur de modèle muet) ne doit pas retarder la découverte.
+    expect(PRIORITY.probe).toBeGreaterThan(PRIORITY.testbed)
+    expect(PRIORITY.testbed).toBeGreaterThan(PRIORITY.interactive)
+    expect(PRIORITY.interactive).toBeGreaterThan(PRIORITY.precompute)
   })
 })
