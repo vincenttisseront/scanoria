@@ -28,7 +28,7 @@ license:
 upstream:
   homepage: https://www.shellcheck.net
   source: https://github.com/koalaman/shellcheck
-image_pending: true
+image: ghcr.io/vincenttisseront/scanoria-shellcheck@sha256:340eb7128543278759366c01b8410b4aa38a756bb714aee4c53da31573967376
 version: "0.11.0"
 resources: { min_ram_mb: 256, min_cpu: 1, disk_mb: 200 }
 hostname: null

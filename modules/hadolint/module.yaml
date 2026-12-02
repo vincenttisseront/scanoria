@@ -28,7 +28,7 @@ license:
 upstream:
   homepage: https://github.com/hadolint/hadolint
   source: https://github.com/hadolint/hadolint
-image_pending: true
+image: ghcr.io/vincenttisseront/scanoria-hadolint@sha256:7affadc0529f7eee31d6630f34040036e1c3abd6bf7118ffdc31af821e4b5d1f
 version: "2.15.1"
 resources: { min_ram_mb: 256, min_cpu: 1, disk_mb: 200 }
 hostname: null

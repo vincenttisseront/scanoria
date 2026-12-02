@@ -29,7 +29,7 @@ license:
 upstream:
   homepage: https://rhysd.github.io/actionlint/
   source: https://github.com/rhysd/actionlint
-image_pending: true
+image: ghcr.io/vincenttisseront/scanoria-actionlint@sha256:dbcc80f9e4b9ae380bab480131a5b42a001d50fb7e7bca0739c293a9ecee0f12
 version: "1.7.12"
 resources: { min_ram_mb: 256, min_cpu: 1, disk_mb: 200 }
 hostname: null
