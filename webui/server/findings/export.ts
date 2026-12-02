@@ -37,7 +37,7 @@ export async function collectExport(db: Queryable, filter: Omit<FindingFilter, '
 
 /** Outils d'une ligne : ceux du groupe recoupé en vue consolidée, sinon l'outil lui-même. */
 export function toolsOf(row: FindingRow): string[] {
-  return row.group?.tools?.length ? [...row.group.tools].sort() : [row.tool]
+  return row.group?.tools?.length ? [...row.group.tools].sort((a, b) => a.localeCompare(b)) : [row.tool]
 }
 
 const CSV_COLUMNS = [
