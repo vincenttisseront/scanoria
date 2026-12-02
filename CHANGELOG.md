@@ -27,6 +27,10 @@ jamais reconstruits : une version rejetée est remplacée par la suivante.
 
 ## 1.0.9 — non publiée
 
+### Ajouté
+
+- **File IA expliquée** en tête de la page Santé des analyses et de Système › IA (rôle `operator`, connecteur actif) : nombre de tâches en attente par classe, tâche en cours et depuis quand, les cinq suivantes dans l'ordre où la file les sert, et l'heure à laquelle la file sera vide. La durée est estimée d'après les 20 dernières exécutions réussies de chaque type de tâche présent dans la file (et de chaque banc d'essai) sur 30 jours ; un type jamais exécuté compte pour une minute, et l'estimation le dit. Le disjoncteur affiché suit la même règle que la page Système › IA, et la vue n'est recalculée qu'une fois toutes les 30 secondes au plus. La bannière rappelle l'ordre de passage (découverte des modèles, banc d'essai d'un nouveau modèle, demandes des personnes, précalculs, bancs d'essai nocturnes), signale un serveur Ollama injoignable et le nombre de tâches périmées retirées sur 24 h. Relue toutes les 15 secondes ; nouvelle route `GET /api/ai/queue` (types, classes et dates seulement, jamais de contenu).
+
 ### Corrigé
 
 - **File IA bloquée par les bancs d'essai nocturnes** : chaque nuit, tous les bancs d'essai IA déjà passés (une quinzaine, plusieurs cas chacun) étaient remis en file d'un coup. Avec un modèle lent, la file restait occupée des heures et les demandes des personnes attendaient la fin du banc d'essai en cours. Au plus 3 bancs d'essai sont désormais rejoués par nuit, à tour de rôle (le plus anciennement vérifié d'abord, chaque tâche repasse en quelques nuits), et aucun n'est ajouté quand 20 tâches IA attendent déjà. Un banc d'essai nocturne rend la main entre deux cas dès qu'une demande interactive attend, puis repart en file sans perdre de tentative (il reprend alors au premier cas). Quand une demande attend le banc d'essai de son modèle et qu'un banc d'essai nocturne de la même tâche est déjà en file, celui-ci est remplacé par un banc d'essai prioritaire (motif `superseded`) : la demande ne repasse plus sans fin devant lui.
