@@ -17,6 +17,8 @@
 #     FIFO, doublon) refusées sans rien écrire hors de la cible (E_ARCHIVE) ;
 #   - retour arrière automatique sur échec de santé, retour à N-1 sur demande
 #     (version abandonnée notée), échéance trop proche refusée avant tout arrêt ;
+#   - santé revérifiée cinq minutes après l'installation (watch) : verte, rouge,
+#     version changée ; le helper ne demande le retour N-1 que si elle est rouge ;
 #   - release GitHub toujours proposée (ni brouillon, ni [rejected], bon canal) ;
 #   - clé publique épinglée du dépôt : Ed25519, empreinte attendue.
 # Les commandes système (systemctl, runuser/pg_dump, curl, node) sont des
@@ -61,7 +63,7 @@ openssl genpkey -algorithm ed25519 -out "$K/test-signing.key" 2> /dev/null
 openssl genpkey -algorithm ed25519 -out "$K/other-signing.key" 2> /dev/null
 openssl pkey -in "$K/test-signing.key" -pubout -out "$T/etc/scanoria/update-pubkey.pem"
 chmod 0644 "$T/etc/scanoria/update-pubkey.pem"
-export SCANORIA_TEST_ROOT="$T" SCANORIA_TEST_BIN="$STUBS" SCANORIA_TEST_HEALTH_TIMEOUT=0
+export SCANORIA_TEST_ROOT="$T" SCANORIA_TEST_BIN="$STUBS" SCANORIA_TEST_HEALTH_TIMEOUT=0 SCANORIA_TEST_UPTIME=3600
 unset SCANORIA_TEST_OWNER_UID
 
 echo '{"status":"ok","version":"0.0.0","db":"ok"}' > "$TMP/health.json"
@@ -74,6 +76,14 @@ printf '#!/bin/bash\necho v22.11.0\n' > "$STUBS/node"
 cat > "$STUBS/scanoria-selftest" <<EOF
 #!/bin/bash
 echo '["scanoria-selftest"]' >> "$T/test-commands.log"
+if [[ -e "$TMP/selftest-fail" ]]; then
+	echo '{"status":"fail","checks":[{"id":"console.health","status":"fail","message":"down"}]}'
+	exit 1
+fi
+if [[ -e "$TMP/selftest-disk" ]]; then
+	echo '{"status":"fail","checks":[{"id":"disk.free","status":"fail","message":"3 % free"}]}'
+	exit 1
+fi
 exit 0
 EOF
 printf '#!/bin/bash\nexit 0\n' > "$STUBS/scanoria-state"
@@ -339,6 +349,77 @@ expect "selftest en échec : contrôles nommés dans le message" "$(cut -d'|' -f
 expect "selftest sans rapport lisible : message générique" "$(cut -d'|' -f3 <<< "$st_out")" \
 	"selftest --quick failed after update"
 
+# --- 4 quater. Santé revérifiée 5 minutes après l'installation (watch) ---------------------------
+W="$T/var/lib/scanoria/updates/watch.json"
+WL="$T/var/lib/scanoria/updates/watch-last.json"
+expect "après une mise à jour réussie : surveillance ouverte (0.1.0 → 0.2.0)" \
+	"$(jq -r '"\(.from_version) \(.to_version)"' "$W" 2> /dev/null)" "0.1.0 0.2.0"
+delay=$(( $(date -d "$(jq -r .check_after "$W")" +%s) - $(date -d "$(jq -r .installed_at "$W")" +%s) ))
+expect "surveillance : vérification cinq minutes après l'installation" "$delay" 300
+watch_state() { "$SU" watch 2> /dev/null | jq -r '.output.state // .code'; }
+expect "surveillance avant l'échéance → waiting" "$(watch_state)" waiting
+jq '.check_after = "2026-01-01T00:00:00Z"' "$W" > "$W.tmp" && mv "$W.tmp" "$W"
+expect "santé verte à l'échéance → healthy" "$(watch_state)" healthy
+[[ ! -e "$W" ]] && ok "surveillance close après une santé verte" || ko "watch.json résiduel"
+expect "dernier résultat noté (healthy)" "$(jq -r .state "$WL" 2> /dev/null)" healthy
+expect "plus rien à surveiller → none" "$(watch_state)" none
+printf '{"from_version":"0.1.0","to_version":"0.2.0","installed_at":"2026-01-01T00:00:00Z","check_after":"2026-01-01T00:05:00Z"}' > "$W"
+touch "$TMP/selftest-fail"
+expect "santé rouge qui dure à l'échéance → unhealthy" "$(SCANORIA_TEST_WATCH_RETRY=0 watch_state)" unhealthy
+rm -f "$TMP/selftest-fail"
+expect "unhealthy : contrôles en échec notés" "$(jq -r '.failed[0]' "$WL" 2> /dev/null | cut -d: -f1)" console.health
+[[ ! -e "$W" ]] && ok "unhealthy : surveillance close (pas de boucle)" || ko "watch.json résiduel après unhealthy"
+expect "unhealthy : aucune version changée par selfupdate watch" "$(current) $(previous)" "releases/0.2.0 releases/0.1.0"
+printf '{"from_version":"0.1.0","to_version":"0.2.0","installed_at":"2026-01-01T00:00:00Z","check_after":"2026-01-01T00:05:00Z"}' > "$W"
+touch "$TMP/selftest-disk"
+expect "contrôle d'environnement rouge (disque) : pas de retour → healthy" "$(SCANORIA_TEST_WATCH_RETRY=0 watch_state)" healthy
+rm -f "$TMP/selftest-disk"
+expect "contrôle d'environnement noté dans le dernier résultat" "$(jq -r '.failed[0]' "$WL" 2> /dev/null | cut -d: -f1)" disk.free
+printf '{"from_version":"0.1.0","to_version":"0.2.0","installed_at":"2026-01-01T00:00:00Z","check_after":"2026-01-01T00:05:00Z"}' > "$W"
+expect "redémarrage récent (< 5 min) : la vérification attend" "$(SCANORIA_TEST_UPTIME=60 watch_state)" waiting
+printf '{"from_version":"0.1.0","to_version":"0.2.0","installed_at":"2099-01-01T00:00:00Z","check_after":"2099-01-01T00:05:00Z"}' > "$W"
+expect "horloge recalée en arrière depuis l'installation : vérifiée quand même" "$(watch_state)" healthy
+printf '{"from_version":"0.0.9","to_version":"0.2.0","installed_at":"2026-01-01T00:00:00Z","check_after":"2026-01-01T00:05:00Z"}' > "$W"
+expect "surveillance d'une autre version → stale" "$(watch_state)" stale
+[[ ! -e "$W" ]] && ok "stale : surveillance close" || ko "watch.json résiduel après stale"
+# Le helper demande le retour à N-1 (origine timer) seulement sur « unhealthy ».
+hw=$(python3 -I -B - "$ROOT/src/rootfs/usr/lib/scanoria/py" <<-'EOF'
+	import os, sys
+	sys.path.insert(0, sys.argv[1])
+	from scanoria import common, helper
+	from scanoria.common import Fail
+	calls = []
+	helper.cmd_exec = lambda origin, t, p: calls.append((origin, t, p)) or 0
+	res = []
+	os.makedirs(os.path.dirname(common.UPDATE_WATCH_FILE), exist_ok=True)
+	for out in ({"state": "waiting"}, {"state": "healthy"}, Fail("E_PRECONDITION", "locked"),
+	            {"state": "unhealthy", "from_version": "0.1.0", "to_version": "0.2.0"}):
+	    with open(common.UPDATE_WATCH_FILE, "w") as f:
+	        f.write("{}")
+	    def rp(name, args=(), out=out, **kw):
+	        if isinstance(out, Fail):
+	            raise out
+	        return out, ""
+	    common.run_protocol = rp
+	    res.append("%d/%d" % (helper.cmd_scheduled("update-watch"), len(calls)))
+	os.unlink(common.UPDATE_WATCH_FILE)
+	res.append("%d/%d" % (helper.cmd_scheduled("update-watch"), len(calls)))
+	# Verrou réentrant (décision et retour sous le même verrou), relâché à la fin.
+	with helper.Lock(wait=1):
+	    with helper.Lock(wait=1):
+	        pass
+	    assert helper.Lock._depth == 1
+	assert helper.Lock._depth == 0
+	with helper.Lock(wait=1):
+	    pass
+	import json
+	print(" ".join(res), "%s %s %s" % (calls[0][0], calls[0][1], json.dumps(json.loads(calls[0][2]), separators=(",", ":"), sort_keys=True)) if calls else "none")
+EOF
+)
+expect "helper update-watch : retour N-1 (timer) seulement si unhealthy" "$hw" \
+	'0/0 0/0 0/0 0/1 0/1 timer rollback-update {"expected_current":"0.2.0","expected_target":"0.1.0"}'
+printf '{"from_version":"0.1.0","to_version":"0.2.0","installed_at":"2026-01-01T00:00:00Z","check_after":"2099-01-01T00:05:00Z"}' > "$W"
+
 # --- 5. Retour à N-1 sur demande ----------------------------------------------------------------
 rb() { code "$("$SU" rollback --expected-current "$1" --expected-target "$2" 2> /dev/null || true)"; }
 expect "retour N-1 avec versions inattendues → E_PRECONDITION" "$(rb 0.2.0 0.0.9)" E_PRECONDITION
@@ -346,6 +427,7 @@ echo '{"status":"ok","version":"0.1.0","db":"ok"}' > "$TMP/health.json"
 expect "retour N-1 0.2.0 → 0.1.0 → OK" "$(rb 0.2.0 0.1.0)" OK
 expect "après retour N-1 : current 0.1.0, plus de previous" "$(current) $(previous)" "releases/0.1.0 none"
 expect "après retour N-1 : rootfs de 0.1.0" "$(tail -n 1 "$T/usr/sbin/scanoria-dummy")" "echo 0.1.0"
+[[ ! -e "$T/var/lib/scanoria/updates/watch.json" ]] && ok "retour N-1 : surveillance close" || ko "watch.json résiduel après retour N-1"
 expect "second retour N-1 → E_NO_PREVIOUS" "$(rb 0.1.0 0.0.9)" E_NO_PREVIOUS
 expect "après retour N-1 : version abandonnée notée (skip-version.json)" \
 	"$(jq -r .version "$T/var/lib/scanoria/updates/skip-version.json" 2> /dev/null)" 0.2.0

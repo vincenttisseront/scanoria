@@ -16,7 +16,7 @@ const props = defineProps<{
 }>()
 
 const { t } = useI18n()
-const { api, errorMessage } = useApi()
+const { api, errorToast } = useApi()
 const toast = useToast()
 
 const vote = ref<1 | -1 | null>(props.initial?.vote ?? null)
@@ -39,7 +39,7 @@ async function send(v: 1 | -1, text: string | null = null, kind: 1 | -1 | 'corre
     return true
   }
   catch (err) {
-    toast.add({ title: errorMessage(err), color: 'error' })
+    toast.add(errorToast(err))
     return false
   }
   finally {

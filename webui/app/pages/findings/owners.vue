@@ -16,7 +16,7 @@ definePageMeta({ role: 'admin' })
 const { t } = useI18n()
 useHead({ title: computed(() => t('triage.owners.title')) })
 
-const { api, errorMessage } = useApi()
+const { api, errorToast } = useApi()
 const toast = useToast()
 
 interface Mapping { project_id: string | null, project_slug: string | null, owner: string, user_id: number, username: string, created_at: string }
@@ -43,7 +43,7 @@ async function load() {
     projects.value = p.projects
   }
   catch (err) {
-    toast.add({ title: errorMessage(err), color: 'error' })
+    toast.add(errorToast(err))
   }
   finally {
     loading.value = false
@@ -67,7 +67,7 @@ async function add() {
     await load()
   }
   catch (err) {
-    toast.add({ title: errorMessage(err), color: 'error' })
+    toast.add(errorToast(err))
   }
   finally {
     saving.value = false
@@ -83,7 +83,7 @@ async function remove(m: Mapping) {
     await load()
   }
   catch (err) {
-    toast.add({ title: errorMessage(err), color: 'error' })
+    toast.add(errorToast(err))
   }
   finally {
     removing.value = null

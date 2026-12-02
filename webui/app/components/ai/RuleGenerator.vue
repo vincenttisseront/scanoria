@@ -28,7 +28,7 @@ interface Ruleset { id: string, slug: string, name: string, latest_version: numb
 
 const props = withDefaults(defineProps<{ findingId?: string, defaultEngine?: Engine }>(), { findingId: undefined, defaultEngine: 'opengrep' })
 const { t, te, locale } = useI18n()
-const { api, errorMessage } = useApi()
+const { api, errorMessage, errorToast } = useApi()
 const session = useSession()
 const toast = useToast()
 
@@ -167,7 +167,7 @@ async function openSave() {
     rulesets.value = (await api<{ items: Ruleset[] }>('/api/ai/rules/rulesets', { query: { engine } })).items
   }
   catch (err) {
-    toast.add({ title: errorMessage(err), color: 'error' })
+    toast.add(errorToast(err))
     return
   }
   Object.assign(save, { target: NEW, slug: output.value?.rule_id.replace(/[^a-z0-9-]/g, '-').slice(0, 63) ?? '', name: '' })
@@ -190,7 +190,7 @@ async function confirmSave() {
     saveOpen.value = false
   }
   catch (err) {
-    toast.add({ title: errorMessage(err), color: 'error' })
+    toast.add(errorToast(err))
   }
   finally {
     saving.value = false

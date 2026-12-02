@@ -23,7 +23,7 @@ const { t } = useI18n()
 useHead({ title: computed(() => t('triage.rules.title')) })
 
 const route = useRoute()
-const { api, errorMessage } = useApi()
+const { api, errorMessage, errorToast } = useApi()
 const session = useSession()
 const toast = useToast()
 const fmt = useFormat()
@@ -72,7 +72,7 @@ async function loadProjects() {
     projects.value = (await api<{ projects: { project_id: string, project_name: string }[] }>('/api/findings/summary')).projects
   }
   catch (err) {
-    toast.add({ title: errorMessage(err), color: 'error' })
+    toast.add(errorToast(err))
   }
 }
 async function load() {
@@ -172,7 +172,7 @@ async function simulate() {
     simulatedKey.value = key
   }
   catch (err) {
-    toast.add({ title: errorMessage(err), color: 'error' })
+    toast.add(errorToast(err))
   }
   finally {
     simulating.value = false
@@ -188,7 +188,7 @@ async function save() {
     await load()
   }
   catch (err) {
-    toast.add({ title: errorMessage(err), color: 'error' })
+    toast.add(errorToast(err))
   }
   finally {
     saving.value = false
@@ -209,7 +209,7 @@ async function revoke() {
     await load()
   }
   catch (err) {
-    toast.add({ title: errorMessage(err), color: 'error' })
+    toast.add(errorToast(err))
   }
   finally {
     revoking.value = false

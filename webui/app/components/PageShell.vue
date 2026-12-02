@@ -6,7 +6,10 @@ Cadre commun d'une page : barre de titre et corps défilant.
 -->
 
 <script setup lang="ts">
-defineProps<{ title: string }>()
+import type { GlossaryTermId } from '~/utils/glossary'
+
+// term : terme du glossaire expliqué par une info-bulle à côté du titre.
+defineProps<{ title: string, term?: GlossaryTermId }>()
 </script>
 
 <template>
@@ -16,8 +19,21 @@ defineProps<{ title: string }>()
         <template #leading>
           <UDashboardSidebarCollapse />
         </template>
+        <template
+          v-if="term"
+          #title
+        >
+          <span class="inline-flex items-center gap-1.5">
+            {{ title }}
+            <GlossaryTerm
+              :term="term"
+              icon
+            />
+          </span>
+        </template>
         <template #right>
           <slot name="actions" />
+          <DisplayPrefs />
           <LocaleSwitch />
         </template>
       </UDashboardNavbar>

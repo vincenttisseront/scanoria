@@ -11,7 +11,7 @@ un opérateur dans une modale de la console ; l'application est auditée.
 <script setup lang="ts">
 const props = defineProps<{ scanId: string }>()
 const { t } = useI18n()
-const { api, errorMessage } = useApi()
+const { api, errorToast } = useApi()
 const session = useSession()
 const toast = useToast()
 
@@ -48,7 +48,7 @@ async function apply() {
     proposal.value = null
   }
   catch (err) {
-    toast.add({ title: errorMessage(err), color: 'error' })
+    toast.add(errorToast(err))
   }
   finally {
     busy.value = false

@@ -41,6 +41,16 @@ export const findingQuerySchema = z.strictObject({
   mine: bool.optional(),
 })
 
+// 1.1 : regroupement (fichier, module, gravité) sous les filtres de la liste.
+export const findingGroupQuerySchema = findingQuerySchema.omit({ limit: true, offset: true, grouped: true }).extend({
+  by: z.enum(['file', 'tool', 'severity']),
+})
+
+// 1.1 : tendance par projet, 7 à 90 jours (30 par défaut).
+export const findingTrendQuerySchema = z.strictObject({
+  days: z.coerce.number().int().min(7).max(90).default(30),
+})
+
 const day = z.string().refine(isValidDay)
 
 export const statusChangeSchema = z.discriminatedUnion('status', [

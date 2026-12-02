@@ -29,7 +29,7 @@ interface ConversationItem { id: string, context_type: string, updated_at: strin
 type ContextChoice = 'page' | 'global' | 'docs'
 
 const { t, te } = useI18n()
-const { api, errorMessage } = useApi()
+const { api, errorMessage, errorToast } = useApi()
 /** Motif d'un refus (projet « aucun envoi à l'IA », archivé, question en attente). */
 const reasonOf = (err: unknown) => (err as { data?: { data?: { reason?: string } } })?.data?.data?.reason
 const toast = useToast()
@@ -97,7 +97,7 @@ function follow(id: string, messageId: number) {
       await load(id)
     }
     catch (err) {
-      toast.add({ title: errorMessage(err), color: 'error' })
+      toast.add(errorToast(err))
     }
   }
   if (typeof EventSource === 'undefined') {
@@ -163,7 +163,7 @@ async function cancel() {
     await api(`/api/assistant/conversations/${conversation.value.id}/cancel`, { method: 'POST' })
   }
   catch (err) {
-    toast.add({ title: errorMessage(err), color: 'error' })
+    toast.add(errorToast(err))
   }
   stopStream()
   await load(conversation.value.id).catch(() => {})
@@ -178,7 +178,7 @@ async function retry() {
     follow(r.conversation_id, r.message_id)
   }
   catch (err) {
-    toast.add({ title: errorMessage(err), color: 'error' })
+    toast.add(errorToast(err))
   }
   finally {
     sending.value = false
@@ -201,7 +201,7 @@ async function openHistory() {
     history.value = (await api<{ items: ConversationItem[] }>('/api/assistant/conversations')).items
   }
   catch (err) {
-    toast.add({ title: errorMessage(err), color: 'error' })
+    toast.add(errorToast(err))
   }
 }
 
@@ -211,7 +211,7 @@ async function pick(id: string) {
     await load(id)
   }
   catch (err) {
-    toast.add({ title: errorMessage(err), color: 'error' })
+    toast.add(errorToast(err))
   }
 }
 
@@ -224,7 +224,7 @@ async function remove() {
     newConversation()
   }
   catch (err) {
-    toast.add({ title: errorMessage(err), color: 'error' })
+    toast.add(errorToast(err))
   }
   finally {
     deleting.value = false
