@@ -4,7 +4,7 @@
 // Passe de vigilance de la console (0.6, chantier B), environ chaque minute
 // dans la boucle d'ingestion : versions figées publiées pour le helper (G6),
 // essais F13 (mise en file, résumé), canaris G14 et vulnérabilités de
-// l'appliance F19 rangés en base.
+// l'appliance F19 rangés en base ; entretien de la file IA (expiration, purge).
 
 import type pg from 'pg'
 import type { ConsoleConfig } from '../utils/config'
@@ -15,6 +15,7 @@ import { readVigilanceState } from './state'
 import { trialTick } from './trials'
 import { applyCanaryResults } from './canaries'
 import { ingestSelfStatus } from './selfvulns'
+import { maintainAiQueue } from '../ai/queue'
 
 let lastPins: string | undefined
 
@@ -40,6 +41,10 @@ export async function vigilanceTick(pool: pg.Pool, cfg: ConsoleConfig, log: (m: 
   const vig = await readVigilanceState(cfg.vigilanceStateFile)
   await step('trials', () => trialTick(pool, vig.available ? vig.retained : null))
   await step('canaries', () => applyCanaryResults(pool))
+  await step('ai-queue', async () => {
+    const r = await maintainAiQueue(pool)
+    if (r && (r.expired || r.purged)) console.log(`[vigilance] AI queue: ${r.expired} expired task(s), ${r.purged} purged`)
+  })
   await step('self-vulns', async () => {
     if (!vig.self_sbom) return
     const [mods, index, upd] = await Promise.all([readModulesState(cfg.modulesStateFile), readCatalogIndex(cfg.catalogIndexFile), consoleUpdate(cfg.stateFile)])

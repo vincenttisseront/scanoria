@@ -10,6 +10,13 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.0.9 — non publiée
+
+### Corrigé
+
+- **File IA bloquée par les bancs d'essai nocturnes** : chaque nuit, tous les bancs d'essai IA déjà passés (une quinzaine, plusieurs cas chacun) étaient remis en file d'un coup. Avec un modèle lent, la file restait occupée des heures et les demandes des personnes attendaient la fin du banc d'essai en cours. Au plus 3 bancs d'essai sont désormais rejoués par nuit, à tour de rôle (le plus anciennement vérifié d'abord, chaque tâche repasse en quelques nuits), et aucun n'est ajouté quand 20 tâches IA attendent déjà. Un banc d'essai nocturne rend la main entre deux cas dès qu'une demande interactive attend, puis repart en file sans perdre de tentative.
+- **Tâches IA périmées jamais retirées** : la console expire désormais, tous les quarts d'heure, les tâches restées en file trop longtemps (banc d'essai nocturne après 20 h, demande interactive après 6 h, précalcul après 30 jours), qui passent en « écartée » avec le motif `expired`. La découverte des modèles et le banc d'essai d'un nouveau modèle restent gérés par `scanoria-ai`. Les lignes terminées sans valeur durable sont purgées par lots : erreurs et tâches écartées de plus de 30 jours, bancs d'essai remplacés par un plus récent pour la même tâche et le même modèle (après 7 jours), découvertes remplacées (après 30 jours). Les sorties des tâches réussies, qui servent de cache, et le dernier banc d'essai de chaque modèle sont toujours gardés.
+
 ## 1.0.8 — non publiée
 
 ### Ajouté

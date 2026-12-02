@@ -201,6 +201,22 @@ export class AiService {
     )
   }
 
+  /**
+   * Banc d'essai nocturne (priorité sous le précalcul) et demande d'une
+   * personne en attente : le banc d'essai rend la main entre deux cas et
+   * repart en file, sans compter de tentative. Les demandes interactives
+   * n'attendent ainsi jamais la fin d'une suite de cas lents.
+   */
+  private async yieldToPeople(task: AiTaskRow): Promise<boolean> {
+    if (task.priority >= PRIORITY.precompute) return false
+    const { rows } = await this.deps.db.query(
+      `SELECT 1 FROM ai_tasks WHERE status = 'queued' AND priority >= $1 LIMIT 1`, [PRIORITY.interactive])
+    if (!rows.length) return false
+    await this.requeue(task.id, false)
+    this.log(`nightly testbed ${task.subject_id} paused for an interactive request`)
+    return true
+  }
+
   /** Dernière découverte réussie des modèles. */
   async latestProbe(): Promise<{ selection: Selection, finishedAt: Date } | null> {
     const { rows } = await this.deps.db.query<{ output: { selection?: Selection }, finished_at: Date }>(
@@ -685,6 +701,7 @@ export class AiService {
     }
     const cases: CaseResult[] = []
     for (const c of suite.cases) {
+      if (cases.length && (await this.yieldToPeople(task))) return { state: 'worked', taskId: task.id }
       try {
         if (def.stream) {
           // I21 : seule la réponse est notée (les libellés des sources citées ne comptent pas).
