@@ -535,6 +535,16 @@ for bad in '{"kind": "sbom", "scan_id": "'"$(uuid)"'", "components": []}' \
 	expect "sbom hostile refusée : $(jq -c .components <<< "$bad" | cut -c1-40)" "$(res "$id" | jq -r .error.code)" E_JOB_INVALID
 done
 
+# E_RUNNER_INTERNAL lisible : type de l'exception et lieu dans le runner, jamais son texte.
+msg=$(cd "$ROOT/src/rootfs/usr/lib/scanoria/py" && python3 -c '
+import scanoria.runner as r
+def boom(): raise KeyError("https://jeton@forge.exemple.test/x")
+try: boom()
+except Exception as e: print(r._internal_error("internal runner error", e)["message"])' 2> /dev/null)
+[[ "$msg" == "internal runner error (KeyError; see journalctl -u scanoria-runner)" ]] \
+	&& ok "erreur interne : type de l'exception affiché" || ko "erreur interne : message inattendu ($msg)"
+[[ "$msg" != *jeton* ]] && ok "erreur interne : texte de l'exception jamais repris" || ko "erreur interne : texte de l'exception repris"
+
 echo
 echo "b14 : $PASS réussis, $FAIL échoués"
 [[ "$FAIL" -eq 0 ]]

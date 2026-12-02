@@ -22,6 +22,13 @@ jamais reconstruits : une version rejetée est remplacée par la suivante.
 - **Faux « Langage sans module » pendant l'analyse** : dès qu'un premier module rapide terminait (gitleaks), le verdict anticipé (V8) recalculait la couverture en ne comptant que les modules déjà réussis ; chaque langage du dépôt apparaissait alors sans module tant que les modules d'analyse de code tournaient. Un module encore en attente ou en cours compte désormais comme couvrant ; la passe finale tranche.
 - **« Catégorie licences non couverte » à tort** : les licences sont vérifiées par la console elle-même sur le SBOM de l'analyse (politique F8), mais aucun module `scanner` ne déclare la catégorie `licenses`. Un plan qui contient un module produisant un SBOM CycloneDX (Syft) couvre désormais la catégorie ; sans lui, la ligne indique qu'un module SBOM suffit.
 
+## 1.0.7 — non publiée
+
+### Corrigé
+
+- **Toute analyse échouait sur l'appliance avec « E_RUNNER_INTERNAL » (`OSError(30, 'Read-only file system')`)** : le durcissement de `scanoria-runner.service` (`ProtectSystem=strict`) n'ouvrait en écriture que la file d'analyses, alors que le runner écrit aussi les baux des bases de vulnérabilités (`/var/lib/scanoria/feeds/.store/<id>/.leases`, V7), les miroirs Git des projets (`/var/lib/scanoria/git-mirrors`, V2) et le cache des modules (`/var/lib/scanoria/scan-cache`). Les trois arborescences sont ajoutées aux `ReadWritePaths` de l'unité, et les deux dernières sont créées par `tmpfiles.d`. Les batteries lançaient le runner hors de systemd et ne le voyaient pas : b16 vérifie désormais ces entrées.
+- **Erreur « E_RUNNER_INTERNAL internal runner error » trop opaque** : la console n'affichait rien d'autre quand le runner rencontrait une exception inattendue, et le journal ne gardait que son texte, sans la pile. Le message de l'analyse donne maintenant le type de l'exception et l'endroit du runner où elle est née (fichier, ligne, fonction), par exemple « internal runner error (PermissionError at gitmirror.py:212 in fetch(); see journalctl -u scanoria-runner) », sans jamais reprendre son texte, qui peut contenir une adresse ou une valeur de la tâche. La pile complète est écrite dans le journal de `scanoria-runner`. Même chose pour un module qui échoue ou ne démarre pas.
+
 ## 1.0.6 — non publiée
 
 ### Ajouté

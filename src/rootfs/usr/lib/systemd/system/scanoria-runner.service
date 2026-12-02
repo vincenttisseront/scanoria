@@ -26,8 +26,14 @@ PrivateTmp=yes
 # netavark active le routage de ses réseaux. Pas de ProtectHostname : crun
 # donne son propre nom à chaque conteneur (sethostname refusé sinon). b16-live
 # lance un conteneur confiné sous ces mêmes réglages.
+# 1.0.7 : le runner écrit aussi les baux des bases (feeds/.store/<id>/.leases,
+# V7), les miroirs Git (V2) et le cache des modules (scan-cache) ; sans ces
+# entrées, toute analyse échouait en EROFS (E_RUNNER_INTERNAL) sur l'appliance.
 ProtectSystem=strict
 ReadWritePaths=/var/lib/scanoria/scans
+ReadWritePaths=/var/lib/scanoria/feeds
+ReadWritePaths=/var/lib/scanoria/git-mirrors
+ReadWritePaths=/var/lib/scanoria/scan-cache
 ReadWritePaths=/var/lib/containers
 ReadWritePaths=/etc/containers/networks
 ReadWritePaths=/run

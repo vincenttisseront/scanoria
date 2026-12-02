@@ -603,6 +603,26 @@ res, rules = g["convert"]([tuple(x) for x in json.load(open(d + "/tests/native-r
 doc = g["document"](res, rules, {"version": g["VERSION"], "workflows": ["code", "iac", "risk_flagger"], "failed": [],
                                  "llm_calls": {"ok": 4, "failed": 0}, "partial": False, "pr_risk": g["risk_level"](res)})
 print(doc == json.load(open(d + "/tests/recorded.sarif")))' "$FR" "$ROOT/modules/fraim")" True
+RP="$TMP/retry-stub"; mkdir -p "$RP/fraim/core/parsers"
+touch "$RP/fraim/__init__.py" "$RP/fraim/core/__init__.py" "$RP/fraim/core/parsers/__init__.py"
+cat > "$RP/fraim/core/parsers/retry.py" <<'EOF'
+class RetryOnErrorOutputParser:
+    def __init__(self, parser, max_retries=3, retry_prompt_template=None):
+        self.max_retries = max_retries
+    async def _retry_on_error(self, original_text, error, context):
+        return "corrigé"
+EOF
+cat > "$RP/essai.py" <<'EOF'
+import asyncio, runpy, sys
+g = runpy.run_path(sys.argv[1]); g["limit_parse_retries"]()
+from fraim.core.parsers.retry import RetryOnErrorOutputParser as R
+a, b = R(None), R(None, max_retries=0)
+r = asyncio.run(a._retry_on_error("x", ValueError("champ\nmanquant: " + "z" * 500), None))
+print(a.max_retries, b.max_retries, r, g["CALLS"]["retried"])
+EOF
+RPOUT=$(PYTHONPATH="$RP" python3 -B "$RP/essai.py" "$FR" 2>&1)
+expect "Fraim : une seule reprise sur réponse illisible" "$(tail -1 <<< "$RPOUT")" "1 0 corrigé 1"
+expect "Fraim : cause de la reprise journalisée, tronquée, sans retour à la ligne" "$(head -1 <<< "$RPOUT" | cut -c1-57) $(head -1 <<< "$RPOUT" | wc -c)" "fraim: unparseable model reply, retry 1: champ manquant:  342"
 expect "Fraim : chemins hors des sources écartés, gravité bornée, indicateur de risque" "$(python3 -I -B -c 'import runpy, sys
 g = runpy.run_path(sys.argv[1])
 loc = lambda u: [{"physicalLocation": {"artifactLocation": {"uri": u}, "region": {"startLine": 0, "endLine": -1}}}]

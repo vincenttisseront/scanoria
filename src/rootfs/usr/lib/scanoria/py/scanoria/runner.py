@@ -31,6 +31,7 @@ import stat
 import sys
 import threading
 import time
+import traceback
 import urllib.parse
 
 import contextlib
@@ -150,6 +151,23 @@ def publish_capacity(slots, busy):
 
 def _err(code, cls, message):
     return {"code": code, "class": cls, "message": str(message)[:2000]}
+
+
+def _internal_error(what, exc):
+    """Erreur E_RUNNER_INTERNAL lisible dans la console : type de l'exception et
+    endroit du runner où elle est née (fichier:ligne, fonction), jamais son texte,
+    qui peut contenir une adresse ou une valeur de la tâche. La pile complète va
+    dans le journal du runner (journalctl -u scanoria-runner)."""
+    frames = traceback.extract_tb(exc.__traceback__) if exc is not None else []
+    for line in traceback.format_list(frames):
+        common.log("runner:   " + line.rstrip().replace("\n", " | "))
+    where = ""
+    for fr in reversed(frames):
+        if "/scanoria/" in fr.filename.replace(os.sep, "/"):
+            where = " at %s:%d in %s()" % (os.path.basename(fr.filename), fr.lineno, fr.name)
+            break
+    return _err("E_RUNNER_INTERNAL", "infra", "%s (%s%s; see journalctl -u scanoria-runner)"
+                % (what, type(exc).__name__, where))
 
 
 def result_dir(job_id):
@@ -1240,11 +1258,11 @@ def run_modules(job, runnable, ws, rdir, reg, secrets, ctx=None):
             run_module(job, ent, spec, ws, rdir, reg, secrets, ctx)
         except Exception as e:  # noqa: BLE001 — une erreur d'un module n'arrête pas les autres
             common.log("runner: module %s failed: %r" % (ent["id"], e))
-            ent.update(status="error", error=_err("E_RUNNER_INTERNAL", "infra", "internal runner error"))
+            ent.update(status="error", error=_internal_error("internal runner error", e))
         write_progress(rdir, entries, live)
     def not_started(ent, e):
         common.log("runner: module %s not started: %r" % (ent["id"], e))
-        ent.update(status="error", error=_err("E_RUNNER_INTERNAL", "infra", "module could not be started"))
+        ent.update(status="error", error=_internal_error("module could not be started", e))
     write_progress(rdir, entries, live)
     heart = threading.Thread(target=beat, name="progress-%s" % job["id"][:8], daemon=True)
     heart.start()
@@ -1493,8 +1511,7 @@ def handle(job):
             result = execute(job)
         except Exception as e:  # noqa: BLE001
             common.log("runner: job %s failed: %r" % (job["id"], e))
-            result = error_result(job["id"], job["scan_id"], _err("E_RUNNER_INTERNAL", "infra",
-                                                                  "internal runner error"),
+            result = error_result(job["id"], job["scan_id"], _internal_error("internal runner error", e),
                                   source_kind=job["source"]["kind"])
         try:
             publish(result)
