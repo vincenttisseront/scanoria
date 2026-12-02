@@ -30,6 +30,11 @@ def main():
         sys.stderr.write("run.py: unknown command\n")
         return 2
     import importlib
+    # Mode test seulement (SCANORIA_TEST_ROOT) : relevé des écritures, comparé
+    # aux unités systemd par tests/lib/write_paths.py (docs/TESTING.md).
+    if os.environ.get("SCANORIA_TEST_ROOT") and os.environ.get("SCANORIA_TEST_WRITE_LOG"):
+        from scanoria import writeaudit
+        writeaudit.install(sys.argv[1], os.environ["SCANORIA_TEST_WRITE_LOG"])
     mod = importlib.import_module(COMMANDS[sys.argv[1]])
     return mod.main(sys.argv[2:])
 

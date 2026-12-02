@@ -10,16 +10,31 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
-## 1.0.9 — non publiée
+## 1.0.11 — non publiée
 
 ### Ajouté
 
 - **Export des résultats d'une analyse, en vue consolidée** : la console n'offrait aucun moyen d'exporter les résultats d'une analyse (seul le SBOM CycloneDX et le SARIF des releases signées étaient téléchargeables). La page d'une analyse terminée propose désormais « Résultats de l'analyse » (la page Résultats filtrée sur l'analyse) et « Exporter », en trois formats : **CSV** (tableur ; point-virgule et BOM UTF-8 pour un tableur en français, virgule en anglais), **JSON** (`scanoria/findings-export/1`, avec les résultats fusionnés de chaque ligne) et **SARIF 2.1.0 fusionné** (un « run » par outil, versions des modules de l'analyse, propriété `scanoria/confirmed-by`). La vue consolidée (F16) est celle par défaut : un problème par ligne, avec les outils qui le confirment. La page Résultats reçoit le même bouton, qui exporte la vue affichée avec tous ses filtres. Route `GET /api/findings/export` (rôle `viewer`, mêmes filtres que `GET /api/findings`, `format=csv|json|sarif`, au plus 20 000 lignes, dépassement signalé `truncated`), auditée (`findings.export`). Jamais la valeur d'un secret ; une cellule CSV qui commencerait une formule de tableur est préfixée d'une apostrophe.
 
+## 1.0.10 — non publiée
+
+### Ajouté
+
+- **Alerte quand une analyse échoue d'infrastructure, avec la cause déjà lue** : la notification « Analyse en échec » part désormais aussi pour une analyse terminée dont un module a échoué après ses relances (G12 : mémoire, délai, image absente, sortie illisible, incident de l'appliance), et plus seulement pour une analyse arrêtée en erreur. Le message donne la cause en clair, déduite sans IA de l'état des modules (« Cause : mémoire insuffisante : le module a dépassé la mémoire qui lui est allouée »), la liste des modules en cause et, quand le connecteur IA est actif, le diagnostic I15 (cause probable et correction), marqué « Diagnostic proposé par IA » avec le modèle. L'envoi attend ce diagnostic cinq minutes au plus, comme le résumé I5 ; sans connecteur, il part aussitôt. Le webhook signé porte la cause dans `facts.cause` et le diagnostic dans `ai_diagnosis`. Courriel, webhook, Mattermost, Teams, Matrix et syslog sont concernés.
+- **Un seul message pour une analyse dont seul un module a échoué** : « Quality gate bloquant » ne part plus en double quand le verdict n'est non concluant qu'à cause des modules en échec, déjà décrits par « Analyse en échec ». Le diagnostic I15 est aussi demandé pour une analyse arrêtée en erreur avant tout module (runner, source) et pour un module dont l'image manque.
+- **Abonnement par défaut des administrateurs** à « Analyse en échec » sur le canal personnel (principe 8), y compris pour les administrateurs déjà abonnés aux premiers défauts, une seule fois : un abonnement retiré n'est jamais remis.
+
+## 1.0.9 — non publiée
+
 ### Corrigé
 
 - **File IA bloquée par les bancs d'essai nocturnes** : chaque nuit, tous les bancs d'essai IA déjà passés (une quinzaine, plusieurs cas chacun) étaient remis en file d'un coup. Avec un modèle lent, la file restait occupée des heures et les demandes des personnes attendaient la fin du banc d'essai en cours. Au plus 3 bancs d'essai sont désormais rejoués par nuit, à tour de rôle (le plus anciennement vérifié d'abord, chaque tâche repasse en quelques nuits), et aucun n'est ajouté quand 20 tâches IA attendent déjà. Un banc d'essai nocturne rend la main entre deux cas dès qu'une demande interactive attend, puis repart en file sans perdre de tentative (il reprend alors au premier cas). Quand une demande attend le banc d'essai de son modèle et qu'un banc d'essai nocturne de la même tâche est déjà en file, celui-ci est remplacé par un banc d'essai prioritaire (motif `superseded`) : la demande ne repasse plus sans fin devant lui.
 - **Tâches IA périmées jamais retirées** : la console expire désormais, tous les quarts d'heure, les tâches restées en file trop longtemps (banc d'essai nocturne après 20 h, demande interactive après 6 h, précalcul après 30 jours), qui passent en « écartée » avec le motif `expired`. La découverte des modèles et le banc d'essai d'un nouveau modèle restent gérés par `scanoria-ai`. Les lignes terminées sans valeur durable sont purgées par lots : erreurs et tâches écartées de plus de 30 jours, bancs d'essai remplacés par un plus récent pour la même tâche et le même modèle (après 7 jours), découvertes remplacées (après 30 jours). Les sorties des tâches réussies ordinaires, qui servent de cache, la dernière ligne du banc d'essai de chaque tâche et de chaque modèle, et la dernière découverte sont toujours gardées. Les embeddings remis en file après un changement de modèle n'expirent pas. Les motifs `expired` et `superseded` sont traduits dans la console.
+- **Découverte d'un registre d'images en échec sur l'appliance (`EROFS`)** : la console dépose les images à analyser dans `/var/lib/scanoria/images` (H10), mais son unité (`ProtectSystem=strict`) n'ouvrait pas ce répertoire en écriture. Il est ajouté aux `ReadWritePaths` de `scanoria-console.service`. Trouvé par le nouveau contrôle ci-dessous.
+
+### Tests
+
+- **Chaque service n'écrit que dans ses chemins déclarés** (`tests/b56-ecritures.sh`) : en CI, toutes les batteries relèvent les écritures réelles des commandes Python (crochet d'audit actif seulement en mode test), comparées à la fin aux `ReadWritePaths` des unités systemd ; un contrôle statique vérifie aussi la cohérence entre les unités et `tmpfiles.d`, services Node compris. Rejoué contre les unités de la 1.0.6, le contrôle signale les trois arborescences du runner qui faisaient échouer toute analyse.
 
 ## 1.0.8 — non publiée
 

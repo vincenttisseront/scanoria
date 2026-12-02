@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Vincent Tisseront
 //
-// Export de la vue des résultats (1.0.9) : cellules CSV (guillemets, formules
+// Export de la vue des résultats (1.0.11) : cellules CSV (guillemets, formules
 // de tableur neutralisées), vue consolidée (outils du groupe recoupé) et JSON.
 
 import { describe, expect, it } from 'vitest'

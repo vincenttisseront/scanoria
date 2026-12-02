@@ -5,7 +5,7 @@
 // posée à l'ingestion (contrat 18) sans toucher à l'empreinte G19, groupe
 // « confirmé par N outils » dans la liste et le détail, mode groupé, tri d'un
 // groupe (une ligne d'audit par résultat, H4 refusé), quality gate qui compte
-// le groupe une fois, reprise idempotente des résultats existants. 1.0.9 :
+// le groupe une fois, reprise idempotente des résultats existants. 1.0.11 :
 // export de la vue consolidée d'une analyse (CSV, JSON, SARIF fusionné).
 
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'

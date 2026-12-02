@@ -9,6 +9,8 @@
 
 import type { Queryable } from '../utils/db'
 import { notify, type NotifyData, type NotifyItem } from './index'
+import type { FailureCause } from './render'
+import { DIAGNOSE_FAILED_STATES } from '../ai/tasks/diagnose'
 
 export function projectOf(r: { project_id: string, slug: string, name: string }): NotifyData['project'] {
   return { id: r.project_id, slug: r.slug, name: r.name }
@@ -28,6 +30,43 @@ interface ScanRow {
   name: string
 }
 
+/** États d'un module en échec (G12) : les mêmes que ceux qui demandent le diagnostic I15. */
+const FAILED_STATES: readonly string[] = DIAGNOSE_FAILED_STATES
+
+/** Raisons de verdict qui ne disent qu'un module en échec : déjà portées par « Analyse en échec ». */
+const MODULE_FAILURE_REASONS = new Set(['module-error', 'module-missing', 'output-invalid'])
+
+interface FailedModuleRow { module_id: string, status: string, error_class: string | null, total: number }
+
+/** Cause d'un module en échec, sans IA : état du module, puis classe d'erreur (G12). */
+export function moduleCause(m: { status: string, error_class: string | null }): FailureCause {
+  switch (m.status) {
+    case 'oom': return 'memory'
+    case 'timeout': return 'timeout'
+    case 'missing': return 'image'
+    case 'invalid-output': return 'invalid-output'
+  }
+  if (m.error_class === 'infra') return 'infrastructure'
+  if (m.error_class === 'input') return 'invalid-input'
+  if (m.error_class === 'tool') return 'tool-error'
+  return 'unknown'
+}
+
+/**
+ * Cause d'une analyse en échec : celle du premier module en échec dans
+ * l'ordre de gravité pour l'exploitant (mémoire, délai, image, appliance…),
+ * ou, sans module en échec, la classe de l'erreur de l'analyse.
+ */
+export function failureCause(modules: { status: string, error_class: string | null }[], scanError: { code?: string, class?: string } | null): FailureCause {
+  const order: FailureCause[] = ['memory', 'timeout', 'image', 'infrastructure', 'invalid-output', 'tool-error', 'invalid-input', 'unknown']
+  const causes = new Set(modules.map(moduleCause))
+  const first = order.find(c => causes.has(c))
+  if (first) return first
+  if (scanError?.code === 'timeout') return 'timeout'
+  if (scanError?.code === 'oom') return 'memory'
+  return moduleCause({ status: '', error_class: scanError?.class ?? null })
+}
+
 const FINDINGS_OF_SCAN = `
   FROM scan_findings sf JOIN findings f ON f.id = sf.finding_id
  WHERE sf.scan_id = $1 AND f.status NOT IN ('fixed', 'false-positive')
@@ -42,17 +81,31 @@ export async function notifyScan(db: Queryable, scanId: string): Promise<void> {
     if (!s) return
     const scan = { id: s.id, number: s.number, ref: s.ref, status: s.status, verdict: s.verdict }
     const base = { projectId: s.project_id, data: { project: projectOf(s), scan, link: `/scans/${s.id}` } }
-    if (s.status === 'error') {
-      const failed = await db.query<{ module_id: string, status: string, error_class: string | null }>(
-        `SELECT module_id, status, error_class FROM scan_modules WHERE scan_id = $1 AND status IN ('error', 'timeout', 'oom', 'invalid-output', 'missing')
-          ORDER BY module_id LIMIT 20`, [scanId]).catch(() => ({ rows: [] as { module_id: string, status: string, error_class: string | null }[] }))
+    // Échec d'infrastructure ou d'outil (G12, après les relances) : analyse en erreur, ou
+    // terminée avec des modules en échec (verdict non concluant, G13). La cause est
+    // déduite des états des modules ; le diagnostic IA (I15) est joint à l'envoi s'il existe.
+    const failed = s.status === 'error' || s.status === 'done'
+      ? (await db.query<FailedModuleRow>(
+          `SELECT module_id, status, error_class, count(*) OVER ()::int AS total FROM scan_modules WHERE scan_id = $1 AND status = ANY($2::text[])
+            ORDER BY module_id LIMIT 20`, [scanId, FAILED_STATES]).catch(() => ({ rows: [] as FailedModuleRow[] }))).rows
+      : []
+    const failedSent = s.status === 'error' || failed.length > 0
+    if (failedSent) {
       await notify(db, {
         ...base, event: 'scan.failed', dedupKey: `scan.failed:${s.id}`,
-        data: { ...base.data, facts: { error: s.error?.code ?? null, error_class: s.error?.class ?? null }, items: failed.rows.map(m => ({ kind: 'module', label: m.module_id, detail: [m.status, m.error_class].filter(Boolean).join(' · ') })) },
+        data: {
+          ...base.data,
+          facts: { cause: failureCause(failed, s.error), failed_modules: failed[0]?.total ?? 0, error: s.error?.code ?? null, error_class: s.error?.class ?? null },
+          items: failed.map(m => ({ kind: 'module', label: m.module_id, detail: [m.status, m.error_class].filter(Boolean).join(' · ') })),
+        },
       })
     }
-    if (s.verdict === 'failed' || s.verdict === 'inconclusive') {
-      const reasons = (s.verdict_details?.reasons ?? []).filter(r => r.blocking).slice(0, 20)
+    const blocking = (s.verdict_details?.reasons ?? []).filter(r => r.blocking)
+    // Gate non concluant du seul fait d'un module en échec : « Analyse en échec » vient d'en
+    // porter la cause ; un second message pour la même analyse n'apprendrait rien.
+    const onlyModuleFailures = failedSent && blocking.length > 0 && blocking.every(r => MODULE_FAILURE_REASONS.has(String(r.code)))
+    if ((s.verdict === 'failed' || s.verdict === 'inconclusive') && !onlyModuleFailures) {
+      const reasons = blocking.slice(0, 20)
       await notify(db, {
         ...base, event: 'gate.blocked', dedupKey: `gate.blocked:${s.id}`,
         data: { ...base.data, items: reasons.map(r => ({ kind: 'reason', label: String(r.code ?? '?'), severity: r.severity ?? undefined, detail: [r.count !== undefined ? `× ${r.count}` : '', r.module ?? ''].filter(Boolean).join(' · ') || undefined })) },
