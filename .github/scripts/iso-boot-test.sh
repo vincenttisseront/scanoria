@@ -22,6 +22,12 @@
 #    --hardening, 1.0) sans « fail » ; /api/health de la console répond via
 #    nginx (port 443 redirigé) avec la version attendue.
 #
+# 4. (ISO_BOOT_HOOK=commande, option) parcours de bout en bout pendant que la
+#    machine tourne (vm-e2e.sh : mise à jour, modules, analyse d'un dépôt
+#    témoin), seulement si les vérifications précédentes ont réussi. Le mot de
+#    passe administrateur ne lui arrive que par l'environnement
+#    (VM_E2E_ADMIN_PASSWORD), avec VM_E2E_FQDN, VM_E2E_PORT et VM_E2E_WORK.
+#
 # Réseau virtuel en plage de documentation RFC 5737 (192.0.2.0/24), nom
 # d'exemple analyse.exemple.test. Mots de passe générés à l'exécution, jamais
 # affichés ni conservés. Journaux (série, captures d'écran) dans
@@ -149,7 +155,8 @@ jq -n --arg fqdn "$fqdn" --arg a "$admin_pw" --arg s "$sys_pw" '{
 	admin_password: $a, sysadmin_password: $s,
 	admin_networks: ["192.0.2.0/24"],
 	report: "serial", poweroff: false }' > "$answers"
-unset admin_pw sys_pw
+unset sys_pw
+[[ -n "${ISO_BOOT_HOOK:-}" ]] || unset admin_pw
 serial="$work/logs/firstboot-serial.log"
 : > "$serial"
 log "premier démarrage sans intervention"
@@ -215,6 +222,21 @@ else
 	echo "::error::/api/health inattendu : ${health:-(aucune réponse)}"
 	fail=1
 fi
+
+# --- 4. Parcours de bout en bout (option) ------------------------------------
+if [[ -n "${ISO_BOOT_HOOK:-}" && "$fail" -eq 0 ]]; then
+	log "parcours de bout en bout : $ISO_BOOT_HOOK"
+	mkdir -p "$work/e2e"
+	# Commande et arguments : découpage voulu.
+	# shellcheck disable=SC2086
+	if ! VM_E2E_ADMIN_PASSWORD="$admin_pw" VM_E2E_FQDN="$fqdn" VM_E2E_PORT="$https_port" \
+		VM_E2E_WORK="$work/e2e" $ISO_BOOT_HOOK 2>&1 | tee "$work/logs/e2e.log"; then
+		echo "::error::parcours de bout en bout en échec"
+		fail=1
+	fi
+	cp "$work/e2e/scan.json" "$work/logs/" 2> /dev/null || true
+fi
+unset admin_pw
 
 monitor system_powerdown
 wait_vm_exit 180 powerdown || true
