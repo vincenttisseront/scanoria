@@ -156,6 +156,9 @@ const OPS: Record<string, Record<string, Op>> = {
   '/api/scans/{id}/verdict': {
     get: { summary: 'Scan state, verdict and ordered reasons (VerdictDetails), optional ai_summary (I9); ?locale=fr|en', role: 'viewer', token: true },
   },
+  '/api/scans/{id}/report': {
+    get: { summary: 'Scan report (§ 6.3): plain-language summary for non-technical readers (no AI), verdict, open problems of the consolidated view (F16), coverage, tools; optional AI summary (I5) marked; ?format=html (printable page, default) | pdf, ?locale=fr|en, ?download=true; never a secret value or code excerpt; audited', role: 'viewer' },
+  },
   '/api/badges/{name}': { get: { summary: 'Latest verdict badge (appliance scans only, never an external upload), /api/badges/<project slug>.svg (404 unless enabled for the project)', role: 'public' } },
   '/api/badges/projects/{id}': { put: { summary: 'Enable or disable the public badge of a project (disabled by default)', role: 'operator', body: 'BadgeUpdate' } },
   ...PROJECT_OPS,

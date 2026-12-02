@@ -212,6 +212,7 @@ const reasonText = (m: PlanModule) => (m.reason === 'included'
           data-testid="scan-findings-link"
         />
         <FindingsExportMenu :query="{ scan_id: scan.id, grouped: 'true' }" />
+        <ScansReportMenu :scan-id="scan.id" />
       </template>
       <template v-if="scan && canAct">
         <UButton

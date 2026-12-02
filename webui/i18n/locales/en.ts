@@ -1445,6 +1445,7 @@ export default {
     },
   },
   scans: {
+    report: { button: 'Report', preparing: 'Preparing…', html: 'Open the printable report', pdf: 'Download the PDF', blocked: 'The browser blocked the report window: allow pop-ups for the console, or download the PDF.' },
     findings: 'Scan findings',
     agents: {
       title: 'AI agent workflows',

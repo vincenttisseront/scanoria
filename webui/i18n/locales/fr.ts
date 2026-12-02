@@ -1445,6 +1445,7 @@ export default {
     },
   },
   scans: {
+    report: { button: 'Rapport', preparing: 'Préparation…', html: 'Ouvrir le rapport imprimable', pdf: 'Télécharger le PDF', blocked: 'Le navigateur a bloqué l\'ouverture du rapport : autorisez les fenêtres de la console, ou téléchargez le PDF.' },
     findings: 'Résultats de l’analyse',
     agents: {
       title: 'Workflows d’agents IA',
