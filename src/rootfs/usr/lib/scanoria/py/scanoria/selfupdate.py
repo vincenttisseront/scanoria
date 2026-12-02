@@ -5,6 +5,7 @@
   scanoria-selfupdate check [--channel stable|prerelease] [--json]
   scanoria-selfupdate apply --version X.Y.Z | --upload-id UUID
   scanoria-selfupdate rollback --expected-current X.Y.Z --expected-target X.Y.Z
+  scanoria-selfupdate watch
   scanoria-selfupdate install-local DIR
   scanoria-selfupdate verify DIR [--version X.Y.Z]
 
@@ -14,9 +15,12 @@ la clé épinglée /etc/scanoria/update-pubkey.pem, puis empreintes, puis
 release.json (schéma, version strictement supérieure, min_upgrade_from,
 node_major), espace disque, archive. Extraction contrôlée (fichiers réguliers
 et répertoires seulement), sauvegarde de la base, bascule current/previous,
-santé, retour arrière automatique.
+santé, retour arrière automatique. Après une installation réussie, la santé
+est encore vérifiée cinq minutes plus tard (« watch », minuteur
+scanoria-update-watch) : rouge, le helper revient à la version précédente.
 """
 
+import datetime
 import fcntl
 import hashlib
 import os
@@ -804,6 +808,24 @@ def health(version):
 SELFTEST_RETRY_S = 10
 SELFTEST_WAIT_S = 180
 
+# Surveillance après installation (F18) : la santé est revérifiée WATCH_DELAY_S
+# après une mise à jour réussie ; un échec qui dure WATCH_RETRY_S (contrôles
+# rejoués) fait revenir à la version précédente.
+WATCH_FILE = common.UPDATE_WATCH_FILE
+WATCH_LAST_FILE = common.UPDATE_WATCH_LAST_FILE
+WATCH_DELAY_S = 300
+WATCH_RETRY_S = SELFTEST_WAIT_S
+# Système démarré depuis moins longtemps : la vérification attend (services en démarrage).
+WATCH_MIN_UPTIME_S = 300
+# Seuls les contrôles qui disent que la version installée ne marche pas font
+# revenir en arrière ; un disque plein, un certificat expiré, une heure ou un
+# DNS en défaut ne viennent pas de la mise à jour, et le retour restaurerait
+# la base d'avant l'installation pour rien.
+WATCH_ROLLBACK_CHECKS = frozenset((
+    "console.health", "services.console", "db.migrations", "version.files", "layout.release",
+    "worker.alive", "runner.alive", "ai.alive", "services.helper-path", "routing.sites",
+    "perms.paths", "services.nginx", "nginx.service"))
+
 
 def selftest_failures(stdout):
     """Contrôles en échec d'un rapport JSON de scanoria-selftest (« id: message »)."""
@@ -819,6 +841,21 @@ def selftest_failures(stdout):
     return out
 
 
+def selftest_wait(wait):
+    """scanoria-selftest --quick rejoué toutes les SELFTEST_RETRY_S jusqu'au
+    succès ou à la fin de wait (s) ; (True, []) ou (False, contrôles en échec)."""
+    end = time.monotonic() + wait
+    while True:
+        r = common.run("scanoria-selftest", ["--json", "--quick"], timeout=300)
+        if r.returncode == 0:
+            return True, []
+        failed = selftest_failures(r.stdout)
+        left = end - time.monotonic()
+        if left <= 0:
+            return False, failed or ["exit code %s" % r.returncode]
+        time.sleep(min(SELFTEST_RETRY_S, max(1, left)))
+
+
 def selftest_until_pass():
     """scanoria-selftest --quick, rejoué jusqu'au succès ou au délai de santé.
 
@@ -829,18 +866,11 @@ def selftest_until_pass():
     journalisés et repris dans le message, sinon rien ne dit lequel a échoué."""
     wait = health_timeout() if os.environ.get("SCANORIA_TEST_HEALTH_TIMEOUT") and common.TEST_ROOT \
         else SELFTEST_WAIT_S
-    end = time.monotonic() + wait
-    while True:
-        r = common.run("scanoria-selftest", ["--json", "--quick"], timeout=300)
-        if r.returncode == 0:
-            return
-        failed = selftest_failures(r.stdout)
-        left = end - time.monotonic()
-        if left <= 0:
-            break
-        time.sleep(min(SELFTEST_RETRY_S, max(1, left)))
-    common.log("selftest --quick failed: %s" % ("; ".join(failed) or "exit code %s" % r.returncode))
-    ids = ", ".join(f.split(":", 1)[0] for f in failed[:6])
+    ok, failed = selftest_wait(wait)
+    if ok:
+        return
+    common.log("selftest --quick failed: %s" % "; ".join(failed))
+    ids = ", ".join(f.split(":", 1)[0] for f in failed[:6] if ":" in f)
     raise Fail("E_INTERNAL", "selftest --quick failed after update" + (" (%s)" % ids if ids else ""))
 
 
@@ -1068,6 +1098,7 @@ def _apply(cur, old_prev, stg, version, upload_id):
                    {"from_version": cur, "to_version": new, "rolled_back": True})
     set_step("cleanup")
     cleanup((new, cur))
+    start_watch(cur, new)
     if upload_dir:
         shutil.rmtree(upload_dir, ignore_errors=True)
     clear_alert()
@@ -1109,12 +1140,135 @@ def cmd_rollback(expected_current, expected_target):
         raise Fail("E_ROLLBACK_FAILED", msg)
     cleanup((prev,))
     clear_alert()
+    clear_watch()
     # Version abandonnée par l'administrateur : la mise à jour automatique ne la
     # réinstalle pas (ni rien d'inférieur) ; seule une version plus récente passe.
     mkdir_private(UPDATES)
     common.write_json(common.UPDATE_SKIP_FILE, {"version": cur, "at": common.iso(common.now())},
                       0o640)
     return {"from_version": cur, "to_version": prev}
+
+
+def watch_delay():
+    t = os.environ.get("SCANORIA_TEST_WATCH_DELAY", "") if common.TEST_ROOT else ""
+    return int(t) if t.isdigit() else WATCH_DELAY_S
+
+
+def watch_retry():
+    t = os.environ.get("SCANORIA_TEST_WATCH_RETRY", "") if common.TEST_ROOT else ""
+    return int(t) if t.isdigit() else WATCH_RETRY_S
+
+
+def start_watch(prev, new):
+    """Santé à revérifier dans cinq minutes (minuteur scanoria-update-watch).
+    Jamais bloquant : la mise à jour a réussi, un échec ici est seulement journalisé."""
+    try:
+        now = common.now()
+        mkdir_private(UPDATES)
+        common.write_json(WATCH_FILE, {
+            "from_version": prev, "to_version": new, "installed_at": common.iso(now),
+            "check_after": common.iso(now + datetime.timedelta(seconds=watch_delay())),
+        }, 0o640)
+    except (OSError, ValueError) as e:
+        common.log("update watch not started: %s" % e)
+
+
+def uptime_s():
+    t = os.environ.get("SCANORIA_TEST_UPTIME", "") if common.TEST_ROOT else ""
+    if t.isdigit():
+        return int(t)
+    try:
+        with open("/proc/uptime", encoding="ascii") as f:
+            return int(float(f.read().split()[0]))
+    except (OSError, ValueError, IndexError):
+        return WATCH_MIN_UPTIME_S
+
+
+def watch_health(wait):
+    """Comme selftest_wait, mais seuls les contrôles de WATCH_ROLLBACK_CHECKS
+    comptent ; (True, autres contrôles en échec) ou (False, contrôles en échec).
+    Un rapport illisible (selftest lui-même cassé) compte comme un échec."""
+    end = time.monotonic() + wait
+    while True:
+        r = common.run("scanoria-selftest", ["--json", "--quick"], timeout=300)
+        failed = selftest_failures(r.stdout)
+        ids = {f.split(":", 1)[0] for f in failed}
+        if r.returncode == 0 or (failed and not ids & WATCH_ROLLBACK_CHECKS):
+            return True, failed
+        left = end - time.monotonic()
+        if left <= 0:
+            return False, [f for f in failed if f.split(":", 1)[0] in WATCH_ROLLBACK_CHECKS] \
+                or ["selftest: exit code %s" % r.returncode]
+        time.sleep(min(SELFTEST_RETRY_S, max(1, left)))
+
+
+def clear_watch():
+    try:
+        os.unlink(WATCH_FILE)
+    except FileNotFoundError:
+        pass
+
+
+def read_watch():
+    try:
+        w = common.load_json_file(WATCH_FILE, 4096)
+    except (OSError, common.JsonError):
+        return None
+    if not isinstance(w, dict) or not all(isinstance(w.get(k), str) and common.SEMVER_RE.match(w[k])
+                                          for k in ("from_version", "to_version")):
+        return None
+    try:
+        w["_check_after"] = common.parse_iso(w.get("check_after"))
+    except (TypeError, ValueError):
+        return None
+    return w
+
+
+def finish_watch(w, state, failed=()):
+    rec = {"from_version": w["from_version"], "to_version": w["to_version"], "state": state,
+           "failed": [str(f)[:264] for f in failed][:10], "at": common.iso(common.now())}
+    try:
+        common.write_json(WATCH_LAST_FILE, rec, 0o640)
+    finally:
+        clear_watch()
+    return rec
+
+
+def cmd_watch():
+    """Surveillance après installation : rien à faire, attente, saine, ou rouge.
+
+    « unhealthy » : la santé est restée rouge pendant watch_retry() secondes
+    cinq minutes après l'installation ; le helper demande alors le retour à la
+    version précédente (rollback-update, origine timer). Une version changée
+    depuis (retour arrière manuel, autre mise à jour) clôt la surveillance."""
+    w = read_watch()
+    if w is None:
+        clear_watch()
+        return {"state": "none"}
+    cur, prev = common.installed_version(), common.installed_version("previous")
+    if cur != w["to_version"] or prev != w["from_version"]:
+        clear_watch()
+        return {"state": "stale"}
+    now = common.now()
+    try:
+        installed = common.parse_iso(w.get("installed_at"))
+    except (TypeError, ValueError):
+        installed = None
+    # Horloge recalée en arrière depuis l'installation : l'échéance n'est plus fiable, on vérifie.
+    clock_back = installed is not None and now < installed - datetime.timedelta(minutes=1)
+    waiting = {"state": "waiting", "check_after": w["check_after"],
+               "from_version": w["from_version"], "to_version": w["to_version"]}
+    if now < w["_check_after"] and not clock_back:
+        return waiting
+    if uptime_s() < WATCH_MIN_UPTIME_S:
+        return waiting  # redémarrage récent : services encore en démarrage
+    set_step("watch")
+    ok, failed = watch_health(watch_retry())
+    if ok:
+        return finish_watch(w, "healthy", failed)
+    common.log("health still failing %ss after update to %s: %s" % (
+        watch_delay(), w["to_version"], "; ".join(failed)))
+    return finish_watch(w, "unhealthy", failed)
 
 
 def cmd_install_local(d):
@@ -1143,6 +1297,7 @@ def cmd_verify(d, version):
 USAGE = """usage: scanoria-selfupdate check [--channel stable|prerelease] [--json]
        scanoria-selfupdate apply --version X.Y.Z | --upload-id UUID
        scanoria-selfupdate rollback --expected-current X.Y.Z --expected-target X.Y.Z
+       scanoria-selfupdate watch
        scanoria-selfupdate install-local DIR
        scanoria-selfupdate verify DIR [--version X.Y.Z]
 """
@@ -1194,6 +1349,10 @@ def main(argv):
             with UpdateLock():
                 out = cmd_rollback(_semver(o.get("--expected-current")), _semver(o.get("--expected-target")))
             return common.emit("OK", "previous version restored", out)
+        if cmd == "watch" and not args:
+            with UpdateLock():
+                out = cmd_watch()
+            return common.emit("OK", "update watch: %s" % out["state"], out)
         if cmd == "install-local" and len(args) == 1:
             with UpdateLock():
                 out = cmd_install_local(os.path.abspath(args[0]))

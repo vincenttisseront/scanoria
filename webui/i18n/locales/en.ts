@@ -529,6 +529,12 @@ export default {
       sat: 'Sat',
       sun: 'Sun',
     },
+    watch: {
+      activeTitle: 'Health watch after the update to {version}',
+      activeBody: 'The appliance health is checked again around {at}, five minutes after the installation. If it is still red, the appliance goes back to version {previous} by itself.',
+      rolledBackTitle: 'Version {version} automatically removed on {date}',
+      rolledBackBody: 'Health was still red five minutes after the installation (failed checks: {checks}). Version {previous} was reinstalled and the database restored as it was before the installation: what was written between the installation and the rollback (a few minutes) was discarded. {version} will not be reinstalled automatically.',
+    },
     rollbackTitle: 'Return to the previous version',
     rollbackHelp: 'Returns to version {version} kept on the appliance.',
     rollbackNone: 'No previous version kept.',

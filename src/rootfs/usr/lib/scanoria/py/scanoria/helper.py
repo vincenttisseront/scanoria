@@ -4,7 +4,7 @@
 
   scanoria-helper run
   scanoria-helper exec --origin timer|firstboot|cli --type <type> --params '<json>'
-  scanoria-helper scheduled update-check|update-apply|cert-renew|bundle-export
+  scanoria-helper scheduled update-check|update-apply|update-watch|cert-renew|bundle-export
 
 Choix de Python 3 (bibliothèque standard) plutôt que bash pour ce service :
 validation JSON Schema réelle (liste fermée, additionalProperties: false),
@@ -126,11 +126,24 @@ def _now():
 # --------------------------------------------------------------------------
 
 class Lock:
+    """Verrou du helper (flock). Réentrant dans un même processus : la
+    surveillance après mise à jour garde le verrou entre sa décision et le
+    retour arrière qu'elle demande (cmd_exec le reprend sans attendre)."""
+    _depth = 0
+
     def __init__(self, wait):
         self.wait = wait
         self.fd = None
 
     def __enter__(self):
+        if Lock._depth:
+            Lock._depth += 1
+            return self
+        self._take()
+        Lock._depth = 1
+        return self
+
+    def _take(self):
         os.makedirs(common.RUN, exist_ok=True)
         self.fd = os.open(common.RUN + "/helper.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
         end = time.monotonic() + self.wait
@@ -145,8 +158,10 @@ class Lock:
                 time.sleep(0.5)
 
     def __exit__(self, *exc):
-        fcntl.flock(self.fd, fcntl.LOCK_UN)
-        os.close(self.fd)
+        Lock._depth -= 1
+        if Lock._depth == 0:
+            fcntl.flock(self.fd, fcntl.LOCK_UN)
+            os.close(self.fd)
 
 
 # --------------------------------------------------------------------------
@@ -792,6 +807,25 @@ def cmd_scheduled(job):
         common.write_json(marker, {"version": latest, "code": "OK" if rc == 0 else "failed",
                                    "at": common.iso(common.now())}, 0o600, group_scanoria=False)
         return rc
+    if job == "update-watch":
+        # F18 : santé revérifiée cinq minutes après une mise à jour réussie ;
+        # rouge, retour automatique à la version précédente (historique
+        # « auto-rollback », version abandonnée jamais réinstallée d'office).
+        # Verrou du helper gardé de la décision au retour arrière : aucune
+        # installation ni aucun retour ne s'intercale entre les deux.
+        if not os.path.exists(common.UPDATE_WATCH_FILE):
+            return 0
+        try:
+            with Lock(wait=60):
+                out, _ = common.run_protocol("scanoria-selfupdate", ["watch"], timeout=900)
+                if out.get("state") != "unhealthy":
+                    return 0
+                params = common.dumps({"expected_current": out["to_version"], "expected_target": out["from_version"]})
+                return cmd_exec("timer", "rollback-update", params)
+        except Fail as e:
+            if e.code != "E_PRECONDITION":  # helper ou mise à jour occupés : minute suivante
+                common.log("update watch failed: %s" % e.message)
+            return 0
     if job == "backup":
         # 1.0 (C) : sauvegarde quotidienne de chaque destination active, puis
         # restauration d'essai mensuelle ; rien sans destination.
@@ -802,7 +836,7 @@ def cmd_scheduled(job):
 
 USAGE = """usage: scanoria-helper run
        scanoria-helper exec --origin timer|firstboot|cli --type TYPE --params JSON
-       scanoria-helper scheduled update-check|update-apply|cert-renew|bundle-export|backup
+       scanoria-helper scheduled update-check|update-apply|update-watch|cert-renew|bundle-export|backup
 """
 
 

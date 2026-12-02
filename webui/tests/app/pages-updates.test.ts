@@ -85,6 +85,48 @@ describe('mises à jour', () => {
     expect(text).not.toContain('Importer une mise à jour')
   })
 
+  it('surveillance de la santé après installation, puis retour automatique récent', async () => {
+    setUser('admin')
+    const soon = new Date(Date.now() + 4 * 60_000).toISOString()
+    route('GET', '/api/state', () => sampleState({
+      appliance: { version: '0.2.0', previous_version: '0.1.0' },
+      update: { watch: { active: { from_version: '0.1.0', to_version: '0.2.0', installed_at: new Date().toISOString(), check_after: soon }, last: null } },
+    }))
+    route('GET', '/api/system/updates/history', () => ({ items: [] }))
+    await mountIn(UpdatesPage)
+    await settle()
+    let text = bodyText()
+    expect(text).toContain('Surveillance de la santé après la mise à jour vers 0.2.0')
+    expect(text).toContain('revient seule à la version 0.1.0')
+    expect(document.body.querySelector('[data-testid="update-watch-rolled-back"]')).toBeNull()
+    resetApi()
+    clearBody()
+
+    const at = new Date(Date.now() - 3600_000).toISOString()
+    route('GET', '/api/state', () => sampleState({
+      update: { watch: { active: null, last: { from_version: '0.1.0', to_version: '0.2.0', state: 'unhealthy', at, failed: ['console.health', 'worker.alive'] } } },
+    }))
+    route('GET', '/api/system/updates/history', () => ({ items: [] }))
+    await mountIn(UpdatesPage)
+    await settle()
+    text = bodyText()
+    expect(text).toContain('Version 0.2.0 retirée automatiquement')
+    expect(text).toContain('console.health, worker.alive')
+    expect(text).toContain('ne sera pas réinstallée automatiquement')
+    expect(document.body.querySelector('[data-testid="update-watch-active"]')).toBeNull()
+    resetApi()
+    clearBody()
+
+    // Santé verte, ou retour automatique ancien : rien.
+    route('GET', '/api/state', () => sampleState({
+      update: { watch: { active: null, last: { from_version: '0.1.0', to_version: '0.2.0', state: 'unhealthy', at: '2026-01-01T00:00:00Z', failed: [] } } },
+    }))
+    route('GET', '/api/system/updates/history', () => ({ items: [] }))
+    await mountIn(UpdatesPage)
+    await settle()
+    expect(document.body.querySelector('[data-testid="update-watch-rolled-back"]')).toBeNull()
+  })
+
   it('anglais, à jour, historique indisponible', async () => {
     await setLocale('en')
     setUser('admin')
