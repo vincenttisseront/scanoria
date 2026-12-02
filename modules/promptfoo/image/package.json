@@ -5,5 +5,9 @@
   "license": "AGPL-3.0-or-later",
   "dependencies": {
     "promptfoo": "0.126.0"
+  },
+  "overrides": {
+    "cross-spawn": "7.1.2",
+    "ws": "8.23.1"
   }
 }

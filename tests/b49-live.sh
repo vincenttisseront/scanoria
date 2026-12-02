@@ -86,7 +86,7 @@ build_image() { # id → $tag
 	mapfile -t health < <(jq -r '.health.command[]' "$WORK/$id.json")
 	if v=$(podman run --rm --network=none --read-only --cap-drop=ALL --security-opt=no-new-privileges --user 65534:65534 \
 		--tmpfs /tmp --env HOME=/tmp --entrypoint "${health[0]}" "$tag" "${health[@]:1}" 2> "$WORK/h.log"); then
-		[[ "$v" == *"$version"* ]] && ok "$id : santé (version $version)" || ko "$id : santé, version « $v »"
+		[[ "$v" == *"${version%%+*}"* ]] && ok "$id : santé (version ${version%%+*})" || ko "$id : santé, version « $v »" # « +scanoria.N » : reconstruction, version amont inchangée
 	else ko "$id : santé en échec"; sed 's/^/     /' "$WORK/h.log"; fi
 	ifs=$(podman run --rm --network=none --entrypoint python3 "$tag" -I -c 'import socket; print(",".join(sorted(n for _, n in socket.if_nameindex())))')
 	expect "$id : aucun réseau (interfaces)" "$ifs" lo

@@ -37,15 +37,3 @@ reason = "nuxt 4.6.4 = dernière version ; OSV la donne comme version corrigée 
 id = "GHSA-vjh5-4x84-xrqp"
 ignoreUntil = 2026-12-31
 reason = "nuxt 4.6.4 = dernière version publiée, aucun correctif en amont ; npm audit ne la signale pas ; console sur 127.0.0.1 derrière nginx"
-
-# cross-spawn 7.0.6 imbriqué dans modules/promptfoo/image (@opencode-ai/sdk,
-# dépendance de promptfoo 0.126.0, dernière version publiée) : le paquet
-# amont fige « cross-spawn »: « 7.0.6 » exactement, sans correctif amont
-# (corrigé en 7.1.0). Le webui est corrigé (7.1.2). Le module tourne sans
-# réseau, dans un conteneur jetable, et n'appelle pas cross-spawn avec des
-# arguments tirés du dépôt analysé. À remplacer par une reconstruction de
-# l'image avec « overrides » avant l'échéance.
-[[IgnoredVulns]]
-id = "GHSA-ghv9-86vm-4v8m"
-ignoreUntil = 2026-12-15
-reason = "copie imbriquée dans l'image promptfoo, figée à 7.0.6 par @opencode-ai/sdk sans correctif amont ; module sans réseau, conteneur jetable ; webui corrigé en 7.1.2 ; reconstruction de l'image avec overrides prévue"
