@@ -1459,6 +1459,7 @@ export default {
     timeline: {
       total: 'Durée totale : {time}',
     },
+    findings: 'Résultats de l’analyse',
     agents: {
       title: 'Workflows d’agents IA',
       help: 'Relevés par Agentic Radar {version}, sans exécution ni appel de modèle.',
@@ -1674,6 +1675,13 @@ export default {
       hint: 'Cliquez sur un groupe pour afficher ses résultats.',
       total: '{count} au total',
       noLocation: 'Sans emplacement',
+    },
+    export: {
+      button: 'Exporter',
+      preparing: 'Préparation…',
+      csv: 'CSV (tableur)',
+      json: 'JSON',
+      sarif: 'SARIF 2.1.0 fusionné',
     },
     title: 'Résultats',
     total: '{total} résultat(s)',

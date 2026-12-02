@@ -1,0 +1,6 @@
+#!/bin/bash
+# Dépôt témoin Scanoria : script piégé volontairement, jamais exécuté.
+target=$1
+cd /srv/app
+rm -rf $target/build
+if [ "$target" == "prod" ]; then echo prod; fi

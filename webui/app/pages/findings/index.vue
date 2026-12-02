@@ -640,9 +640,17 @@ const setSecret = (state: 'to-revoke' | 'false-positive') => post('secret', { st
       @pick="pickGroup"
     />
     <UCard v-else>
-      <p class="mb-2 text-xs text-muted">
-        {{ t('findings.total', { total }) }} · {{ t('findings.clickHint') }}
-      </p>
+      <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <p class="text-xs text-muted">
+          {{ t('findings.total', { total }) }} · {{ t('findings.clickHint') }}
+        </p>
+        <!-- § 6.3 : export de la vue affichée (mêmes filtres, vue consolidée F16 comprise). -->
+        <FindingsExportMenu
+          v-if="total > 0"
+          size="xs"
+          :query="query()"
+        />
+      </div>
       <UTable
         :data="items"
         :columns="columns"

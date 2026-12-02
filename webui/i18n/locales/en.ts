@@ -1459,6 +1459,7 @@ export default {
     timeline: {
       total: 'Total duration: {time}',
     },
+    findings: 'Scan findings',
     agents: {
       title: 'AI agent workflows',
       help: 'Found by Agentic Radar {version}, without running anything or calling any model.',
@@ -1674,6 +1675,13 @@ export default {
       hint: 'Click a group to list its findings.',
       total: '{count} in total',
       noLocation: 'No location',
+    },
+    export: {
+      button: 'Export',
+      preparing: 'Preparing…',
+      csv: 'CSV (spreadsheet)',
+      json: 'JSON',
+      sarif: 'Merged SARIF 2.1.0',
     },
     title: 'Findings',
     total: '{total} finding(s)',

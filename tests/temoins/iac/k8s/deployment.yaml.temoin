@@ -1,0 +1,20 @@
+# Dépôt témoin Scanoria : manifeste fautif volontairement, jamais appliqué.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: temoin
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: temoin }
+  template:
+    metadata:
+      labels: { app: temoin }
+    spec:
+      hostNetwork: true
+      containers:
+        - name: app
+          image: exemple.test/temoin:latest
+          securityContext:
+            privileged: true
+            runAsUser: 0

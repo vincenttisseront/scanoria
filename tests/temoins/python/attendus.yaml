@@ -1,0 +1,57 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Vincent Tisseront
+#
+# Résultats attendus des modules sur ce dépôt témoin (docs/TESTING.md, b57).
+# Chaque module applicable (V6) a une entrée : des attentes { rule, min }, ou
+# « empty: true » et un motif. Un résultat attendu qui disparaît après une
+# montée de version du module est une régression.
+modules:
+  bandit:
+    expect:
+      - { rule: bandit/B602, min: 1 }   # subprocess shell=True
+      - { rule: bandit/B506, min: 1 }   # yaml.load
+      - { rule: bandit/B301, min: 1 }   # pickle.loads
+      - { rule: bandit/B501, min: 1 }   # requests verify=False
+      - { rule: bandit/B307, min: 1 }   # eval
+      - { rule: bandit/B608, min: 1 }   # SQL formaté
+  opengrep: &python-sast
+    expect:
+      - { rule: scanoria-python-subprocess-shell, min: 1 }
+      - { rule: scanoria-python-yaml-load, min: 1 }
+      - { rule: scanoria-python-pickle-load, min: 1 }
+      - { rule: scanoria-python-eval, min: 1 }
+      - { rule: scanoria-python-sql-format, min: 1 }
+      - { rule: scanoria-python-hardcoded-password, min: 1 }
+      - { rule: scanoria-python-requests-no-verify, min: 1 }
+  semgrep: *python-sast
+  gitleaks:
+    expect:
+      - { rule: aws-access-token, min: 1 }
+      - { rule: generic-api-key, min: 1 }
+  osv-scanner:
+    expect:
+      - { rule: CVE-2020-14343, min: 1 }   # PyYAML 5.3.1
+      - { rule: CVE-2019-10906, min: 1 }   # Jinja2 2.10
+      - { rule: CVE-2018-18074, min: 1 }   # requests 2.19.1
+  trivy:
+    expect:
+      - { rule: CVE-2020-14343, min: 1 }
+      - { rule: CVE-2018-18074, min: 1 }
+  shellcheck:
+    expect:
+      - { rule: shellcheck/SC2086, min: 1 }
+      - { rule: shellcheck/SC2164, min: 1 }
+  surface-index:
+    expect:
+      - { rule: surface-index/route, min: 5 }
+  reach-index:
+    expect:
+      - { rule: reach-index/import, min: 1 }
+      - { rule: reach-index/call, min: 1 }
+  checkov: { empty: true, reason: "aucune IaC" }
+  kics: { empty: true, reason: "aucune IaC" }
+  scorecard:
+    expect:
+      - { rule: scorecard/score-below-threshold, min: 1 }
+  agentic-radar: { empty: true, reason: "aucun workflow d'agent" }
+  mcp-scanner: { empty: true, reason: "aucune configuration MCP" }

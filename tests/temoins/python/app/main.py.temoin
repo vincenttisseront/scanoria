@@ -1,0 +1,40 @@
+# Dépôt témoin Scanoria : code piégé volontairement, jamais exécuté.
+import pickle
+import subprocess
+
+import requests
+import yaml
+from flask import Flask, request
+
+app = Flask(__name__)
+password = "motdepasse-temoin"
+
+
+@app.route("/ping")
+def ping():
+    host = request.args.get("host", "")
+    return subprocess.check_output("ping -c 1 " + host, shell=True)
+
+
+@app.route("/import", methods=["POST"])
+def import_config():
+    return str(yaml.load(request.data))
+
+
+@app.route("/session", methods=["POST"])
+def restore_session():
+    return str(pickle.loads(request.data))
+
+
+@app.route("/proxy")
+def proxy():
+    return requests.get(request.args.get("url", ""), verify=False).text
+
+
+@app.route("/calc")
+def calc():
+    return str(eval(request.args.get("expr", "0")))
+
+
+def find_user(conn, name):
+    return conn.execute("SELECT * FROM users WHERE name = '%s'" % name)
