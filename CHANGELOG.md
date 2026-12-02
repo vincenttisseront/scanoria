@@ -10,6 +10,12 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.0.7 — non publiée
+
+### Corrigé
+
+- **Erreur « E_RUNNER_INTERNAL internal runner error » trop opaque** : la console n'affichait rien d'autre quand le runner rencontrait une exception inattendue, et le journal ne gardait que son texte, sans la pile. Le message de l'analyse donne maintenant le type de l'exception et l'endroit du runner où elle est née (fichier, ligne, fonction), par exemple « internal runner error (PermissionError at gitmirror.py:212 in fetch(); see journalctl -u scanoria-runner) », sans jamais reprendre son texte, qui peut contenir une adresse ou une valeur de la tâche. La pile complète est écrite dans le journal de `scanoria-runner`. Même chose pour un module qui échoue ou ne démarre pas.
+
 ## 1.0.6 — non publiée
 
 ### Ajouté
