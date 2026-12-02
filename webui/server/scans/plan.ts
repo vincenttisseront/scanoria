@@ -303,6 +303,9 @@ export function resolveProfile(input: ResolveInput): { modules: PlannedModule[],
       gaps.push({ kind: 'profile-module', category: null, module: id, reason: 'not-installed' })
     }
   }
+  // 1.0.8 : les licences sont vérifiées par la console elle-même (politique F8) sur le SBOM
+  // de l'analyse ; un module planifié qui produit du CycloneDX couvre donc la catégorie.
+  if (modules.some(m => m.outputs.includes('cyclonedx'))) covered.add('licenses')
   for (const c of profile.categories) {
     if (covered.has(c)) continue
     if (c === DAST_CATEGORY && !input.dastTarget) {

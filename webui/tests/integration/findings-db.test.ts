@@ -95,7 +95,7 @@ describe.skipIf(!DATABASE_URL)('résultats unifiés (PostgreSQL réel)', () => {
       `INSERT INTO projects (slug, name, source_kind, repo_url, profile_id, gate_id, detection)
        VALUES ('demo', 'Démo', 'git', 'https://forge.exemple.test/demo.git', (SELECT id FROM profiles WHERE slug = 'rapide'),
                (SELECT id FROM gates WHERE slug = 'defaut'), $1) RETURNING id`,
-      [JSON.stringify({ version: 1, languages: ['javascript', 'shell'], package_managers: [{ name: 'npm', manifest: 'package.json', lockfile: 'package-lock.json' }, { name: 'pip', manifest: 'api/requirements.in', lockfile: null }], missing_lockfiles: ['api/requirements.in', 'tools/package.json'] })],
+      [JSON.stringify({ version: 1, languages: ['javascript', 'shell'], language_files: { javascript: 12, shell: 3 }, package_managers: [{ name: 'npm', manifest: 'package.json', lockfile: 'package-lock.json' }, { name: 'pip', manifest: 'api/requirements.in', lockfile: null }], missing_lockfiles: ['api/requirements.in', 'tools/package.json'] })],
     )
     projectId = p.rows[0]!.id
   })
@@ -246,8 +246,8 @@ describe.skipIf(!DATABASE_URL)('résultats unifiés (PostgreSQL réel)', () => {
     const fin = await finalizeScanFindings(db.pool, s, { complete: false })
     expect(fin.coverage).toEqual([
       { kind: 'skipped-files', count: 3, reasons: { size: 2, symlink: 1 }, sample: ['big.bin', 'l', 'm'] },
-      { kind: 'language-without-module', language: 'javascript' },
-      { kind: 'language-without-module', language: 'shell' },
+      { kind: 'language-without-module', language: 'javascript', files: 12, modules: ['opengrep', 'sonar-scanner'] },
+      { kind: 'language-without-module', language: 'shell', files: 3, modules: ['opengrep', 'sonar-scanner', 'shellcheck'] },
       { kind: 'lockfile-missing', manifest: 'api/requirements.in', manager: 'pip' },
       { kind: 'lockfile-missing', manifest: 'tools/package.json', manager: null },
     ])
@@ -262,6 +262,10 @@ describe.skipIf(!DATABASE_URL)('résultats unifiés (PostgreSQL réel)', () => {
     expect((await db.pool.query('SELECT coverage FROM scans WHERE id = $1', [s])).rows[0].coverage.gaps).toHaveLength(7)
     expect(gapsFromDetection(null, new Set())).toEqual([])
     expect(gapsFromDetection({ languages: [{ name: 'python' }, '<bad>'] }, new Set(['sast']))).toEqual([])
+    // 1.0.8 : sans nombre de fichiers lisible, le trou garde le langage et les modules possibles.
+    expect(gapsFromDetection({ languages: ['python'], language_files: { python: 'x' } }, new Set(['secrets']))).toEqual([
+      { kind: 'language-without-module', language: 'python', modules: ['opengrep', 'sonar-scanner', 'bandit', 'vulnhuntr'] },
+    ])
   })
 
   it('sorties illisibles, chemins piégés, liens symboliques, JSON invalide', async () => {

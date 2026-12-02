@@ -175,6 +175,15 @@ raison **certaine** (paquet malveillant, secret, KEV, licence interdite) est
 publiée aussitôt (`scans.early_failure`, statut d'échec). Un verdict favorable
 attend toujours tous les modules.
 
+Depuis la 1.0.8, le même fichier sert la vue d'exécution en direct de la page
+d'une analyse : il est aussi réécrit toutes les deux secondes et porte la phase
+(`source`, `modules`), l'état de chaque module du plan (`pending`, `running`,
+puis l'état final), son début et sa fin, sa durée, le code et la classe d'une
+erreur et le nombre de résultats SARIF. Seuls les modules terminés portent des
+sorties, que V8 est seul à lire. La fin du journal de chaque module
+(`<module>/live.log`, 32 Kio au plus, masquée par le runner) est relue par
+`GET /api/scans/:id/modules/:module/live-log`. Rien de cela n'est écrit en base.
+
 ## 7. Kit développeur (F20, 0.9)
 
 Depuis la page d'un projet, « Kit développeur » télécharge `scanoria-devkit.sh`

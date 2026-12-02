@@ -72,6 +72,33 @@ export interface CoverageGap {
   detail?: string | null
   /** 0.7 : code d'erreur d'un module d'IA en échec (ai-module-failed). */
   code?: string | null
+  /** language-without-module (1.0.8 : fichiers détectés, modules qui le couvriraient). */
+  language?: string
+  files?: number
+  modules?: string[]
+  /** lockfile-missing. */
+  manifest?: string
+  manager?: string | null
+  /** skipped-files. */
+  count?: number
+  reasons?: Record<string, number>
+  sample?: string[]
+}
+
+/** 1.0.8 : avancement relevé par le runner pendant l'analyse. */
+export interface LiveModule {
+  id: string
+  status: string
+  started_at?: string | null
+  finished_at?: string | null
+  duration_ms?: number
+  results?: number
+  error?: { code: string, class: string }
+}
+export interface LiveProgress {
+  phase: 'source' | 'modules' | null
+  updated_at: string | null
+  modules: LiveModule[]
 }
 
 export interface ScanDetail extends ScanSummary {
@@ -96,6 +123,10 @@ export interface ScanDetail extends ScanSummary {
   by_api_token: boolean
   queue_position: number | null
   modules: ScanModuleRow[]
+  /** 1.0.8 : null hors exécution ou sans relevé du runner. */
+  live?: LiveProgress | null
+  /** 1.0.8 : catégorie non couverte → modules du catalogue qui la couvriraient. */
+  gap_hints?: Record<string, string[]>
 }
 
 export const ACTIVE_STATUSES = ['queued', 'dispatched', 'running', 'ingesting']
@@ -107,6 +138,15 @@ export function scanStatusColor(status: string): 'neutral' | 'info' | 'success' 
   if (status === 'not-applicable') return 'neutral'
   if (status === 'pending' || status === 'queued') return 'neutral'
   return 'info'
+}
+
+/** Durée lisible : 850 ms, 12,4 s, 3 min 05 s. */
+export function formatDuration(ms: number | null | undefined): string {
+  if (ms === null || ms === undefined || !Number.isFinite(ms) || ms < 0) return '—'
+  if (ms < 1000) return `${Math.round(ms)} ms`
+  if (ms < 60_000) return `${(ms / 1000).toFixed(1)} s`
+  const s = Math.floor(ms / 1000)
+  return `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')} s`
 }
 
 export function verdictColor(verdict: string | null): 'neutral' | 'success' | 'error' | 'warning' {

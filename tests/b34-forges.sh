@@ -11,7 +11,7 @@
 #   4. runner (G18) : fichiers modifiés revalidés (chemins « .. », absolus,
 #      caractères de contrôle, trop nombreux → analyse complète), liste
 #      montée seulement pour un module scan.incremental, jamais mise en cache ;
-#      progress.json (V8) sans les modules en cours ;
+#      progress.json (V8, et vue en direct 1.0.8 : états, durées, journal masqué) ;
 #   5. schémas : scan.incremental du manifeste, changed_files de la tâche ;
 #   6. route du webhook publique, aucune autre route de forge sans session.
 # Les modules TypeScript purs sont chargés par node --experimental-strip-types
@@ -124,7 +124,7 @@ EOF
 py << 'EOF' | report
 import json, os, sys, tempfile
 sys.path.insert(0, sys.argv[1])
-from scanoria import runner, resultcache
+from scanoria import fetch, runner, resultcache
 def check(label, cond): print(("ok " if cond else "ko ") + label)
 job = {"changed_files": ["src/a.ts", "docs/é.md"]}
 check("fichiers modifiés : liste valide gardée", runner.changed_files(job) == ["src/a.ts", "docs/é.md"])
@@ -146,7 +146,25 @@ rdir = tempfile.mkdtemp()
 runner.write_progress(rdir, [{"id": "gitleaks", "status": "ok", "outputs": {"sarif": "gitleaks/result.sarif"}},
                              {"id": "trivy", "status": "running"}, {"id": "semgrep", "status": None}])
 p = json.load(open(os.path.join(rdir, "progress.json")))
-check("progress.json : modules terminés seulement", p == {"schema": 1, "modules": [{"id": "gitleaks", "status": "ok", "outputs": {"sarif": "gitleaks/result.sarif"}}]})
+mods = {m["id"]: m for m in p["modules"]}
+check("progress.json : schéma 1, phase modules", p["schema"] == 1 and p["phase"] == "modules" and isinstance(p["updated_at"], str))
+check("progress.json : sorties des modules terminés seulement",
+      mods["gitleaks"]["outputs"] == {"sarif": "gitleaks/result.sarif"} and mods["trivy"]["outputs"] == {} and mods["semgrep"]["outputs"] == {})
+check("progress.json : module sans départ connu en attente", mods["trivy"]["status"] == "pending" and mods["semgrep"]["status"] == "pending")
+runner.write_progress(rdir, [{"id": "gitleaks", "status": "error", "started_at": "2026-01-01T00:00:00Z", "finished_at": "2026-01-01T00:00:05Z",
+                              "stats": {"duration_ms": 5000}, "error": {"code": "E_TOOL_EXIT", "class": "tool", "message": "secret? jamais"}},
+                             {"id": "trivy", "status": None}],
+                      {"trivy": {"started_at": "2026-01-01T00:00:01Z"}, "gitleaks": {"results": 3}})
+mods = {m["id"]: m for m in json.load(open(os.path.join(rdir, "progress.json")))["modules"]}
+check("progress.json : module lancé en cours, avec son départ", mods["trivy"]["status"] == "running" and mods["trivy"]["started_at"] == "2026-01-01T00:00:01Z")
+check("progress.json : durée, code d'erreur et résultats d'un module fini, jamais le message",
+      mods["gitleaks"]["duration_ms"] == 5000 and mods["gitleaks"]["error"] == {"code": "E_TOOL_EXIT", "class": "tool"}
+      and mods["gitleaks"]["results"] == 3 and "message" not in json.dumps(mods["gitleaks"]))
+live = os.path.join(rdir, "live.log")
+fetch.write_live_tail(live, [b"x" * 40000 + b"\nmot TOPSECRETVALUE fin\n"], ["TOPSECRETVALUE"])
+tail = open(live, "rb").read()
+check("journal en direct : borné, masqué, sans ligne coupée", len(tail) <= fetch.LIVE_TAIL_BYTES and b"TOPSECRETVALUE" not in tail
+      and tail == b"mot *** fin\n")
 EOF
 
 # --- 5. Schémas --------------------------------------------------------------------------------
