@@ -30,7 +30,7 @@ export async function admissibleRows(db: Queryable, rows: FindingRow[]): Promise
       out.push(r)
       continue
     }
-    const tools = [...new Set(ok.map(m => m.tool))].sort()
+    const tools = [...new Set(ok.map(m => m.tool))].sort((a, b) => a.localeCompare(b))
     out.push({ ...r, tool: bad.has(r.id) ? ok[0]!.tool : r.tool, group: { ...r.group, members: ok, tools, confirmations: tools.length, size: ok.length } })
   }
   return out

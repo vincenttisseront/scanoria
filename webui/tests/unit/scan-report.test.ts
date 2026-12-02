@@ -5,6 +5,8 @@
 // échappée et sans script, PDF lisible, trous de couverture en clair.
 
 import { describe, expect, it } from 'vitest'
+import { admissibleRows } from '../../server/reports/consolidated'
+import type { FindingRow } from '../../server/findings/triage'
 import { gapLine, plainSummary, scanReportHtml, scanReportPdf, type ScanReportData } from '../../server/reports/scan-report'
 
 const zero = () => ({ critical: 0, high: 0, medium: 0, low: 0, info: 0 })
@@ -93,5 +95,115 @@ describe('trous de couverture en clair', () => {
     expect(gapLine({ kind: 'profile-category', category: 'iac' }, 'fr')).toBe('Catégorie non couverte : iac')
     expect(gapLine({ kind: 'profile-module', module: 'sonarqube' }, 'fr')).toBe('Outil indisponible : sonarqube')
     expect(gapLine(null, 'fr')).toBeNull()
+  })
+})
+
+describe('rapport complet : raisons, failles exploitées, trous, liste partielle', () => {
+  const full = (locale: 'fr' | 'en') => report({
+    locale,
+    scan: { ...report().scan, verdict: 'failed', trigger: 'weird', commit: null, started_at: null, finished_at: null, duration_s: null },
+    reasons: [{ code: 'severity-threshold', count: 2, severity: 'critical', module: null }, { code: 'module-error', count: null, severity: null, module: 'trivy' }],
+    counts: { open: { ...zero(), critical: 1, medium: 1 }, new_open: { ...zero(), critical: 1 }, accepted: 0, false_positive: 0, fixed: 0, secrets: 1, malicious: 0, kev: 1 },
+    modules: [{ id: 'trivy', version: '0.1', status: 'error', results: null, duration_s: null }, { id: 'osv', version: '2', status: 'ok', results: 3, duration_s: 75 }],
+    gaps: ['Fichier de verrouillage absent pour package.json'],
+    findings: [
+      { severity: 'critical', title: 'minimist vulnérable', tools: ['osv-scanner', 'trivy'], location: null, vulns: ['CVE-2021-44906', 'GHSA-xvch'], status: 'new', is_new: true, secret: false },
+      { severity: 'odd', title: 'Jeton CVE-1', tools: ['gitleaks'], location: 'a.env:1', vulns: ['CVE-1'], status: 'confirmed', is_new: false, secret: true },
+    ],
+    findings_total: 2,
+    truncated: true,
+    ai: { text: 'Deux points à corriger.', model: 'modele:7b', digest: null },
+  })
+
+  it('HTML : raisons, outils, identifiants hors titre, trous, durée, liste partielle', () => {
+    const h = scanReportHtml(full('fr'))
+    expect(h).toContain('severity-threshold · × 2 · critical')
+    expect(h).toContain('module-error · trivy')
+    expect(h).toContain('minimist vulnérable (CVE-2021-44906, GHSA-xvch)')
+    expect(h).toContain('Jeton CVE-1</td>')
+    expect(h).toContain('osv-scanner, trivy')
+    expect(h).toContain('Fichier de verrouillage absent')
+    expect(h).toContain('1 min 15 s')
+    expect(h).toContain('weird')
+    expect(h).toContain('20 000 premiers')
+    expect(h).toContain('faille déjà exploitée')
+    const b = plainSummary(full('fr'))
+    expect(b.actions).toEqual([expect.stringContaining('Changer les secrets'), expect.stringContaining('Corriger d\'abord')])
+  })
+
+  it('anglais, sans verdict, en erreur', () => {
+    const en = scanReportHtml(full('en'))
+    expect(en).toContain('lang="en"')
+    expect(en).toContain('What blocks')
+    expect(en).toContain('first 20,000 results')
+    const err = plainSummary(report({ locale: 'en', scan: { ...report().scan, status: 'error', verdict: null } }))
+    expect(err.headline).toContain('did not complete')
+    expect(err.actions.join(' ')).toContain('Run the scan again')
+    expect(scanReportHtml(report({ scan: { ...report().scan, status: 'error', verdict: null } }))).toContain('Aucun problème ouvert.')
+  })
+
+  it('PDF complet, en français et en anglais', async () => {
+    for (const l of ['fr', 'en'] as const) {
+      const pdf = await scanReportPdf({ ...full(l), findings_total: 9 })
+      expect(Buffer.from(pdf).subarray(0, 5).toString()).toBe('%PDF-')
+    }
+    const empty = await scanReportPdf(report({ scan: { ...report().scan, verdict: null, status: 'running' } }))
+    expect(empty.length).toBeGreaterThan(500)
+  })
+
+  it('toutes les formes de trou, en français et en anglais', () => {
+    const kinds = [
+      { kind: 'skipped-files', count: 4 }, { kind: 'output-truncated', module: 'trivy' }, { kind: 'output-error', module: 'trivy' },
+      { kind: 'ai-module-failed', module: 'vulnhuntr' }, { kind: 'sbom-fallback', module: 'grype' }, { kind: 'language-without-module' },
+      { kind: 'lockfile-missing' }, { kind: 'skipped-files' }, { kind: 'output-truncated' },
+    ]
+    for (const l of ['fr', 'en'] as const) {
+      const lines = kinds.map(g => gapLine(g, l))
+      expect(lines.every(x => typeof x === 'string' && x.length > 0)).toBe(true)
+      expect(gapLine({ kind: 'x', category: 'sast' }, l)).toMatch(/sast/)
+      expect(gapLine({ kind: 'x', module: 'm' }, l)).toMatch(/m$/)
+      expect(gapLine({ kind: 'x' }, l)).toBeNull()
+    }
+    expect(gapLine({ kind: 'skipped-files', count: 4 }, 'fr')).toBe('4 fichier(s) non analysé(s) (taille, binaires, exclusions)')
+    expect(gapLine({ kind: 'sbom-fallback', module: 'grype' }, 'en')).toBe('grype read the repository for lack of an SBOM')
+    expect(gapLine('texte', 'fr')).toBeNull()
+  })
+})
+
+describe('vue consolidée : résultats IA non confirmés écartés (§ 3.5)', () => {
+  const row = (id: string, tool: string, members?: { id: string, tool: string }[]) => ({
+    id, tool, severity: 'high', status: 'new',
+    group: members ? { members: members.map(m => ({ ...m, severity: 'high', status: 'new' })), tools: members.map(m => m.tool), confirmations: members.length, size: members.length } : null,
+  }) as unknown as FindingRow
+  const fakeDb = (bad: string[]) => {
+    const calls: unknown[][] = []
+    const query = async (_sql: string, params: unknown[]) => {
+      calls.push(params)
+      return { rows: bad.map(id => ({ id })) }
+    }
+    return { calls, db: { query } as never }
+  }
+
+  it('aucune ligne : aucune requête ; rien d\'IA : lignes inchangées', async () => {
+    const a = fakeDb([])
+    expect(await admissibleRows(a.db, [])).toEqual([])
+    expect(a.calls).toHaveLength(0)
+    const rows = [row('a', 'trivy')]
+    expect(await admissibleRows(a.db, rows)).toBe(rows)
+  })
+
+  it('groupe mixte : outil IA retiré, problème gardé ; ligne IA seule retirée', async () => {
+    const { db } = fakeDb(['ia1', 'ia2'])
+    const out = await admissibleRows(db, [
+      row('ia1', 'vulnhuntr', [{ id: 'ia1', tool: 'vulnhuntr' }, { id: 's1', tool: 'semgrep' }, { id: 's2', tool: 'bandit' }]),
+      row('ia2', 'fraim'),
+      row('ok', 'trivy', [{ id: 'ok', tool: 'trivy' }, { id: 'ok2', tool: 'osv' }]),
+    ])
+    expect(out).toHaveLength(2)
+    expect(out[0]!.tool).toBe('semgrep')
+    expect(out[0]!.group!.tools).toEqual(['bandit', 'semgrep'])
+    expect(out[0]!.group!.confirmations).toBe(2)
+    expect(out[0]!.group!.size).toBe(2)
+    expect(out[1]!.id).toBe('ok')
   })
 })
