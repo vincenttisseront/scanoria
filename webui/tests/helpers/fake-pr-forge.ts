@@ -36,6 +36,8 @@ export interface FakeRepoState {
   authors: Record<string, { login: string, email: string }>
   /** Droits des collaborateurs (admin, write, read) ; un compte absent n'en a aucun (404). */
   permissions: Record<string, string>
+  /** Tête des branches (planification intelligente) ; une branche absente renvoie 404. */
+  branches?: Record<string, string>
   /** 0.8 (A) : tags, releases et fichiers joints (absents = aucun). */
   tags?: { name: string, sha: string }[]
   releases?: { id: number, tag_name: string, prerelease: boolean, assets: { name: string, size: number, body: Buffer }[] }[]
@@ -137,6 +139,11 @@ async function handle(f: FakePrForge, req: IncomingMessage, res: ServerResponse)
   const repo = m ? f.repos.get(decodeURIComponent(m[1]!)) : undefined
   if (!m || !repo) return send(res, 404, {})
   const rest = m[2] ?? ''
+  const br = /^\/branches\/(.+)$/.exec(rest)
+  if (br && method === 'GET') {
+    const sha = repo.branches?.[decodeURIComponent(br[1]!)]
+    return sha ? send(res, 200, { name: decodeURIComponent(br[1]!), commit: { id: sha } }) : send(res, 404, {})
+  }
   // 0.8 (A) : tags, releases et fichiers joints (multipart, lu avant le JSON).
   if (rest === '/tags' && method === 'GET') {
     if (repo.failTags) return send(res, 503, { message: 'unavailable' })

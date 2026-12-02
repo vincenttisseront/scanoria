@@ -12,7 +12,8 @@
 #      parallélisme borné par la mémoire, une tâche toujours servie, cycle ;
 #   5. runner réel en mode test (podman simulé) : not-applicable, clé publiée,
 #      sortie reprise du cache puis revalidée, entrées piégées ignorées, tâche
-#      sans cache (essai F13), module qui lit l'historique jamais réutilisé,
+#      sans cache (essai F13), module qui lit l'historique réutilisable par
+#      commit (clé « history », jamais sans commit connu),
 #      modules indépendants en parallèle, consommateur du SBOM après Syft,
 #      graphe déclaré respecté, tâche hostile (after) refusée.
 # Dépendances : bash, python3, jq.
@@ -319,7 +320,30 @@ TREE=$(jq -r .source.tree <<< "$R")
 [[ "$TREE" =~ ^[0-9a-f]{64}$ ]] && ok "V4 : empreinte du contenu publiée" || ko "V4 : empreinte absente ($TREE)"
 KEY=$(mod "$R" simple | jq -r .cache_key)
 [[ "$KEY" =~ ^[0-9a-f]{64}$ ]] && ok "V4 : clé publiée pour un module ok" || ko "V4 : clé absente"
-expect "V4 : module qui lit l'historique jamais réutilisable" "$(mod "$R" histo | jq -r '.cache_key // "aucune"')" aucune
+HCOMMIT=$(jq -r .source.commit <<< "$R")
+expect "V4 : module qui lit l'historique : clé = commit + arbre" "$(mod "$R" histo | jq -r '.cache_key // "aucune"')" \
+	"$(python3 -I - "$PYLIB" "$TREE" "$IMG" "$HCOMMIT" <<'EOF'
+import sys
+sys.path.insert(0, sys.argv[1])
+from scanoria import resultcache as rc
+print(rc.compute_key("histo", sys.argv[3].split("@", 1)[1], {"kind": "history", "commit": sys.argv[4], "tree_sha": sys.argv[2]}, [],
+                     rc.options_sha256({}, ["histo", "/git"], {})))
+EOF
+)"
+expect "V4 : historique sans commit connu, commit invalide ou autre source → aucune clé ; commit différent → autre clé" \
+	"$(python3 -I - "$PYLIB" "$IMG" <<'EOF'
+import sys
+sys.path.insert(0, sys.argv[1])
+from scanoria import resultcache as rc
+m = {"id": "histo", "image": sys.argv[2], "scan": {"network": "none"}}
+def key(commit, kind="git", **kw):
+    spec = {"history": True, "command": ["histo", "/git"], "commit": commit}
+    return rc.key_for({"cache": True, "source": {"kind": kind}}, m, spec, [], kw.get("tree", "t" * 64), kw.get("sbom"), False)
+a, b = key("a" * 40), key("b" * 40)
+print(" ".join(str(x) for x in (key(None), key("A" * 40), key("a" * 39), key("a" * 40, kind="archive"),
+                               key("a" * 40, tree=None), bool(a and b and a != b), key("a" * 40) == a)))
+EOF
+)" "None None None None None True True"
 expect "V3 : entrée lue notée" "$(mod "$R" simple | jq -r .input)" src
 expect "V4 : attestation du runner pour la sortie neuve" \
 	"$(jq -r '.sha256.sarif' "$T/var/lib/scanoria/scans/cache-attest/$KEY.json" 2> /dev/null)" \
