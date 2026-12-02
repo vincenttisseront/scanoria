@@ -24,6 +24,13 @@ jamais reconstruits : une version rejetée est remplacée par la suivante.
 - **Tendance des vulnérabilités sur 30 jours** en tête du tableau de bord : par projet, résultats ouverts à la fin de chaque jour et, dont, critiques ou élevés, avec l'écart sur la période (`GET /api/findings/trend`).
 - **Assistant d'ajout de projet en trois étapes** (source, connexion et détection, ajout) : test de connexion d'un dépôt HTTPS par une seule requête de lecture des références, sans clone (`POST /api/projects/test-connection`), branches trouvées et branche par défaut proposées ; première analyse lancée dès l'ajout (case cochée par défaut).
 
+## 1.0.9 — non publiée
+
+### Corrigé
+
+- **File IA bloquée par les bancs d'essai nocturnes** : chaque nuit, tous les bancs d'essai IA déjà passés (une quinzaine, plusieurs cas chacun) étaient remis en file d'un coup. Avec un modèle lent, la file restait occupée des heures et les demandes des personnes attendaient la fin du banc d'essai en cours. Au plus 3 bancs d'essai sont désormais rejoués par nuit, à tour de rôle (le plus anciennement vérifié d'abord, chaque tâche repasse en quelques nuits), et aucun n'est ajouté quand 20 tâches IA attendent déjà. Un banc d'essai nocturne rend la main entre deux cas dès qu'une demande interactive attend, puis repart en file sans perdre de tentative (il reprend alors au premier cas). Quand une demande attend le banc d'essai de son modèle et qu'un banc d'essai nocturne de la même tâche est déjà en file, celui-ci est remplacé par un banc d'essai prioritaire (motif `superseded`) : la demande ne repasse plus sans fin devant lui.
+- **Tâches IA périmées jamais retirées** : la console expire désormais, tous les quarts d'heure, les tâches restées en file trop longtemps (banc d'essai nocturne après 20 h, demande interactive après 6 h, précalcul après 30 jours), qui passent en « écartée » avec le motif `expired`. La découverte des modèles et le banc d'essai d'un nouveau modèle restent gérés par `scanoria-ai`. Les lignes terminées sans valeur durable sont purgées par lots : erreurs et tâches écartées de plus de 30 jours, bancs d'essai remplacés par un plus récent pour la même tâche et le même modèle (après 7 jours), découvertes remplacées (après 30 jours). Les sorties des tâches réussies ordinaires, qui servent de cache, la dernière ligne du banc d'essai de chaque tâche et de chaque modèle, et la dernière découverte sont toujours gardées. Les embeddings remis en file après un changement de modèle n'expirent pas. Les motifs `expired` et `superseded` sont traduits dans la console.
+
 ## 1.0.8 — non publiée
 
 ### Ajouté

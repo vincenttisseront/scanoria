@@ -192,6 +192,13 @@ export class AiService {
 
   /** Dépose une tâche du service si aucune identique n'attend déjà. */
   async enqueueInternal(kind: 'probe' | 'testbed', subjectId: string, priority: number): Promise<void> {
+    // Un banc d'essai nocturne déjà en file, de priorité plus basse, est remplacé : sinon la
+    // demande interactive qui l'attend repasserait sans fin devant lui (famine).
+    await this.deps.db.query(
+      `UPDATE ai_tasks SET status = 'skipped', error = 'superseded', finished_at = now()
+        WHERE kind = $1 AND subject_type = 'testbed' AND subject_id = $2 AND status = 'queued' AND priority < $3`,
+      [kind, subjectId, priority],
+    )
     await this.deps.db.query(
       `INSERT INTO ai_tasks (kind, subject_type, subject_id, priority)
        SELECT $1, 'testbed', $2, $3
@@ -199,6 +206,22 @@ export class AiService {
                             AND subject_id = $2 AND status IN ('queued', 'running'))`,
       [kind, subjectId, priority],
     )
+  }
+
+  /**
+   * Banc d'essai nocturne (priorité sous le précalcul) et demande d'une
+   * personne en attente : le banc d'essai rend la main entre deux cas et
+   * repart en file, sans compter de tentative. Les demandes interactives
+   * n'attendent ainsi jamais la fin d'une suite de cas lents.
+   */
+  private async yieldToPeople(task: AiTaskRow): Promise<boolean> {
+    if (task.priority >= PRIORITY.precompute) return false
+    const { rows } = await this.deps.db.query(
+      `SELECT 1 FROM ai_tasks WHERE status = 'queued' AND priority >= $1 LIMIT 1`, [PRIORITY.interactive])
+    if (!rows.length) return false
+    await this.requeue(task.id, false)
+    this.log(`nightly testbed ${task.subject_id} paused for an interactive request`)
+    return true
   }
 
   /** Dernière découverte réussie des modèles. */
@@ -685,6 +708,7 @@ export class AiService {
     }
     const cases: CaseResult[] = []
     for (const c of suite.cases) {
+      if (cases.length && (await this.yieldToPeople(task))) return { state: 'worked', taskId: task.id }
       try {
         if (def.stream) {
           // I21 : seule la réponse est notée (les libellés des sources citées ne comptent pas).
