@@ -22,13 +22,16 @@ const toast = useToast()
 
 const scan = ref<ScanDetail | null>(null)
 const loadError = ref('')
+const loadErr = ref<unknown>(null)
 async function load() {
   try {
     scan.value = await api<ScanDetail>(`/api/scans/${encodeURIComponent(id.value)}`)
     loadError.value = ''
+    loadErr.value = null
   }
   catch (err) {
     loadError.value = scanError(err)
+    loadErr.value = err
   }
 }
 const active = computed(() => !!scan.value && ACTIVE_STATUSES.includes(scan.value.status))
@@ -228,10 +231,9 @@ const reasonText = (m: PlanModule) => (m.reason === 'included'
       </template>
     </template>
 
-    <UAlert
+    <ErrorAlert
       v-if="loadError"
-      color="error"
-      variant="subtle"
+      :error="loadErr"
       :title="loadError"
     />
     <div
@@ -357,13 +359,13 @@ const reasonText = (m: PlanModule) => (m.reason === 'included'
             <dd>{{ scan.requested_by_username ?? (scan.by_api_token ? t('scans.apiToken') : t('scans.automatic')) }}</dd>
           </div>
         </dl>
-        <UAlert
+        <ErrorAlert
           v-if="scan.error"
           class="mt-4"
           :color="scan.status === 'queued' ? 'warning' : 'error'"
-          variant="subtle"
+          :code="scan.error.class ?? 'generic'"
           :title="label('errorClass', scan.error.class)"
-          :description="`${scan.error.code ?? ''} ${scan.error.message ?? ''}${scan.error.retry_at ? ` — ${t('scans.retryAt', { at: fmt.date(scan.error.retry_at) })}` : ''}`"
+          :detail="`${scan.error.code ?? ''} ${scan.error.message ?? ''}${scan.error.retry_at ? ` — ${t('scans.retryAt', { at: fmt.date(scan.error.retry_at) })}` : ''}`"
         />
       </UCard>
 
@@ -384,8 +386,12 @@ const reasonText = (m: PlanModule) => (m.reason === 'included'
 
       <UCard>
         <template #header>
-          <h2 class="font-semibold">
+          <h2 class="flex items-center gap-1.5 font-semibold">
             {{ t('scans.plan.title') }}
+            <GlossaryTerm
+              term="profile"
+              icon
+            />
           </h2>
           <p class="text-sm text-muted">
             {{ t('scans.plan.help') }}
@@ -511,8 +517,12 @@ const reasonText = (m: PlanModule) => (m.reason === 'included'
 
       <UCard>
         <template #header>
-          <h2 class="font-semibold">
+          <h2 class="flex items-center gap-1.5 font-semibold">
             {{ t('scans.coverage.title') }}
+            <GlossaryTerm
+              term="coverage"
+              icon
+            />
           </h2>
         </template>
         <p
@@ -575,8 +585,12 @@ const reasonText = (m: PlanModule) => (m.reason === 'included'
 
       <UCard>
         <template #header>
-          <h2 class="font-semibold">
+          <h2 class="flex items-center gap-1.5 font-semibold">
             {{ t('scans.verdict') }}
+            <GlossaryTerm
+              term="verdict"
+              icon
+            />
           </h2>
         </template>
         <p

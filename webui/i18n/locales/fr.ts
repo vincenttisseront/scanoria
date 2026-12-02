@@ -4562,4 +4562,351 @@ export default {
       E_IDP_LOCKED: 'Compte verrouillé.',
     },
   },
+  display: {
+    title: 'Affichage',
+    theme: 'Thème',
+    system: 'Système',
+    light: 'Clair',
+    dark: 'Sombre',
+    density: 'Densité',
+    comfortable: 'Confortable',
+    compact: 'Compacte',
+  },
+  search: {
+    button: 'Rechercher…',
+    placeholder: 'Rechercher une page, un projet, une analyse, un résultat ou un terme…',
+    empty: 'Aucun élément ne correspond.',
+    actions: 'Actions rapides',
+    pages: 'Pages',
+    projects: 'Projets',
+    scans: 'Analyses récentes',
+    findings: 'Résultats ouverts',
+    glossary: 'Glossaire',
+    addProject: 'Ajouter un projet',
+    openFindings: 'Voir les résultats',
+    openQueue: 'Voir la file d’analyses',
+    densityCompact: 'Passer en densité compacte',
+    densityComfortable: 'Passer en densité confortable',
+  },
+  glossary: {
+    nav: 'Glossaire',
+    title: 'Glossaire',
+    help: 'Les termes de la console expliqués simplement. Survolez un mot souligné en pointillés pour voir sa définition là où il apparaît.',
+    filter: 'Filtrer les termes',
+    empty: 'Aucun terme ne correspond.',
+    terms: {
+      qualityGate: {
+        term: 'Quality gate',
+        short: 'Règles qui décident si une analyse passe : aucun secret, aucune vulnérabilité au-dessus d’un seuil, etc.',
+        long: 'Chaque projet a un quality gate. À la fin d’une analyse, il compare les résultats ouverts aux seuils (souvent sur le nouveau code seulement) et rend un verdict. Les exceptions approuvées et datées sont prises en compte.',
+      },
+      verdict: {
+        term: 'Verdict',
+        short: 'Résultat du quality gate : favorable, défavorable ou non concluant.',
+        long: 'Le verdict est exposé dans la console, l’API, le badge du projet et le statut de commit envoyé à la forge. Une release n’est publiée qu’avec un verdict favorable.',
+      },
+      inconclusive: {
+        term: 'Non concluant',
+        short: 'Verdict bloquant quand un outil du profil a échoué, manque ou a utilisé une base trop ancienne.',
+        long: 'Principe d’échec par défaut : une analyse incomplète ne peut jamais passer pour une analyse sans problème. Corrigez la cause (module en erreur, base à mettre à jour) puis relancez.',
+      },
+      profile: {
+        term: 'Profil',
+        short: 'Ensemble de catégories à couvrir (secrets, dépendances, SAST…), résolu vers les modules installés.',
+        long: 'Un profil comme « rapide » ou « complet » ne liste pas des outils mais des catégories. Un module ajouté au catalogue y entre automatiquement ; une catégorie sans module est signalée comme trou de couverture.',
+      },
+      module: {
+        term: 'Module',
+        short: 'Outil ajouté depuis le catalogue : scanner, application web, base de données ou exécuteur de CI.',
+        long: 'Chaque module déclare sa licence, ses ressources et son image épinglée par empreinte. Un scanner tourne dans un conteneur jetable sans réseau ; un module « service » a sa propre adresse.',
+      },
+      feed: {
+        term: 'Base (feed)',
+        short: 'Base de vulnérabilités ou de règles tenue à jour hors ligne (OSV, trivy-db, EPSS…).',
+        long: 'Les bases sont mises à jour selon un planning, ou importées depuis un lot signé pour une appliance sans Internet. Une base trop ancienne rend le verdict non concluant.',
+      },
+      category: {
+        term: 'Catégorie',
+        short: 'Famille d’analyse : secrets, dépendances, SAST, IaC, conteneurs, SBOM, DAST, qualité, lint.',
+        long: 'Les catégories relient les profils aux modules et servent de filtre dans les résultats.',
+      },
+      sast: {
+        term: 'SAST',
+        short: 'Analyse statique du code source à la recherche de failles, sans l’exécuter.',
+        long: 'Exemples : Semgrep, Opengrep, Bandit, SonarQube. Les résultats pointent un fichier et une ligne.',
+      },
+      sca: {
+        term: 'Dépendances (SCA)',
+        short: 'Recherche de vulnérabilités connues dans les bibliothèques utilisées par le projet.',
+        long: 'Les outils lisent les fichiers de verrouillage (package-lock.json, poetry.lock…) et comparent chaque version aux bases de vulnérabilités. Sans fichier de verrouillage, l’analyse est moins précise.',
+      },
+      secrets: {
+        term: 'Secrets',
+        short: 'Mots de passe, jetons ou clés trouvés dans le code ou l’historique Git.',
+        long: 'La valeur d’un secret n’est jamais enregistrée : seulement son type, son emplacement et son empreinte. Un secret trouvé doit être révoqué puis marqué comme tel.',
+      },
+      iac: {
+        term: 'IaC',
+        short: 'Infrastructure décrite par du code : Terraform, Kubernetes, Dockerfile, Ansible…',
+        long: 'Les outils IaC (Checkov, KICS, Trivy) signalent les configurations risquées : ports ouverts, droits trop larges, chiffrement absent.',
+      },
+      container: {
+        term: 'Conteneurs',
+        short: 'Analyse des images de conteneurs : paquets système et bibliothèques vulnérables.',
+        long: 'Trivy et Grype lisent le contenu de l’image sans la lancer.',
+      },
+      dast: {
+        term: 'DAST',
+        short: 'Test d’une application qui tourne, de l’extérieur, sur une cible autorisée seulement.',
+        long: 'Les cibles DAST sont déclarées par un administrateur avec une attestation d’autorisation ; le mode actif demande une confirmation explicite.',
+      },
+      sbom: {
+        term: 'SBOM',
+        short: 'Inventaire des composants logiciels d’un projet (nom, version, licence).',
+        long: 'Le SBOM est produit une fois par analyse au format CycloneDX et relu par les autres outils. Il permet de savoir qui utilise quel composant, et de recomparer sans réanalyse quand une base change.',
+      },
+      sarif: {
+        term: 'SARIF',
+        short: 'Format standard des résultats d’analyse statique (version 2.1.0).',
+        long: 'Chaque scanner produit du SARIF, ou un convertisseur testé le fabrique. La console unifie ensuite tous les résultats.',
+      },
+      cyclonedx: {
+        term: 'CycloneDX',
+        short: 'Format standard d’un SBOM et des déclarations VEX.',
+        long: 'Les SBOM CycloneDX sont envoyés à Dependency-Track et joints au rapport de release.',
+      },
+      cve: {
+        term: 'CVE',
+        short: 'Identifiant public d’une vulnérabilité connue (CVE-2024-…).',
+        long: 'Une même faille peut aussi avoir un identifiant GHSA ou OSV. La recherche par composant retrouve tous les projets touchés.',
+      },
+      cwe: {
+        term: 'CWE',
+        short: 'Catégorie de faiblesse logicielle (injection SQL, XSS…) attachée à une règle.',
+        long: 'Le CWE aide à recouper les résultats de plusieurs outils sur le même problème.',
+      },
+      osv: {
+        term: 'OSV',
+        short: 'Base ouverte de vulnérabilités des écosystèmes de paquets (npm, PyPI, Go…).',
+        long: 'OSV-Scanner l’utilise hors ligne. Les avis MAL- d’OSV signalent des paquets malveillants.',
+      },
+      epss: {
+        term: 'EPSS',
+        short: 'Probabilité qu’une CVE soit exploitée dans les 30 jours (FIRST).',
+        long: 'L’EPSS aide à traiter d’abord ce qui risque vraiment d’être exploité ; au-dessus du seuil, le quality gate bloque même sous le seuil de gravité.',
+      },
+      kev: {
+        term: 'KEV',
+        short: 'Catalogue CISA des vulnérabilités exploitées activement.',
+        long: 'Une CVE présente dans KEV bloque par défaut, quelle que soit sa gravité.',
+      },
+      malicious: {
+        term: 'Paquet malveillant',
+        short: 'Dépendance publiée dans un but malveillant (avis OSV MAL-).',
+        long: 'Une release qui contient un paquet malveillant est toujours bloquée, sans exception possible.',
+      },
+      quarantine: {
+        term: 'Quarantaine',
+        short: 'Dépendance publiée depuis moins de 7 jours : signalée en PR, bloquante en release.',
+        long: 'Le délai laisse le temps de détecter une version compromise. La levée est automatique à l’échéance.',
+      },
+      vex: {
+        term: 'VEX',
+        short: 'Déclaration qui indique si une vulnérabilité touche vraiment le produit.',
+        long: 'Les VEX sont produits depuis les exceptions motivées et joints au rapport de release signé (OpenVEX ou CycloneDX VEX).',
+      },
+      triage: {
+        term: 'Tri',
+        short: 'Statut donné à un résultat : nouveau, confirmé, faux positif, accepté jusqu’au…, corrigé.',
+        long: 'Le tri reste une décision humaine ; l’IA peut seulement suggérer. Les règles de tri en masse appliquent un statut à plusieurs résultats avec une justification et une date de fin.',
+      },
+      falsePositive: {
+        term: 'Faux positif',
+        short: 'Résultat signalé par un outil mais qui n’est pas un vrai problème.',
+        long: 'Classer un résultat en faux positif demande un motif ; il sort alors du calcul du verdict.',
+      },
+      exception: {
+        term: 'Exception',
+        short: 'Risque accepté jusqu’à une date, avec un motif, approuvé par un administrateur.',
+        long: 'Une exception expirée redevient bloquante. Le demandeur et l’auteur du commit ne peuvent pas approuver eux-mêmes.',
+      },
+      fingerprint: {
+        term: 'Empreinte',
+        short: 'Identifiant stable d’un résultat, fondé sur le contexte du code plutôt que la ligne.',
+        long: 'Grâce à l’empreinte, déplacer du code ne crée pas de « nouveau » résultat, et un résultat garde son tri d’une analyse à l’autre.',
+      },
+      correlation: {
+        term: 'Recoupement',
+        short: 'Même problème trouvé par plusieurs outils, regroupé avec un indice de confiance.',
+        long: 'Plus d’outils confirment un problème, plus il est probable que ce soit un vrai positif.',
+      },
+      coverage: {
+        term: 'Couverture',
+        short: 'Ce qui a été analysé, et surtout ce qui ne l’a pas été (langage non couvert, fichier ignoré…).',
+        long: 'La couverture rend visibles les angles morts : un outil absent pour un langage, un fichier de verrouillage manquant, une taille maximale dépassée.',
+      },
+      newCode: {
+        term: 'Nouveau code',
+        short: 'Résultats apparus depuis la branche de référence : c’est sur eux que portent la plupart des seuils.',
+        long: 'Le quality gate se concentre sur ce qui vient d’être introduit pour ne pas bloquer un projet à cause de sa dette existante.',
+      },
+      releaseGate: {
+        term: 'Gate de release',
+        short: 'Contrôle de chaque release par tous les modules installés avant sa publication.',
+        long: 'En mode tiré, l’appliance pose le statut scanoria/release-gate sur le commit ; en mode poussé, la CI attend le verdict. Le rapport de release est signé.',
+      },
+      aiResult: {
+        term: 'Résultat IA',
+        short: 'Résultat trouvé par un module d’analyse par IA : informatif tant qu’une personne ne l’a pas confirmé.',
+        long: 'Un résultat IA n’entre jamais dans le verdict sans confirmation humaine ; confirmé, il devient un résultat normal.',
+      },
+    },
+  },
+  errorHelp: {
+    cause: 'Cause probable',
+    action: 'Que faire',
+    command: 'Commande de diagnostic (sur l’appliance)',
+    copy: 'Copier la commande',
+    copied: 'Commande copiée.',
+    help: 'Aide',
+    open: 'Ouvrir la page concernée',
+    codes: {
+      network: {
+        cause: 'le navigateur ne joint plus la console (réseau, pare-feu ou service arrêté).',
+        action: 'vérifiez la connexion de ce poste, puis l’état des services de l’appliance.',
+      },
+      generic: {
+        cause: 'erreur inattendue côté console.',
+        action: 'réessayez ; si l’erreur persiste, consultez le journal de la console.',
+      },
+      E_UNAVAILABLE: {
+        cause: 'la console redémarre (mise à jour, migration de base).',
+        action: 'patientez une minute puis rechargez la page.',
+      },
+      E_INTERNAL: {
+        cause: 'erreur interne de la console, enregistrée dans son journal.',
+        action: 'consultez le journal de la console ; le diagnostic IA de l’appliance peut l’expliquer s’il est actif.',
+      },
+      E_HELPER_BUSY: {
+        cause: 'le service système traite déjà une demande (installation, mise à jour…).',
+        action: 'attendez la fin de l’opération en cours, visible sur le tableau de bord, puis recommencez.',
+      },
+      E_STATE_UNAVAILABLE: {
+        cause: 'le service système ne publie plus son état (arrêté ou bloqué).',
+        action: 'vérifiez le service scanoria-helper sur l’appliance.',
+      },
+      E_CATALOG_UNAVAILABLE: {
+        cause: 'l’index signé du catalogue n’a pas encore été téléchargé ou importé.',
+        action: 'vérifiez l’accès Internet de l’appliance, ou importez un lot hors ligne signé.',
+      },
+      E_PLAN: {
+        cause: 'ressources insuffisantes, conflit de modules ou nom DNS qui ne résout pas.',
+        action: 'ouvrez le plan d’installation : il nomme le blocage ; vérifiez aussi les enregistrements DNS.',
+      },
+      E_DEPENDENTS: {
+        cause: 'd’autres modules installés utilisent celui-ci.',
+        action: 'retirez d’abord les modules qui en dépendent, visibles dans le graphe du catalogue.',
+      },
+      E_PRECONDITION: {
+        cause: 'le module n’est pas dans un état qui permet cette action (installation ou mise à jour en cours, module arrêté).',
+        action: 'attendez la fin de l’opération en cours, ou consultez le journal du service système.',
+      },
+      E_CSRF: {
+        cause: 'la page est restée ouverte trop longtemps ou la session a changé.',
+        action: 'rechargez la page puis recommencez.',
+      },
+      E_UNAUTHENTICATED: {
+        cause: 'session expirée.',
+        action: 'reconnectez-vous.',
+      },
+      E_FORBIDDEN: {
+        cause: 'votre rôle (lecteur, opérateur, administrateur) ne permet pas cette action.',
+        action: 'demandez l’action, ou le rôle, à un administrateur.',
+      },
+      E_RATE_LIMITED: {
+        cause: 'trop de tentatives en peu de temps.',
+        action: 'patientez quelques minutes avant de réessayer.',
+      },
+      E_TOO_LARGE: {
+        cause: 'le fichier ou la demande dépasse la taille admise.',
+        action: 'réduisez la taille (archive sans dépendances ni binaires) ou passez par la forge.',
+      },
+      E_UPLOAD: {
+        cause: 'téléversement interrompu ou fichier invalide.',
+        action: 'recommencez avec une archive zip ou tar.gz complète.',
+      },
+      E_IDP: {
+        cause: 'le fournisseur d’identité ou l’annuaire ne répond pas, ou refuse la configuration.',
+        action: 'vérifiez l’adresse, le certificat et le compte de service dans Identité, puis faites un essai de connexion.',
+      },
+      E_SSO_PROVIDER: {
+        cause: 'aucun fournisseur OIDC actif dans la console.',
+        action: 'configurez et activez d’abord un fournisseur OIDC dans Identité.',
+      },
+      E_REGISTRY: {
+        cause: 'le registre refuse l’accès ou répond de façon inattendue.',
+        action: 'vérifiez l’adresse, le jeton et le certificat du registre.',
+      },
+      E_REMEDIATION_UNAVAILABLE: {
+        cause: 'module Renovate absent ou non sain, forge inutilisable, ou rien à mettre à jour.',
+        action: 'vérifiez le module Renovate dans le catalogue et la forge du projet.',
+      },
+      E_FIX_AI_UNAVAILABLE: {
+        cause: 'connecteur IA inactif, ou projet marqué « aucun envoi à l’IA ».',
+        action: 'activez le connecteur IA dans Système, ou traitez le résultat à la main.',
+      },
+      E_SCAN_REFUSED: {
+        cause: 'la file d’analyses a refusé la demande (projet archivé, quota atteint ou service arrêté).',
+        action: 'vérifiez le projet et la santé des analyses, puis consultez le journal du worker.',
+      },
+      E_BACKUP_INVALID: {
+        cause: 'la sauvegarde vient d’une autre version du module.',
+        action: 'restaurez une sauvegarde faite avec la version installée, ou installez la version d’origine.',
+      },
+      E_NO_FORGE_ACCESS: {
+        cause: 'aucune forge connectée ne donne accès à ce dépôt.',
+        action: 'connectez la forge du dépôt, ou ajoutez-le par son URL avec un jeton.',
+      },
+      E_FORGE_NOT_FOUND: {
+        cause: 'dépôt ou forge introuvable avec les droits du jeton.',
+        action: 'vérifiez le nom du dépôt et les droits du jeton de la forge.',
+      },
+      E_FORGE_AUTH: {
+        cause: 'le dépôt refuse l’accès : jeton absent, expiré ou sans droit de lecture.',
+        action: 'créez un jeton en lecture seule sur la forge et collez-le, ou utilisez une clé de déploiement SSH.',
+      },
+      E_FORGE_UNREACHABLE: {
+        cause: 'l’appliance ne joint pas le serveur Git (nom qui ne résout pas, pare-feu, certificat).',
+        action: 'vérifiez l’URL, la résolution DNS et le certificat du serveur depuis l’appliance.',
+      },
+      E_FORGE_DNS: {
+        cause: 'le nom du serveur ne résout pas depuis l’appliance.',
+        action: 'vérifiez l’orthographe de l’URL et le serveur DNS configuré sur l’appliance.',
+      },
+      E_FORGE_TLS: {
+        cause: 'certificat du serveur refusé (expiré, autosigné ou émis par une AC inconnue).',
+        action: 'faites confiance à l’AC de l’entreprise sur l’appliance, ou corrigez le certificat du serveur.',
+      },
+      E_FORGE_BLOCKED: {
+        cause: 'sortie réseau refusée par le pare-feu de l’appliance.',
+        action: 'autorisez la sortie vers ce serveur dans Système, ou passez par une forge déjà connectée.',
+      },
+      E_FORGE_TIMEOUT: {
+        cause: 'le serveur ne répond pas dans le délai.',
+        action: 'réessayez ; si cela se répète, vérifiez la route réseau et un éventuel proxy.',
+      },
+      infra: {
+        cause: 'problème d’infrastructure (mémoire, délai, image absente) : l’analyse est relancée automatiquement.',
+        action: 'si l’erreur se répète, regardez la santé des analyses et le journal du worker.',
+      },
+      tool: {
+        cause: 'l’outil a échoué sur ce dépôt.',
+        action: 'ouvrez le journal du module en échec ci-dessous ; le diagnostic IA peut proposer une correction.',
+      },
+      input: {
+        cause: 'source ou plan inutilisable (dépôt inaccessible, branche absente, archive invalide).',
+        action: 'vérifiez l’accès au dépôt et la branche dans les réglages du projet.',
+      },
+    },
+  },
 }

@@ -13,7 +13,7 @@ const { t } = useI18n()
 useHead({ title: computed(() => t('account.title')) })
 
 const session = useSession()
-const { api, errorMessage } = useApi()
+const { api, errorToast } = useApi()
 const toast = useToast()
 
 const form = reactive({ current: '', next: '', confirm: '' })
@@ -31,7 +31,7 @@ async function changePassword() {
     if (forced) await navigateTo('/')
   }
   catch (err) {
-    toast.add({ title: errorMessage(err), color: 'error' })
+    toast.add(errorToast(err))
   }
   finally {
     saving.value = false

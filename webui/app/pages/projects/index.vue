@@ -18,6 +18,7 @@ const { api, message, label, sourceLabel } = useProjects()
 const archived = ref(false)
 const items = ref<Project[] | null>(null)
 const loadError = ref('')
+const loadErr = ref<unknown>(null)
 const filter = ref('')
 
 async function load() {
@@ -27,6 +28,7 @@ async function load() {
   }
   catch (err) {
     loadError.value = message(err)
+    loadErr.value = err
   }
 }
 onMounted(load)
@@ -81,10 +83,9 @@ function languages(p: Project): string {
       />
     </div>
 
-    <UAlert
+    <ErrorAlert
       v-if="loadError"
-      color="error"
-      variant="subtle"
+      :error="loadErr"
       :title="loadError"
     />
     <div

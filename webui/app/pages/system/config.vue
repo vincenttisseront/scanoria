@@ -11,7 +11,7 @@ application confirmée dans une modale, sur la même empreinte. Administrateur.
 <script setup lang="ts">
 const { t } = useI18n()
 useHead({ title: computed(() => t('appconfig.title')) })
-const { api, errorMessage } = useApi()
+const { api, errorMessage, errorToast } = useApi()
 const toast = useToast()
 const session = useSession()
 
@@ -31,7 +31,7 @@ async function exportConfig() {
     URL.revokeObjectURL(url)
   }
   catch (err) {
-    toast.add({ title: errorMessage(err), color: 'error' })
+    toast.add(errorToast(err))
   }
   finally {
     exporting.value = false

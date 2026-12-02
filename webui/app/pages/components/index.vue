@@ -124,7 +124,10 @@ onMounted(() => {
 </script>
 
 <template>
-  <PageShell :title="t('components.title')">
+  <PageShell
+    :title="t('components.title')"
+    term="sbom"
+  >
     <p class="text-sm text-muted">
       {{ t('components.help') }}
     </p>

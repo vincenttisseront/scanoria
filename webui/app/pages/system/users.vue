@@ -15,7 +15,7 @@ definePageMeta({ role: 'admin' })
 const { t } = useI18n()
 useHead({ title: computed(() => t('users.title')) })
 
-const { api, errorMessage } = useApi()
+const { api, errorMessage, errorToast } = useApi()
 const toast = useToast()
 const fmt = useFormat()
 const session = useSession()
@@ -81,7 +81,7 @@ async function create() {
     await load()
   }
   catch (err) {
-    toast.add({ title: errorMessage(err), color: 'error' })
+    toast.add(errorToast(err))
   }
   finally {
     creating.value = false
@@ -120,7 +120,7 @@ async function saveEdit() {
     await load()
   }
   catch (err) {
-    toast.add({ title: errorMessage(err), color: 'error' })
+    toast.add(errorToast(err))
   }
   finally {
     saving.value = false
@@ -148,7 +148,7 @@ async function doReset() {
     await load()
   }
   catch (err) {
-    toast.add({ title: errorMessage(err), color: 'error' })
+    toast.add(errorToast(err))
   }
   finally {
     resetting.value = false
@@ -170,7 +170,7 @@ async function doDelete() {
     await load()
   }
   catch (err) {
-    toast.add({ title: errorMessage(err), color: 'error' })
+    toast.add(errorToast(err))
   }
   finally {
     deleting.value = false

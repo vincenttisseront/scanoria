@@ -23,7 +23,7 @@ interface PinRow {
 }
 
 const { t, te } = useI18n()
-const { api, errorMessage } = useApi()
+const { api, errorMessage, errorToast } = useApi()
 const fmt = useFormat()
 const toast = useToast()
 const pins = ref<PinRow[]>([])
@@ -39,7 +39,7 @@ async function load() {
     pinnable.value = r.pinnable
   }
   catch (err) {
-    toast.add({ title: errorMessage(err), color: 'error' })
+    toast.add(errorToast(err))
   }
   finally {
     loaded.value = true

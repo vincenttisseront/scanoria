@@ -11,7 +11,7 @@ jeu Semgrep rappelle les conditions de la Semgrep Rules License.
 const { t } = useI18n()
 useHead({ title: computed(() => t('rulesets.title')) })
 
-const { api, errorMessage } = useApi()
+const { api, errorToast } = useApi()
 const session = useSession()
 const toast = useToast()
 const fmt = useFormat()
@@ -50,7 +50,7 @@ async function load() {
     builtin.value = base.items
   }
   catch (err) {
-    toast.add({ title: errorMessage(err), color: 'error' })
+    toast.add(errorToast(err))
   }
   finally {
     loading.value = false
@@ -121,7 +121,7 @@ async function create() {
     await navigateTo(`/rulesets/${res.id}`)
   }
   catch (err) {
-    toast.add({ title: errorMessage(err), color: 'error' })
+    toast.add(errorToast(err))
   }
   finally {
     creating.value = false

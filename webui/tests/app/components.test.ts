@@ -209,6 +209,7 @@ describe('mise en page principale', () => {
       { Plateforme: ['Système', 'Certificats TLS', 'IA', 'Hors ligne', 'Configuration', 'Mises à jour'] },
       { Accès: ['Utilisateurs', 'Identité', 'Journal d’audit'] },
       { Exploitation: ['Sauvegardes', 'Supervision'] },
+      'Glossaire',
       'À propos',
     ])
     const apps = items.find(i => i.value === 'apps')!

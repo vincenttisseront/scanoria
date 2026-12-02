@@ -18,7 +18,7 @@ const { t, te } = useI18n()
 useHead({ title: computed(() => t('findings.title')) })
 
 const route = useRoute()
-const { api, errorMessage } = useApi()
+const { api, errorToast } = useApi()
 const session = useSession()
 const toast = useToast()
 const fmt = useFormat()
@@ -124,7 +124,7 @@ async function loadSummary() {
     summary.value = (await api<{ projects: SummaryRow[] }>('/api/findings/summary')).projects
   }
   catch (err) {
-    toast.add({ title: errorMessage(err), color: 'error' })
+    toast.add(errorToast(err))
   }
 }
 
@@ -163,7 +163,7 @@ async function load() {
     void loadSuggestions(res.items)
   }
   catch (err) {
-    if (seq === loadSeq) toast.add({ title: errorMessage(err), color: 'error' })
+    if (seq === loadSeq) toast.add(errorToast(err))
   }
   finally {
     if (seq === loadSeq) loading.value = false
@@ -280,6 +280,9 @@ const IntelBadges = resolveComponent('FindingsIntelBadges')
 const CorrelationBadge = resolveComponent('FindingsCorrelationBadge')
 const ExternalBadge = resolveComponent('FindingsExternalBadge')
 const AiOriginBadge = resolveComponent('FindingsAiOriginBadge')
+const Glossary = resolveComponent('GlossaryTerm')
+// En-tête de colonne avec info-bulle du glossaire.
+const withTerm = (label: string, term: string) => () => h('span', { class: 'inline-flex items-center gap-1' }, [label, h(Glossary, { term, icon: true })])
 const columns = computed<TableColumn<FindingRow>[]>(() => [
   { accessorKey: 'severity', header: t('findings.columns.severity'), cell: ({ row }) => h(SeverityBadge, { severity: row.original.severity }) },
   {
@@ -293,7 +296,7 @@ const columns = computed<TableColumn<FindingRow>[]>(() => [
       h(CorrelationBadge, { group: row.original.group }),
     ]),
   },
-  { id: 'intel', header: t('intel.epss'), cell: ({ row }) => h(IntelBadges, { epss: row.original.epss, epssPercentile: row.original.epss_percentile, kev: row.original.kev, kevAdded: row.original.kev_added }) },
+  { id: 'intel', header: withTerm(t('intel.epss'), 'epss'), cell: ({ row }) => h(IntelBadges, { epss: row.original.epss, epssPercentile: row.original.epss_percentile, kev: row.original.kev, kevAdded: row.original.kev_added }) },
   { accessorKey: 'project_name', header: t('findings.columns.project') },
   {
     accessorKey: 'tool',
@@ -307,7 +310,7 @@ const columns = computed<TableColumn<FindingRow>[]>(() => [
   { id: 'location', header: t('findings.columns.location'), cell: ({ row }) => h('span', { class: 'font-mono text-xs break-all' }, location(row.original)) },
   {
     accessorKey: 'status',
-    header: t('findings.columns.status'),
+    header: withTerm(t('findings.columns.status'), 'triage'),
     cell: ({ row }) => {
       const status = h(UBadge, { color: statusColor(row.original.status), variant: 'subtle', label: t(`findings.status.${row.original.status}`) })
       const s = row.original.status === 'new' ? suggestions.value[row.original.id] : undefined
@@ -334,7 +337,7 @@ async function openDetail(id: string) {
     detail.value = await api<FindingDetail>(`/api/findings/${id}`)
   }
   catch (err) {
-    toast.add({ title: errorMessage(err), color: 'error' })
+    toast.add(errorToast(err))
     detailOpen.value = false
   }
   finally {
@@ -375,7 +378,7 @@ async function post(path: string, body: Record<string, unknown>, key: string): P
     return true
   }
   catch (err) {
-    toast.add({ title: errorMessage(err), color: 'error' })
+    toast.add(errorToast(err))
     return false
   }
   finally {

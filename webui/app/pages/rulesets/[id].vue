@@ -11,7 +11,7 @@ version épinglée), archivage. Toutes les confirmations sont des modales.
 <script setup lang="ts">
 const { t } = useI18n()
 const route = useRoute()
-const { api, errorMessage } = useApi()
+const { api, errorToast } = useApi()
 const session = useSession()
 const toast = useToast()
 const fmt = useFormat()
@@ -68,7 +68,7 @@ async function load() {
     }
   }
   catch (err) {
-    toast.add({ title: errorMessage(err), color: 'error' })
+    toast.add(errorToast(err))
   }
   finally {
     loading.value = false
@@ -87,7 +87,7 @@ async function saveVersion() {
     await load()
   }
   catch (err) {
-    toast.add({ title: errorMessage(err), color: 'error' })
+    toast.add(errorToast(err))
   }
   finally {
     saving.value = false
@@ -119,7 +119,7 @@ async function show(v: Version, mode: 'view' | 'diff') {
     shown.value = { version: v.version, content: r.content, diff: r.diff ?? null, mode }
   }
   catch (err) {
-    toast.add({ title: errorMessage(err), color: 'error' })
+    toast.add(errorToast(err))
   }
 }
 
@@ -137,7 +137,7 @@ async function rollback() {
     await load()
   }
   catch (err) {
-    toast.add({ title: errorMessage(err), color: 'error' })
+    toast.add(errorToast(err))
   }
   finally {
     rollingBack.value = false
@@ -172,7 +172,7 @@ async function saveProfiles() {
     await load()
   }
   catch (err) {
-    toast.add({ title: errorMessage(err), color: 'error' })
+    toast.add(errorToast(err))
   }
   finally {
     savingProfiles.value = false
@@ -191,7 +191,7 @@ async function setArchived(archived: boolean) {
     await load()
   }
   catch (err) {
-    toast.add({ title: errorMessage(err), color: 'error' })
+    toast.add(errorToast(err))
   }
   finally {
     archiving.value = false

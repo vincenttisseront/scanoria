@@ -26,6 +26,7 @@ const total = ref(0)
 const loading = ref(false)
 
 const loadError = ref('')
+const loadErr = ref<unknown>(null)
 async function load(quiet = false) {
   if (!quiet) loading.value = true
   try {
@@ -44,6 +45,7 @@ async function load(quiet = false) {
   }
   catch (err) {
     loadError.value = scanError(err)
+    loadErr.value = err
   }
   finally {
     loading.value = false
@@ -119,11 +121,9 @@ const tabs = computed(() => [
 
 <template>
   <PageShell :title="t('scans.title')">
-    <UAlert
+    <ErrorAlert
       v-if="loadError"
-      color="error"
-      variant="subtle"
-      icon="i-lucide-circle-x"
+      :error="loadErr"
       :title="loadError"
     />
     <template #actions>

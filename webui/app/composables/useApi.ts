@@ -5,6 +5,7 @@
 // messages d'erreur traduits à partir du code renvoyé par le serveur.
 
 import { rawFetch } from '~/utils/raw-fetch'
+import { ERROR_HELP, docLink } from '~/utils/error-help'
 
 interface FetchLikeError {
   statusCode?: number
@@ -29,6 +30,16 @@ export function errorCode(err: unknown): string | undefined {
 export function errorStatus(err: unknown): number | undefined {
   const e = err as FetchLikeError
   return e?.statusCode ?? e?.status
+}
+
+/** Aide d'une erreur : cause probable, action, commande de diagnostic, liens. */
+export interface ErrorHelp {
+  key: string
+  cause: string
+  action: string
+  command?: string
+  doc?: string
+  to?: string
 }
 
 export function useApi() {
@@ -62,5 +73,42 @@ export function useApi() {
     return t('errors.generic')
   }
 
-  return { api, errorMessage }
+  /**
+   * Cause, action, commande de diagnostic et liens d'un code d'erreur (ou
+   * d'une erreur de l'API) ; null quand aucun texte d'aide n'existe.
+   */
+  function errorHelp(errOrCode: unknown): ErrorHelp | null {
+    const key = typeof errOrCode === 'string'
+      ? errOrCode
+      : errorCode(errOrCode) ?? (errorStatus(errOrCode) === undefined ? 'network' : 'generic')
+    if (!te(`errorHelp.codes.${key}.cause`)) return null
+    const ref = ERROR_HELP[key] ?? {}
+    return {
+      key,
+      cause: t(`errorHelp.codes.${key}.cause`),
+      action: t(`errorHelp.codes.${key}.action`),
+      command: ref.command,
+      doc: ref.doc ? docLink(ref.doc) : undefined,
+      to: ref.to,
+    }
+  }
+
+  /**
+   * Notification d'erreur actionnable : le message, puis la cause et l'action,
+   * avec un bouton vers l'aide (documentation ou page qui corrige).
+   */
+  function errorToast(err: unknown, title?: string) {
+    const help = errorHelp(err)
+    const link = help?.doc ?? help?.to
+    return {
+      title: title ?? errorMessage(err),
+      color: 'error' as const,
+      ...(help ? { description: `${help.cause} ${help.action}` } : {}),
+      ...(link
+        ? { actions: [{ label: t('errorHelp.help'), icon: 'i-lucide-life-buoy', color: 'neutral' as const, variant: 'outline' as const, onClick: () => void navigateTo(link) }] }
+        : {}),
+    }
+  }
+
+  return { api, errorMessage, errorHelp, errorToast }
 }
