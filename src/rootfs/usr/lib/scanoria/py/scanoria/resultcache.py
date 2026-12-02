@@ -4,7 +4,8 @@
 
 Clé d'une sortie : SHA-256 du JSON canonique (clés triées, sans espaces)
   {v: 1, module_id, image_digest,
-   input: {kind: "tree", tree_sha} | {kind: "sbom", sbom_sha256},
+   input: {kind: "tree", tree_sha} | {kind: "sbom", sbom_sha256}
+        | {kind: "image", digest} | {kind: "history", commit, tree_sha},
    feeds: [{id, version}] triées par id, options_sha256}
 où « tree_sha » est l'empreinte du contenu de /src (applicability.inspect),
 « version » d'une base est « <version du module feed>@<date de sa dernière
@@ -28,8 +29,16 @@ Les outils d'appliance montés en /scanoria (scan.tool) entrent dans la clé par
 l'empreinte de leur arbre : une mise à jour de l'appliance qui les change
 invalide les sorties antérieures.
 
-Jamais réutilisables : tâche sans « cache » (analyse d'essai F13), module qui
-lit l'historique Git, module relié à un service (sonar-scanner, envoi à
+Module qui lit l'historique Git (scan.history: full) : son entrée est
+l'historique complet jusqu'au commit analysé, entièrement déterminé par
+l'empreinte de ce commit (le clone est complet, jamais superficiel, et /git
+n'a que ce commit pour HEAD, sans autre référence). La clé porte donc le
+commit en plus de l'arbre : une analyse planifiée, une release ou une analyse
+manuelle d'un commit déjà vu reprend la sortie (gitleaks sur tout l'historique,
+souvent l'outil le plus long du profil « rapide »).
+
+Jamais réutilisables : tâche sans « cache » (analyse d'essai F13), historique
+dont le commit est inconnu, module relié à un service (sonar-scanner, envoi à
 Dependency-Track : effets de bord), réseau autre que « none », image non
 épinglée, base sans date, SBOM monté sans être l'entrée du module.
 """
@@ -44,6 +53,7 @@ import time
 from . import common, svcnet, testbed
 
 KEY_RE = re.compile(r"[0-9a-f]{64}\Z")
+COMMIT_RE = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})\Z")
 FILE_RE = re.compile(r"(sarif|cyclonedx)\.json\Z")
 MAX_META = 16 << 10
 ATTEST_DIR = common.VARLIB + "/scans/cache-attest"   # seule arborescence inscriptible du runner (unité)
@@ -114,8 +124,13 @@ def key_for(job, m, spec, feeds, tree, sbom_file, sbom_mounted):
     if job.get("cache") is not True:
         return None
     scan = m.get("scan") or {}
-    if spec.get("history") or spec.get("service") or svcnet.service_of(m):
+    if spec.get("service") or svcnet.service_of(m):
         return None
+    history_commit = None
+    if spec.get("history"):
+        history_commit = spec.get("commit") or ""
+        if job["source"]["kind"] != "git" or not COMMIT_RE.match(history_commit) or sbom_file or not tree:
+            return None
     if scan.get("network", "none") != "none":
         return None
     # G18 (0.7) : une analyse limitée aux fichiers modifiés d'une PR n'est jamais mise en cache.
@@ -133,7 +148,9 @@ def key_for(job, m, spec, feeds, tree, sbom_file, sbom_mounted):
         if not f.get("version") or not f.get("updated_at"):
             return None
         fv.append({"id": f["id"], "version": "%s@%s" % (f["version"], f["updated_at"])})
-    if job["source"]["kind"] == "image":
+    if history_commit:
+        input_ = {"kind": "history", "commit": history_commit, "tree_sha": tree}
+    elif job["source"]["kind"] == "image":
         # 0.10 (B, H10) : l'image est identifiée par son empreinte (archive vérifiée par le runner).
         input_ = {"kind": "image", "digest": job["source"]["digest"]}
     elif job["source"]["kind"] == "sbom":

@@ -768,6 +768,8 @@ const resolution = computed(() => info.value?.check?.resolution ?? null)
         </div>
       </UCard>
 
+      <AiQueueBanner v-if="info.enabled" />
+
       <UCard v-if="info.enabled">
         <template #header>
           <h2 class="font-semibold">

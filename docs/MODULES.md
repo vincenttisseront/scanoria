@@ -223,7 +223,7 @@ jour planifiée et les lots hors ligne signés arrivent en 0.6 (§ 9).
 
 | Champ de `scan` | Défaut | Rôle |
 |---|---|---|
-| `history` | `shallow` | `full` : le scanner lit l'historique Git. Le runner fait alors un clone complet ; une option booléenne `history` à `false` le désactive pour un projet. |
+| `history` | `shallow` | `full` : le scanner lit l'historique Git. Le runner fait alors un clone complet ; une option booléenne `history` à `false` le désactive pour un projet. La sortie est reprise du cache (V4) pour un commit déjà analysé : la clé porte l'empreinte du commit et celle de l'arbre. |
 | `history_command` | — | argv lancé à la place de `command` quand l'historique est lu ; exige `history: full`. Le dépôt Git est monté en lecture seule sur `/git` (`/src/.git` contient `gitdir: /git`) ; sans historique, `/git` n'est pas monté. |
 | `severity_map` | — | gravité native → `critical`…`info`, lue par l'ingestion (G5). |
 

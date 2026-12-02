@@ -23,6 +23,13 @@ jamais reconstruits : une version rejetée est remplacée par la suivante.
 - **Résultats regroupés** par fichier (ou paquet), module ou gravité, avec les compteurs par gravité et une barre empilée ; un clic filtre la liste sur le groupe (`GET /api/findings/groups`, mêmes filtres que la liste).
 - **Tendance des vulnérabilités sur 30 jours** en tête du tableau de bord : par projet, résultats ouverts à la fin de chaque jour et, dont, critiques ou élevés, avec l'écart sur la période (`GET /api/findings/trend`).
 - **Assistant d'ajout de projet en trois étapes** (source, connexion et détection, ajout) : test de connexion d'un dépôt HTTPS par une seule requête de lecture des références, sans clone (`POST /api/projects/test-connection`), branches trouvées et branche par défaut proposées ; première analyse lancée dès l'ajout (case cochée par défaut).
+## 1.0.11 — non publiée
+
+### Ajouté
+
+- **Planification intelligente des analyses** : une analyse planifiée (quotidienne, ou complète nocturne après des analyses de PR) ne se lance plus si la branche n'a pas changé depuis sa dernière analyse complète. Au créneau du projet, la console lit le commit de tête de la branche par l'API de la forge et le compare à celui de la dernière analyse complète du même profil (hors PR, hors analyse incrémentale ou DAST, en cours ou terminée avec un verdict concluant : une analyse non concluante ne dispense jamais de la suivante) ; une branche inchangée est sautée, une branche modifiée est analysée sur ce commit précis. Aucun réglage : sans accès à l'API de la forge (URL libre), ou si la forge ne répond pas, l'analyse part comme avant. Un même commit est tout de même réanalysé au bout de 7 jours, pour qu'un module installé ou une règle modifiée depuis y entre ; une base de vulnérabilités plus récente n'a pas besoin de réanalyse, la re-corrélation (F3) recompare déjà les SBOM. Le créneau quotidien n'interroge la forge qu'une fois par jour et par branche ; chaque analyse sautée est écrite dans le journal du worker avec le commit et la date de l'analyse qui en dispense.
+- **Cache des modules étendu à l'historique Git** (V4) : un module qui lit tout l'historique (gitleaks) n'était jamais repris du cache et retournait à chaque analyse, même sur un commit déjà vu. Sa sortie est désormais rangée sous une clé qui porte l'empreinte du commit analysé en plus de celle de l'arbre : l'historique complet jusqu'à ce commit en est entièrement déterminé (clone complet, `/git` n'a que ce commit pour tête). Une release, une relance manuelle ou une analyse planifiée d'un commit déjà analysé reprend la sortie, revalidée (G2) et attestée par le runner comme les autres. Un commit inconnu, une analyse de PR incrémentale ou une analyse d'essai (F13) ne passent jamais par le cache ; le plan figé d'une analyse (G11) et le rejeu à l'identique sont inchangés.
+
 ## 1.0.10 — non publiée
 
 ### Ajouté
@@ -32,6 +39,10 @@ jamais reconstruits : une version rejetée est remplacée par la suivante.
 - **Abonnement par défaut des administrateurs** à « Analyse en échec » sur le canal personnel (principe 8), y compris pour les administrateurs déjà abonnés aux premiers défauts, une seule fois : un abonnement retiré n'est jamais remis.
 
 ## 1.0.9 — non publiée
+
+### Ajouté
+
+- **File IA expliquée** en tête de la page Santé des analyses et de Système › IA (rôle `operator`, connecteur actif) : nombre de tâches en attente par classe, tâche en cours et depuis quand, les cinq suivantes dans l'ordre où la file les sert, et l'heure à laquelle la file sera vide. La durée est estimée d'après les 20 dernières exécutions réussies de chaque type de tâche présent dans la file (et de chaque banc d'essai) sur 30 jours ; un type jamais exécuté compte pour une minute, et l'estimation le dit. Le disjoncteur affiché suit la même règle que la page Système › IA, et la vue n'est recalculée qu'une fois toutes les 30 secondes au plus. La bannière rappelle l'ordre de passage (découverte des modèles, banc d'essai d'un nouveau modèle, demandes des personnes, précalculs, bancs d'essai nocturnes), signale un serveur Ollama injoignable et le nombre de tâches périmées retirées sur 24 h. Relue toutes les 15 secondes ; nouvelle route `GET /api/ai/queue` (types, classes et dates seulement, jamais de contenu).
 
 ### Corrigé
 

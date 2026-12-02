@@ -15,6 +15,7 @@ import { COMPLETION_KINDS, TASK_KINDS, TASKS } from './tasks'
 import { EMBED_SUITE, SUITES } from './testbed'
 import { UUID_RE } from './task-kit'
 import { DEFAULT_KEY, EMBEDDING_KEY } from './models'
+import { circuitOpenFromCalls } from './queue'
 import { failedModules, proposeTimeout, type TimeoutProposal } from './tasks/diagnose'
 import { ruleKey } from './tasks/translate'
 import { ADMIN_ONLY_KINDS, myFeedback } from './feedback'
@@ -243,8 +244,7 @@ export async function aiStatus(db: Queryable, paths: AiPaths = aiPaths()) {
   const probeStalled = probePending && pendingRow.stalled
   const latencies = calls.filter(c => c.outcome === 'ok' && c.duration_ms !== null).map(c => c.duration_ms!)
   const lastFailure = calls.find(c => c.outcome !== 'ok' && c.outcome !== 'invalid-output')
-  const failuresInRow = calls.findIndex(c => c.outcome === 'ok' || c.outcome === 'invalid-output')
-  const circuitOpen = calls[0]?.outcome === 'circuit-open' || (failuresInRow === -1 ? calls.length >= 3 : failuresInRow >= 3)
+  const circuitOpen = circuitOpenFromCalls(calls)
   const selection = (lastGood?.output?.selection ?? null) as { tasks: Record<string, unknown>, embedding: unknown } | null
   const tasks = TASK_KINDS.map((kind) => {
     const embedding = !!TASKS[kind]!.embed

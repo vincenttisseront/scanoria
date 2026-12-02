@@ -93,6 +93,7 @@ const OPS: Record<string, Record<string, Op>> = {
   '/api/catalog/modules/{id}/admin-password': { post: { summary: 'Request reset-service-admin: new random admin password of a service set up by the appliance (SonarQube)', role: 'admin', status: 202 } },
   '/api/catalog/modules/{id}/admin-password/reveal': { post: { summary: 'Admin password of a finished reset-service-admin, returned once to its requester (410 E_GONE afterwards)', role: 'admin', body: 'AdminPasswordReveal' } },
   '/api/ai/status': { get: { summary: 'AI connector (external Ollama): pinned address, models chosen per task and why, testbed, circuit breaker, latency', role: 'operator' } },
+  '/api/ai/queue': { get: { summary: 'AI queue explained: waiting tasks by class (service order), running task, next tasks, estimated time to drain', role: 'operator' } },
   '/api/ai/calls': { get: { summary: 'AI call log (metadata only, never content)', role: 'operator' } },
   '/api/ai/connector': { post: { summary: 'Request set-ai-endpoint: enable or change the Ollama connector (confirmed: true required)', role: 'admin', body: 'AiConnector', status: 202 } },
   '/api/ai/disconnect': { post: { summary: 'Request set-ai-endpoint: remove the connector and close its firewall rule', role: 'admin', status: 202 } },
