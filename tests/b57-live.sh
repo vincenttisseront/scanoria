@@ -22,7 +22,9 @@ ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 MC="$ROOT/tests/lib/modcheck.py"
 T="$ROOT/tests/lib/temoins.py"
 WORK=$(mktemp -d)
-trap 'chmod -R u+rwX "$WORK" 2> /dev/null; rm -rf "$WORK"' EXIT
+# Nettoyage sans effet sur le verdict : sous set -e, un chmod qui échoue sur un
+# fichier laissé par un conteneur rendait le code de sortie 1 malgré 0 échec.
+trap 'chmod -R u+rwX "$WORK" 2> /dev/null || true; rm -rf "$WORK" 2> /dev/null || podman unshare rm -rf "$WORK" 2> /dev/null || true' EXIT
 for t in podman curl git python3 jq timeout; do command -v "$t" > /dev/null || { echo "outil manquant : $t" >&2; exit 2; }; done
 
 PASS=0
