@@ -13,6 +13,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { startHarness, type Client, type Harness } from '../helpers/console-harness'
 import { notify } from '../../server/notify/index'
 import { deliverDue, type SenderDeps } from '../../server/notify/sender'
+import { DEFAULT_ADMIN_EVENTS } from '../../server/notify/channels'
 import { postWebhook, sendEmail } from '../../server/notify/transport'
 
 const SMTP = process.env.SCANORIA_NOTIFY_SMTP ?? ''
@@ -90,7 +91,9 @@ describe.skipIf(!SMTP || !HOOK || !OUT)('b41-live : envois réels (SMTP STARTTLS
     const project = (await h.db.pool.query<{ id: string }>(`SELECT id::text FROM projects WHERE slug = 'portail'`)).rows[0]!.id
     const data = { title: 'Analyse 7\r\nBcc: victime@exemple.test', project: { id: project, slug: 'portail', name: 'Portail' }, link: '/scans' }
     // Défauts de l'administrateur sur le canal personnel actuel (les canaux supprimés n'en gardent rien).
-    expect((await h.db.pool.query(`SELECT count(*)::int AS n FROM notification_subscriptions WHERE channel_id = $1 AND user_id IS NOT NULL`, [smtpId])).rows[0].n).toBe(5)
+    expect((await h.db.pool.query(`SELECT count(*)::int AS n FROM notification_subscriptions WHERE channel_id = $1 AND user_id IS NOT NULL`, [smtpId])).rows[0].n).toBe(DEFAULT_ADMIN_EVENTS.length)
+    // L'analyse en échec est un défaut des administrateurs (1.0.10) : retirée ici pour compter les seuls abonnements du test.
+    await h.db.pool.query(`DELETE FROM notification_subscriptions WHERE channel_id = $1 AND user_id IS NOT NULL AND event = 'scan.failed'`, [smtpId])
     // Le récepteur répond 500 aux deux premiers envois d'événements : relances.
     expect(await notify(h.db.pool, { event: 'scan.failed', projectId: project, dedupKey: 'live:scan.failed:7', data })).toBe(2)
     expect(await notify(h.db.pool, { event: 'scan.failed', projectId: project, dedupKey: 'live:scan.failed:7', data })).toBe(0)

@@ -10,6 +10,14 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.0.10 — non publiée
+
+### Ajouté
+
+- **Alerte quand une analyse échoue d'infrastructure, avec la cause déjà lue** : la notification « Analyse en échec » part désormais aussi pour une analyse terminée dont un module a échoué après ses relances (G12 : mémoire, délai, image absente, sortie illisible, incident de l'appliance), et plus seulement pour une analyse arrêtée en erreur. Le message donne la cause en clair, déduite sans IA de l'état des modules (« Cause : mémoire insuffisante : le module a dépassé la mémoire qui lui est allouée »), la liste des modules en cause et, quand le connecteur IA est actif, le diagnostic I15 (cause probable et correction), marqué « Diagnostic proposé par IA » avec le modèle. L'envoi attend ce diagnostic cinq minutes au plus, comme le résumé I5 ; sans connecteur, il part aussitôt. Le webhook signé porte la cause dans `facts.cause` et le diagnostic dans `ai_diagnosis`. Courriel, webhook, Mattermost, Teams, Matrix et syslog sont concernés.
+- **Un seul message pour une analyse dont seul un module a échoué** : « Quality gate bloquant » ne part plus en double quand le verdict n'est non concluant qu'à cause des modules en échec, déjà décrits par « Analyse en échec ». Le diagnostic I15 est aussi demandé pour une analyse arrêtée en erreur avant tout module (runner, source) et pour un module dont l'image manque.
+- **Abonnement par défaut des administrateurs** à « Analyse en échec » sur le canal personnel (principe 8), y compris pour les administrateurs déjà abonnés aux premiers défauts, une seule fois : un abonnement retiré n'est jamais remis.
+
 ## 1.0.9 — non publiée
 
 ### Corrigé
