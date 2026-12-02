@@ -15,7 +15,7 @@ import { GateRules, VerdictDetails, type ErrorClass, type ScanModuleStatus } fro
 import { UUID_V4_RE } from '#shared/schemas'
 import { readModulesState } from '../utils/catalog'
 import { logExcerpt, MAX_AI_EXCERPT } from '../health/log'
-import { FAILED_MODULE_STATUSES } from '../health/scans'
+import { DIAGNOSE_FAILED_STATES } from '../ai/tasks/diagnose'
 import { gitRef, scanJobSchema, type JobCredential, type RunnerError, type ScanJob, type ScanResult } from './contract'
 import { checkEarlyFailure } from './early'
 import { isPullRequestScan } from '../gates/pr-baseline'
@@ -921,8 +921,10 @@ export class ScanWorker {
     try {
       const failed = await this.pool.query<{ module_id: string, log_path: string | null }>(
         `SELECT module_id, log_path FROM scan_modules
-          WHERE scan_id = $1 AND status = ANY($2::text[]) ORDER BY module_id LIMIT 8`, [scanId, [...FAILED_MODULE_STATUSES]])
-      if (!failed.rows.length) return
+          WHERE scan_id = $1 AND status = ANY($2::text[]) ORDER BY module_id LIMIT 8`, [scanId, [...DIAGNOSE_FAILED_STATES]])
+      // Analyse arrêtée en erreur avant tout module (runner, source) : diagnostiquée aussi (I15).
+      const status = failed.rows.length ? null : (await this.pool.query<{ status: string }>('SELECT status FROM scans WHERE id = $1', [scanId])).rows[0]?.status
+      if (!failed.rows.length && status !== 'error') return
       const share = Math.floor(MAX_AI_EXCERPT / failed.rows.length)
       const logs: { module: string, excerpt: string }[] = []
       for (const m of failed.rows) {

@@ -21,8 +21,17 @@ import { appliancePolicy, defaultNativeTransports, isNativeKind, nativeAddressRe
 import type { OutboundPolicy } from './outbound'
 import { forgetCursor } from './audit-syslog'
 
-export const DEFAULT_ADMIN_EVENTS: NotifyEvent[] = ['appliance.alert', 'finding.malicious', 'module.vulnerable', 'feed.stale', 'report.monthly']
-const DEFAULTED_KEY = 'notify.default_subscribed'
+/**
+ * Abonnements par défaut des administrateurs, par génération : chaque
+ * génération a son propre relevé, si bien qu'un événement ajouté plus tard
+ * (analyse en échec, 1.0.10) atteint aussi les administrateurs déjà abonnés
+ * aux premiers défauts, une seule fois.
+ */
+export const DEFAULT_GENERATIONS: { setting: string, events: NotifyEvent[] }[] = [
+  { setting: 'notify.default_subscribed', events: ['appliance.alert', 'finding.malicious', 'module.vulnerable', 'feed.stale', 'report.monthly'] },
+  { setting: 'notify.default_subscribed_v2', events: ['scan.failed'] },
+]
+export const DEFAULT_ADMIN_EVENTS: NotifyEvent[] = DEFAULT_GENERATIONS.flatMap(g => g.events)
 
 export class NotifyError extends Error {
   constructor(public readonly code: string, public readonly status = 400) {
@@ -309,21 +318,27 @@ export async function personalChannel(db: Queryable): Promise<{ id: string, name
 export async function applyDefaultSubscriptions(db: Queryable): Promise<number> {
   const ch = await personalChannel(db)
   if (!ch) return 0
-  const done = (await db.query<{ value: unknown }>(`SELECT value FROM appliance_settings WHERE key = $1`, [DEFAULTED_KEY])).rows[0]?.value
+  let n = 0
+  for (const g of DEFAULT_GENERATIONS) n += await applyGeneration(db, ch.id, g.setting, g.events)
+  return n
+}
+
+async function applyGeneration(db: Queryable, channelId: string, setting: string, events: NotifyEvent[]): Promise<number> {
+  const done = (await db.query<{ value: unknown }>(`SELECT value FROM appliance_settings WHERE key = $1`, [setting])).rows[0]?.value
   const already = new Set(Array.isArray(done) ? done.filter((x): x is string => typeof x === 'string') : [])
   const { rows } = await db.query<{ id: string }>(
     `SELECT id::text FROM users WHERE role = 'admin' AND is_active AND email IS NOT NULL AND kind = 'human' ORDER BY id`)
-  const fresh = rows.map(r => Number(r.id)).filter(id => !already.has(`${ch.id}:${id}`))
+  const fresh = rows.map(r => Number(r.id)).filter(id => !already.has(`${channelId}:${id}`))
   if (!fresh.length) return 0
   let n = 0
   for (const userId of fresh) {
-    for (const event of DEFAULT_ADMIN_EVENTS) {
+    for (const event of events) {
       const r = await db.query(
         `INSERT INTO notification_subscriptions (channel_id, event, project_id, user_id) VALUES ($1, $2, NULL, $3) ON CONFLICT DO NOTHING`,
-        [ch.id, event, userId])
+        [channelId, event, userId])
       n += r.rowCount ?? 0
     }
-    already.add(`${ch.id}:${userId}`)
+    already.add(`${channelId}:${userId}`)
   }
   // Canaux supprimés : leurs entrées sont oubliées.
   const live = new Set((await db.query<{ id: string }>(`SELECT id::text FROM notification_channels`)).rows.map(r => r.id))
@@ -331,9 +346,9 @@ export async function applyDefaultSubscriptions(db: Queryable): Promise<number> 
   await db.query(
     `INSERT INTO appliance_settings (key, value, updated_at) VALUES ($1, $2, now())
      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
-    [DEFAULTED_KEY, JSON.stringify(kept)])
+    [setting, JSON.stringify(kept)])
   if (n) {
-    await writeAudit(db, { actor: { type: 'system' }, action: 'notify.default-subscriptions', outcome: 'success', targetType: 'notification-channel', targetId: ch.id, details: { users: fresh, events: DEFAULT_ADMIN_EVENTS } })
+    await writeAudit(db, { actor: { type: 'system' }, action: 'notify.default-subscriptions', outcome: 'success', targetType: 'notification-channel', targetId: channelId, details: { users: fresh, events } })
   }
   return n
 }
