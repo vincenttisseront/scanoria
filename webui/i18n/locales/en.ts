@@ -1060,7 +1060,7 @@ export default {
       use: 'Use',
       contextK: 'context {k} k',
       contextTokens: 'context {n} tokens',
-      stalled: 'The AI service has not handled the request for more than two minutes: check that it is running (System › Health).',
+      stalled: 'The AI service has not handled the request for more than two minutes: it may be busy with other tasks or waiting for the Ollama server (System › Health).',
       discovering: 'Discovering the models on the server…',
       discovered: 'Model list up to date: {n} model(s).',
       stillRunning: 'Discovery still running: the list will update by itself.',

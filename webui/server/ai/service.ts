@@ -40,7 +40,9 @@ export interface ServiceDeps {
   log?: (msg: string) => void
 }
 
-export const PRIORITY = { testbed: 80, probe: 70, interactive: 50, precompute: 10 } as const
+/** La découverte des modèles passe avant tout (une requête à /api/tags) : sans elle, rien d'autre ne démarre,
+ *  et une file de bancs d'essai lents (serveur de modèle qui ne répond plus) ne doit pas la retarder. */
+export const PRIORITY = { probe: 90, testbed: 80, interactive: 50, precompute: 10 } as const
 const MAX_ATTEMPTS = 4
 const MAX_INVALID = 2
 const PROBE_MAX_AGE_MS = 6 * 3600_000
