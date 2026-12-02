@@ -337,7 +337,8 @@ describe.skipIf(!DATABASE_URL)('forges et projets (PostgreSQL, faux serveurs)', 
       await db.pool.query(`DELETE FROM scans WHERE project_id = $1`, [app.id])
       await db.pool.query(`UPDATE projects SET schedule = 'daily', tracked_branches = '{main}', last_polled_at = NULL WHERE id = $1`, [app.id])
       forgejo.faults.clear()
-      const { currentDailySlot } = await import('../../server/projects/schedule')
+      const { currentDailySlot, resetDailySlots } = await import('../../server/projects/schedule')
+      resetDailySlots()
       const at = new Date(currentDailySlot(app.id, new Date('2026-12-01T23:59:00Z')).getTime() + 1000)
       const day = (k: number, extra = 0) => new Date(at.getTime() + k * 86_400_000 + extra)
       const run = (d: Date) => {
@@ -357,12 +358,17 @@ describe.skipIf(!DATABASE_URL)('forges et projets (PostgreSQL, faux serveurs)', 
       forgejo.repos[0]!.branches!.main = fakeSha()
       expect(await run(day(2))).toMatchObject({ enqueued: 1, skipped: 0 })
       expect(calls.at(-1)!.commit).toBe(forgejo.repos[0]!.branches!.main)
+      // Analyse non concluante (G13) ou analyse DAST du même commit : ne dispensent pas de la suivante.
+      await db.pool.query(`UPDATE scans SET status = 'done', verdict = 'inconclusive' WHERE project_id = $1`, [app.id])
+      expect(await run(day(3))).toMatchObject({ enqueued: 1, skipped: 0 })
+      await db.pool.query(`UPDATE scans SET status = 'done', verdict = 'passed' WHERE project_id = $1 AND verdict IS NULL`, [app.id])
+      expect(await run(day(4))).toMatchObject({ enqueued: 0, skipped: 1 })
       // Même commit depuis 7 jours : réanalysé (modules ou règles ajoutés depuis).
-      expect(await run(day(8))).toMatchObject({ enqueued: 0, skipped: 1 })
-      expect(await run(day(9))).toMatchObject({ enqueued: 1, skipped: 0 })
+      expect(await run(day(9))).toMatchObject({ enqueued: 0, skipped: 1 })
+      expect(await run(day(10))).toMatchObject({ enqueued: 1, skipped: 0 })
       // Forge en panne : dans le doute, l'analyse part (commit résolu à la récupération).
       forgejo.faults.set('/api/v1/repos/equipe/app/branches', 'server')
-      expect(await run(day(10))).toMatchObject({ enqueued: 1, skipped: 0 })
+      expect(await run(day(11))).toMatchObject({ enqueued: 1, skipped: 0 })
       expect(calls.at(-1)!.commit).toBeUndefined()
       forgejo.faults.clear()
     })

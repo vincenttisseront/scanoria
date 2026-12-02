@@ -347,7 +347,7 @@ describe.skipIf(!DATABASE_URL)('forges, PR et webhooks (chantier D, PostgreSQL)'
       night.setUTCHours(2, 0, 0, 0)
       // Analyse nocturne de la veille, terminée sur le commit de tête ; une analyse de PR depuis.
       await db.pool.query(
-        `UPDATE scans SET commit_sha = $2, status = 'done', queued_at = $3::timestamptz - interval '21 hours'
+        `UPDATE scans SET commit_sha = $2, status = 'done', verdict = 'passed', queued_at = $3::timestamptz - interval '21 hours'
           WHERE project_id = $1 AND trigger = 'schedule'`, [projectId, head, night.toISOString()])
       await db.pool.query(`UPDATE scans SET queued_at = $2::timestamptz - interval '2 hours' WHERE project_id = $1 AND incremental`, [projectId, night.toISOString()])
       expect(await nightlyFullScans(db.pool, night)).toEqual({ enqueued: 0, skipped: 1 })

@@ -20,7 +20,7 @@ import { projectForge } from './context'
 import { forgeMode } from './status'
 import { enqueuePullRequestScan, handlePrComment } from './pr'
 import { getProject } from '../projects/service'
-import { branchState } from '../projects/unchanged'
+import { branchState, logSkipped } from '../projects/unchanged'
 
 type Db = Queryable & Pick<pg.Pool, 'connect'>
 
@@ -95,8 +95,9 @@ export async function nightlyFullScans(db: Db, now = new Date()): Promise<{ enqu
     try {
       // Planification intelligente : branche principale inchangée depuis sa dernière analyse complète.
       const project = await getProject(db, p.id)
-      const state = project ? await branchState(db, project, p.default_branch, now) : { unchanged: false, commit: null }
+      const state = project ? await branchState(db, project, p.default_branch, now) : { unchanged: false as const, commit: null }
       if (state.unchanged) {
+        logSkipped('nightly', p.id, p.default_branch, state)
         out.skipped++
         continue
       }

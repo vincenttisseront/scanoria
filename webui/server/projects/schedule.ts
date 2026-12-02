@@ -24,7 +24,7 @@ import { runCiIntegration } from '../ci/integration'
 import { nightlyFullScans, pollPullRequests } from '../forges/poll'
 import { pollReleases } from '../release/poll'
 import { getProject, projectClient, refreshDetection, type ProjectRow } from './service'
-import { branchState } from './unchanged'
+import { branchState, logSkipped } from './unchanged'
 
 /** Contrat 4 (chantier C) : webui/server/scans/enqueue.ts. */
 /** Base passée à enqueueScan : un pool (il ouvre sa propre transaction). */
@@ -116,34 +116,52 @@ async function pollOnCommit(db: ScheduleDb, p: ProjectRow, now: Date, enqueue: E
   return { enqueued, polled: true, failed }
 }
 
-async function runDaily(db: ScheduleDb, p: ProjectRow, now: Date, enqueue: EnqueueScan): Promise<{ enqueued: number, skipped: number }> {
-  if (!(await claimPoll(db, p.id, now))) return { enqueued: 0, skipped: 0 }
+/** Créneaux quotidiens déjà traités (projet → début du créneau) : sans base, perdus au redémarrage (une interrogation de plus). */
+const dailyDone = new Map<string, number>()
+
+/** Tests : oublie les créneaux traités. */
+export function resetDailySlots(): void {
+  dailyDone.clear()
+}
+
+async function runDaily(db: ScheduleDb, p: ProjectRow, now: Date, enqueue: EnqueueScan): Promise<{ enqueued: number, skipped: number, failed: number }> {
+  const none = { enqueued: 0, skipped: 0, failed: 0 }
+  if (!(await claimPoll(db, p.id, now))) return none
   const slot = currentDailySlot(p.id, now)
-  // Créneau déjà traité au passage précédent (analyse lancée ou sautée car rien n'a changé).
-  if (p.last_polled_at && Date.parse(p.last_polled_at) >= slot.getTime()) return { enqueued: 0, skipped: 0 }
+  // Créneau déjà traité par ce worker (analyses lancées ou sautées car rien n'a changé).
+  if (dailyDone.get(p.id) === slot.getTime()) return none
   const { rows } = await db.query<{ n: string }>(
     `SELECT count(*) AS n FROM scans WHERE project_id = $1 AND trigger = 'schedule' AND queued_at >= $2`,
     [p.id, slot.toISOString()],
   )
-  if (Number(rows[0]?.n ?? 0) > 0) return { enqueued: 0, skipped: 0 }
+  if (Number(rows[0]?.n ?? 0) > 0) return none
   if (p.source_kind === 'archive') {
-    if (!p.upload_id) return { enqueued: 0, skipped: 0 }
+    if (!p.upload_id) return none
     await enqueue(db, { projectId: p.id, ref: 'archive', trigger: 'schedule' })
-    return { enqueued: 1, skipped: 0 }
+    return { ...none, enqueued: 1 }
   }
-  let enqueued = 0
-  let skipped = 0
+  const out = { ...none }
   for (const ref of branchesOf(p)) {
-    // Planification intelligente : une branche inchangée depuis sa dernière analyse n'est pas réanalysée.
-    const state = await branchState(db, p, ref, now)
-    if (state.unchanged) {
-      skipped++
-      continue
+    // Une branche en erreur ne fait perdre ni les autres ni le créneau (nouvel essai au passage suivant).
+    try {
+      // Planification intelligente : une branche inchangée depuis sa dernière analyse n'est pas réanalysée.
+      const state = await branchState(db, p, ref, now)
+      if (state.unchanged) {
+        logSkipped('daily', p.id, ref, state)
+        out.skipped++
+        continue
+      }
+      await enqueue(db, { projectId: p.id, ref, trigger: 'schedule', ...(state.commit ? { commit: state.commit } : {}) })
+      out.enqueued++
     }
-    await enqueue(db, { projectId: p.id, ref, trigger: 'schedule', ...(state.commit ? { commit: state.commit } : {}) })
-    enqueued++
+    catch (err) {
+      out.failed++
+      if (!(err instanceof ForgeError)) console.error('[schedule] project', p.id, ref, (err as Error)?.message)
+    }
   }
-  return { enqueued, skipped }
+  // Rien d'enqueued et une erreur : le comptage ci-dessus ne protège pas le créneau, on retente.
+  if (!out.failed || out.enqueued) dailyDone.set(p.id, slot.getTime())
+  return out
 }
 
 export async function runProjectSchedules(db: ScheduleDb, now: Date, enqueue: EnqueueScan): Promise<ScheduleResult> {
@@ -197,6 +215,7 @@ export async function runProjectSchedules(db: ScheduleDb, now: Date, enqueue: En
       const d = await runDaily(db, p, now, enqueue)
       result.enqueued += d.enqueued
       result.skipped += d.skipped
+      result.errors += d.failed
     }
     catch (err) {
       result.errors++
