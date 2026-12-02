@@ -6,7 +6,8 @@ Santé des analyses (G20) : par outil, sur 7 ou 30 jours, exécutions, taux
 d'échec par classe (infrastructure, outil, entrée), délais dépassés, mémoire
 épuisée, sorties invalides et durées. Puis les analyses en échec récentes,
 avec un lien vers chacune et, pour les opérateurs, le journal complet masqué
-de chaque module en échec. Tout est calculé sans réglage.
+de chaque module en échec. Tout est calculé sans réglage. En tête, pour les
+opérateurs, la file IA expliquée (AiQueueBanner).
 -->
 
 <script setup lang="ts">
@@ -118,6 +119,9 @@ const failureColumns = computed<TableColumn<FailedScan>[]>(() => [
       variant="subtle"
       :title="error"
     />
+
+    <!-- File IA expliquée (attente, ordre, durée estimée) : opérateurs, connecteur actif. -->
+    <AiQueueBanner v-if="canDownload" />
 
     <UCard>
       <UTabs

@@ -104,3 +104,105 @@ export async function maintainAiQueue(db: Queryable, opts: { force?: boolean, no
   const purged = await purgeAiTasks(db)
   return { expired, purged }
 }
+
+// ---- Vue d'ensemble de la file (bannière de la page Santé) ----
+
+/** Classe d'une tâche, dans l'ordre où la file la sert. */
+export type AiQueueClass = 'probe' | 'model-testbed' | 'interactive' | 'precompute' | 'nightly-testbed'
+export const AI_QUEUE_CLASSES: readonly AiQueueClass[] = ['probe', 'model-testbed', 'interactive', 'precompute', 'nightly-testbed']
+
+export function queueClass(kind: string, priority: number): AiQueueClass {
+  if (kind === 'probe') return 'probe'
+  if (kind === 'testbed') return priority >= SERVICE_PRIORITY ? 'model-testbed' : 'nightly-testbed'
+  return priority >= AI_PRIORITY.interactive ? 'interactive' : 'precompute'
+}
+
+/** Durée retenue faute d'historique pour un type de tâche (s). */
+export const AI_DEFAULT_TASK_SECONDS = 60
+/** Tâches détaillées dans la bannière. */
+const NEXT_SHOWN = 5
+
+export interface AiQueueItem {
+  kind: string
+  /** Tâche visée par un banc d'essai (kind = testbed), sinon null. */
+  subject: string | null
+  class: AiQueueClass
+  since: string
+  /** Durée estimée de la tâche (s), d'après les tâches du même type déjà faites. */
+  estimate_s: number
+}
+
+export interface AiQueueOverview {
+  enabled: boolean
+  circuit: 'open' | 'closed'
+  queued: number
+  by_class: { class: AiQueueClass, n: number }[]
+  running: (AiQueueItem & { elapsed_s: number }) | null
+  next: AiQueueItem[]
+  /** Temps estimé pour vider la file (s), tâche en cours comprise ; null si vide. */
+  estimate_s: number | null
+  /** Au moins une durée est une valeur par défaut (type jamais exécuté). */
+  estimate_partial: boolean
+  /** Expirations faites par l'entretien automatique ces dernières 24 h. */
+  expired_24h: number
+}
+
+const durationKey = (kind: string, subject: string | null) => (kind === 'testbed' && subject ? `testbed:${subject}` : kind)
+
+/** File IA expliquée : ce qui attend, dans quel ordre, combien de temps. */
+export async function aiQueueOverview(db: Queryable, opts: { enabled: boolean }): Promise<AiQueueOverview> {
+  const [pending, durations, calls, expired] = await Promise.all([
+    db.query<{ kind: string, subject_id: string, priority: number, status: string, created_at: Date, started_at: Date | null, elapsed_s: number | null }>(
+      `SELECT kind, subject_id, priority, status, created_at, started_at,
+              extract(epoch FROM now() - started_at)::float8 AS elapsed_s
+         FROM ai_tasks WHERE status IN ('queued', 'running')
+        ORDER BY status = 'running' DESC, priority DESC, created_at, id`),
+    db.query<{ key: string, avg_s: number }>(
+      `SELECT CASE WHEN kind = 'testbed' THEN 'testbed:' || subject_id ELSE kind END AS key,
+              avg(extract(epoch FROM finished_at - started_at))::float8 AS avg_s
+         FROM (SELECT kind, subject_id, started_at, finished_at,
+                      row_number() OVER (PARTITION BY kind, CASE WHEN kind = 'testbed' THEN subject_id END ORDER BY finished_at DESC) AS rn
+                 FROM ai_tasks
+                WHERE status = 'done' AND started_at IS NOT NULL AND finished_at > started_at
+                  AND finished_at > now() - interval '30 days') d
+        WHERE rn <= 20 GROUP BY 1`),
+    db.query<{ outcome: string }>(`SELECT outcome FROM ai_calls ORDER BY at DESC, id DESC LIMIT 3`),
+    db.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM ai_tasks WHERE status = 'skipped' AND error = 'expired' AND finished_at > now() - interval '24 hours'`),
+  ])
+  const avg = new Map(durations.rows.map(r => [r.key, r.avg_s]))
+  let partial = false
+  const estimate = (kind: string, subject: string | null) => {
+    const v = avg.get(durationKey(kind, subject))
+    if (v === undefined) partial = true
+    return Math.max(1, Math.round(v ?? AI_DEFAULT_TASK_SECONDS))
+  }
+  const item = (r: { kind: string, subject_id: string, priority: number, created_at: Date, started_at: Date | null }): AiQueueItem => {
+    const subject = r.kind === 'testbed' ? r.subject_id : null
+    return {
+      kind: r.kind, subject, class: queueClass(r.kind, r.priority),
+      since: (r.started_at ?? r.created_at).toISOString(), estimate_s: estimate(r.kind, subject),
+    }
+  }
+  const runRow = pending.rows.find(r => r.status === 'running')
+  const queuedRows = pending.rows.filter(r => r.status === 'queued')
+  const running = runRow ? { ...item(runRow), elapsed_s: Math.max(0, Math.round(runRow.elapsed_s ?? 0)) } : null
+  const queuedItems = queuedRows.map(item)
+  const counts = new Map<AiQueueClass, number>()
+  for (const i of queuedItems) counts.set(i.class, (counts.get(i.class) ?? 0) + 1)
+  const total = queuedItems.reduce((s, i) => s + i.estimate_s, 0)
+    + (running ? Math.max(0, running.estimate_s - running.elapsed_s) : 0)
+  const circuitOpen = opts.enabled && (calls.rows[0]?.outcome === 'circuit-open'
+    || (calls.rows.length === 3 && calls.rows.every(c => c.outcome !== 'ok' && c.outcome !== 'invalid-output')))
+  return {
+    enabled: opts.enabled,
+    circuit: circuitOpen ? 'open' : 'closed',
+    queued: queuedItems.length,
+    by_class: AI_QUEUE_CLASSES.filter(c => counts.has(c)).map(c => ({ class: c, n: counts.get(c)! })),
+    running,
+    next: queuedItems.slice(0, NEXT_SHOWN),
+    estimate_s: running || queuedItems.length ? Math.round(total) : null,
+    estimate_partial: partial,
+    expired_24h: expired.rows[0]?.n ?? 0,
+  }
+}

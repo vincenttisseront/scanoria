@@ -12,7 +12,7 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { createTestDatabase, DATABASE_URL, type TestDatabase } from '../helpers/db'
 import { clearConnectorCache } from '../../server/ai/enqueue'
-import { AI_QUEUE_EXPIRY, AI_QUEUE_RETENTION, expireAiTasks, maintainAiQueue, purgeAiTasks } from '../../server/ai/queue'
+import { AI_DEFAULT_TASK_SECONDS, AI_QUEUE_EXPIRY, AI_QUEUE_RETENTION, aiQueueOverview, expireAiTasks, maintainAiQueue, purgeAiTasks, queueClass } from '../../server/ai/queue'
 import { enqueueNightlyAiTestbeds, NIGHTLY_AI_BACKLOG_LIMIT, NIGHTLY_AI_TESTBED_CAP, NIGHTLY_AI_TESTBED_PRIORITY } from '../../server/vigilance/canaries'
 import { AiService, type OllamaLike } from '../../server/ai/service'
 import { loadEndpoint, type AiEndpoint } from '../../server/ai/config'
@@ -204,6 +204,49 @@ describe.skipIf(!DATABASE_URL)('entretien de la file IA (PostgreSQL réel)', () 
       // La demande de la personne passe ensuite en premier.
       const next = (await q(`SELECT id::text FROM ai_tasks WHERE status = 'queued' ORDER BY priority DESC, created_at LIMIT 1`)).rows[0].id
       expect(next).toBe(interactive)
+    })
+  })
+
+  describe('vue d’ensemble (bannière de la page Santé)', () => {
+    it('classes dans l’ordre de service, tâche en cours, durée estimée d’après l’historique', async () => {
+      // Historique : explain-finding 120 s, banc d'essai de triage-finding 300 s.
+      for (let i = 0; i < 3; i++) {
+        await q(`INSERT INTO ai_tasks (kind, subject_type, subject_id, priority, status, created_at, started_at, finished_at)
+                 VALUES ('explain-finding', 'finding', gen_random_uuid()::text, 10, 'done', now() - interval '2 hours', now() - interval '2 hours', now() - interval '2 hours' + interval '120 seconds')`)
+      }
+      await q(`INSERT INTO ai_tasks (kind, subject_type, subject_id, priority, status, created_at, started_at, finished_at, model_digest)
+               VALUES ('testbed', 'testbed', 'triage-finding', 80, 'done', now() - interval '3 hours', now() - interval '3 hours', now() - interval '3 hours' + interval '300 seconds', $1)`, [DIGEST])
+      await q(`INSERT INTO ai_tasks (kind, subject_type, subject_id, priority, status, created_at, started_at)
+               VALUES ('testbed', 'testbed', 'triage-finding', 5, 'running', now() - interval '10 minutes', now() - interval '100 seconds')`)
+      await task({ kind: 'explain-finding', subjectType: 'finding', subject: 'f1', priority: 10, status: 'queued', createdH: 0.5 })
+      await task({ kind: 'diagnose-appliance', subject: 'd1', priority: 50, status: 'queued', createdH: 0.1 })
+      await task({ kind: 'testbed', subject: 'summarize-scan', priority: 5, status: 'queued', createdH: 1 })
+      await task({ kind: 'diagnose-appliance', subject: 'old', priority: 10, status: 'skipped', createdH: 2, finishedH: 1 })
+      await q(`UPDATE ai_tasks SET error = 'expired' WHERE subject_id = 'old'`)
+
+      const o = await aiQueueOverview(db.pool, { enabled: true })
+      expect(o.queued).toBe(3)
+      expect(o.by_class).toEqual([{ class: 'interactive', n: 1 }, { class: 'precompute', n: 1 }, { class: 'nightly-testbed', n: 1 }])
+      expect(o.next.map(i => [i.kind, i.class])).toEqual([['diagnose-appliance', 'interactive'], ['explain-finding', 'precompute'], ['testbed', 'nightly-testbed']])
+      expect(o.next[1]!.estimate_s).toBe(120)
+      expect(o.running).toMatchObject({ kind: 'testbed', subject: 'triage-finding', class: 'nightly-testbed', estimate_s: 300 })
+      expect(o.running!.elapsed_s).toBeGreaterThanOrEqual(99)
+      // 300 - 100 (en cours) + 60 (inconnu) + 120 + 60 (inconnu)
+      expect(o.estimate_s).toBeGreaterThanOrEqual(2 * AI_DEFAULT_TASK_SECONDS + 120 + 195)
+      expect(o.estimate_s).toBeLessThanOrEqual(2 * AI_DEFAULT_TASK_SECONDS + 120 + 201)
+      expect(o.estimate_partial).toBe(true)
+      expect(o.expired_24h).toBe(1)
+      expect(o.circuit).toBe('closed')
+    })
+
+    it('file vide, disjoncteur ouvert, classes', async () => {
+      await q(`INSERT INTO ai_calls (kind, bytes_sent, outcome) VALUES ('probe', 0, 'error'), ('probe', 0, 'error'), ('probe', 0, 'circuit-open')`)
+      const o = await aiQueueOverview(db.pool, { enabled: true })
+      expect(o).toMatchObject({ queued: 0, running: null, next: [], estimate_s: null, circuit: 'open' })
+      expect((await aiQueueOverview(db.pool, { enabled: false })).circuit).toBe('closed')
+      await q('DELETE FROM ai_calls')
+      expect([queueClass('probe', 90), queueClass('testbed', 80), queueClass('testbed', 5), queueClass('x', 50), queueClass('x', 2)])
+        .toEqual(['probe', 'model-testbed', 'nightly-testbed', 'interactive', 'precompute'])
     })
   })
 })
