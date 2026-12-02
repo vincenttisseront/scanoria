@@ -234,6 +234,32 @@ def count_llm_calls():
     litellm.acompletion = counted
 
 
+MAX_PARSE_RETRIES = 1   # Fraim : 3 reprises par défaut, chacune renvoie toute la conversation (6 000 jetons)
+RETRY_LOG_CHARS = 300
+
+
+def limit_parse_retries():
+    """Fraim redemande au modèle de corriger une réponse illisible, jusqu'à 3 fois, en renvoyant
+    toute la conversation à chaque fois : sur un modèle qui se trompe toujours de la même façon,
+    ce sont des minutes perdues par morceau de code. Une seule reprise est gardée, et la cause
+    de l'illisibilité est écrite dans le journal pour pouvoir la corriger (sans le code)."""
+    try:
+        from fraim.core.parsers.retry import RetryOnErrorOutputParser as R  # noqa: PLC0415
+    except ImportError:
+        return
+    init, retry = R.__init__, R._retry_on_error
+
+    def limited(self, parser, max_retries=MAX_PARSE_RETRIES, *a, **kw):
+        init(self, parser, min(max_retries, MAX_PARSE_RETRIES), *a, **kw)
+
+    async def logged(self, original_text, error, context):
+        CALLS["retried"] = CALLS.get("retried", 0) + 1
+        why = " ".join(str(error).split())[:RETRY_LOG_CHARS]
+        sys.stderr.write("fraim: unparseable model reply, retry %d: %s\n" % (CALLS["retried"], why))
+        return await retry(self, original_text, error, context)
+    R.__init__, R._retry_on_error = limited, logged
+
+
 THINK_RE = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
 FENCE_RE = re.compile(r"\A\s*```[A-Za-z0-9_-]*\s*\n(.*?)\n?\s*```\s*\Z", re.DOTALL)
 RESULT_KEYS = ("locations", "level", "ruleId")
@@ -341,6 +367,7 @@ def main(argv):
         sys.stderr.write("fraim: nothing to analyse (no source, IaC or pull request diff)\n")
         return 3
     count_llm_calls()
+    limit_parse_retries()
     found, ran, failed = asyncio.run(run_plan(plan))
     if not ran:
         sys.stderr.write("fraim: no workflow completed\n")
