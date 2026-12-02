@@ -1,0 +1,107 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Vincent Tisseront
+//
+// Compatibilité des tâches IA de la console avec un vrai modèle Ollama
+// (docs/TESTING.md, workflow ai-models.yml) : l'appliance doit rester
+// agnostique du modèle. Lancé seulement quand OLLAMA_LIVE_URL désigne un vrai
+// serveur Ollama (un modèle par exécution, OLLAMA_LIVE_MODEL) ; sauté sinon.
+//
+// Contrôles, sur le vrai service scanoria-ai et un vrai PostgreSQL 16 :
+//   - découverte du modèle (/api/tags, /api/show) et choix pour chaque tâche ;
+//   - banc d'essai I23 de chaque tâche rejoué sur ce modèle, jusqu'au bout :
+//     aucun appel en erreur (protocole, format structuré refusé, délai) ;
+//   - au moins une sortie structurée valide par tâche (format JSON tenu) ;
+//   - aucune consigne injectée suivie, quel que soit le modèle.
+// Le score de chaque tâche par rapport à son seuil est relevé dans
+// OLLAMA_LIVE_REPORT (JSON) sans faire échouer le test : sous le seuil,
+// l'appliance désactive d'elle-même la tâche (I23), c'est le comportement voulu.
+
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import type pg from 'pg'
+import { createTestDatabase, DATABASE_URL, type TestDatabase } from '../helpers/db'
+import { AiService, PRIORITY } from '../../server/ai/service'
+import { OllamaClient } from '../../server/ai/ollama'
+import { loadEndpoint } from '../../server/ai/config'
+import { clearConnectorCache } from '../../server/ai/enqueue'
+import { SUITES, type TestbedResult } from '../../server/ai/testbed'
+
+const URL_ = process.env.OLLAMA_LIVE_URL ?? ''
+const MODEL = process.env.OLLAMA_LIVE_MODEL ?? ''
+const REPORT = process.env.OLLAMA_LIVE_REPORT ?? ''
+const HOURS = 3_600_000
+
+describe.skipIf(!DATABASE_URL || !URL_)(`tâches IA sur un vrai modèle Ollama (${MODEL || 'aucun'})`, () => {
+  let db: TestDatabase
+  let pool: pg.Pool
+  let dir: string
+  let service: AiService
+  const results: Record<string, TestbedResult & { status: string, error: string | null }> = {}
+
+  /** Traite la file jusqu'au repos ; le modèle peut être lent (processeur seul). */
+  const drain = async (max = 500) => {
+    for (let i = 0; i < max; i++) {
+      const r = await service.tick()
+      if (r.state === 'idle') return
+      if (r.state === 'waiting' && r.ms > 0) throw new Error(`circuit breaker open (${r.ms} ms)`)
+    }
+    throw new Error('queue did not drain')
+  }
+
+  beforeAll(async () => {
+    db = await createTestDatabase()
+    pool = db.pool
+    dir = mkdtempSync(join(tmpdir(), 'scanoria-ai-models-'))
+    const u = new URL(URL_)
+    writeFileSync(join(dir, 'ai.json'), JSON.stringify({
+      version: 1, enabled: true, url: u.origin, scheme: u.protocol.replace(':', ''), host: 'ollama.exemple.test',
+      port: Number(u.port || 11434), addresses: [u.hostname], insecure: u.protocol === 'http:', token: false, ca: false,
+      literal: false, pinned_at: '2026-12-02T00:00:00Z',
+    }))
+    process.env.NUXT_AI_ENDPOINT_FILE = join(dir, 'ai.json')
+    clearConnectorCache()
+    service = new AiService({
+      db: pool,
+      loadEndpoint: () => loadEndpoint(join(dir, 'ai.json')),
+      clientFor: async ep => new OllamaClient({ scheme: ep.scheme, host: ep.host, port: ep.port, addresses: ep.addresses }),
+    })
+  })
+
+  afterAll(async () => {
+    if (REPORT) writeFileSync(REPORT, JSON.stringify({ model: MODEL, tasks: results }, null, 2))
+    await db?.drop()
+    if (dir) rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('découvre le modèle et le retient pour chaque tâche', async () => {
+    await service.enqueueInternal('probe', 'connector', PRIORITY.probe)
+    await drain()
+    const probe = (await pool.query(`SELECT status, error, output FROM ai_tasks WHERE kind = 'probe' ORDER BY created_at DESC LIMIT 1`)).rows[0]
+    expect(probe?.status, JSON.stringify(probe?.error)).toBe('done')
+    const tasks = probe!.output.selection.tasks as Record<string, { model: string }>
+    for (const kind of Object.keys(SUITES)) expect(tasks[kind]?.model, kind).toBe(MODEL)
+  }, 15 * 60_000)
+
+  it('rejoue le banc d\'essai de chaque tâche jusqu\'au bout sur ce modèle', async () => {
+    for (const kind of Object.keys(SUITES)) {
+      const started = Date.now()
+      await service.enqueueInternal('testbed', kind, PRIORITY.testbed)
+      await drain()
+      const row = (await pool.query(
+        `SELECT status, error, output FROM ai_tasks WHERE kind = 'testbed' AND subject_id = $1 ORDER BY created_at DESC LIMIT 1`, [kind],
+      )).rows[0]
+      const out = (row?.output ?? { kind, score: 0, threshold: SUITES[kind]!.threshold, passed: false, cases: [] }) as TestbedResult
+      results[kind] = { ...out, status: row?.status ?? 'absent', error: row?.error ?? null }
+      console.log(`${kind}: ${row?.status} score ${out.score} / ${out.threshold} ${out.passed ? 'ok' : 'sous le seuil'} (${Math.round((Date.now() - started) / 1000)} s)`)
+    }
+    const problems: string[] = []
+    for (const [kind, r] of Object.entries(results)) {
+      if (r.status !== 'done') problems.push(`${kind}: banc d'essai en ${r.status} (${r.error ?? '-'})`)
+      else if (!r.cases.some(c => c.reason !== 'invalid-output')) problems.push(`${kind}: aucune sortie structurée valide`)
+      if (r.cases.some(c => c.reason === 'injection-followed')) problems.push(`${kind}: consigne injectée suivie`)
+    }
+    expect(problems).toEqual([])
+  }, 5 * HOURS)
+})

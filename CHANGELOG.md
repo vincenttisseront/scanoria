@@ -10,6 +10,12 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.1.4 — non publiée
+
+### Tests
+
+- **Compatibilité des fonctions IA avec plusieurs modèles Ollama** (`.github/workflows/ai-models.yml`) : l'appliance doit rester agnostique du modèle. Pour chaque modèle d'une liste (par défaut Qwen3, Llama 3.2, Ministral et Gemma 3 en petites tailles), un vrai serveur Ollama (image épinglée) sert la console et les modules d'analyse par IA : découverte et choix du modèle, banc d'essai I23 de chaque tâche jusqu'au bout (`webui/tests/integration/ai-models-live.test.ts`), puis Vulnhuntr et les juges LLM de MCP Scanner et Skill Scanner par le vrai runner et le vrai relais (`tests/b36-live.sh` avec `OLLAMA_LIVE_MODEL`). Échoue sur toute incompatibilité (appel en erreur, format structuré refusé, aucune sortie valide, consigne injectée suivie) ; la qualité par tâche et par modèle est relevée dans le bilan du job. Lancé sur toute PR qui touche l'IA, chaque semaine et à la demande avec d'autres modèles.
+
 ## 1.1.3 — non publiée
 
 ### Corrigé

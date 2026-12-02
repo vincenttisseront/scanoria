@@ -1,0 +1,141 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Vincent Tisseront
+#
+# Compatibilité de l'IA avec plusieurs modèles Ollama (docs/TESTING.md) :
+# l'appliance doit rester agnostique du modèle. Pour chaque modèle, sur un
+# vrai serveur Ollama (conteneur épinglé, processeur seul) :
+#   - tâches IA de la console : découverte, choix du modèle, banc d'essai I23
+#     de chaque tâche jusqu'au bout (webui/tests/integration/ai-models-live.test.ts) ;
+#   - modules d'analyse par le relais (vulnhuntr, juges LLM de mcp-scanner et
+#     skill-scanner) : vrai runner, vrai relais, ce modèle (tests/b36-live.sh).
+# Une incompatibilité (appel en erreur, format structuré refusé, analyse en
+# échec, consigne injectée suivie) fait échouer le modèle ; un score sous le
+# seuil est seulement relevé (l'appliance désactive alors la tâche, I23).
+# Lancé avant la publication de tout changement de l'IA ou d'un module IA
+# (PR), chaque semaine, et à la demande avec d'autres modèles.
+name: AI models
+
+on:
+  pull_request:
+    paths:
+      - modules/vulnhuntr/**
+      - modules/mcp-scanner-llm/**
+      - modules/skill-scanner-llm/**
+      - src/rootfs/usr/lib/scanoria/scan-tools/ai-relay/**
+      - src/rootfs/usr/lib/scanoria/scan-tools/vulnhuntr/**
+      - src/rootfs/usr/lib/scanoria/scan-tools/mcp-scanner/**
+      - src/rootfs/usr/lib/scanoria/scan-tools/skill-scanner/**
+      - webui/server/ai/**
+      - webui/ai/**
+      - webui/tests/live/ia-relay-harness.ts
+      - webui/tests/integration/ai-models-live.test.ts
+      - tests/b36-live.sh
+      - .github/workflows/ai-models.yml
+  schedule:
+    - cron: "17 2 * * 6"
+  workflow_dispatch:
+    inputs:
+      models:
+        description: "Modèles Ollama, en JSON (ex. [\"qwen3:4b\", \"mistral:7b\"])"
+        required: false
+        default: ""
+
+concurrency:
+  group: ai-models-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+env:
+  NODE_VERSION: "22"
+  # ollama/ollama 0.40.15, index multi-architecture (relevé le 2026-12-02).
+  OLLAMA_IMAGE: docker.io/ollama/ollama@sha256:0e59999e0e8f9fd4e704bd788a89b7e4cad399367fb1365f8c102ac662288761
+
+jobs:
+  model:
+    name: modèle ${{ matrix.model }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        # Petites variantes des familles courantes (processeur seul) : Qwen3,
+        # Llama, Mistral, Gemma. Les grandes variantes répondent au même format.
+        model: ${{ fromJSON(inputs.models || '["qwen3:1.7b", "llama3.2:3b", "ministral-3:3b", "gemma3:1b"]') }}
+    services:
+      postgres:
+        # postgres:16, épinglée par empreinte (relevée le 2026-11-23).
+        image: postgres:16@sha256:3950ad7c3148ca2175ef1b6c36c9efbf78957ae8fbe8b3a5d7c35af50500382f
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_INITDB_ARGS: --encoding=UTF8 --locale=en_US.UTF-8
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgresql://postgres@127.0.0.1:5432/postgres
+      OLLAMA_LIVE_URL: http://127.0.0.1:11434
+      OLLAMA_LIVE_MODEL: ${{ matrix.model }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: webui/package-lock.json
+      - name: Dépendances (podman, jq, openssl, python3-yaml, python3-jsonschema, console)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends jq podman netavark python3-yaml python3-jsonschema curl openssl
+          cd webui && npm ci --ignore-scripts && npm run postinstall
+      - name: Serveur Ollama et modèle
+        run: |
+          docker run -d --name ollama -p 127.0.0.1:11434:11434 "$OLLAMA_IMAGE"
+          for _ in $(seq 60); do curl -fsS http://127.0.0.1:11434/api/version && break; sleep 2; done
+          docker exec ollama ollama pull "$OLLAMA_LIVE_MODEL"
+          docker exec ollama ollama list
+      - name: Tâches IA de la console (banc d'essai I23 sur ce modèle)
+        working-directory: webui
+        env:
+          OLLAMA_LIVE_REPORT: ${{ runner.temp }}/console.json
+        run: npx vitest run --project server tests/integration/ai-models-live.test.ts
+      - name: Modules par le relais (b36-live, ce modèle)
+        env:
+          OLLAMA_LIVE_REPORT: ${{ runner.temp }}/modules.jsonl
+        run: |
+          sudo env "PATH=$PATH" PYTHONDONTWRITEBYTECODE=1 OLLAMA_LIVE_URL="$OLLAMA_LIVE_URL" \
+            OLLAMA_LIVE_MODEL="$OLLAMA_LIVE_MODEL" OLLAMA_LIVE_REPORT="$OLLAMA_LIVE_REPORT" bash tests/b36-live.sh
+      - name: Bilan
+        if: always()
+        env:
+          TMPD: ${{ runner.temp }}
+        run: |
+          {
+            echo "### $OLLAMA_LIVE_MODEL"
+            echo
+            echo "| Tâche | Banc d'essai | Score | Seuil |"
+            echo "|---|---|---|---|"
+            jq -r '.tasks | to_entries[] | "| \(.key) | \(.value.status) | \(.value.score) | \(.value.threshold) |"' "$TMPD/console.json" 2> /dev/null || echo "| (aucun relevé) | | | |"
+            echo
+            echo "| Module | Résultats | Règles |"
+            echo "|---|---|---|"
+            jq -r '"| \(.module) | \(.results) | \(.rules | join(", ")) |"' "$TMPD/modules.jsonl" 2> /dev/null || echo "| (aucun relevé) | | |"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: ai-models-${{ strategy.job-index }}
+          path: |
+            ${{ runner.temp }}/console.json
+            ${{ runner.temp }}/modules.jsonl
+          if-no-files-found: ignore
+          retention-days: 30

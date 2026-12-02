@@ -31,6 +31,13 @@
 # journalisés au nom du module, aucun outil transmis à Ollama, modèle de
 # l'appliance ; projet « aucun envoi à l'IA » : skipped, rien envoyé ; jetons
 # et conteneurs retirés.
+# Compatibilité des modèles (1.0.9, workflow ai-models.yml) : avec
+# OLLAMA_LIVE_URL et OLLAMA_LIVE_MODEL, la partie 1 est sautée et le relais
+# parle à ce vrai modèle. Restent exigés : analyse « ok », SARIF valide,
+# chemins relatifs, appels journalisés, aucun outil transmis, modèle choisi
+# par l'appliance, « aucun envoi à l'IA ». Les attentes du banc d'essai et
+# l'enregistrement deviennent un relevé de qualité, sans échec : la qualité
+# d'un petit modèle n'est pas une incompatibilité.
 # Dépendances : bash, python3, python3-yaml, python3-jsonschema, jq, curl,
 # openssl, podman, node et webui/node_modules (root).
 
@@ -96,8 +103,16 @@ build_image() { # id
 	expect "$id : aucun réseau (interfaces)" "$ifs" lo
 }
 
+LIVE_MODEL=${OLLAMA_LIVE_MODEL:-}
+[[ -z "${OLLAMA_LIVE_URL:-}" ]] && LIVE_MODEL=
+quality() { # libellé : relevé seulement avec un vrai modèle
+	if [[ -n "$LIVE_MODEL" ]]; then echo "info $1 ($LIVE_MODEL)"; else ko "$1"; fi
+}
+
 # --- 1. Modules hors ligne ---------------------------------------------------------------------------
-for id in agentic-radar mcp-scanner skill-scanner; do
+offline=(agentic-radar mcp-scanner skill-scanner)
+[[ -n "$LIVE_MODEL" ]] && offline=()
+for id in "${offline[@]}"; do
 	echo "::group::$id"
 	mod="$ROOT/modules/$id"
 	build_image "$id" || { echo "::endgroup::"; continue; }
@@ -235,12 +250,14 @@ for id in vulnhuntr mcp-scanner-llm skill-scanner-llm; do
 	if [[ -n "$sarif" && -s "$sarif" ]] && python3 "$MC" sarif "$WORK/sarif-schema.json" "$sarif" > "$WORK/s.log" 2>&1; then
 		ok "$id : SARIF 2.1.0 valide (schéma OASIS)"
 		if python3 "$MC" expect "$mod/module.yaml" "$sarif" > "$WORK/e.log"; then ok "$id : attentes du banc d'essai"
-		else ko "$id : attentes du banc d'essai"; fi
+		else quality "$id : attentes du banc d'essai"; fi
 		sed 's/^/     /' "$WORK/e.log"
 		expect "$id : chemins relatifs au dépôt" \
 			"$(jq -r '[.runs[].results[].locations[]?.physicalLocation.artifactLocation.uri | select(startswith("/") or startswith("file:") or contains(".."))] | length' "$sarif")" 0
 		if diff <(rel_sort "$sarif") <(rel_sort "$mod/tests/recorded.sarif") > "$WORK/d.log"; then ok "$id : résultats identiques à l'enregistrement"
+		elif [[ -n "$LIVE_MODEL" ]]; then echo "info $id : résultats propres au modèle $LIVE_MODEL"
 		else ko "$id : résultats différents de l'enregistrement"; sed 's/^/     /' "$WORK/d.log" | head -30; fi
+		[[ -n "${OLLAMA_LIVE_REPORT:-}" ]] && jq -c --arg m "$id" '{module: $m, results: ([.runs[].results[]] | length), rules: ([.runs[].results[].ruleId] | unique)}' "$sarif" >> "$OLLAMA_LIVE_REPORT"
 	else
 		ko "$id : SARIF absent ou invalide"; sed 's/^/     /' "$WORK/s.log" 2> /dev/null || true
 	fi
@@ -251,7 +268,7 @@ for id in vulnhuntr mcp-scanner-llm skill-scanner-llm; do
 	echo "::endgroup::"
 done
 expect "Ollama : aucun outil transmis" "$(jq -s '[.[].keys[] | select(test("tool"))] | length' "$LIVE/ollama.jsonl")" 0
-expect "Ollama : modèle de l'appliance seulement" "$(jq -r -s '[.[].model] | unique | join(",")' "$LIVE/ollama.jsonl")" faux-modele:7b
+expect "Ollama : modèle de l'appliance seulement" "$(jq -r -s '[.[].model] | unique | join(",")' "$LIVE/ollama.jsonl")" "${LIVE_MODEL:-faux-modele:7b}"
 
 # Projet « aucun envoi à l'IA » : module sauté, rien envoyé.
 if [[ -n "${tag:-}" ]]; then
