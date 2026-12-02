@@ -70,7 +70,10 @@ python3 "$T" materialize python "$TMP/p2"
 ! grep -rq '@@SECRET' "$TMP/p1" --exclude-dir=.git && ok "matérialisation : aucun marqueur restant" || ko "matérialisation : marqueur restant"
 k1=$(sed -n 's/^AWS_ACCESS_KEY_ID = "\(.*\)"$/\1/p' "$TMP/p1/config/settings.py")
 k2=$(sed -n 's/^AWS_ACCESS_KEY_ID = "\(.*\)"$/\1/p' "$TMP/p2/config/settings.py")
-[[ "$k1" =~ ^AKIA[A-Z0-9]{16}$ && "$k1" != "$k2" ]] && ok "matérialisation : secret factice tiré à chaque essai" || ko "matérialisation : secret ($k1 / $k2)"
+# Graine fixe : mêmes faux secrets à chaque essai, pour un résultat de gitleaks stable.
+[[ "$k1" =~ ^AKIA[A-Z2-7]{16}$ && "$k1" == "$k2" ]] && ok "matérialisation : secret factice déterministe" || ko "matérialisation : secret ($k1 / $k2)"
+g1=$(sed -n 's/^api_key = "\(.*\)"$/\1/p' "$TMP/p1/config/settings.py")
+[[ "$g1" =~ ^[0-9QXZJKVqxzjkv]{40}$ ]] && ok "matérialisation : secret générique sans voyelle (liste d'exclusion de gitleaks)" || ko "matérialisation : secret générique ($g1)"
 [[ "$(git -C "$TMP/p1" rev-list --count HEAD)" == 1 ]] && ok "matérialisation : dépôt Git d'un commit" || ko "matérialisation : dépôt Git absent"
 [[ -x "$TMP/p1/scripts/deploy.sh" ]] && ok "matérialisation : script exécutable" || ko "matérialisation : script non exécutable"
 # Aucune infrastructure réelle : seuls exemple.test et des sites publics de paquets.

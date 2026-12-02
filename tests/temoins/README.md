@@ -14,7 +14,7 @@ ne trouve plus un problème connu fait échouer `tests/b57-live.sh`.
   `tests/lib/temoins.py materialize` : les outils qui analysent le dépôt
   Scanoria lui-même ne les prennent pas pour du code ou des dépendances.
 - Les secrets n'y sont que des marqueurs `@@SECRET:<forme>@@`, remplacés à
-  chaque essai par une valeur aléatoire. Les noms d'hôtes sont en
+  la matérialisation par une valeur pseudo-aléatoire de graine fixe. Les noms d'hôtes sont en
   `exemple.test`.
 - Rien n'est jamais exécuté : les modules analysent sans construire.
 

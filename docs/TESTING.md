@@ -145,8 +145,9 @@ problème connu, ou qui se met à trouver sur un témoin propre.
 Les fichiers des témoins portent le suffixe `.temoin`, retiré à la
 matérialisation : les outils qui analysent le dépôt Scanoria (dependency-review,
 SonarQube Cloud, CodeQL, osv-scanner, shellcheck) ne les voient pas. Les
-secrets ne sont que des marqueurs `@@SECRET:<forme>@@`, tirés au hasard à
-chaque essai : aucune exception gitleaks.
+secrets ne sont que des marqueurs `@@SECRET:<forme>@@`, remplacés à la
+matérialisation par une valeur pseudo-aléatoire de graine fixe (toujours la
+même, donc un résultat de gitleaks stable) : aucune exception gitleaks.
 
 ### Mesure des délais (0.6)
 
