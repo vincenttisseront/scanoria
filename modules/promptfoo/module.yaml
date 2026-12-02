@@ -42,7 +42,7 @@ upstream:
   source: https://github.com/promptfoo/promptfoo
 # Reconstruite le 2026-12-02 : « overrides » (cross-spawn 7.1.2, ws 8.23.1) pour les avis
 # GHSA-ghv9-86vm-4v8m et ws 8.21.x figés par l'amont ; nouvelle étiquette, pas de remplacement.
-image_pending: true
+image: ghcr.io/vincenttisseront/scanoria-promptfoo@sha256:08975186907392c34860664d82795cad91b7d3f95a5d34673df3c1e942d0770a
 version: "0.126.0+scanoria.1"
 resources: { min_ram_mb: 1536, min_cpu: 1, disk_mb: 2000 }
 hostname: null
