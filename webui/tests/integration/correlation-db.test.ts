@@ -5,7 +5,8 @@
 // posée à l'ingestion (contrat 18) sans toucher à l'empreinte G19, groupe
 // « confirmé par N outils » dans la liste et le détail, mode groupé, tri d'un
 // groupe (une ligne d'audit par résultat, H4 refusé), quality gate qui compte
-// le groupe une fois, reprise idempotente des résultats existants.
+// le groupe une fois, reprise idempotente des résultats existants. 1.0.9 :
+// export de la vue consolidée d'une analyse (CSV, JSON, SARIF fusionné).
 
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { createServer, type Server } from 'node:http'
@@ -26,6 +27,7 @@ import type { Role } from '#shared/schemas'
 import groupGet from '../../server/api/findings/[id]/group.get'
 import groupStatus from '../../server/api/findings/[id]/group-status.post'
 import listApi from '../../server/api/findings/index.get'
+import exportApi from '../../server/api/findings/export.get'
 
 function sarif(tool: string, results: unknown[]) {
   return { version: '2.1.0', runs: [{ tool: { driver: { name: tool, rules: [] } }, results }] }
@@ -93,6 +95,7 @@ describe.skipIf(!DATABASE_URL)('recoupement entre outils (PostgreSQL réel)', ()
     }))
     const router = createRouter()
     router.get('/api/findings', listApi)
+    router.get('/api/findings/export', exportApi)
     router.get('/api/findings/:id/group', groupGet)
     router.post('/api/findings/:id/group-status', groupStatus)
     app.use(router)
@@ -166,6 +169,42 @@ describe.skipIf(!DATABASE_URL)('recoupement entre outils (PostgreSQL réel)', ()
     expect((await call('/api/findings/pas-un-uuid/group', 'viewer')).status).toBe(404)
     const lone = flat.items.find(i => i.category === 'quality' || i.rule_id === 'CVE-2026-0001')!
     expect(await groupOf(db.pool, lone.id)).toMatchObject({ confirmations: 1 })
+  })
+
+  it('export de la vue consolidée d’une analyse : CSV, JSON, SARIF fusionné ; audité', async () => {
+    const get = (q: string, role: Role | null = 'viewer') => fetch(`${base}/api/findings/export?${q}`, { headers: role ? { 'x-test-role': role } : {} })
+    expect((await get(`scan_id=${scanId}`, null)).status).toBe(401)
+    expect((await get(`scan_id=${scanId}&format=pdf`)).status).toBe(400)
+    expect((await get(`scan_id=${crypto.randomUUID()}`)).status).toBe(404)
+
+    const csv = await get(`scan_id=${scanId}&delimiter=semicolon`)
+    expect(csv.status).toBe(200)
+    expect(csv.headers.get('content-type')).toContain('text/csv')
+    expect(csv.headers.get('content-disposition')).toBe('attachment; filename="corr-1-consolide.csv"')
+    const lines = (await csv.text()).replace(/^\uFEFF/, '').trimEnd().split('\r\n')
+    // En-tête + un problème par ligne (3), avec les outils qui le confirment.
+    expect(lines).toHaveLength(4)
+    expect(lines.find(l => l.includes('CVE-2021-44906'))).toContain('"osv-scanner trivy";"2"')
+
+    const flat = await (await get(`scan_id=${scanId}&format=json&grouped=false`)).json() as { consolidated: boolean, total: number, items: unknown[] }
+    expect(flat).toMatchObject({ consolidated: false, total: 5 })
+    const json = await get(`scan_id=${scanId}&format=json`)
+    const doc = await json.json() as { consolidated: boolean, scan: unknown, total: number, items: { tools: string[], merged?: unknown[] }[] }
+    expect(doc).toMatchObject({ consolidated: true, total: 3, scan: { id: scanId, number: 1, project: 'corr' } })
+    expect(doc.items.find(i => i.tools.includes('osv-scanner'))!.merged).toHaveLength(2)
+
+    const sarifRes = await get(`scan_id=${scanId}&format=sarif`)
+    expect(sarifRes.headers.get('content-disposition')).toContain('corr-1-consolide.sarif')
+    const sarifDoc = await sarifRes.json() as { version: string, runs: { tool: { driver: { name: string, version?: string } }, results: { properties: Record<string, unknown> }[] }[] }
+    expect(sarifDoc.version).toBe('2.1.0')
+    const results = sarifDoc.runs.flatMap(r => r.results)
+    expect(results).toHaveLength(3)
+    expect(results.some(r => (r.properties['scanoria/confirmed-by'] as string[] | undefined)?.join() === 'osv-scanner,trivy')).toBe(true)
+    expect(sarifDoc.runs.every(r => r.tool.driver.version === '1.0.0')).toBe(true)
+
+    const audit = await db.pool.query<{ details: Record<string, unknown> }>(
+      `SELECT details FROM audit_log WHERE action = 'findings.export' AND target_id = $1 ORDER BY id`, [scanId])
+    expect(audit.rows.map(r => r.details.format)).toEqual(['csv', 'json', 'json', 'sarif'])
   })
 
   it('quality gate : le groupe compte une seule fois', async () => {
