@@ -1402,6 +1402,8 @@ export default {
     },
     errors: {
       'connector-disabled': 'connector inactive',
+      'expired': 'stale task removed from the queue: ask again',
+      'superseded': 'replaced by a higher-priority task',
       'opt-out': 'project excluded',
       'disabled-by-testbed': 'task disabled by the testbed',
       'no-model': 'no model',

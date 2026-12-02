@@ -1402,6 +1402,8 @@ export default {
     },
     errors: {
       'connector-disabled': 'connecteur inactif',
+      'expired': 'tâche périmée, retirée de la file : relancez la demande',
+      'superseded': 'remplacée par une tâche plus prioritaire',
       'opt-out': 'projet exclu',
       'disabled-by-testbed': 'tâche désactivée par le banc d’essai',
       'no-model': 'aucun modèle',

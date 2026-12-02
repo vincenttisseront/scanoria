@@ -82,15 +82,30 @@ export async function applyCanaryResults(db: Queryable): Promise<number> {
   return n
 }
 
+/**
+ * Bancs d'essai IA rejoués au plus par nuit (I23) : une file de bancs d'essai
+ * lents (une quinzaine de tâches, plusieurs cas chacune) retardait toute la
+ * journée les demandes des personnes. Ils sont rejoués à tour de rôle, le plus
+ * anciennement vérifié d'abord : chaque tâche repasse en quelques nuits.
+ */
+export const NIGHTLY_AI_TESTBED_CAP = 3
+/** Au-delà de ce nombre de tâches IA déjà en attente, aucun banc d'essai nocturne n'est ajouté. */
+export const NIGHTLY_AI_BACKLOG_LIMIT = 20
+
 /** Bancs d'essai IA déjà passés une fois, remis en file à basse priorité ; sans effet sans connecteur. */
-export async function enqueueNightlyAiTestbeds(db: Queryable): Promise<number> {
+export async function enqueueNightlyAiTestbeds(db: Queryable, cap = NIGHTLY_AI_TESTBED_CAP): Promise<number> {
   if (!(await connectorEnabled(0))) return 0
+  const backlog = await db.query<{ n: number }>(`SELECT count(*)::int AS n FROM ai_tasks WHERE status = 'queued'`)
+  if ((backlog.rows[0]?.n ?? 0) >= NIGHTLY_AI_BACKLOG_LIMIT) return 0
   const r = await db.query(
     `INSERT INTO ai_tasks (kind, subject_type, subject_id, priority)
-     SELECT DISTINCT 'testbed', 'testbed', t.subject_id, $1::int FROM ai_tasks t
-      WHERE t.kind = 'testbed' AND t.subject_type = 'testbed'
-        AND NOT EXISTS (SELECT 1 FROM ai_tasks q WHERE q.kind = 'testbed' AND q.subject_id = t.subject_id
-                                                  AND q.status IN ('queued', 'running'))`, [NIGHTLY_AI_TESTBED_PRIORITY])
+     SELECT 'testbed', 'testbed', l.subject_id, $1::int
+       FROM (SELECT subject_id, max(finished_at) FILTER (WHERE status IN ('done', 'error')) AS at
+               FROM ai_tasks WHERE kind = 'testbed' AND subject_type = 'testbed' GROUP BY subject_id) l
+      WHERE NOT EXISTS (SELECT 1 FROM ai_tasks q WHERE q.kind = 'testbed' AND q.subject_id = l.subject_id
+                                                 AND q.status IN ('queued', 'running'))
+      ORDER BY l.at NULLS FIRST, l.subject_id
+      LIMIT $2`, [NIGHTLY_AI_TESTBED_PRIORITY, Math.max(0, cap)])
   return r.rowCount ?? 0
 }
 
