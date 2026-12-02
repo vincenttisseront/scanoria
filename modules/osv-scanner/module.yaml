@@ -57,6 +57,19 @@ scan:
     OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY: /feeds/osv-db
   timeout_s: 900
   network: none
+  # V6 (1.0.9) : sans fichier de dépendances, OSV-Scanner sort en 128 sans écrire
+  # de SARIF, et le contrat G2 rendait l'analyse non concluante (dépôt IaC ou
+  # shell seul). Il ne tourne donc que sur les manifestes et fichiers de
+  # verrouillage qu'il sait lire ; les écosystèmes hors de la détection F1 sont
+  # listés par motif. Une source SBOM (re-corrélation) n'est pas concernée.
+  applies_to:
+    detect: [lockfiles, manifests]
+    paths:
+      - "**/{gems.locked,mix.lock,pubspec.lock,renv.lock,conan.lock,packages.config,Podfile.lock,Package.resolved}"
+      - "**/{pylock.toml,cabal.project.freeze,stack.yaml.lock,deno.lock,buildscript-gradle.lockfile,verification-metadata.xml}"
+      - "**/pylock.*.toml"
+      - "**/requirements*.in"
+      - "**/*.deps.json"
   # 0 : aucune vulnérabilité ; 1 : vulnérabilités trouvées (résultat normal) ;
   # 128 : aucun paquet trouvé (le contrat de sortie G2 décide alors).
   exit_codes_ok: [0, 1, 128]

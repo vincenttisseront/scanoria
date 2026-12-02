@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Vincent Tisseront
+#
+# Résultats attendus des modules sur ce dépôt témoin (docs/TESTING.md, b57).
+# Chaque module applicable (V6) a une entrée : des attentes { rule, min }, ou
+# « empty: true » et un motif. Un résultat attendu qui disparaît après une
+# montée de version du module est une régression.
+modules:
+  checkov:
+    expect:
+      - { rule: CKV_AWS_24, min: 1 }     # SSH ouvert à 0.0.0.0/0
+      - { rule: CKV_DOCKER_3, min: 1 }   # Dockerfile sans USER
+      - { rule: CKV_K8S_16, min: 1 }     # conteneur privilégié
+  kics:
+    expect:
+      - { rule: 65905cec-d691-4320-b320-2000436cb696, min: 1 }   # SSH ouvert à tout Internet
+      - { rule: 38c5ee0d-7f22-4260-ab72-5073048df100, min: 1 }   # ACL S3 publique
+      - { rule: fd54f200-402c-4333-a5a4-36ef6709af2f, min: 1 }   # Dockerfile sans USER
+      - { rule: f45ea400-6bbe-4501-9fc7-1c3d75c32067, min: 1 }   # étiquette latest
+  trivy:
+    expect:
+      - { rule: DS-0002, min: 1 }
+  hadolint:
+    expect:
+      - { rule: hadolint/DL3007, min: 1 }
+      - { rule: hadolint/DL3008, min: 1 }   # apt-get sans version épinglée
+  gitleaks:
+    expect:
+      - { rule: hashicorp-tf-password, min: 1 }   # mot de passe RDS en clair
+  opengrep: { empty: true, reason: "aucun code applicatif" }
+  semgrep: { empty: true, reason: "aucun code applicatif" }
+  scorecard:
+    expect:
+      - { rule: scorecard/score-below-threshold, min: 1 }

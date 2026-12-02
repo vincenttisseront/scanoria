@@ -1,0 +1,3 @@
+# Dépôt témoin Scanoria : valeurs générées au hasard à chaque essai.
+AWS_ACCESS_KEY_ID = "@@SECRET:aws-key@@"
+api_key = "@@SECRET:generic@@"
