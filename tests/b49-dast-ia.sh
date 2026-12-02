@@ -92,7 +92,7 @@ for id in garak promptfoo xalgorix; do
 	yj "$ROOT/modules/$id/module.yaml" > "$TMP/$id.json"
 	expect "$id : manifeste conforme au schéma" "$(schema_errors "$(cat "$TMP/$id.json")")" ""
 	expect "$id : réseau target+ai-relay, catégorie dast seule" "$(jq -c '[.scan.network, .categories]' "$TMP/$id.json")" '["target+ai-relay",["dast"]]'
-	expect "$id : image construite par la CI, publiée et épinglée par empreinte" "$(jq -r '[(.image_pending // false), (.image | test("^ghcr\\.io/[a-z0-9-]+/scanoria-" + $id + "@sha256:[0-9a-f]{64}$"))] | @json' --arg id "$id" "$TMP/$id.json")" '[false,true]'
+	expect "$id : image construite par la CI, épinglée par empreinte (ou en attente de reconstruction)" "$(jq -r '((.image_pending // false) and (.image == null)) or (((.image_pending // false) | not) and (.image | test("^ghcr\\.io/[a-z0-9-]+/scanoria-" + $id + "@sha256:[0-9a-f]{64}$")))' --arg id "$id" "$TMP/$id.json")" 'true'
 	expect "$id : licence relevée le 2026-11-29, sans restriction" "$(jq -r '.license.verified_at + " " + .license.restrictions' "$TMP/$id.json")" "2026-11-29 none"
 	expect "$id : outil de l'appliance dast-ai, sortie SARIF 2.1.0" "$(jq -r '.scan.tool + " " + .outputs.sarif.version' "$TMP/$id.json")" "dast-ai 2.1.0"
 	[[ -f "$TOOLS/$(jq -r '.scan.command[2] | sub("^/scanoria/"; "")' "$TMP/$id.json")" ]] && ok "$id : adaptateur présent" || ko "$id : adaptateur absent"

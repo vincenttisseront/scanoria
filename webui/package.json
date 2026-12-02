@@ -57,6 +57,9 @@
     "vue-tsc": "3.3.14"
   },
   "overrides": {
+    "@mapbox/node-pre-gyp": {
+      "tar": "8.0.5"
+    },
     "readdir-glob": {
       "minimatch": "11.0.9"
     },
