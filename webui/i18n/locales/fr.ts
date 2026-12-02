@@ -313,6 +313,7 @@ export default {
     stepLabel: 'Étape : {step}',
   },
   steps: {
+    'watch': 'surveillance de santé après mise à jour',
     'runners': 'retrait des runners',
     'runner-user': 'utilisateur dédié du runner',
     'runner-firewall': 'pare-feu du runner',
@@ -539,6 +540,12 @@ export default {
       fri: 'ven.',
       sat: 'sam.',
       sun: 'dim.',
+    },
+    watch: {
+      activeTitle: 'Surveillance de la santé après la mise à jour vers {version}',
+      activeBody: 'La santé de l’appliance est revérifiée vers {at}, cinq minutes après l’installation. Si elle est encore rouge, l’appliance revient seule à la version {previous}.',
+      rolledBackTitle: 'Version {version} retirée automatiquement le {date}',
+      rolledBackBody: 'La santé était encore rouge cinq minutes après l’installation (contrôles en échec : {checks}). La version {previous} a été réinstallée et la base restaurée telle qu’avant l’installation : ce qui a été écrit entre l’installation et le retour (quelques minutes) a été écarté. {version} ne sera pas réinstallée automatiquement.',
     },
     rollbackTitle: 'Retour à la version précédente',
     rollbackHelp: 'Revient à la version {version} conservée sur l’appliance.',

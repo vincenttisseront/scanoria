@@ -53,6 +53,8 @@ CURRENT_FILE = RUN + "/helper-current.json"
 UPDATE_CHECK_FILE = VARLIB + "/updates/check.json"
 UPDATE_ALERT_FILE = VARLIB + "/updates/alert.json"
 UPDATE_SKIP_FILE = VARLIB + "/updates/skip-version.json"
+UPDATE_WATCH_FILE = VARLIB + "/updates/watch.json"
+UPDATE_WATCH_LAST_FILE = VARLIB + "/updates/watch-last.json"
 SELFTEST_LAST = VARLIB + "/selftest/last.json"
 
 SEMVER_RE = re.compile(r"(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})\Z")

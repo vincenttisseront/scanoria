@@ -68,6 +68,11 @@ async function recordUpdateHistory(
     action = 'auto-rollback'
     status = 'rolled-back'
   }
+  else if (result.type === 'rollback-update' && result.origin === 'timer') {
+    // F18 : retour demandé par la surveillance de santé, cinq minutes après l'installation.
+    action = 'auto-rollback'
+    if (result.status === 'ok') status = 'rolled-back'
+  }
   const channel = out.channel === 'stable' || out.channel === 'prerelease' ? out.channel : null
   const source = result.type === 'apply-update' && (params.source === 'github' || params.source === 'upload')
     ? params.source

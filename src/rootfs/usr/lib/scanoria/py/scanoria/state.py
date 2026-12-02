@@ -64,6 +64,35 @@ def helper():
     return {"busy": cur is not None, "current": cur, "queue_length": queue}
 
 
+def _ts(v):
+    try:
+        common.parse_iso(v)
+    except (TypeError, ValueError):
+        return None
+    return v
+
+
+def _ver(v):
+    return v if isinstance(v, str) and common.SEMVER_RE.match(v) else None
+
+
+def _watch():
+    """Surveillance après mise à jour (F18) : en cours, et dernier résultat."""
+    w = _json(common.UPDATE_WATCH_FILE)
+    last = _json(common.UPDATE_WATCH_LAST_FILE)
+    out = {"active": None, "last": None}
+    if isinstance(w, dict) and _ver(w.get("to_version")) and _ts(w.get("check_after")):
+        out["active"] = {"from_version": _ver(w.get("from_version")), "to_version": w["to_version"],
+                         "installed_at": _ts(w.get("installed_at")), "check_after": w["check_after"]}
+    if isinstance(last, dict) and last.get("state") in ("healthy", "unhealthy") \
+            and _ver(last.get("to_version")) and _ts(last.get("at")):
+        failed = last.get("failed") if isinstance(last.get("failed"), list) else []
+        out["last"] = {"from_version": _ver(last.get("from_version")), "to_version": last["to_version"],
+                       "state": last["state"], "at": last["at"],
+                       "failed": [f.split(":", 1)[0][:64] for f in failed if isinstance(f, str)][:10]}
+    return out
+
+
 def update():
     pol = _json(common.ETC + "/update.json") or {}
     chk = _json(common.UPDATE_CHECK_FILE) or {}
@@ -84,6 +113,7 @@ def update():
         "published_at": chk.get("published_at"),
         "source_url": chk.get("source_url"),
         "alert": alert if isinstance(alert, dict) else None,
+        "watch": _watch(),
     }
     try:
         out["available"] = common.parse_version(out["latest_version"]) > common.parse_version(

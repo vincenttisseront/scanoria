@@ -198,6 +198,13 @@ const anyRunning = computed(() =>
   checkReq.running.value || installReq.running.value || rollbackReq.running.value
   || policyReq.running.value || uploadReq.running.value || !!uploading.value,
 )
+// F18 : surveillance de la santé 5 minutes après une mise à jour, et retour automatique récent (7 jours).
+const watchActive = computed(() => state.value?.update.watch?.active ?? null)
+const watchRolledBack = computed(() => {
+  const last = state.value?.update.watch?.last
+  if (!last || last.state !== 'unhealthy' || last.to_version === state.value?.appliance.version) return null
+  return Date.now() - new Date(last.at).getTime() < 7 * 86_400_000 ? last : null
+})
 const vigilanceBanner = ref<{ load: () => Promise<void> } | null>(null)
 const codeLabel = (code: string | null | undefined) => (code && te(`codes.${code}`) ? t(`codes.${code}`) : code ?? '')
 </script>
@@ -212,6 +219,25 @@ const codeLabel = (code: string | null | undefined) => (code && te(`codes.${code
     <AiApplianceDiagnosis
       v-if="diag.has('alert:update-rollback')"
       subject-id="alert:update-rollback"
+    />
+
+    <UAlert
+      v-if="watchActive"
+      color="info"
+      variant="subtle"
+      icon="i-lucide-heart-pulse"
+      :title="t('updates.watch.activeTitle', { version: watchActive.to_version })"
+      :description="t('updates.watch.activeBody', { at: fmt.time(watchActive.check_after), previous: watchActive.from_version ?? '—' })"
+      data-testid="update-watch-active"
+    />
+    <UAlert
+      v-else-if="watchRolledBack"
+      color="warning"
+      variant="subtle"
+      icon="i-lucide-undo-2"
+      :title="t('updates.watch.rolledBackTitle', { version: watchRolledBack.to_version, date: fmt.date(watchRolledBack.at) })"
+      :description="t('updates.watch.rolledBackBody', { previous: watchRolledBack.from_version ?? '—', version: watchRolledBack.to_version, checks: watchRolledBack.failed.join(', ') || '—' })"
+      data-testid="update-watch-rolled-back"
     />
 
     <div

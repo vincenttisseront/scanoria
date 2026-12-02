@@ -113,6 +113,18 @@ describe.skipIf(!DATABASE_URL)('demandes au service root (PostgreSQL réel)', ()
     ])
   })
 
+  it('retour demandé par la surveillance de santé (minuteur) : « retour automatique » dans l’historique', async () => {
+    await db.pool.query('DELETE FROM update_history')
+    const id = '7d1e2f3a-4b5c-4d6e-8f70-81a2b3c4d5e6'
+    const file = `20261202T180000Z-${id}.json`
+    await writeFile(join(dir, 'done', file), JSON.stringify(resultFor(id, 'rollback-update', {
+      origin: 'timer', output: { from_version: '1.0.9', to_version: '1.0.8' },
+    })))
+    await ingestResults(db.pool, dir, new IngestMemory())
+    const { rows } = await db.pool.query(`SELECT action, from_version, to_version, status, initiated_by FROM update_history`)
+    expect(rows).toEqual([{ action: 'auto-rollback', from_version: '1.0.9', to_version: '1.0.8', status: 'rolled-back', initiated_by: null }])
+  })
+
   it('ignore les fichiers hostiles et audite une seule fois un rejet sans identifiant', async () => {
     await writeFile(join(dir, 'failed', 'invalid-20261123T080000Z-x1.json'), JSON.stringify({
       ...resultFor('', 'set-hostname'), id: null, type: null, status: 'rejected', code: 'E_INVALID_NAME',

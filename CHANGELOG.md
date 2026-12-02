@@ -10,6 +10,13 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.1.1 — non publiée
+
+### Ajouté
+
+- **Retour automatique si la santé reste rouge cinq minutes après une mise à jour** : jusqu'ici, la santé n'était vérifiée que pendant l'installation (console puis `scanoria-selftest --quick`, 5 min au plus) ; une appliance qui se dégradait juste après restait sur la nouvelle version. Une mise à jour réussie ouvre désormais une surveillance : cinq minutes après l'installation (et au moins cinq minutes après un redémarrage), le nouveau minuteur `scanoria-update-watch` rejoue le selftest pendant trois minutes ; si un contrôle qui dépend de la version reste rouge (console, services de l'appliance, migrations, fichiers de la version, routage, droits), l'appliance revient seule à la version précédente (même chemin que le retour à N-1 : la base est restaurée telle qu'avant l'installation, ce qui a été écrit dans ces quelques minutes est écarté), la version retirée n'est plus réinstallée automatiquement, et l'historique note un « retour automatique ». Un contrôle d'environnement rouge (disque plein, certificat, heure, DNS, matériel) ne déclenche jamais de retour : il est seulement noté. Le verrou du helper est gardé de la décision au retour, si bien qu'aucune installation ne s'intercale. La page Mises à jour montre la surveillance en cours (« vérification vers 18:42 »), puis, pendant 7 jours, la version retirée et les contrôles en échec. Une version changée entre-temps (retour manuel, autre mise à jour) clôt la surveillance. Le retour manuel à N-1 reste un bouton de la page Mises à jour, avec sa confirmation (la base est restaurée). La surveillance est ouverte par la version qui installe : elle s'applique aux mises à jour faites depuis la 1.1.1.
+- **File IA expliquée** en tête de la page Santé des analyses et de Système › IA (rôle `operator`, connecteur actif) : nombre de tâches en attente par classe, tâche en cours et depuis quand, les cinq suivantes dans l'ordre où la file les sert, et l'heure à laquelle la file sera vide. La durée est estimée d'après les 20 dernières exécutions réussies de chaque type de tâche présent dans la file (et de chaque banc d'essai) sur 30 jours ; un type jamais exécuté compte pour une minute, et l'estimation le dit. Le disjoncteur affiché suit la même règle que la page Système › IA, et la vue n'est recalculée qu'une fois toutes les 30 secondes au plus. La bannière rappelle l'ordre de passage (découverte des modèles, banc d'essai d'un nouveau modèle, demandes des personnes, précalculs, bancs d'essai nocturnes), signale un serveur Ollama injoignable et le nombre de tâches périmées retirées sur 24 h. Relue toutes les 15 secondes ; nouvelle route `GET /api/ai/queue` (types, classes et dates seulement, jamais de contenu).
+
 ## 1.1.0 — non publiée
 
 ### Ajouté
@@ -23,6 +30,7 @@ jamais reconstruits : une version rejetée est remplacée par la suivante.
 - **Résultats regroupés** par fichier (ou paquet), module ou gravité, avec les compteurs par gravité et une barre empilée ; un clic filtre la liste sur le groupe (`GET /api/findings/groups`, mêmes filtres que la liste).
 - **Tendance des vulnérabilités sur 30 jours** en tête du tableau de bord : par projet, résultats ouverts à la fin de chaque jour et, dont, critiques ou élevés, avec l'écart sur la période (`GET /api/findings/trend`).
 - **Assistant d'ajout de projet en trois étapes** (source, connexion et détection, ajout) : test de connexion d'un dépôt HTTPS par une seule requête de lecture des références, sans clone (`POST /api/projects/test-connection`), branches trouvées et branche par défaut proposées ; première analyse lancée dès l'ajout (case cochée par défaut).
+
 ## 1.0.12 — non publiée
 
 ### Ajouté
@@ -45,10 +53,6 @@ jamais reconstruits : une version rejetée est remplacée par la suivante.
 - **Abonnement par défaut des administrateurs** à « Analyse en échec » sur le canal personnel (principe 8), y compris pour les administrateurs déjà abonnés aux premiers défauts, une seule fois : un abonnement retiré n'est jamais remis.
 
 ## 1.0.9 — non publiée
-
-### Ajouté
-
-- **File IA expliquée** en tête de la page Santé des analyses et de Système › IA (rôle `operator`, connecteur actif) : nombre de tâches en attente par classe, tâche en cours et depuis quand, les cinq suivantes dans l'ordre où la file les sert, et l'heure à laquelle la file sera vide. La durée est estimée d'après les 20 dernières exécutions réussies de chaque type de tâche présent dans la file (et de chaque banc d'essai) sur 30 jours ; un type jamais exécuté compte pour une minute, et l'estimation le dit. Le disjoncteur affiché suit la même règle que la page Système › IA, et la vue n'est recalculée qu'une fois toutes les 30 secondes au plus. La bannière rappelle l'ordre de passage (découverte des modèles, banc d'essai d'un nouveau modèle, demandes des personnes, précalculs, bancs d'essai nocturnes), signale un serveur Ollama injoignable et le nombre de tâches périmées retirées sur 24 h. Relue toutes les 15 secondes ; nouvelle route `GET /api/ai/queue` (types, classes et dates seulement, jamais de contenu).
 
 ### Corrigé
 

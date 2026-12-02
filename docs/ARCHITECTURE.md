@@ -146,7 +146,7 @@ absentes.
 |---|---|---|
 | `scanoria-helper run` | B | traite la file `incoming/` (FIFO, une demande à la fois, verrou `/run/scanoria/helper.lock`) |
 | `scanoria-helper exec --origin timer\|firstboot\|cli --type <type> --params '<json>'` | B | exécute une demande construite localement (même validation, même résultat dans `done/`/`failed/`, résultat JSON aussi sur la sortie standard, code de sortie 0 si `status` = `ok`) ; `requested_by` = `{"user_id": 0, "username": "system"}` |
-| `scanoria-helper scheduled update-check\|update-apply\|cert-renew` | B | tâches des timers (§ 3.5) : lisent la politique puis passent par `exec --origin timer` |
+| `scanoria-helper scheduled update-check\|update-apply\|update-watch\|cert-renew` | B | tâches des timers (§ 3.5) : lisent la politique puis passent par `exec --origin timer` |
 | `scanoria-ca init\|issue\|import\|status` | B | AC interne et certificats (appelé par le helper) |
 | `scanoria-firewall apply\|status\|render` | B | génère, vérifie (`nft -c`) et charge la table `inet scanoria` ; `render` écrit les règles sur la sortie standard sans les charger |
 | `scanoria-selfupdate check\|apply\|rollback\|install-local\|verify` | B | mises à jour (§ 6) ; `install-local <dir>` = installation initiale depuis l'ISO, refusée si `/opt/scanoria/current` existe, lancée dans le chroot de l'installation (sans systemd actif) depuis une copie extraite du lot ; `<dir>` contient l'archive, `release.json`, `SHA256SUMS` et éventuellement `.sig` (signature non exigée : le support d'installation fait foi) ; `verify <dir> <version>` contrôle des actifs sans rien installer. Sorties de `apply`/`rollback` : `from_version`, `to_version` |
@@ -176,6 +176,7 @@ canoniques).
 | `scanoria-state.timer` + `.service` | chaque minute (et lancé par le helper après chaque demande) |
 | `scanoria-update-check.timer` | quotidien, délai aléatoire ; `exec --origin timer --type check-update` si `auto_check` |
 | `scanoria-update-apply.timer` | toutes les 15 min ; si `auto_apply` et dans la fenêtre : nouvelle vérification (`check-update`) juste avant, puis `apply-update` seulement si le résultat est frais (≤ 30 min), du canal configuré, et la version supérieure à l'installée et à une version abandonnée par un retour à N-1 (`updates/skip-version.json`) |
+| `scanoria-update-watch.timer` | chaque minute ; rien sans `updates/watch.json` (écrit par une mise à jour réussie). Cinq minutes après l'installation, `scanoria-selfupdate watch` rejoue `scanoria-selftest --quick` pendant 2 min : vert, surveillance close ; rouge, le helper dépose `rollback-update` (origine `timer`, historique « retour automatique », version abandonnée notée). Une version changée entre-temps (retour manuel, autre mise à jour) clôt la surveillance ; dernier résultat dans `updates/watch-last.json`, publié dans `state.json` (`update.watch`) |
 | `scanoria-cert-renew.timer` | quotidien ; `issue-certificate` (sans `force`) en mode interne |
 | `scanoria-firewall.service` | charge les règles au démarrage, avant le réseau |
 | `scanoria-firstboot.service` | lot C ; tant que `firstboot.done` est absent |
