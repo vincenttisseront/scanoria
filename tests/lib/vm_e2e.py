@@ -213,6 +213,9 @@ def scan_witness(con, mods):
         if len(items) < 200:
             break
         offset += 200
+    for tool in sorted(found):
+        # Relevé des règles par outil (comme b57-live), pour comprendre un écart sans relancer.
+        log("  relevé %s : %s" % (tool, ", ".join(sorted(str(k) for k in found[tool] if k))[:600]))
     spec = temoins.load_yaml(os.path.join(temoins.TEMOINS, WITNESS, "attendus.yaml"))["modules"]
     for mid in mods:
         m = by_mod.get(mid)
