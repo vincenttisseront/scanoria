@@ -19,6 +19,8 @@ import { enqueueScan } from '../scans/enqueue'
 import { projectForge } from './context'
 import { forgeMode } from './status'
 import { enqueuePullRequestScan, handlePrComment } from './pr'
+import { getProject } from '../projects/service'
+import { branchState, logSkipped } from '../projects/unchanged'
 
 type Db = Queryable & Pick<pg.Pool, 'connect'>
 
@@ -73,11 +75,13 @@ export async function pollPullRequests(db: Db, now = new Date()): Promise<PollRe
 /**
  * G18 : analyse complète nocturne de la branche principale des projets qui
  * ont eu une analyse de PR incrémentale depuis la dernière analyse complète
- * de cette branche (au plus une par jour). Mode poussé ou tiré.
+ * de cette branche (au plus une par jour). Mode poussé ou tiré. Une branche
+ * principale dont le commit a déjà eu une analyse complète n'est pas réanalysée.
  */
-export async function nightlyFullScans(db: Db, now = new Date()): Promise<number> {
+export async function nightlyFullScans(db: Db, now = new Date()): Promise<{ enqueued: number, skipped: number }> {
+  const out = { enqueued: 0, skipped: 0 }
   const hour = now.getUTCHours()
-  if (hour < 1 || hour > 4) return 0
+  if (hour < 1 || hour > 4) return out
   const { rows } = await db.query<{ id: string, default_branch: string, profile: string | null }>(
     `SELECT p.id::text, p.default_branch, (SELECT slug FROM profiles WHERE id = p.profile_nightly_id) AS profile FROM projects p
       WHERE p.archived_at IS NULL AND p.suspended_at IS NULL AND p.default_branch IS NOT NULL
@@ -86,16 +90,23 @@ export async function nightlyFullScans(db: Db, now = new Date()): Promise<number
                           AND s.ref = p.default_branch AND s.queued_at > $1::timestamptz - interval '20 hours')
       LIMIT 100`, [now.toISOString()])
   // G9 : profil nocturne du projet (migration 014), sinon son profil par défaut.
-  let n = 0
   for (const p of rows) {
     // Un projet en erreur (profil retiré, branche refusée) n'arrête pas les autres.
     try {
-      await enqueueScan(db, { projectId: p.id, ref: p.default_branch, trigger: 'schedule', ...(p.profile ? { profileSlug: p.profile } : {}) })
-      n++
+      // Planification intelligente : branche principale inchangée depuis sa dernière analyse complète.
+      const project = await getProject(db, p.id)
+      const state = project ? await branchState(db, project, p.default_branch, now) : { unchanged: false as const, commit: null }
+      if (state.unchanged) {
+        logSkipped('nightly', p.id, p.default_branch, state)
+        out.skipped++
+        continue
+      }
+      await enqueueScan(db, { projectId: p.id, ref: p.default_branch, trigger: 'schedule', ...(state.commit ? { commit: state.commit } : {}), ...(p.profile ? { profileSlug: p.profile } : {}) })
+      out.enqueued++
     }
     catch (err) {
       console.error(`[nightly] ${p.id} ${(err as { code?: string })?.code ?? 'error'}`)
     }
   }
-  return n
+  return out
 }

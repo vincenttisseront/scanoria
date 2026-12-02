@@ -10,11 +10,18 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
-## 1.0.11 — non publiée
+## 1.0.12 — non publiée
 
 ### Ajouté
 
 - **Export des résultats d'une analyse, en vue consolidée** : la console n'offrait aucun moyen d'exporter les résultats d'une analyse (seul le SBOM CycloneDX et le SARIF des releases signées étaient téléchargeables). La page d'une analyse terminée propose désormais « Résultats de l'analyse » (la page Résultats filtrée sur l'analyse) et « Exporter », en trois formats : **CSV** (tableur ; point-virgule et BOM UTF-8 pour un tableur en français, virgule en anglais), **JSON** (`scanoria/findings-export/1`, avec les résultats fusionnés de chaque ligne) et **SARIF 2.1.0 fusionné** (un « run » par outil, versions des modules de l'analyse, propriété `scanoria/confirmed-by`). La vue consolidée (F16) est celle par défaut : un problème par ligne, avec les outils qui le confirment. La page Résultats reçoit le même bouton, qui exporte la vue affichée avec tous ses filtres. Route `GET /api/findings/export` (rôle `viewer`, mêmes filtres que `GET /api/findings`, `format=csv|json|sarif`, au plus 20 000 lignes, dépassement signalé `truncated`), auditée (`findings.export`). Jamais la valeur d'un secret ; une cellule CSV qui commencerait une formule de tableur est préfixée d'une apostrophe.
+
+## 1.0.11 — non publiée
+
+### Ajouté
+
+- **Planification intelligente des analyses** : une analyse planifiée (quotidienne, ou complète nocturne après des analyses de PR) ne se lance plus si la branche n'a pas changé depuis sa dernière analyse complète. Au créneau du projet, la console lit le commit de tête de la branche par l'API de la forge et le compare à celui de la dernière analyse complète du même profil (hors PR, hors analyse incrémentale ou DAST, en cours ou terminée avec un verdict concluant : une analyse non concluante ne dispense jamais de la suivante) ; une branche inchangée est sautée, une branche modifiée est analysée sur ce commit précis. Aucun réglage : sans accès à l'API de la forge (URL libre), ou si la forge ne répond pas, l'analyse part comme avant. Un même commit est tout de même réanalysé au bout de 7 jours, pour qu'un module installé ou une règle modifiée depuis y entre ; une base de vulnérabilités plus récente n'a pas besoin de réanalyse, la re-corrélation (F3) recompare déjà les SBOM. Le créneau quotidien n'interroge la forge qu'une fois par jour et par branche ; chaque analyse sautée est écrite dans le journal du worker avec le commit et la date de l'analyse qui en dispense.
+- **Cache des modules étendu à l'historique Git** (V4) : un module qui lit tout l'historique (gitleaks) n'était jamais repris du cache et retournait à chaque analyse, même sur un commit déjà vu. Sa sortie est désormais rangée sous une clé qui porte l'empreinte du commit analysé en plus de celle de l'arbre : l'historique complet jusqu'à ce commit en est entièrement déterminé (clone complet, `/git` n'a que ce commit pour tête). Une release, une relance manuelle ou une analyse planifiée d'un commit déjà analysé reprend la sortie, revalidée (G2) et attestée par le runner comme les autres. Un commit inconnu, une analyse de PR incrémentale ou une analyse d'essai (F13) ne passent jamais par le cache ; le plan figé d'une analyse (G11) et le rejeu à l'identique sont inchangés.
 
 ## 1.0.10 — non publiée
 

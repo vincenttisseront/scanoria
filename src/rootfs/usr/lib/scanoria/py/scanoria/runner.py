@@ -1121,6 +1121,8 @@ def inspect_source(job, ws, source, runnable):
             ent.update(status="not-applicable", error=None)   # raison unique : no-matching-files
             continue
         spec["tree"] = tree
+        if spec.get("history"):
+            spec["commit"] = source.get("commit")     # V4 : clé d'un module qui lit l'historique
         kept.append((ent, spec))
     return kept
 

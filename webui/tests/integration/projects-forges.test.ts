@@ -318,5 +318,59 @@ describe.skipIf(!DATABASE_URL)('forges et projets (PostgreSQL, faux serveurs)', 
       // Créneau suivant (le lendemain) : une nouvelle analyse.
       expect((await run(new Date(at.getTime() + 86_400_000))).enqueued).toBe(1)
     })
+
+    it('daily avec forge : branche inchangée sautée, nouveau commit analysé, réanalyse au bout de 7 jours, forge en panne → analyse', async () => {
+      const calls: Parameters<EnqueueScan>[1][] = []
+      let n = 200
+      let clock = new Date()
+      const enqueue: EnqueueScan = async (pool, input) => {
+        calls.push(input)
+        n++
+        const { rows } = await pool.query<{ id: string }>(
+          `INSERT INTO scans (project_id, number, trigger, priority, ref, commit_sha, profile_id, gate_id, queued_at)
+           SELECT id, $2, $3, 10, $4, $5, profile_id, gate_id, $6 FROM projects WHERE id = $1 RETURNING id::text`,
+          [input.projectId, n, input.trigger, input.ref, input.commit ?? null, clock.toISOString()])
+        return { scanId: rows[0]!.id, number: n }
+      }
+      const app = (await listProjects(db.pool, { forgeId })).find(p => p.repo_full_name === 'equipe/app')!
+      await db.pool.query(`UPDATE projects SET schedule = 'none'`)
+      await db.pool.query(`DELETE FROM scans WHERE project_id = $1`, [app.id])
+      await db.pool.query(`UPDATE projects SET schedule = 'daily', tracked_branches = '{main}', last_polled_at = NULL WHERE id = $1`, [app.id])
+      forgejo.faults.clear()
+      const { currentDailySlot, resetDailySlots } = await import('../../server/projects/schedule')
+      resetDailySlots()
+      const at = new Date(currentDailySlot(app.id, new Date('2026-12-01T23:59:00Z')).getTime() + 1000)
+      const day = (k: number, extra = 0) => new Date(at.getTime() + k * 86_400_000 + extra)
+      const run = (d: Date) => {
+        clock = d
+        return runProjectSchedules(db.pool, d, enqueue)
+      }
+      const head = forgejo.repos[0]!.branches!.main!
+      expect(await run(day(0))).toMatchObject({ enqueued: 1, skipped: 0 })
+      expect(calls.at(-1)).toMatchObject({ ref: 'main', trigger: 'schedule', commit: head })
+      // Le lendemain, rien n'a changé : pas d'analyse ; le créneau reste traité (aucune nouvelle interrogation).
+      expect(await run(day(1))).toMatchObject({ enqueued: 0, skipped: 1 })
+      const branchReads = () => forgejo.requests.filter(r => r.path.includes('/branches/')).length
+      const before = branchReads()
+      expect(await run(day(1, 600_000))).toMatchObject({ enqueued: 0, skipped: 0 })
+      expect(branchReads()).toBe(before)
+      // Nouveau commit : analysé au créneau suivant.
+      forgejo.repos[0]!.branches!.main = fakeSha()
+      expect(await run(day(2))).toMatchObject({ enqueued: 1, skipped: 0 })
+      expect(calls.at(-1)!.commit).toBe(forgejo.repos[0]!.branches!.main)
+      // Analyse non concluante (G13) ou analyse DAST du même commit : ne dispensent pas de la suivante.
+      await db.pool.query(`UPDATE scans SET status = 'done', verdict = 'inconclusive' WHERE project_id = $1`, [app.id])
+      expect(await run(day(3))).toMatchObject({ enqueued: 1, skipped: 0 })
+      await db.pool.query(`UPDATE scans SET status = 'done', verdict = 'passed' WHERE project_id = $1 AND verdict IS NULL`, [app.id])
+      expect(await run(day(4))).toMatchObject({ enqueued: 0, skipped: 1 })
+      // Même commit depuis 7 jours : réanalysé (modules ou règles ajoutés depuis).
+      expect(await run(day(9))).toMatchObject({ enqueued: 0, skipped: 1 })
+      expect(await run(day(10))).toMatchObject({ enqueued: 1, skipped: 0 })
+      // Forge en panne : dans le doute, l'analyse part (commit résolu à la récupération).
+      forgejo.faults.set('/api/v1/repos/equipe/app/branches', 'server')
+      expect(await run(day(11))).toMatchObject({ enqueued: 1, skipped: 0 })
+      expect(calls.at(-1)!.commit).toBeUndefined()
+      forgejo.faults.clear()
+    })
   })
 })

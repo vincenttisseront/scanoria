@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Vincent Tisseront
 //
-// 1.0.11 : export de la vue des résultats (vue consolidée d'une analyse) :
+// 1.0.12 : export de la vue des résultats (vue consolidée d'une analyse) :
 // bouton présent sur la page Résultats, filtres transmis à
 // /api/findings/export, CSV en point-virgule en français, erreur affichée.
 
