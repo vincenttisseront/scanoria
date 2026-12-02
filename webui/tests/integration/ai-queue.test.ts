@@ -12,7 +12,7 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { createTestDatabase, DATABASE_URL, type TestDatabase } from '../helpers/db'
 import { clearConnectorCache } from '../../server/ai/enqueue'
-import { AI_DEFAULT_TASK_SECONDS, AI_QUEUE_EXPIRY, AI_QUEUE_RETENTION, aiQueueOverview, expireAiTasks, maintainAiQueue, purgeAiTasks, queueClass } from '../../server/ai/queue'
+import { AI_DEFAULT_TASK_SECONDS, AI_QUEUE_EXPIRY, AI_QUEUE_RETENTION, aiQueueOverview, clearAiQueueOverviewCache, expireAiTasks, maintainAiQueue, purgeAiTasks, queueClass } from '../../server/ai/queue'
 import { enqueueNightlyAiTestbeds, NIGHTLY_AI_BACKLOG_LIMIT, NIGHTLY_AI_TESTBED_CAP, NIGHTLY_AI_TESTBED_PRIORITY } from '../../server/vigilance/canaries'
 import { AiService, type OllamaLike } from '../../server/ai/service'
 import { loadEndpoint, type AiEndpoint } from '../../server/ai/config'
@@ -224,6 +224,7 @@ describe.skipIf(!DATABASE_URL)('entretien de la file IA (PostgreSQL réel)', () 
       await task({ kind: 'diagnose-appliance', subject: 'old', priority: 10, status: 'skipped', createdH: 2, finishedH: 1 })
       await q(`UPDATE ai_tasks SET error = 'expired' WHERE subject_id = 'old'`)
 
+      clearAiQueueOverviewCache()
       const o = await aiQueueOverview(db.pool, { enabled: true })
       expect(o.queued).toBe(3)
       expect(o.by_class).toEqual([{ class: 'interactive', n: 1 }, { class: 'precompute', n: 1 }, { class: 'nightly-testbed', n: 1 }])
@@ -241,9 +242,15 @@ describe.skipIf(!DATABASE_URL)('entretien de la file IA (PostgreSQL réel)', () 
 
     it('file vide, disjoncteur ouvert, classes', async () => {
       await q(`INSERT INTO ai_calls (kind, bytes_sent, outcome) VALUES ('probe', 0, 'error'), ('probe', 0, 'error'), ('probe', 0, 'circuit-open')`)
+      clearAiQueueOverviewCache()
       const o = await aiQueueOverview(db.pool, { enabled: true })
       expect(o).toMatchObject({ queued: 0, running: null, next: [], estimate_s: null, circuit: 'open' })
       expect((await aiQueueOverview(db.pool, { enabled: false })).circuit).toBe('closed')
+      await aiQueueOverview(db.pool, { enabled: true })
+      // Relue au plus toutes les 30 s : une nouvelle tâche n'apparaît qu'après.
+      await task({ kind: 'diagnose-appliance', subject: 'c1', priority: 50, status: 'queued' })
+      expect((await aiQueueOverview(db.pool, { enabled: true })).queued).toBe(0)
+      expect((await aiQueueOverview(db.pool, { enabled: true, now: Date.now() + 31_000 })).queued).toBe(1)
       await q('DELETE FROM ai_calls')
       expect([queueClass('probe', 90), queueClass('testbed', 80), queueClass('testbed', 5), queueClass('x', 50), queueClass('x', 2)])
         .toEqual(['probe', 'model-testbed', 'nightly-testbed', 'interactive', 'precompute'])

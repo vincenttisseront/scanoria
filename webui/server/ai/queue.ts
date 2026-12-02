@@ -149,28 +149,62 @@ export interface AiQueueOverview {
 
 const durationKey = (kind: string, subject: string | null) => (kind === 'testbed' && subject ? `testbed:${subject}` : kind)
 
+/**
+ * Disjoncteur vu depuis le journal des appels (le vrai vit dans scanoria-ai) :
+ * ouvert si le dernier appel l'a ouvert, ou après trois échecs de suite.
+ * Même règle pour la page Système › IA et pour la bannière de la file.
+ */
+export function circuitOpenFromCalls(calls: { outcome: string }[]): boolean {
+  const failuresInRow = calls.findIndex(c => c.outcome === 'ok' || c.outcome === 'invalid-output')
+  return calls[0]?.outcome === 'circuit-open' || (failuresInRow === -1 ? calls.length >= 3 : failuresInRow >= 3)
+}
+
+/** Vue relue au plus toutes les 30 s, quel que soit le nombre d'onglets ouverts. */
+const OVERVIEW_CACHE_MS = 30_000
+let overviewCache: { at: number, enabled: boolean, value: AiQueueOverview } | undefined
+export function clearAiQueueOverviewCache(): void {
+  overviewCache = undefined
+}
+
 /** File IA expliquée : ce qui attend, dans quel ordre, combien de temps. */
-export async function aiQueueOverview(db: Queryable, opts: { enabled: boolean }): Promise<AiQueueOverview> {
-  const [pending, durations, calls, expired] = await Promise.all([
-    db.query<{ kind: string, subject_id: string, priority: number, status: string, created_at: Date, started_at: Date | null, elapsed_s: number | null }>(
-      `SELECT kind, subject_id, priority, status, created_at, started_at,
-              extract(epoch FROM now() - started_at)::float8 AS elapsed_s
-         FROM ai_tasks WHERE status IN ('queued', 'running')
-        ORDER BY status = 'running' DESC, priority DESC, created_at, id`),
-    db.query<{ key: string, avg_s: number }>(
-      `SELECT CASE WHEN kind = 'testbed' THEN 'testbed:' || subject_id ELSE kind END AS key,
-              avg(extract(epoch FROM finished_at - started_at))::float8 AS avg_s
-         FROM (SELECT kind, subject_id, started_at, finished_at,
-                      row_number() OVER (PARTITION BY kind, CASE WHEN kind = 'testbed' THEN subject_id END ORDER BY finished_at DESC) AS rn
-                 FROM ai_tasks
-                WHERE status = 'done' AND started_at IS NOT NULL AND finished_at > started_at
-                  AND finished_at > now() - interval '30 days') d
-        WHERE rn <= 20 GROUP BY 1`),
-    db.query<{ outcome: string }>(`SELECT outcome FROM ai_calls ORDER BY at DESC, id DESC LIMIT 3`),
+export async function aiQueueOverview(db: Queryable, opts: { enabled: boolean, now?: number }): Promise<AiQueueOverview> {
+  const now = opts.now ?? Date.now()
+  if (overviewCache && overviewCache.enabled === opts.enabled && now - overviewCache.at < OVERVIEW_CACHE_MS) return overviewCache.value
+  // Lectures bornées : comptage groupé et cinq premières dans l'ordre du service (index de file),
+  // tâche en cours (concurrence 1), durées des seuls types présents dans la file.
+  const [groups, head, running, calls, expired] = await Promise.all([
+    db.query<{ kind: string, subject: string | null, priority: number, n: number }>(
+      `SELECT kind, CASE WHEN kind = 'testbed' THEN subject_id END AS subject, priority, count(*)::int AS n
+         FROM ai_tasks WHERE status = 'queued' GROUP BY 1, 2, 3`),
+    db.query<{ kind: string, subject_id: string, priority: number, created_at: Date, started_at: Date | null }>(
+      `SELECT kind, subject_id, priority, created_at, started_at FROM ai_tasks WHERE status = 'queued'
+        ORDER BY priority DESC, created_at, id LIMIT $1`, [NEXT_SHOWN]),
+    db.query<{ kind: string, subject_id: string, priority: number, created_at: Date, started_at: Date | null, elapsed_s: number | null }>(
+      `SELECT kind, subject_id, priority, created_at, started_at, extract(epoch FROM now() - started_at)::float8 AS elapsed_s
+         FROM ai_tasks WHERE status = 'running' ORDER BY started_at LIMIT 1`),
+    db.query<{ outcome: string }>(`SELECT outcome FROM ai_calls ORDER BY at DESC, id DESC LIMIT 20`),
     db.query<{ n: number }>(
       `SELECT count(*)::int AS n FROM ai_tasks WHERE status = 'skipped' AND error = 'expired' AND finished_at > now() - interval '24 hours'`),
   ])
-  const avg = new Map(durations.rows.map(r => [r.key, r.avg_s]))
+  const keys = new Map<string, { kind: string, subject: string | null }>()
+  for (const r of [...groups.rows.map(g => ({ kind: g.kind, subject: g.subject })), ...running.rows.map(r => ({ kind: r.kind, subject: r.kind === 'testbed' ? r.subject_id : null }))]) {
+    keys.set(durationKey(r.kind, r.subject), r)
+  }
+  const avg = new Map<string, number>()
+  if (keys.size) {
+    const list = [...keys.values()]
+    const durations = await db.query<{ kind: string, subject: string | null, avg_s: number | null }>(
+      `SELECT k.kind, k.subject, d.avg_s
+         FROM unnest($1::text[], $2::text[]) AS k(kind, subject)
+         CROSS JOIN LATERAL (
+           SELECT avg(extract(epoch FROM t.finished_at - t.started_at))::float8 AS avg_s FROM (
+             SELECT started_at, finished_at FROM ai_tasks
+              WHERE kind = k.kind AND (k.subject IS NULL OR subject_id = k.subject) AND status = 'done'
+                AND started_at IS NOT NULL AND finished_at > started_at AND finished_at > now() - interval '30 days'
+              ORDER BY finished_at DESC LIMIT 20) t) d`,
+      [list.map(k => k.kind), list.map(k => k.subject)])
+    for (const d of durations.rows) if (d.avg_s !== null) avg.set(durationKey(d.kind, d.subject), d.avg_s)
+  }
   let partial = false
   const estimate = (kind: string, subject: string | null) => {
     const v = avg.get(durationKey(kind, subject))
@@ -184,25 +218,28 @@ export async function aiQueueOverview(db: Queryable, opts: { enabled: boolean })
       since: (r.started_at ?? r.created_at).toISOString(), estimate_s: estimate(r.kind, subject),
     }
   }
-  const runRow = pending.rows.find(r => r.status === 'running')
-  const queuedRows = pending.rows.filter(r => r.status === 'queued')
-  const running = runRow ? { ...item(runRow), elapsed_s: Math.max(0, Math.round(runRow.elapsed_s ?? 0)) } : null
-  const queuedItems = queuedRows.map(item)
+  const runRow = running.rows[0]
+  const runningItem = runRow ? { ...item(runRow), elapsed_s: Math.max(0, Math.round(runRow.elapsed_s ?? 0)) } : null
   const counts = new Map<AiQueueClass, number>()
-  for (const i of queuedItems) counts.set(i.class, (counts.get(i.class) ?? 0) + 1)
-  const total = queuedItems.reduce((s, i) => s + i.estimate_s, 0)
-    + (running ? Math.max(0, running.estimate_s - running.elapsed_s) : 0)
-  const circuitOpen = opts.enabled && (calls.rows[0]?.outcome === 'circuit-open'
-    || (calls.rows.length === 3 && calls.rows.every(c => c.outcome !== 'ok' && c.outcome !== 'invalid-output')))
-  return {
+  let queued = 0
+  let total = runningItem ? Math.max(0, runningItem.estimate_s - runningItem.elapsed_s) : 0
+  for (const g of groups.rows) {
+    const c = queueClass(g.kind, g.priority)
+    counts.set(c, (counts.get(c) ?? 0) + g.n)
+    queued += g.n
+    total += g.n * estimate(g.kind, g.subject)
+  }
+  const value: AiQueueOverview = {
     enabled: opts.enabled,
-    circuit: circuitOpen ? 'open' : 'closed',
-    queued: queuedItems.length,
+    circuit: opts.enabled && circuitOpenFromCalls(calls.rows) ? 'open' : 'closed',
+    queued,
     by_class: AI_QUEUE_CLASSES.filter(c => counts.has(c)).map(c => ({ class: c, n: counts.get(c)! })),
-    running,
-    next: queuedItems.slice(0, NEXT_SHOWN),
-    estimate_s: running || queuedItems.length ? Math.round(total) : null,
+    running: runningItem,
+    next: head.rows.map(item),
+    estimate_s: runningItem || queued ? Math.round(total) : null,
     estimate_partial: partial,
     expired_24h: expired.rows[0]?.n ?? 0,
   }
+  overviewCache = { at: now, enabled: opts.enabled, value }
+  return value
 }
