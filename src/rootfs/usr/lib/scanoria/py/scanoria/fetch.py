@@ -694,11 +694,37 @@ def _read_log(path):
         return ""
 
 
-def run_logged(args, log_path, timeout, env=None, secrets=(), watch=None):
+LIVE_EVERY_S = 2
+LIVE_TAIL_BYTES = 32 * 1024
+
+
+def write_live_tail(path, chunks, secrets=(), final=False):
+    """Fin du journal en cours (1.0.8), lue en direct par la console : tout le
+    texte reçu est masqué avant d'en couper la fin, puis la première ligne,
+    peut-être incomplète, est retirée. Avant la fin du module, la dernière
+    ligne, pas encore terminée, est gardée en réserve : un secret en cours
+    d'écriture n'est jamais publié à moitié."""
+    data = b"".join(chunks)
+    if not final:
+        nl = data.rfind(b"\n")
+        data = data[:nl + 1] if nl >= 0 else b""
+    data = redact(data.decode("utf-8", "replace"), secrets).encode("utf-8")
+    if len(data) > LIVE_TAIL_BYTES:
+        data = data[-LIVE_TAIL_BYTES:]
+        nl = data.find(b"\n")
+        data = data[nl + 1:] if nl >= 0 else b""
+    try:
+        common.atomic_write(path, data, 0o640)
+    except OSError as e:
+        common.log("runner: live log not written: %r" % e)
+
+
+def run_logged(args, log_path, timeout, env=None, secrets=(), watch=None, live_path=None):
     """Lance podman ; journal (stdout+stderr) borné à MAX_LOG et masqué ; (rc, stdout, délai dépassé).
 
     watch : appelée toutes les WATCH_EVERY_S secondes ; une valeur non nulle arrête
-    le conteneur et est rendue à la place de « délai dépassé »."""
+    le conteneur et est rendue à la place de « délai dépassé ».
+    live_path : fin du journal réécrite toutes les LIVE_EVERY_S secondes (1.0.8)."""
     exe = common.resolve("podman")
     if exe is None:
         with open(common.p("/test-commands.log"), "a", encoding="utf-8") as f:
@@ -721,19 +747,26 @@ def run_logged(args, log_path, timeout, env=None, secrets=(), watch=None):
     t.start()
     timed_out = False
     deadline = time.monotonic() + timeout
+    tick = LIVE_EVERY_S if live_path else WATCH_EVERY_S
+    next_watch = time.monotonic() + WATCH_EVERY_S
     while True:
         try:
-            proc.wait(timeout=max(0.1, min(WATCH_EVERY_S, deadline - time.monotonic())))
+            proc.wait(timeout=max(0.1, min(tick, deadline - time.monotonic())))
             break
         except subprocess.TimeoutExpired:
+            if live_path:
+                write_live_tail(live_path, list(chunks), secrets)
             if time.monotonic() >= deadline:
                 timed_out = True
-            elif watch is not None:
+            elif watch is not None and time.monotonic() >= next_watch:
+                next_watch = time.monotonic() + WATCH_EVERY_S
                 timed_out = watch() or False
             if timed_out:
                 common.kill_group(proc)
                 break
     t.join(10)
+    if live_path:
+        write_live_tail(live_path, list(chunks), secrets, final=True)
     text = redact(b"".join(chunks).decode("utf-8", "replace"), secrets)
     if len(text.encode()) > MAX_LOG:
         text = text.encode()[:MAX_LOG].decode("utf-8", "ignore") + "\n[journal tronqué à 1 Mo]\n"

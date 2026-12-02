@@ -10,6 +10,18 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.0.8 — non publiée
+
+### Ajouté
+
+- **Exécution des modules en direct** sur la page d'une analyse : jusqu'ici, le runner ne publiait l'état des modules qu'à la fin de l'analyse, et chaque module restait « En attente » pendant toute l'exécution. Le runner réécrit désormais `progress.json` toutes les deux secondes : phase (récupération de la source, modules), état de chaque module (en attente, en cours, terminé), début et fin, durée, code d'erreur et nombre de résultats SARIF, jamais un message d'erreur ni un secret. La page affiche une barre de progression (« 5 / 24 modules terminés, 3 en cours »), la durée écoulée des modules en cours à la seconde, et, d'un clic sur « Journal » (rôle `operator`), la fin du journal du module en flux, relue toutes les 3 secondes. Le journal en direct (32 Kio au plus) est masqué par le runner avec les secrets de la source avant d'être coupé, sans ligne tronquée, puis repassé au masquage commun par la console (`GET /api/scans/:id/modules/:module/live-log`). La base n'est toujours mise à jour qu'à la fin de l'analyse ; le contrat V8 (contrat 35) est inchangé pour les modules terminés.
+- **Trous de couverture détaillés** : un « Langage sans module » nomme le langage, le nombre de fichiers détectés et les modules qui le couvriraient (Opengrep et SonarQube, plus Bandit et Vulnhuntr pour Python, ShellCheck pour le shell) ; un fichier de verrouillage absent nomme le manifeste ; les fichiers non analysés donnent leurs raisons et des exemples ; une catégorie non couverte nomme les modules du catalogue à installer (`gap_hints` dans `GET /api/scans/:id`).
+
+### Corrigé
+
+- **Faux « Langage sans module » pendant l'analyse** : dès qu'un premier module rapide terminait (gitleaks), le verdict anticipé (V8) recalculait la couverture en ne comptant que les modules déjà réussis ; chaque langage du dépôt apparaissait alors sans module tant que les modules d'analyse de code tournaient. Un module encore en attente ou en cours compte désormais comme couvrant ; la passe finale tranche.
+- **« Catégorie licences non couverte » à tort** : les licences sont vérifiées par la console elle-même sur le SBOM de l'analyse (politique F8), mais aucun module `scanner` ne déclare la catégorie `licenses`. Un plan qui contient un module produisant un SBOM CycloneDX (Syft) couvre désormais la catégorie ; sans lui, la ligne indique qu'un module SBOM suffit.
+
 ## 1.0.7 — non publiée
 
 ### Corrigé

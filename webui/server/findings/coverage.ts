@@ -14,7 +14,8 @@ import { readBoundedText } from './fsread'
 
 export type CoverageGap
   = | { kind: 'skipped-files', count: number, reasons: Record<string, number>, sample: string[] }
-    | { kind: 'language-without-module', language: string }
+    // 1.0.8 : nombre de fichiers détectés et modules du catalogue qui couvriraient le langage.
+    | { kind: 'language-without-module', language: string, files?: number, modules?: string[] }
     | { kind: 'lockfile-missing', manifest: string, manager: string | null }
     | { kind: 'output-truncated', module: string }
     | { kind: 'output-error', module: string, code: string }
@@ -58,6 +59,7 @@ export async function skippedFromResult(jobId: string | null): Promise<CoverageG
 
 interface Detection {
   languages?: unknown
+  language_files?: unknown
   package_managers?: unknown
   missing_lockfiles?: unknown
 }
@@ -68,14 +70,39 @@ function languageCovered(language: string, categories: Set<string>): boolean {
   return (language === 'shell' || language === 'bash') && categories.has('lint')
 }
 
+/**
+ * Modules du catalogue qui analysent un langage (1.0.8, affichés avec le trou) :
+ * Opengrep et SonarQube couvrent la plupart des langages, quelques modules
+ * sont propres à un langage.
+ */
+const LANGUAGE_MODULES: Record<string, string[]> = {
+  python: ['bandit', 'vulnhuntr'],
+  shell: ['shellcheck'],
+  bash: ['shellcheck'],
+}
+const GENERAL_CODE_MODULES = ['opengrep', 'sonar-scanner']
+
+export function languageModules(language: string): string[] {
+  return [...GENERAL_CODE_MODULES, ...(LANGUAGE_MODULES[language] ?? [])]
+}
+
 export function gapsFromDetection(detection: Detection | null, moduleCategories: Set<string>): CoverageGap[] {
   if (!detection || typeof detection !== 'object') return []
   const gaps: CoverageGap[] = []
   const languages = Array.isArray(detection.languages) ? detection.languages : []
+  const counts = detection.language_files && typeof detection.language_files === 'object' ? detection.language_files as Record<string, unknown> : {}
   for (const l of languages.slice(0, 50)) {
     const name = typeof l === 'string' ? l : l && typeof l === 'object' && typeof (l as { name?: unknown }).name === 'string' ? (l as { name: string }).name : null
     if (!name || !/^[a-z0-9+#.-]{1,32}$/i.test(name)) continue
-    if (!languageCovered(name.toLowerCase(), moduleCategories)) gaps.push({ kind: 'language-without-module', language: name.toLowerCase() })
+    const language = name.toLowerCase()
+    if (languageCovered(language, moduleCategories)) continue
+    const files = counts[name] ?? counts[language]
+    gaps.push({
+      kind: 'language-without-module',
+      language,
+      ...(typeof files === 'number' && Number.isInteger(files) && files >= 0 ? { files } : {}),
+      modules: languageModules(language),
+    })
   }
   const seen = new Set<string>()
   const managers = Array.isArray(detection.package_managers) ? detection.package_managers : []
@@ -103,8 +130,10 @@ export async function computeCoverage(db: Queryable, scanId: string): Promise<Co
   )
   const row = r.rows[0]
   if (!row) return []
+  // 1.0.8 : un module encore en attente ou en cours compte comme couvrant (V8 calcule la
+  // couverture avant la fin) ; la passe finale, où plus rien n'est en cours, tranche.
   const mods = await db.query<{ module_id: string, module_version: string }>(
-    `SELECT module_id, module_version FROM scan_modules WHERE scan_id = $1 AND status = 'ok'`,
+    `SELECT module_id, module_version FROM scan_modules WHERE scan_id = $1 AND status IN ('ok', 'pending', 'running')`,
     [scanId],
   )
   const categories = new Set<string>()

@@ -640,22 +640,24 @@ def _copy_output(out_dir, declared, kind, version, dest):
         data = f.read(testbed.MAX_OUTPUT + 1)
     if len(data) > testbed.MAX_OUTPUT:
         raise Fail("E_TESTBED", "output %s too large" % declared)
-    _check_output(data, declared, kind, version)
+    n = _check_output(data, declared, kind, version)
     write_result_file(dest, data)
+    return n
 
 
 def _check_output(data, declared, kind, version):
-    """Contrat de sortie (G2) : JSON strict, SARIF 2.1.0 ou CycloneDX ; lève Fail sinon."""
+    """Contrat de sortie (G2) : JSON strict, SARIF 2.1.0 ou CycloneDX ; lève Fail sinon.
+    Rend le nombre de résultats SARIF (0 pour un SBOM), affiché en direct (1.0.8)."""
     try:
         doc = common.loads_strict(data)
     except common.JsonError:
         raise Fail("E_TESTBED", "output %s is not valid JSON" % declared)
     if kind == "sarif":
-        testbed.sarif_results(doc, version or "2.1.0")
-    elif kind == "cyclonedx":
+        return len(testbed.sarif_results(doc, version or "2.1.0"))
+    if kind == "cyclonedx":
         testbed.cyclonedx_components(doc, version or "1.5")
-    else:
-        raise Fail("E_TESTBED", "unsupported output kind %s" % kind)
+        return 0
+    raise Fail("E_TESTBED", "unsupported output kind %s" % kind)
 
 
 # --------------------------------------------------------------------------
@@ -998,7 +1000,8 @@ def run_module(job, entry, spec, ws, rdir, reg, secrets, ctx=None):
         stack.close()   # secret Podman du jeton jamais laissé derrière
         raise
     try:
-        rc, _, timed_out = fetch.run_logged(args, log_tmp, timeout + 30, forge_env, secrets)
+        rc, _, timed_out = fetch.run_logged(args, log_tmp, timeout + 30, forge_env, secrets,
+                                            live_path=os.path.join(mdir, LIVE_LOG))
         sampler.sample()
     finally:
         stack.close()
@@ -1026,7 +1029,7 @@ def run_module(job, entry, spec, ws, rdir, reg, secrets, ctx=None):
         return finish("error", _err(rulesets_mod.E_INVALID, "input", "module %s rejected its rulesets (exit 3)" % mid), rc)
     if rc not in (scan.get("exit_codes_ok") or testbed.SCANNER_OK_RC):
         return finish("error", _err("E_TOOL_EXIT", "tool", "module %s exited with code %d" % (mid, rc)), rc)
-    outputs, used = {}, set()
+    outputs, used, found = {}, set(), 0
     try:
         decl = m.get("outputs")
         if not isinstance(decl, dict) or not decl:
@@ -1035,11 +1038,13 @@ def run_module(job, entry, spec, ws, rdir, reg, secrets, ctx=None):
             if not isinstance(d, dict):
                 raise Fail("E_TESTBED", "malformed output declaration")
             fname = _out_name(kind, d.get("path") or "", used)
-            _copy_output(out, d.get("path"), kind, d.get("version"), os.path.join(mdir, fname))
+            found += _copy_output(out, d.get("path"), kind, d.get("version"), os.path.join(mdir, fname)) or 0
             outputs[kind] = "%s/%s" % (mid, fname)
     except Fail as f:
         return finish("invalid-output", _err("E_INVALID_OUTPUT", "tool", f.message), rc)
     entry["outputs"] = outputs
+    if isinstance(ctx.get("live"), dict) and "sarif" in outputs:
+        ctx["live"].setdefault(mid, {})["results"] = found
     if entry.get("cache_key"):
         # V4 : attestation root des sorties validées ; seule base de confiance d'une reprise.
         try:
@@ -1186,38 +1191,87 @@ def changed_files_mount(job, m, ws):
 
 
 PROGRESS_LOCK = threading.Lock()
+LIVE_LOG = "live.log"
+PROGRESS_EVERY_S = 2
 
 
-def write_progress(rdir, entries):
+def _progress_entry(e, live):
+    """Entrée de progress.json : état, horaires, durée, erreur (code et classe) et
+    nombre de résultats SARIF ; jamais le message d'erreur ni le journal."""
+    info = live.get(e["id"]) or {}
+    status = e.get("status")
+    if status in (None, "pending", "running"):
+        status = "running" if info.get("started_at") else "pending"
+    done = status not in ("pending", "running")
+    out = {"id": e["id"], "status": status, "outputs": (e.get("outputs") or {}) if done else {},
+           "started_at": e.get("started_at") or info.get("started_at"), "finished_at": e.get("finished_at")}
+    if done:
+        dur = (e.get("stats") or {}).get("duration_ms")
+        if isinstance(dur, int):
+            out["duration_ms"] = dur
+        err = e.get("error")
+        if isinstance(err, dict) and isinstance(err.get("code"), str):
+            out["error"] = {"code": err["code"][:64], "class": str(err.get("class") or "")[:16]}
+        if isinstance(info.get("results"), int):
+            out["results"] = info["results"]
+    return out
+
+
+def write_progress(rdir, entries, live=None, phase="modules"):
     """V8 (contrat 35) : results/<id>/progress.json, modules finis et leurs sorties validées,
     réécrit de façon atomique après chaque module ; la console y lit un blocage certain
-    avant la fin de l'analyse. result.json reste la seule source du verdict complet."""
-    done = [{"id": e["id"], "status": e.get("status"), "outputs": e.get("outputs") or {}}
-            for e in entries if e.get("status") not in (None, "pending", "running")]
+    avant la fin de l'analyse. result.json reste la seule source du verdict complet.
+
+    1.0.8 : aussi les modules en cours et en attente, avec horaires, durée, code
+    d'erreur et nombre de résultats, et la phase de l'analyse (source, modules) :
+    la console en tire la vue d'exécution en direct. Seuls les modules terminés
+    portent des sorties : V8 n'en lit pas d'autres."""
+    live = live or {}
     with PROGRESS_LOCK:
         try:
+            mods = [_progress_entry(e, live) for e in entries]
             write_result_file(os.path.join(rdir, "progress.json"),
-                              json.dumps({"schema": 1, "modules": done}, sort_keys=True).encode("utf-8"))
-        except OSError as e:
+                              json.dumps({"schema": 1, "phase": phase, "updated_at": common.iso(common.now()),
+                                          "modules": mods}, sort_keys=True).encode("utf-8"))
+        except Exception as e:  # noqa: BLE001 — l'avancement ne fait jamais échouer l'analyse
             common.log("runner: progress not written: %r" % e)
 
 
 def run_modules(job, runnable, ws, rdir, reg, secrets, ctx=None):
     """Modules de la tâche, graphe et budget respectés (V3, V5) ; ctx : bases louées,
     miroir et masques de l'analyse (0.6, chantier C)."""
-    entries = [e for e, _ in runnable]
+    ctx = dict(ctx or {})
+    # 1.0.8 : tous les modules du plan, y compris ceux déjà écartés (V6, absents).
+    entries = ctx.get("entries") or [e for e, _ in runnable]
+    live = ctx.setdefault("live", {})
+    stop = threading.Event()
+
+    def beat():
+        # 1.0.8 : horaires des modules en cours rafraîchis pour la vue en direct.
+        while not stop.wait(PROGRESS_EVERY_S):
+            write_progress(rdir, entries, live)
 
     def one(ent, spec):
         try:
+            live.setdefault(ent["id"], {})["started_at"] = common.iso(common.now())
+            write_progress(rdir, entries, live)
             run_module(job, ent, spec, ws, rdir, reg, secrets, ctx)
         except Exception as e:  # noqa: BLE001 — une erreur d'un module n'arrête pas les autres
             common.log("runner: module %s failed: %r" % (ent["id"], e))
             ent.update(status="error", error=_internal_error("internal runner error", e))
-        write_progress(rdir, entries)
+        write_progress(rdir, entries, live)
     def not_started(ent, e):
         common.log("runner: module %s not started: %r" % (ent["id"], e))
         ent.update(status="error", error=_internal_error("module could not be started", e))
-    schedule.run_all(job["id"], runnable, schedule.dependencies(job, runnable), one, on_start_error=not_started)
+    write_progress(rdir, entries, live)
+    heart = threading.Thread(target=beat, name="progress-%s" % job["id"][:8], daemon=True)
+    heart.start()
+    try:
+        schedule.run_all(job["id"], runnable, schedule.dependencies(job, runnable), one, on_start_error=not_started)
+    finally:
+        stop.set()
+        heart.join(5)
+    write_progress(rdir, entries, live)
 
 
 # --------------------------------------------------------------------------
@@ -1308,6 +1362,8 @@ def execute(job):
     ws = os.path.join(WORKSPACES, job["id"])
     rdir = result_dir(job["id"])
     os.mkdir(ws, 0o700)          # échoue si l'espace existe déjà : il n'est alors jamais supprimé ici
+    # 1.0.8 : la console affiche « récupération de la source » avant le premier module.
+    write_progress(rdir, entries, phase="source")
     leases = {}
     session = None
     try:
@@ -1341,6 +1397,7 @@ def execute(job):
             source.pop("masks", None)
             for ent, _ in runnable:
                 ent.update(status="skipped", error=None)
+            write_progress(rdir, entries)
             result.update(status="error", error=e.as_error())
             _copy_fetch_log(ws, rdir)
             return result
@@ -1352,6 +1409,7 @@ def execute(job):
                 source.pop("masks", None)
                 for ent, _ in runnable:
                     ent.update(status="skipped", error=None)
+                write_progress(rdir, entries)
                 result.update(status="error", error=failure)
                 return result
         # F6 (0.7, B) : CODEOWNERS copié tel quel pour la console, sans rien exécuter.
@@ -1363,7 +1421,7 @@ def execute(job):
         masks = source.pop("masks", None) or []
         workspace.mask_mounts(ws, masks)
         ctx = {"leases": leases, "mirror": session.path if session is not None and history == "full" else None,
-               "masks": masks, "pr_diff": source.get("pr_diff")}
+               "masks": masks, "pr_diff": source.get("pr_diff"), "entries": entries}
         runnable = inspect_source(job, ws, source, runnable)
         schedule.configure_from(reg)
         run_modules(job, runnable, ws, rdir, reg, secrets, ctx)

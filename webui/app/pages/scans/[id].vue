@@ -36,13 +36,22 @@ const FAILED_MODULE = ['error', 'timeout', 'oom', 'invalid-output', 'missing']
 const failed = computed(() => !!scan.value && !active.value && scan.value.status !== 'cancelled'
   && (scan.value.status === 'error' || scan.value.modules.some(m => FAILED_MODULE.includes(m.status))))
 let timer: ReturnType<typeof setInterval> | undefined
+// 1.0.8 : horloge des durées « en cours depuis », à la seconde, pendant l'analyse.
+const now = ref(Date.now())
+let clock: ReturnType<typeof setInterval> | undefined
 onMounted(() => {
   void load()
   timer = setInterval(() => {
     if (active.value) void load()
   }, 3000)
+  clock = setInterval(() => {
+    if (active.value) now.value = Date.now()
+  }, 1000)
 })
-onBeforeUnmount(() => clearInterval(timer))
+onBeforeUnmount(() => {
+  clearInterval(timer)
+  clearInterval(clock)
+})
 
 const title = computed(() => (scan.value ? `${scan.value.project_name} #${scan.value.number}` : t('scans.title')))
 useHead({ title })
@@ -95,12 +104,80 @@ const execNotes = computed(() => {
   return notes
 })
 const verdictJson = computed(() => JSON.stringify(scan.value?.verdict_details ?? {}, null, 2))
-const duration = (ms: number | null) => (ms === null ? '—' : ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`)
+const duration = (ms: number | null | undefined) => formatDuration(ms)
 const moduleRow = (moduleId: string) => scan.value?.modules.find(m => m.module_id === moduleId)
+
+// --- Exécution en direct (1.0.8) ---
+// Pendant l'analyse, l'état de chaque module vient du relevé du runner (live) ;
+// la base n'est mise à jour qu'à la fin, quand le worker ingère le résultat.
+const liveById = computed(() => new Map((active.value ? scan.value?.live?.modules ?? [] : []).map(m => [m.id, m])))
+interface ModuleView { status: string, started_at: string | null, duration_ms: number | null, results: number | null, error: string | null, running: boolean }
+function moduleView(id: string): ModuleView | null {
+  const l = liveById.value.get(id)
+  if (l) {
+    const running = l.status === 'running'
+    const started = l.started_at ? Date.parse(l.started_at) : Number.NaN
+    return {
+      status: l.status,
+      started_at: l.started_at ?? null,
+      duration_ms: running ? (Number.isFinite(started) ? Math.max(0, now.value - started) : null) : (l.duration_ms ?? null),
+      results: l.results ?? null,
+      error: l.error?.code ?? null,
+      running,
+    }
+  }
+  const row = moduleRow(id)
+  if (!row) return null
+  return { status: row.status, started_at: row.started_at, duration_ms: row.duration_ms, results: row.results_count, error: row.error_class, running: row.status === 'running' }
+}
+const FINISHED = new Set(['ok', 'error', 'timeout', 'oom', 'invalid-output', 'missing', 'skipped', 'not-applicable'])
+const liveSummary = computed(() => {
+  if (!active.value || !planModules.value.length) return null
+  const views = planModules.value.map(m => moduleView(m.id))
+  const done = views.filter(v => v && FINISHED.has(v.status)).length
+  const running = views.filter(v => v?.running).length
+  const failed = views.filter(v => v && FAILED_MODULE.includes(v.status)).length
+  return { done, running, failed, total: planModules.value.length }
+})
+const livePhase = computed(() => {
+  if (!scan.value || !active.value) return null
+  if (scan.value.status === 'ingesting') return 'ingesting'
+  if (scan.value.live?.phase === 'source') return 'source'
+  if (!scan.value.live && (scan.value.status === 'dispatched' || scan.value.status === 'running')) return 'waiting'
+  return 'modules'
+})
+const openLogs = ref(new Set<string>())
+function toggleLog(id: string) {
+  const next = new Set(openLogs.value)
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
+  openLogs.value = next
+}
+const canShowLog = (id: string) => canAct.value && (active.value
+  ? !!liveById.value.get(id)?.started_at
+  : !!moduleRow(id)?.has_log)
 function gapText(g: CoverageGap): string {
   if (g.kind === 'profile-category' || (!g.kind && g.category)) {
-    return t('scans.gaps.category', { category: label('category', g.category), reason: label('gapReason', g.reason) })
+    const base = t('scans.gaps.category', { category: label('category', g.category), reason: label('gapReason', g.reason) })
+    const hints = g.category ? scan.value?.gap_hints?.[g.category] ?? [] : []
+    const extra = g.category === 'licenses' ? ` ${t('scans.gaps.licensesHint')}` : ''
+    return hints.length ? `${base}${extra} ${t('scans.gaps.categoryHint', { modules: hints.join(', ') })}` : `${base}${extra}`
   }
+  // 1.0.8 : langage, nombre de fichiers et modules qui le couvriraient.
+  if (g.kind === 'language-without-module') {
+    const params = { language: g.language ?? '?', files: g.files ?? 0, modules: (g.modules ?? []).join(', ') || '—' }
+    return t(typeof g.files === 'number' ? 'scans.gaps.language' : 'scans.gaps.languageNoCount', params)
+  }
+  if (g.kind === 'lockfile-missing' && g.manifest) {
+    return t(g.manager ? 'scans.gaps.lockfile' : 'scans.gaps.lockfileNoManager', { manifest: g.manifest, manager: g.manager ?? '' })
+  }
+  if (g.kind === 'skipped-files' && typeof g.count === 'number') {
+    const reasons = Object.entries(g.reasons ?? {}).map(([r, n]) => `${label('skipReason', r)} : ${n}`).join(', ')
+    const sample = (g.sample ?? []).slice(0, 5).join(', ')
+    return t(sample ? 'scans.gaps.skipped' : 'scans.gaps.skippedNoSample', { count: g.count, reasons: reasons || '—', sample })
+  }
+  if (g.kind === 'output-truncated' && g.module) return t('scans.gaps.outputTruncated', { module: g.module })
+  if (g.kind === 'output-error' && g.module) return t('scans.gaps.outputError', { module: g.module, code: g.code ?? '?' })
   // 0.10 (A, § 6.5) : catégorie dast sans cible autorisée rattachée au projet.
   if (g.kind === 'not-applicable' && g.category === 'dast') return t('scans.gaps.dastNotApplicable')
   // 0.6 (V6, V3) : module sans fichier concerné ; module qui a lu le dépôt faute de SBOM.
@@ -320,56 +397,108 @@ const reasonText = (m: PlanModule) => (m.reason === 'included'
         >
           {{ t('scans.plan.none') }}
         </p>
+        <div
+          v-if="scan.plan && livePhase"
+          class="mb-3 space-y-2 text-sm"
+          data-testid="live-summary"
+        >
+          <p class="flex items-center gap-2">
+            <UIcon
+              name="i-lucide-loader-circle"
+              class="size-4 animate-spin text-primary"
+            />
+            <span v-if="livePhase === 'modules' && liveSummary">
+              {{ t('scans.live.progress', { done: liveSummary.done, total: liveSummary.total, running: liveSummary.running }) }}
+              <template v-if="liveSummary.failed"> · {{ t('scans.live.failed', { count: liveSummary.failed }) }}</template>
+            </span>
+            <span v-else>{{ t(`scans.live.${livePhase}`) }}</span>
+          </p>
+          <UProgress
+            v-if="liveSummary"
+            :model-value="livePhase === 'ingesting' ? liveSummary.total : liveSummary.done"
+            :max="liveSummary.total"
+            size="sm"
+          />
+        </div>
         <ul
-          v-else
+          v-if="scan.plan"
           class="divide-y divide-default text-sm"
         >
           <li
             v-for="m in planModules"
             :key="m.id"
-            class="flex flex-wrap items-center gap-x-4 gap-y-1 py-2"
+            class="py-2"
+            :data-testid="`plan-module-${m.id}`"
           >
-            <span class="font-medium">{{ m.id }}</span>
-            <span class="font-mono text-xs text-muted">{{ m.version }}<template v-if="m.image_digest"> · {{ m.image_digest.slice(0, 19) }}…</template></span>
-            <span class="text-muted">{{ reasonText(m) }}</span>
-            <span class="ml-auto flex items-center gap-3">
-              <template v-if="moduleRow(m.id)">
-                <UBadge
-                  :color="scanStatusColor(moduleRow(m.id)!.status)"
-                  variant="subtle"
-                  :label="label('moduleStatus', moduleRow(m.id)!.status)"
-                />
-                <span
-                  v-if="moduleRow(m.id)!.reused"
-                  class="text-muted"
-                >
-                  <ULink
-                    v-if="moduleRow(m.id)!.reused_from_scan"
-                    :to="`/scans/${moduleRow(m.id)!.reused_from_scan}`"
-                  >{{ t('scans.reusedFrom', { number: moduleRow(m.id)!.reused_from_number }) }}</ULink>
-                  <template v-else>{{ t('scans.reused') }}</template>
-                </span>
-                <span
-                  v-else
-                  class="text-muted"
-                >{{ duration(moduleRow(m.id)!.duration_ms) }}</span>
-                <span
-                  v-if="moduleRow(m.id)!.results_count !== null"
-                  class="text-muted"
-                >{{ t('scans.results', { count: moduleRow(m.id)!.results_count }) }}</span>
-                <UButton
-                  v-if="moduleRow(m.id)!.has_log && canAct"
-                  :to="`/api/scans/${scan.id}/modules/${m.id}/log`"
-                  external
-                  download
-                  size="xs"
-                  color="neutral"
-                  variant="ghost"
-                  icon="i-lucide-download"
-                  :label="t('scans.log')"
-                />
-              </template>
-            </span>
+            <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
+              <span class="font-medium">{{ m.id }}</span>
+              <span class="font-mono text-xs text-muted">{{ m.version }}<template v-if="m.image_digest"> · {{ m.image_digest.slice(0, 19) }}…</template></span>
+              <span class="text-muted">{{ reasonText(m) }}</span>
+              <span class="ml-auto flex items-center gap-3">
+                <template v-if="moduleView(m.id)">
+                  <UBadge
+                    :color="scanStatusColor(moduleView(m.id)!.status)"
+                    variant="subtle"
+                    :icon="moduleView(m.id)!.running ? 'i-lucide-loader-circle' : undefined"
+                    :ui="{ leadingIcon: 'animate-spin' }"
+                    :label="label('moduleStatus', moduleView(m.id)!.status)"
+                  />
+                  <span
+                    v-if="!active && moduleRow(m.id)?.reused"
+                    class="text-muted"
+                  >
+                    <ULink
+                      v-if="moduleRow(m.id)!.reused_from_scan"
+                      :to="`/scans/${moduleRow(m.id)!.reused_from_scan}`"
+                    >{{ t('scans.reusedFrom', { number: moduleRow(m.id)!.reused_from_number }) }}</ULink>
+                    <template v-else>{{ t('scans.reused') }}</template>
+                  </span>
+                  <span
+                    v-else-if="moduleView(m.id)!.running"
+                    class="text-muted tabular-nums"
+                  >{{ t('scans.live.elapsed', { time: duration(moduleView(m.id)!.duration_ms) }) }}</span>
+                  <span
+                    v-else
+                    class="text-muted tabular-nums"
+                  >{{ duration(moduleView(m.id)!.duration_ms) }}</span>
+                  <span
+                    v-if="moduleView(m.id)!.results !== null"
+                    class="text-muted"
+                  >{{ t('scans.results', { count: moduleView(m.id)!.results }) }}</span>
+                  <span
+                    v-if="active && moduleView(m.id)!.error"
+                    class="font-mono text-xs text-error"
+                  >{{ moduleView(m.id)!.error }}</span>
+                  <UButton
+                    v-if="canShowLog(m.id)"
+                    size="xs"
+                    color="neutral"
+                    variant="ghost"
+                    :icon="openLogs.has(m.id) ? 'i-lucide-chevron-up' : 'i-lucide-scroll-text'"
+                    :label="openLogs.has(m.id) ? t('scans.live.hideLog') : t('scans.live.showLog')"
+                    :data-testid="`toggle-log-${m.id}`"
+                    @click="toggleLog(m.id)"
+                  />
+                  <UButton
+                    v-if="!active && moduleRow(m.id)?.has_log && canAct"
+                    :to="`/api/scans/${scan.id}/modules/${m.id}/log`"
+                    external
+                    download
+                    size="xs"
+                    color="neutral"
+                    variant="ghost"
+                    icon="i-lucide-download"
+                    :label="t('scans.log')"
+                  />
+                </template>
+              </span>
+            </div>
+            <ScansModuleLog
+              v-if="openLogs.has(m.id) && canShowLog(m.id)"
+              :scan-id="scan.id"
+              :module-id="m.id"
+              :live="active"
+            />
           </li>
           <li
             v-if="!planModules.length"

@@ -32,7 +32,7 @@ const progressSchema = z.object({
     id: z.string().regex(MODULE_ID_RE),
     status: z.string().max(32).nullable(),
     outputs: z.record(z.string(), z.string().max(512).regex(OUTPUT_RE).refine(v => !v.split('/').some(x => x === '.' || x === '..'))).default({}),
-  })).max(64),
+  })).max(128),
 })
 
 export interface EarlyDeps {
