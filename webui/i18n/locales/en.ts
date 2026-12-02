@@ -1105,7 +1105,8 @@ export default {
       'disabled': 'disabled by the testbed',
     },
     queue: {
-      title: 'AI queue: no task waiting | AI queue: {n} task waiting | AI queue: {n} tasks waiting',
+      title: 'AI queue: {n} tasks waiting',
+      titleOne: 'AI queue: 1 task waiting',
       empty: 'AI queue empty: a request is handled right away.',
       running: 'Running: {task} ({class}), for {elapsed}.',
       estimate: 'Queue empty in about {duration}, around {at}.',
@@ -1114,7 +1115,8 @@ export default {
       byClass: 'Waiting:',
       next: 'Next tasks, in order:',
       order: 'Service order: model discovery, testbed of a new model, requests from people, precomputations, then nightly testbeds (at most 3 per night, paused as soon as someone is waiting).',
-      expired: 'No expired task | {n} stale task removed in the last 24 h. | {n} stale tasks removed in the last 24 h.',
+      expired: '{n} stale tasks removed in the last 24 h.',
+      expiredOne: '1 stale task removed in the last 24 h.',
       probe: 'Model discovery',
       testbedOf: 'Testbed: {kind}',
       classes: {

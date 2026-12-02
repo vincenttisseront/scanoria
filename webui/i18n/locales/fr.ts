@@ -1105,7 +1105,8 @@ export default {
       'disabled': 'désactivée par le banc d’essai',
     },
     queue: {
-      title: 'File IA : aucune tâche en attente | File IA : {n} tâche en attente | File IA : {n} tâches en attente',
+      title: 'File IA : {n} tâches en attente',
+      titleOne: 'File IA : 1 tâche en attente',
       empty: 'File IA vide : une demande est traitée tout de suite.',
       running: 'En cours : {task} ({class}), depuis {elapsed}.',
       estimate: 'File vide dans environ {duration}, vers {at}.',
@@ -1114,7 +1115,8 @@ export default {
       byClass: 'En attente :',
       next: 'Prochaines tâches, dans l’ordre :',
       order: 'Ordre de passage : découverte des modèles, banc d’essai d’un nouveau modèle, demandes des personnes, précalculs, puis bancs d’essai nocturnes (au plus 3 par nuit, interrompus dès qu’une personne attend).',
-      expired: 'Aucune tâche expirée | {n} tâche périmée retirée ces dernières 24 h. | {n} tâches périmées retirées ces dernières 24 h.',
+      expired: '{n} tâches périmées retirées ces dernières 24 h.',
+      expiredOne: '1 tâche périmée retirée ces dernières 24 h.',
       probe: 'Découverte des modèles',
       testbedOf: 'Banc d’essai : {kind}',
       classes: {

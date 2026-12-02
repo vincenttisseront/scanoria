@@ -71,7 +71,7 @@ const finishAt = computed(() => (data.value?.estimate_s ? fmt.time(new Date(Date
 const title = computed(() => {
   const d = data.value
   if (!d || !busy.value) return t('ai.queue.empty')
-  return t('ai.queue.title', { n: d.queued }, d.queued)
+  return d.queued === 1 ? t('ai.queue.titleOne') : t('ai.queue.title', { n: d.queued })
 })
 </script>
 
@@ -143,7 +143,7 @@ const title = computed(() => {
           v-if="data.expired_24h"
           class="text-muted"
         >
-          {{ t('ai.queue.expired', { n: data.expired_24h }, data.expired_24h) }}
+          {{ data.expired_24h === 1 ? t('ai.queue.expiredOne') : t('ai.queue.expired', { n: data.expired_24h }) }}
         </p>
       </div>
     </template>
