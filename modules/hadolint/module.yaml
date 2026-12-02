@@ -1,0 +1,66 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Vincent Tisseront
+#
+# Module hadolint (1.0.5, catégorie lint) : bonnes pratiques des Dockerfile et
+# Containerfile (image « latest », paquets non épinglés, WORKDIR relatif, CMD
+# hors notation JSON…) et ShellCheck intégré sur les instructions RUN. Fichiers
+# retenus par l'enveloppe sast_run.py : Dockerfile, Containerfile, leurs
+# variantes « Dockerfile.<x> » et « <x>.Dockerfile ». Le .hadolint.yaml du
+# dépôt et les commentaires « # hadolint ignore= » sont respectés. Catégorie
+# lint : informatif, jamais bloquant dans le quality gate (famille « autre »).
+#
+# Amont relevé le 2026-12-02 : hadolint v2.15.1 (étiquette v2.15.1 de
+# docker.io/hadolint/hadolint, binaire statique), GPL-3.0. Image d'outil
+# Scanoria (image/Containerfile) : python:3.13-slim + binaire amont copié tel quel.
+id: hadolint
+name: hadolint
+description:
+  fr: Bonnes pratiques des Dockerfile et Containerfile, avec ShellCheck sur les instructions RUN.
+  en: Dockerfile and Containerfile best practices, with ShellCheck on RUN instructions.
+type: scanner
+categories: [lint]
+license:
+  spdx: GPL-3.0-only
+  url: https://github.com/hadolint/hadolint/blob/v2.15.1/LICENSE
+  restrictions: none
+  verified_at: "2026-12-02"
+  notes: hadolint (GPL-3.0), binaire de l'image officielle copié non modifié et lancé dans son conteneur ; image de base python:3.13-slim (PSF-2.0).
+upstream:
+  homepage: https://github.com/hadolint/hadolint
+  source: https://github.com/hadolint/hadolint
+image_pending: true
+version: "2.15.1"
+resources: { min_ram_mb: 256, min_cpu: 1, disk_mb: 200 }
+hostname: null
+requires: { modules: [git-fetch], feeds: [], appliance: ">=0.7.0" }
+conflicts: []
+needs: { sysctl: {}, postgres: false }
+options:
+  type: object
+  additionalProperties: false
+  properties: {}
+scan:
+  inputs: [repo, archive]
+  command: ["python3", "-I", "/scanoria/sast_run.py", "hadolint", "--out=/out/hadolint.sarif"]
+  tool: sast
+  env:
+    PYTHONDONTWRITEBYTECODE: "1"
+  applies_to:
+    detect: [containers]
+    paths: ["**/*.{Dockerfile,dockerfile,Containerfile,containerfile}"]
+  timeout_s: 600
+  network: none
+  exit_codes_ok: [0]
+outputs:
+  sarif: { path: /out/hadolint.sarif, version: "2.1.0" }
+testbed:
+  path: testbed/
+  expect:
+    # app/Dockerfile : FROM debian:latest.
+    - { rule: hadolint/DL3007, category: lint, min: 1 }
+    # app/Dockerfile : apt-get install sans version.
+    - { rule: hadolint/DL3008, category: lint, min: 1 }
+    # app/Dockerfile : WORKDIR relatif.
+    - { rule: hadolint/DL3000, category: lint, min: 1 }
+health: { command: ["hadolint", "--version"] }
+upgrade: { policy: on-demand }

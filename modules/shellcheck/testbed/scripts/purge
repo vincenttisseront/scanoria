@@ -1,0 +1,7 @@
+#!/usr/bin/env sh
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Vincent Tisseront
+# Banc d'essai de ShellCheck : script sans extension reconnu par sa première ligne.
+if [ $# == 1 ]; then
+  echo "purge de $1"
+fi

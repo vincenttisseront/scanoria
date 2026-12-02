@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Vincent Tisseront
+#
+# Image d'outil Scanoria pour hadolint (1.0.5, catégorie lint). L'image amont
+# (hadolint/hadolint) n'a pas d'interpréteur Python, nécessaire à l'enveloppe sast_run.py de
+# l'appliance (recherche des fichiers, conversion du JSON natif en SARIF).
+# Cette image part de python:3.13-slim (épinglée par empreinte, déjà utilisée
+# par le catalogue) et y copie le binaire statique de l'image amont, elle aussi
+# épinglée par empreinte (relevée le 2026-12-02, étiquette v2.15.1).
+# Contexte de construction : ce dossier seul.
+FROM docker.io/hadolint/hadolint@sha256:32dac94127fd60b7b7e3fbfc65e1383b9b5e25c9bfd7b8536de7a539fe68a12d AS upstream
+
+FROM docker.io/library/python@sha256:7249d5587b78209a006dc4a3b5340678f84ea729239193aa559962cd8c1fce50
+
+ARG SOURCE_DATE_EPOCH
+
+LABEL org.opencontainers.image.source="https://github.com/hadolint/hadolint" \
+      org.opencontainers.image.revision="v2.15.1" \
+      org.opencontainers.image.version="2.15.1" \
+      org.opencontainers.image.licenses="GPL-3.0-only" \
+      org.opencontainers.image.description="hadolint for Scanoria (official static binary, digest-pinned image)" \
+      io.scanoria.module="hadolint"
+
+COPY --from=upstream /bin/hadolint /usr/local/bin/hadolint
+
+RUN ["/usr/local/bin/hadolint", "--version"]
+
+USER 65534:65534

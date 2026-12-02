@@ -1,0 +1,299 @@
+{
+ "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+ "runs": [
+  {
+   "properties": {
+    "scanoria": {
+     "tool": "hadolint",
+     "wrapper": "sast_run",
+     "wrapper_version": "1.0.0"
+    }
+   },
+   "results": [
+    {
+     "level": "note",
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "app/Dockerfile"
+        },
+        "region": {
+         "startColumn": 1,
+         "startLine": 4
+        }
+       }
+      }
+     ],
+     "message": {
+      "text": "DL3007: Using latest is prone to errors if the image will ever update. Pin the version explicitly to a release tag"
+     },
+     "properties": {
+      "hadolint_level": "warning",
+      "severity": "low"
+     },
+     "ruleId": "hadolint/DL3007",
+     "ruleIndex": 0
+    },
+    {
+     "level": "note",
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "app/Dockerfile"
+        },
+        "region": {
+         "startColumn": 1,
+         "startLine": 5
+        }
+       }
+      }
+     ],
+     "message": {
+      "text": "DL3014: Use the `-y` switch to avoid manual input `apt-get -y install <package>`"
+     },
+     "properties": {
+      "hadolint_level": "warning",
+      "severity": "low"
+     },
+     "ruleId": "hadolint/DL3014",
+     "ruleIndex": 1
+    },
+    {
+     "level": "note",
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "app/Dockerfile"
+        },
+        "region": {
+         "startColumn": 1,
+         "startLine": 5
+        }
+       }
+      }
+     ],
+     "message": {
+      "text": "DL3008: Pin versions in apt get install. Instead of `apt-get install <package>` use `apt-get install <package>=<version>`"
+     },
+     "properties": {
+      "hadolint_level": "warning",
+      "severity": "low"
+     },
+     "ruleId": "hadolint/DL3008",
+     "ruleIndex": 2
+    },
+    {
+     "level": "note",
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "app/Dockerfile"
+        },
+        "region": {
+         "startColumn": 1,
+         "startLine": 5
+        }
+       }
+      }
+     ],
+     "message": {
+      "text": "DL3015: Avoid additional packages by specifying `--no-install-recommends`"
+     },
+     "properties": {
+      "hadolint_level": "info",
+      "severity": "info"
+     },
+     "ruleId": "hadolint/DL3015",
+     "ruleIndex": 3
+    },
+    {
+     "level": "note",
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "app/Dockerfile"
+        },
+        "region": {
+         "startColumn": 1,
+         "startLine": 5
+        }
+       }
+      }
+     ],
+     "message": {
+      "text": "DL3009: Delete the apt lists (/var/lib/apt/lists) after installing something"
+     },
+     "properties": {
+      "hadolint_level": "info",
+      "severity": "info"
+     },
+     "ruleId": "hadolint/DL3009",
+     "ruleIndex": 4
+    },
+    {
+     "level": "warning",
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "app/Dockerfile"
+        },
+        "region": {
+         "startColumn": 1,
+         "startLine": 6
+        }
+       }
+      }
+     ],
+     "message": {
+      "text": "DL3000: Use absolute WORKDIR"
+     },
+     "properties": {
+      "hadolint_level": "error",
+      "severity": "medium"
+     },
+     "ruleId": "hadolint/DL3000",
+     "ruleIndex": 5
+    },
+    {
+     "level": "note",
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "app/Dockerfile"
+        },
+        "region": {
+         "startColumn": 1,
+         "startLine": 7
+        }
+       }
+      }
+     ],
+     "message": {
+      "text": "DL3025: Use arguments JSON notation for CMD and ENTRYPOINT arguments"
+     },
+     "properties": {
+      "hadolint_level": "warning",
+      "severity": "low"
+     },
+     "ruleId": "hadolint/DL3025",
+     "ruleIndex": 6
+    }
+   ],
+   "tool": {
+    "driver": {
+     "informationUri": "https://github.com/hadolint/hadolint",
+     "name": "hadolint",
+     "rules": [
+      {
+       "helpUri": "https://github.com/hadolint/hadolint/wiki/DL3007",
+       "id": "hadolint/DL3007",
+       "name": "DL3007",
+       "properties": {
+        "tags": [
+         "lint",
+         "dockerfile"
+        ]
+       },
+       "shortDescription": {
+        "text": "Using latest is prone to errors if the image will ever update. Pin the version explicitly to a release tag"
+       }
+      },
+      {
+       "helpUri": "https://github.com/hadolint/hadolint/wiki/DL3014",
+       "id": "hadolint/DL3014",
+       "name": "DL3014",
+       "properties": {
+        "tags": [
+         "lint",
+         "dockerfile"
+        ]
+       },
+       "shortDescription": {
+        "text": "Use the `-y` switch to avoid manual input `apt-get -y install <package>`"
+       }
+      },
+      {
+       "helpUri": "https://github.com/hadolint/hadolint/wiki/DL3008",
+       "id": "hadolint/DL3008",
+       "name": "DL3008",
+       "properties": {
+        "tags": [
+         "lint",
+         "dockerfile"
+        ]
+       },
+       "shortDescription": {
+        "text": "Pin versions in apt get install. Instead of `apt-get install <package>` use `apt-get install <package>=<version>`"
+       }
+      },
+      {
+       "helpUri": "https://github.com/hadolint/hadolint/wiki/DL3015",
+       "id": "hadolint/DL3015",
+       "name": "DL3015",
+       "properties": {
+        "tags": [
+         "lint",
+         "dockerfile"
+        ]
+       },
+       "shortDescription": {
+        "text": "Avoid additional packages by specifying `--no-install-recommends`"
+       }
+      },
+      {
+       "helpUri": "https://github.com/hadolint/hadolint/wiki/DL3009",
+       "id": "hadolint/DL3009",
+       "name": "DL3009",
+       "properties": {
+        "tags": [
+         "lint",
+         "dockerfile"
+        ]
+       },
+       "shortDescription": {
+        "text": "Delete the apt lists (/var/lib/apt/lists) after installing something"
+       }
+      },
+      {
+       "helpUri": "https://github.com/hadolint/hadolint/wiki/DL3000",
+       "id": "hadolint/DL3000",
+       "name": "DL3000",
+       "properties": {
+        "tags": [
+         "lint",
+         "dockerfile"
+        ]
+       },
+       "shortDescription": {
+        "text": "Use absolute WORKDIR"
+       }
+      },
+      {
+       "helpUri": "https://github.com/hadolint/hadolint/wiki/DL3025",
+       "id": "hadolint/DL3025",
+       "name": "DL3025",
+       "properties": {
+        "tags": [
+         "lint",
+         "dockerfile"
+        ]
+       },
+       "shortDescription": {
+        "text": "Use arguments JSON notation for CMD and ENTRYPOINT arguments"
+       }
+      }
+     ],
+     "version": "2.15.1"
+    }
+   }
+  }
+ ],
+ "version": "2.1.0"
+}

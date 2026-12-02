@@ -1,0 +1,146 @@
+{
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "actionlint",
+          "version": "1.7.12",
+          "informationUri": "https://github.com/rhysd/actionlint",
+          "rules": [
+            {
+              "id": "actionlint/runner-label",
+              "name": "runner-label",
+              "shortDescription": {
+                "text": "actionlint: runner-label"
+              },
+              "helpUri": "https://github.com/rhysd/actionlint/blob/main/docs/checks.md",
+              "properties": {
+                "tags": [
+                  "lint",
+                  "ci"
+                ]
+              }
+            },
+            {
+              "id": "actionlint/expression",
+              "name": "expression",
+              "shortDescription": {
+                "text": "actionlint: expression"
+              },
+              "helpUri": "https://github.com/rhysd/actionlint/blob/main/docs/checks.md",
+              "properties": {
+                "tags": [
+                  "lint",
+                  "ci"
+                ]
+              }
+            },
+            {
+              "id": "actionlint/shellcheck",
+              "name": "shellcheck",
+              "shortDescription": {
+                "text": "actionlint: shellcheck"
+              },
+              "helpUri": "https://github.com/rhysd/actionlint/blob/main/docs/checks.md",
+              "properties": {
+                "tags": [
+                  "lint",
+                  "ci"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "results": [
+        {
+          "ruleId": "actionlint/runner-label",
+          "ruleIndex": 0,
+          "level": "warning",
+          "message": {
+            "text": "label \"ubuntu-lates\" is unknown. available labels are \"windows-latest\", \"windows-latest-8-cores\", \"windows-2025\", \"windows-2025-vs2026\", \"windows-2022\", \"windows-11-arm\", \"ubuntu-slim\", \"ubuntu-latest\", \"ubuntu-latest-4-cores\", \"ubuntu-latest-8-cores\", \"ubuntu-latest-16-cores\", \"ubuntu-24.04\", \"ubuntu-24.04-arm\", \"ubuntu-22.04\", \"ubuntu-22.04-arm\", \"macos-latest\", \"macos-latest-xlarge\", \"macos-latest-large\", \"macos-26-intel\", \"macos-26-xlarge\", \"macos-26-large\", \"macos-26\", \"macos-15-intel\", \"macos-15-xlarge\", \"macos-15-large\", \"macos-15\", \"macos-14-xlarge\", \"macos-14-large\", \"macos-14\", \"self-hosted\", \"x64\", \"arm\", \"arm64\", \"linux\", \"macos\", \"windows\". if it is a custom label for self-hosted runner, set list of labels in actionlint.yaml config file"
+          },
+          "properties": {
+            "severity": "medium",
+            "actionlint_kind": "runner-label"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": ".github/workflows/build.yml"
+                },
+                "region": {
+                  "startLine": 9,
+                  "startColumn": 14
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "actionlint/expression",
+          "ruleIndex": 1,
+          "level": "warning",
+          "message": {
+            "text": "property \"version\" is not defined in object type {}"
+          },
+          "properties": {
+            "severity": "medium",
+            "actionlint_kind": "expression"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": ".github/workflows/build.yml"
+                },
+                "region": {
+                  "startLine": 12,
+                  "startColumn": 24
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "actionlint/shellcheck",
+          "ruleIndex": 2,
+          "level": "note",
+          "message": {
+            "text": "shellcheck reported issue in this script: SC2086:info:1:6: Double quote to prevent globbing and word splitting"
+          },
+          "properties": {
+            "severity": "info",
+            "actionlint_kind": "shellcheck"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": ".github/workflows/build.yml"
+                },
+                "region": {
+                  "startLine": 14,
+                  "startColumn": 9
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "properties": {
+        "scanoria": {
+          "wrapper": "sast_run",
+          "wrapper_version": "1.0.0",
+          "tool": "actionlint",
+          "files": 2,
+          "files_skipped": 0,
+          "truncated": false
+        }
+      }
+    }
+  ]
+}

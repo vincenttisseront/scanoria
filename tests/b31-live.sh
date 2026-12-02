@@ -34,7 +34,7 @@ HELPER="$ROOT/src/rootfs/usr/sbin/scanoria-helper"
 PY="$ROOT/src/rootfs/usr/lib/scanoria/py"
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
-read -r -a MODS <<< "${B31_MODULES:-opengrep semgrep checkov kics bandit zizmor scorecard}"
+read -r -a MODS <<< "${B31_MODULES:-opengrep semgrep checkov kics bandit zizmor scorecard shellcheck hadolint actionlint}"
 
 PASS=0
 FAIL=0

@@ -1,0 +1,56 @@
+[
+  {
+    "message": "label \"docker\" is unknown. available labels are \"windows-latest\", \"windows-latest-8-cores\", \"windows-2025\", \"windows-2025-vs2026\", \"windows-2022\", \"windows-11-arm\", \"ubuntu-slim\", \"ubuntu-latest\", \"ubuntu-latest-4-cores\", \"ubuntu-latest-8-cores\", \"ubuntu-latest-16-cores\", \"ubuntu-24.04\", \"ubuntu-24.04-arm\", \"ubuntu-22.04\", \"ubuntu-22.04-arm\", \"macos-latest\", \"macos-latest-xlarge\", \"macos-latest-large\", \"macos-26-intel\", \"macos-26-xlarge\", \"macos-26-large\", \"macos-26\", \"macos-15-intel\", \"macos-15-xlarge\", \"macos-15-large\", \"macos-15\", \"macos-14-xlarge\", \"macos-14-large\", \"macos-14\", \"self-hosted\", \"x64\", \"arm\", \"arm64\", \"linux\", \"macos\", \"windows\". if it is a custom label for self-hosted runner, set list of labels in actionlint.yaml config file",
+    "filepath": ".forgejo/workflows/release.yml",
+    "line": 9,
+    "column": 14,
+    "kind": "runner-label",
+    "snippet": "    runs-on: docker\n             ^~~~~~",
+    "end_column": 19
+  },
+  {
+    "message": "unexpected key \"enable-openid-connect\" for \"job\" section. expected one of \"concurrency\", \"container\", \"continue-on-error\", \"defaults\", \"env\", \"environment\", \"if\", \"name\", \"needs\", \"outputs\", \"permissions\", \"runs-on\", \"secrets\", \"services\", \"snapshot\", \"steps\", \"strategy\", \"timeout-minutes\", \"uses\", \"with\"",
+    "filepath": ".forgejo/workflows/release.yml",
+    "line": 10,
+    "column": 5,
+    "kind": "syntax-check",
+    "snippet": "    enable-openid-connect: true\n    ^~~~~~~~~~~~~~~~~~~~~~",
+    "end_column": 26
+  },
+  {
+    "message": "undefined variable \"forge\". available variables are \"env\", \"github\", \"inputs\", \"job\", \"matrix\", \"needs\", \"runner\", \"secrets\", \"steps\", \"strategy\", \"vars\"",
+    "filepath": ".forgejo/workflows/release.yml",
+    "line": 12,
+    "column": 24,
+    "kind": "expression",
+    "snippet": "      - run: echo \"${{ forge.ref_name }}\"\n                       ^~~~~~~~~~~~~~",
+    "end_column": 37
+  },
+  {
+    "message": "label \"ubuntu-lates\" is unknown. available labels are \"windows-latest\", \"windows-latest-8-cores\", \"windows-2025\", \"windows-2025-vs2026\", \"windows-2022\", \"windows-11-arm\", \"ubuntu-slim\", \"ubuntu-latest\", \"ubuntu-latest-4-cores\", \"ubuntu-latest-8-cores\", \"ubuntu-latest-16-cores\", \"ubuntu-24.04\", \"ubuntu-24.04-arm\", \"ubuntu-22.04\", \"ubuntu-22.04-arm\", \"macos-latest\", \"macos-latest-xlarge\", \"macos-latest-large\", \"macos-26-intel\", \"macos-26-xlarge\", \"macos-26-large\", \"macos-26\", \"macos-15-intel\", \"macos-15-xlarge\", \"macos-15-large\", \"macos-15\", \"macos-14-xlarge\", \"macos-14-large\", \"macos-14\", \"self-hosted\", \"x64\", \"arm\", \"arm64\", \"linux\", \"macos\", \"windows\". if it is a custom label for self-hosted runner, set list of labels in actionlint.yaml config file",
+    "filepath": ".github/workflows/build.yml",
+    "line": 9,
+    "column": 14,
+    "kind": "runner-label",
+    "snippet": "    runs-on: ubuntu-lates\n             ^~~~~~~~~~~~",
+    "end_column": 25
+  },
+  {
+    "message": "property \"version\" is not defined in object type {}",
+    "filepath": ".github/workflows/build.yml",
+    "line": 12,
+    "column": 24,
+    "kind": "expression",
+    "snippet": "        run: echo \"${{ matrix.version }}\"\n                       ^~~~~~~~~~~~~~",
+    "end_column": 37
+  },
+  {
+    "message": "shellcheck reported issue in this script: SC2086:info:1:6: Double quote to prevent globbing and word splitting",
+    "filepath": ".github/workflows/build.yml",
+    "line": 14,
+    "column": 9,
+    "kind": "shellcheck",
+    "snippet": "        run: echo $TARGET\n        ^~~~",
+    "end_column": 12
+  }
+]

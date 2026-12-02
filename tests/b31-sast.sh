@@ -41,7 +41,7 @@ ko() { FAIL=$((FAIL + 1)); printf 'FAIL %s\n' "$1"; }
 expect() {
 	if [[ "$2" == "$3" ]]; then ok "$1"; else ko "$1 (obtenu « $2 », attendu « $3 »)"; fi
 }
-MODS=(opengrep semgrep checkov kics bandit zizmor scorecard)
+MODS=(opengrep semgrep checkov kics bandit zizmor scorecard shellcheck hadolint actionlint)
 
 # --- 1. Manifestes et images ------------------------------------------------------------------
 for id in "${MODS[@]}" gitleaks; do
@@ -65,13 +65,19 @@ while read -r id net img kind cf tb; do
 	expect "$id : réseau none, image épinglée, banc d'essai" "$net $img $tb" "none img-ok testbed"
 	if [[ "$kind" == built ]]; then expect "$id : image construite depuis image/Containerfile" "$cf" cf; fi
 done < "$TMP/man.txt"
-for cf in "$ROOT"/modules/{opengrep,zizmor,scorecard}/image/Containerfile; do
+for cf in "$ROOT"/modules/{opengrep,zizmor,scorecard,shellcheck,hadolint,actionlint}/image/Containerfile; do
 	id=$(basename "$(dirname "$(dirname "$cf")")")
 	froms=$(grep -cE '^FROM ' "$cf"); pinned=$(grep -cE '^FROM [^ ]+@sha256:[0-9a-f]{64}( AS [a-z]+)?$' "$cf")
 	expect "$id : chaque FROM épinglé par empreinte" "$pinned" "$froms"
 	expect "$id : utilisateur final 65534" "$(grep -E '^USER ' "$cf" | tail -1)" "USER 65534:65534"
 	grep -q 'ARG SOURCE_DATE_EPOCH' "$cf" && ok "$id : SOURCE_DATE_EPOCH" || ko "$id : SOURCE_DATE_EPOCH absent"
 	grep -q 'org.opencontainers.image.licenses' "$cf" && ok "$id : étiquettes OCI" || ko "$id : étiquettes OCI absentes"
+done
+# Lint (1.0.5) : binaire statique copié d'une image officielle épinglée par empreinte (étape nommée).
+for id in shellcheck hadolint actionlint; do
+	cf="$ROOT/modules/$id/image/Containerfile"
+	grep -qE "^COPY --from=upstream /[a-z/]+/$id /usr/local/bin/$id\$" "$cf" && grep -qE '^FROM docker\.io/[a-z0-9/-]+@sha256:[0-9a-f]{64} AS upstream$' "$cf" \
+		&& ok "$id : binaire amont copié d'une image épinglée" || ko "$id : binaire amont non épinglé"
 done
 grep -q 'sha256sum -c' "$ROOT/modules/opengrep/image/Containerfile" && ok "opengrep : binaire vérifié par sha256sum" || ko "opengrep : binaire non vérifié"
 grep -q 'cosign verify-blob' "$ROOT/modules/opengrep/image/verify.sh" && ok "opengrep : signature cosign vérifiée avant construction" || ko "opengrep : verify.sh sans cosign"
@@ -93,7 +99,7 @@ expect "règles maison : préfixe scanoria-, CWE et gravité" "$bad" 0
 head -3 "$SAST/rules/opengrep/scanoria-base.yaml" | grep -q 'AGPL-3.0-or-later' && ok "règles maison : en-tête SPDX AGPL" || ko "règles maison : en-tête SPDX absent"
 
 # --- 3. Enveloppe sast_run.py -----------------------------------------------------------------
-for spec in "bandit:" "scorecard:--min-score=4"; do
+for spec in "bandit:" "scorecard:--min-score=4" "shellcheck:" "hadolint:" "actionlint:"; do
 	id=${spec%%:*}; opt=${spec#*:}
 	# shellcheck disable=SC2086
 	python3 -I "$ROOT/tests/lib/sast_convert.py" "$id" "$ROOT/modules/$id/tests/native.json" "$TMP/$id.sarif" $opt
@@ -228,6 +234,72 @@ expect "scorecard : seuil 4, score 3.2 → résultat de seuil en tête" "$(sed -
 expect "scorecard : seuil égal au score → pas de résultat de seuil" "$(sed -n 2p <<< "$R")" "3.2 scorecard/Token-Permissions"
 expect "scorecard : seuil hors bornes refusé, défaut 4" "$(sed -n 4p <<< "$R")" "2 2 4.0"
 expect "rapports natifs malformés refusés (code 2)" "$(sed -n 5p <<< "$R")" "2 2"
+
+# Lint : fichiers retenus, liens et dossiers de dépendances écartés, bruit Forgejo filtré.
+R=$(st '
+import os
+src = s.SRC
+for rel, body in [("a.sh", "echo"), ("bin/run", "#!/usr/bin/env bash\necho"), ("bin/tool", "#!/usr/bin/python3\n"),
+                  ("node_modules/x/b.sh", "echo"), ("Dockerfile", "FROM x"), ("img/api.Dockerfile", "FROM x"),
+                  ("Containerfile.dev", "FROM x"), ("docs/Dockerfile.md", "x"),
+                  (".github/workflows/ci.yml", "on: push"), (".forgejo/workflows/r.yaml", "on: push"), ("ci/other.yml", "x")]:
+    p = os.path.join(src, rel)
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    open(p, "w").write(body)
+os.symlink("/etc/passwd", os.path.join(src, "lien.sh"))
+os.symlink(os.path.join(src, "bin"), os.path.join(src, "lienrep"))
+fj = s.convert_actionlint([
+  {"kind": "runner-label", "filepath": ".forgejo/workflows/r.yaml", "line": 3, "column": 1, "message": "label \"docker\" is unknown."},
+  {"kind": "syntax-check", "filepath": ".forgejo/workflows/r.yaml", "line": 4, "column": 1, "message": "unexpected key \"enable-openid-connect\" for \"job\" section."},
+  {"kind": "expression", "filepath": ".gitea/workflows/r.yaml", "line": 5, "column": 1, "message": "undefined variable \"forge\". available variables are"},
+  {"kind": "runner-label", "filepath": ".github/workflows/ci.yml", "line": 3, "column": 1, "message": "label \"docker\" is unknown."},
+  {"kind": "../evil", "filepath": "../../etc/passwd", "line": 0, "message": "x"}], "1.7.12")
+res = fj["runs"][0]["results"]
+print(json.dumps([s.lint_targets("shellcheck"), s.lint_targets("hadolint"), s.lint_targets("actionlint"),
+  [(r["ruleId"], (r.get("locations") or [{}])[0].get("physicalLocation", {}).get("artifactLocation", {}).get("uri")) for r in res],
+  rc(s.convert_hadolint, {"x": 1}), rc(s.convert_shellcheck, [{"comments": None}])]))
+')
+expect "shellcheck : extensions et première ligne, ni lien ni node_modules" "$(jq -c '.[0]' <<< "$R")" '["a.sh","bin/run"]'
+expect "hadolint : Dockerfile, <x>.Dockerfile, Containerfile.<x>" "$(jq -c '.[1]' <<< "$R")" '["Containerfile.dev","Dockerfile","img/api.Dockerfile"]'
+expect "actionlint : dossiers de workflows seulement" "$(jq -c '.[2]' <<< "$R")" '[".forgejo/workflows/r.yaml",".github/workflows/ci.yml"]'
+expect "actionlint : bruit Forgejo et Gitea écarté, GitHub gardé, chemin « .. » écarté" "$(jq -c '.[3]' <<< "$R")" '[["actionlint/runner-label",".github/workflows/ci.yml"],["actionlint/syntax-check",null]]'
+expect "lint : sortie native malformée → code 2" "$(jq -c '.[4:]' <<< "$R")" '[2,2]'
+
+# Moteurs lint de bout en bout avec un faux outil : sortie vide, type inattendu, plafond, ShellCheck absent.
+cat > "$TMP/fakelint" <<-'EOF'
+	#!/usr/bin/env python3
+	import json, os, sys
+	if "--version" in sys.argv:
+	    print("version: 0.0.1"); sys.exit(0)
+	mode = os.environ.get("FAKE_MODE", "ok")
+	if mode == "empty":
+	    sys.exit(0)
+	if mode == "dict":
+	    print(json.dumps({"x": 1})); sys.exit(0)
+	files = sys.argv[sys.argv.index("--") + 1:]
+	print(json.dumps({"comments": [{"file": f, "line": 1, "level": "warning", "code": 2086, "message": "m"} for f in files]}))
+	EOF
+chmod 0755 "$TMP/fakelint"
+R=$(SCANORIA_SHELLCHECK_BIN="$TMP/fakelint" st '
+import os
+for i in range(3):
+    open(os.path.join(s.SRC, "s%d.sh" % i), "w").write("echo")
+s.LINT_MAX_FILES = 2
+out = []
+for mode in ("empty", "dict", "ok"):
+    os.environ["FAKE_MODE"] = mode
+    out.append(rc(s.run_shellcheck, []))
+doc = json.load(open(os.path.join(s.OUT, "shellcheck.sarif")))
+p = doc["runs"][0]["properties"]["scanoria"]
+out += [len(doc["runs"][0]["results"]), p["files"], p["files_skipped"], p["truncated"]]
+os.environ.pop("SCANORIA_SHELLCHECK_BIN")
+os.environ["PATH"] = "/nonexistent"
+out.append(rc(s.run_actionlint, []))
+print(json.dumps(out, separators=(",", ":")))
+')
+expect "lint : sortie vide ou d'un autre type → code 2, plafond noté en couverture" "$R" '[2,2,0,2,2,1,true,2]'
+grep -q '^COPY --from=shellcheck /bin/shellcheck /usr/local/bin/shellcheck$' "$ROOT/modules/actionlint/image/Containerfile" \
+	&& ok "actionlint : ShellCheck livré dans l'image (scripts run:)" || ko "actionlint : ShellCheck absent de l'image"
 
 # --- 4. Jeux de règles côté runner (rulesets.py) ------------------------------------------------
 export SCANORIA_TEST_ROOT="$TMP/root"

@@ -1,0 +1,70 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Vincent Tisseront
+#
+# Module actionlint (1.0.5, catégorie lint) : vérification des workflows
+# GitHub Actions et Forgejo Actions (syntaxe, expressions ${{ }} et leurs
+# types, étiquettes de runner, matrices, ShellCheck sur les scripts « run: »).
+# Complète zizmor (H1), qui audite la sécurité des mêmes fichiers. Pour
+# .forgejo/ et .gitea/, l'enveloppe écarte ce qu'actionlint refuse à tort
+# (étiquettes de runner, clé enable-openid-connect, contexte « forge »).
+# Catégorie lint : informatif, jamais bloquant dans le quality gate.
+#
+# Amont relevé le 2026-12-02 : actionlint 1.7.12 (étiquette 1.7.12 de
+# docker.io/rhysd/actionlint, binaire statique), MIT ; ShellCheck v0.11.0
+# (GPL-3.0) copié de docker.io/koalaman/shellcheck. Image d'outil Scanoria
+# (image/Containerfile) : python:3.13-slim + binaires amont copiés tels quels.
+id: actionlint
+name: actionlint
+description:
+  fr: Vérification des workflows GitHub Actions et Forgejo Actions (syntaxe, expressions, étiquettes de runner, scripts run).
+  en: GitHub Actions and Forgejo Actions workflow checker (syntax, expressions, runner labels, run scripts).
+type: scanner
+categories: [lint]
+license:
+  spdx: MIT
+  url: https://github.com/rhysd/actionlint/blob/v1.7.12/LICENSE.txt
+  restrictions: none
+  verified_at: "2026-12-02"
+  notes: actionlint (MIT) et ShellCheck (GPL-3.0), binaires des images officielles copiés non modifiés ; image de base python:3.13-slim (PSF-2.0).
+upstream:
+  homepage: https://rhysd.github.io/actionlint/
+  source: https://github.com/rhysd/actionlint
+image_pending: true
+version: "1.7.12"
+resources: { min_ram_mb: 256, min_cpu: 1, disk_mb: 200 }
+hostname: null
+requires: { modules: [git-fetch], feeds: [], appliance: ">=0.7.0" }
+conflicts: []
+needs: { sysctl: {}, postgres: false }
+options:
+  type: object
+  additionalProperties: false
+  properties: {}
+scan:
+  inputs: [repo, archive]
+  command: ["python3", "-I", "/scanoria/sast_run.py", "actionlint", "--out=/out/actionlint.sarif"]
+  tool: sast
+  env:
+    PYTHONDONTWRITEBYTECODE: "1"
+  applies_to:
+    detect: [ci]
+    paths:
+      - ".github/workflows/*.{yml,yaml}"
+      - ".forgejo/workflows/*.{yml,yaml}"
+      - ".gitea/workflows/*.{yml,yaml}"
+  timeout_s: 600
+  network: none
+  exit_codes_ok: [0]
+outputs:
+  sarif: { path: /out/actionlint.sarif, version: "2.1.0" }
+testbed:
+  path: testbed/
+  expect:
+    # .github/workflows/build.yml : étiquette de runner inconnue.
+    - { rule: actionlint/runner-label, category: lint, min: 1 }
+    # .github/workflows/build.yml : ${{ matrix.version }} sans matrice.
+    - { rule: actionlint/expression, category: lint, min: 1 }
+    # .github/workflows/build.yml : ShellCheck sur un script run.
+    - { rule: actionlint/shellcheck, category: lint, min: 1 }
+health: { command: ["actionlint", "--version"] }
+upgrade: { policy: on-demand }

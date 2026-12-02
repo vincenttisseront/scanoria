@@ -10,6 +10,16 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.0.5 — non publiée
+
+### Ajouté
+
+- **Modules lint ShellCheck, hadolint et actionlint** : la console signalait « Aucun module du catalogue ne couvre : lint » pour tout dépôt avec des scripts shell, un Dockerfile ou des workflows, car les trois linters prévus (CLAUDE.md § 5.1, profil `rapide`, sélection conseillée) n'avaient jamais été intégrés. Trois modules `scanner` les ajoutent, sans réseau, dans l'enveloppe `sast_run.py` qui cherche les fichiers et convertit leur JSON en SARIF :
+  - **ShellCheck 0.11.0** (GPL-3.0) : fichiers `.sh`, `.bash`, `.ksh`, `.dash`, `.bats` et scripts sans extension reconnus par leur première ligne ;
+  - **hadolint 2.15.1** (GPL-3.0) : `Dockerfile`, `Containerfile` et leurs variantes ;
+  - **actionlint 1.7.12** (MIT) : workflows GitHub, Forgejo et Gitea Actions, avec ShellCheck sur les scripts `run:` ; pour Forgejo et Gitea, les étiquettes de runner, la clé `enable-openid-connect` et le contexte `forge`, refusés à tort par actionlint, sont écartés.
+  Résultats de catégorie `lint`, informatifs : jamais bloquants dans le quality gate. Images d'outil Scanoria (binaire officiel copié d'une image amont épinglée par empreinte) : les modules entrent dans le catalogue, et le message disparaît, quand leurs images sont publiées (version suivante du catalogue).
+
 ## 1.0.4 — non publiée
 
 ### Corrigé

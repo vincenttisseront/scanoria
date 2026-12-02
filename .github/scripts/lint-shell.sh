@@ -16,6 +16,8 @@ while IFS= read -r -d '' f; do
 	[[ -f "$f" && ! -L "$f" ]] || continue
 	case "$f" in
 		*/node_modules/*|node_modules/*) continue ;;
+		# Bancs d'essai des modules (F12) : scripts piégés volontairement.
+		modules/*/testbed/*|tools/sdk/example/*/testbed/*) continue ;;
 		*.sh) files+=("$f"); continue ;;
 		*.*) continue ;;
 	esac
