@@ -20,6 +20,7 @@ const { t, locale } = useI18n()
 const { scanError } = useScanText()
 const toast = useToast()
 const busy = ref(false)
+const { downloadFile } = useFileDownload()
 
 type Format = 'csv' | 'json' | 'sarif'
 
@@ -34,35 +35,11 @@ function exportUrl(format: Format): string {
   return `/api/findings/export?${params.toString()}`
 }
 
-function fileName(res: Response, format: Format): string {
-  const m = /filename="([^"]+)"/.exec(res.headers.get('content-disposition') ?? '')
-  return m?.[1] ?? `scanoria-resultats.${format}`
-}
-
 async function download(format: Format) {
   if (busy.value) return
   busy.value = true
   try {
-    const res = await fetch(exportUrl(format), { credentials: 'same-origin' })
-    if (!res.ok) {
-      let data: unknown = null
-      try {
-        data = await res.json()
-      }
-      catch {
-        // corps vide
-      }
-      throw Object.assign(new Error(res.statusText), { status: res.status, data })
-    }
-    const blob = await res.blob()
-    const href = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = href
-    a.download = fileName(res, format)
-    document.body.appendChild(a)
-    a.click()
-    a.remove()
-    setTimeout(() => URL.revokeObjectURL(href), 1000)
+    await downloadFile(exportUrl(format), `scanoria-resultats.${format}`)
   }
   catch (err) {
     toast.add({ title: scanError(err), color: 'error' })

@@ -10,6 +10,12 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.1.2 — non publiée
+
+### Ajouté
+
+- **Rapport imprimable de chaque analyse, en HTML et en PDF** : la page d'une analyse terminée propose « Rapport », qui ouvre une page imprimable autonome ou télécharge un PDF. Le rapport commence par un encadré « En bref » écrit pour un lecteur non technique : verdict en une phrase, chiffres clés (problèmes à traiter, nouveaux, secrets, paquets malveillants, failles exploitées activement) et actions qui débloqueraient la release, déduits sans IA ; le résumé I5 s'y ajoute, marqué « proposé par IA », quand il existe et que le projet n'est pas exclu de l'IA. Suivent les raisons du verdict, les modules et leur état, ce qui n'a pas été couvert (G15) et les problèmes ouverts en vue consolidée (F16, un problème par ligne avec les outils qui le confirment, les 300 plus graves, dépassement signalé). Un résultat issu d'un module d'analyse IA non confirmé n'y compte jamais. Route `GET /api/scans/{id}/report` (rôle `viewer`, `format=html|pdf`, `locale=fr|en`), auditée (`scans.report`) ; la page HTML n'a aucun script (politique de sécurité du contenu stricte) et jamais la valeur d'un secret.
+
 ## 1.1.1 — non publiée
 
 ### Ajouté

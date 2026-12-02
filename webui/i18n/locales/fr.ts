@@ -1463,6 +1463,7 @@ export default {
     },
   },
   scans: {
+    report: { button: 'Rapport', preparing: 'Préparation…', html: 'Ouvrir le rapport imprimable', pdf: 'Télécharger le PDF', blocked: 'Le navigateur a bloqué l\'ouverture du rapport : autorisez les fenêtres de la console, ou téléchargez le PDF.' },
     timeline: {
       total: 'Durée totale : {time}',
     },

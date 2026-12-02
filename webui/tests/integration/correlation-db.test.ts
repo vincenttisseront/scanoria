@@ -28,6 +28,7 @@ import groupGet from '../../server/api/findings/[id]/group.get'
 import groupStatus from '../../server/api/findings/[id]/group-status.post'
 import listApi from '../../server/api/findings/index.get'
 import exportApi from '../../server/api/findings/export.get'
+import reportApi from '../../server/api/scans/[id]/report.get'
 
 function sarif(tool: string, results: unknown[]) {
   return { version: '2.1.0', runs: [{ tool: { driver: { name: tool, rules: [] } }, results }] }
@@ -96,6 +97,7 @@ describe.skipIf(!DATABASE_URL)('recoupement entre outils (PostgreSQL réel)', ()
     const router = createRouter()
     router.get('/api/findings', listApi)
     router.get('/api/findings/export', exportApi)
+    router.get('/api/scans/:id/report', reportApi)
     router.get('/api/findings/:id/group', groupGet)
     router.post('/api/findings/:id/group-status', groupStatus)
     app.use(router)
@@ -211,6 +213,33 @@ describe.skipIf(!DATABASE_URL)('recoupement entre outils (PostgreSQL réel)', ()
     const v = await evaluateGate(db.pool, scanId)
     const total = Object.values(v.counts).reduce((a, b) => a + b, 0)
     expect(total).toBe(3)
+  })
+
+  it('rapport d’une analyse : page imprimable et PDF, résumé « En bref », vue consolidée ; audité', async () => {
+    const get = (q: string, role: Role | null = 'viewer') => fetch(`${base}/api/scans/${scanId}/report?${q}`, { headers: role ? { 'x-test-role': role } : {} })
+    expect((await get('', null)).status).toBe(401)
+    expect((await get('format=docx')).status).toBe(400)
+    expect((await fetch(`${base}/api/scans/${crypto.randomUUID()}/report`, { headers: { 'x-test-role': 'viewer' } })).status).toBe(404)
+    const html = await get('')
+    expect(html.status).toBe(200)
+    expect(html.headers.get('content-type')).toContain('text/html')
+    expect(html.headers.get('content-security-policy')).toContain('default-src \'none\'')
+    expect(html.headers.get('content-disposition')).toBe('inline; filename="corr-1-rapport.html"')
+    const page = await html.text()
+    expect(page).toContain('En bref')
+    expect(page).toContain('Problèmes à traiter')
+    expect(page).not.toContain('<script')
+    // Vue consolidée : le problème trouvé par deux outils n'apparaît qu'une fois, avec les deux.
+    expect(page.match(/CVE-2021-44906/g)?.length).toBe(1)
+    expect(page).toContain('osv-scanner, trivy')
+    const en = await (await get('locale=en&download=true')).text()
+    expect(en).toContain('In short')
+    const pdf = await get('format=pdf')
+    expect(pdf.headers.get('content-type')).toBe('application/pdf')
+    expect(pdf.headers.get('content-disposition')).toBe('attachment; filename="corr-1-rapport.pdf"')
+    expect(Buffer.from(await pdf.arrayBuffer()).subarray(0, 5).toString()).toBe('%PDF-')
+    const audit = await db.pool.query<{ n: string }>(`SELECT count(*) AS n FROM audit_log WHERE action = 'scans.report' AND target_id = $1`, [scanId])
+    expect(Number(audit.rows[0]!.n)).toBe(3)
   })
 
   it('tri d’un groupe : chaque résultat, une ligne d’audit par résultat ; rôle opérateur exigé', async () => {
