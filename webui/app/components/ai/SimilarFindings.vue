@@ -25,7 +25,7 @@ interface SimilarResponse {
 const props = withDefaults(defineProps<{ findingId: string, projectId?: string, pollMs?: number }>(), { pollMs: 3000, projectId: undefined })
 const emit = defineEmits<{ triaged: [], open: [id: string] }>()
 const { t } = useI18n()
-const { api, errorMessage } = useApi()
+const { api, errorToast } = useApi()
 const toast = useToast()
 const session = useSession()
 const canTriage = computed(() => session.can('operator'))
@@ -122,7 +122,7 @@ async function apply() {
         ok++
       }
       catch (err) {
-        toast.add({ title: errorMessage(err), color: 'error' })
+        toast.add(errorToast(err))
       }
     }
   }

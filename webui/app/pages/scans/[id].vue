@@ -11,6 +11,8 @@ passent par une modale de la console, avec indicateur d'attente.
 -->
 
 <script setup lang="ts">
+import type { TimelineRow } from '~/components/scans/Timeline.vue'
+
 const route = useRoute()
 const id = computed(() => String(route.params.id ?? ''))
 const { t } = useI18n()
@@ -23,13 +25,16 @@ const toast = useToast()
 
 const scan = ref<ScanDetail | null>(null)
 const loadError = ref('')
+const loadErr = ref<unknown>(null)
 async function load() {
   try {
     scan.value = await api<ScanDetail>(`/api/scans/${encodeURIComponent(id.value)}`)
     loadError.value = ''
+    loadErr.value = null
   }
   catch (err) {
     loadError.value = scanError(err)
+    loadErr.value = err
   }
 }
 const active = computed(() => !!scan.value && ACTIVE_STATUSES.includes(scan.value.status))
@@ -147,6 +152,20 @@ const livePhase = computed(() => {
   if (!scan.value.live && (scan.value.status === 'dispatched' || scan.value.status === 'running')) return 'waiting'
   return 'modules'
 })
+// 1.1 : frise chronologique (Gantt) des modules, en direct pendant l'analyse.
+const timelineRows = computed<TimelineRow[]>(() => planModules.value.map((m) => {
+  const v = moduleView(m.id)
+  const start = v?.started_at ? Date.parse(v.started_at) : Number.NaN
+  const ok = Number.isFinite(start)
+  return {
+    id: m.id,
+    status: v?.status ?? 'pending',
+    label: label('moduleStatus', v?.status ?? 'pending'),
+    start: ok ? start : null,
+    end: ok && v?.duration_ms !== null && v?.duration_ms !== undefined ? start + v.duration_ms : null,
+    running: !!v?.running,
+  }
+}))
 const openLogs = ref(new Set<string>())
 function toggleLog(id: string) {
   const next = new Set(openLogs.value)
@@ -241,10 +260,9 @@ const reasonText = (m: PlanModule) => (m.reason === 'included'
       </template>
     </template>
 
-    <UAlert
+    <ErrorAlert
       v-if="loadError"
-      color="error"
-      variant="subtle"
+      :error="loadErr"
       :title="loadError"
     />
     <div
@@ -370,13 +388,13 @@ const reasonText = (m: PlanModule) => (m.reason === 'included'
             <dd>{{ scan.requested_by_username ?? (scan.by_api_token ? t('scans.apiToken') : t('scans.automatic')) }}</dd>
           </div>
         </dl>
-        <UAlert
+        <ErrorAlert
           v-if="scan.error"
           class="mt-4"
           :color="scan.status === 'queued' ? 'warning' : 'error'"
-          variant="subtle"
+          :code="scan.error.class ?? 'generic'"
           :title="label('errorClass', scan.error.class)"
-          :description="`${scan.error.code ?? ''} ${scan.error.message ?? ''}${scan.error.retry_at ? ` — ${t('scans.retryAt', { at: fmt.date(scan.error.retry_at) })}` : ''}`"
+          :detail="`${scan.error.code ?? ''} ${scan.error.message ?? ''}${scan.error.retry_at ? ` — ${t('scans.retryAt', { at: fmt.date(scan.error.retry_at) })}` : ''}`"
         />
       </UCard>
 
@@ -397,8 +415,12 @@ const reasonText = (m: PlanModule) => (m.reason === 'included'
 
       <UCard>
         <template #header>
-          <h2 class="font-semibold">
+          <h2 class="flex items-center gap-1.5 font-semibold">
             {{ t('scans.plan.title') }}
+            <GlossaryTerm
+              term="profile"
+              icon
+            />
           </h2>
           <p class="text-sm text-muted">
             {{ t('scans.plan.help') }}
@@ -433,6 +455,12 @@ const reasonText = (m: PlanModule) => (m.reason === 'included'
             size="sm"
           />
         </div>
+        <ScansTimeline
+          v-if="scan.plan"
+          :rows="timelineRows"
+          :now="now"
+          class="mb-4"
+        />
         <ul
           v-if="scan.plan"
           class="divide-y divide-default text-sm"
@@ -524,8 +552,12 @@ const reasonText = (m: PlanModule) => (m.reason === 'included'
 
       <UCard>
         <template #header>
-          <h2 class="font-semibold">
+          <h2 class="flex items-center gap-1.5 font-semibold">
             {{ t('scans.coverage.title') }}
+            <GlossaryTerm
+              term="coverage"
+              icon
+            />
           </h2>
         </template>
         <p
@@ -588,8 +620,12 @@ const reasonText = (m: PlanModule) => (m.reason === 'included'
 
       <UCard>
         <template #header>
-          <h2 class="font-semibold">
+          <h2 class="flex items-center gap-1.5 font-semibold">
             {{ t('scans.verdict') }}
+            <GlossaryTerm
+              term="verdict"
+              icon
+            />
           </h2>
         </template>
         <p

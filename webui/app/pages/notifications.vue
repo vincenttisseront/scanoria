@@ -10,7 +10,7 @@ lui permet de voir, pour un projet ou pour tous.
 <script setup lang="ts">
 const { t, te } = useI18n()
 useHead({ title: computed(() => t('notify.mine.title')) })
-const { api, errorMessage } = useApi()
+const { api, errorToast } = useApi()
 const toast = useToast()
 
 interface Subscription { id: string, event: string, project_id: string | null, project_name: string | null }
@@ -29,7 +29,7 @@ async function load() {
     projects.value = p.items
   }
   catch (err) {
-    toast.add({ title: errorMessage(err), color: 'error' })
+    toast.add(errorToast(err))
   }
   finally {
     loading.value = false
@@ -49,7 +49,7 @@ async function subscribe() {
     await load()
   }
   catch (err) {
-    toast.add({ title: errorMessage(err), color: 'error' })
+    toast.add(errorToast(err))
   }
   finally {
     saving.value = false
@@ -63,7 +63,7 @@ async function remove(s: Subscription) {
     await load()
   }
   catch (err) {
-    toast.add({ title: errorMessage(err), color: 'error' })
+    toast.add(errorToast(err))
   }
   finally {
     removing.value = null

@@ -11,7 +11,7 @@ de projet Jira ou un autre dépôt de la forge, et la gravité minimale.
 <script setup lang="ts">
 const props = defineProps<{ projectId: string }>()
 const { t, te } = useI18n()
-const { api, errorMessage } = useApi()
+const { api, errorToast } = useApi()
 const toast = useToast()
 const session = useSession()
 
@@ -35,7 +35,7 @@ async function load() {
     view.value = await api<View>(`/api/tickets/projects/${props.projectId}`)
   }
   catch (err) {
-    toast.add({ title: errorMessage(err), color: 'error' })
+    toast.add(errorToast(err))
   }
   finally {
     loading.value = false
@@ -67,7 +67,7 @@ async function openEdit() {
     trackers.value = (await api<{ items: Tracker[] }>('/api/tickets/trackers')).items
   }
   catch (err) {
-    toast.add({ title: errorMessage(err), color: 'error' })
+    toast.add(errorToast(err))
   }
 }
 
@@ -81,7 +81,7 @@ async function save() {
     editOpen.value = false
   }
   catch (err) {
-    toast.add({ title: errorMessage(err), color: 'error' })
+    toast.add(errorToast(err))
   }
   finally {
     saving.value = false

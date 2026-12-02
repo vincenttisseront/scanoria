@@ -13,7 +13,7 @@ import { CANARY_COLOR, canaryState, subjectName, type SelfVuln, type VigilanceSu
 
 const emit = defineEmits<{ changed: [] }>()
 const { t, te } = useI18n()
-const { api, errorMessage } = useApi()
+const { api, errorToast } = useApi()
 const fmt = useFormat()
 const session = useSession()
 const toast = useToast()
@@ -31,7 +31,7 @@ async function load() {
     data.value = await api<VigilanceSummary>('/api/vigilance')
   }
   catch (err) {
-    toast.add({ title: errorMessage(err), color: 'error' })
+    toast.add(errorToast(err))
   }
   finally {
     loading.value = false
@@ -62,7 +62,7 @@ async function toggle(subject: string) {
     vulns.value = (await api<{ vulns: SelfVuln[] }>('/api/vigilance/self-vulns', { query: { subject } })).vulns
   }
   catch (err) {
-    toast.add({ title: errorMessage(err), color: 'error' })
+    toast.add(errorToast(err))
   }
   finally {
     vulnsLoading.value = false

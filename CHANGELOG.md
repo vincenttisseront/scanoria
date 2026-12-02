@@ -10,6 +10,19 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.1.0 — non publiée
+
+### Ajouté
+
+- **Mode sombre ou clair, densité compacte** : menu « Affichage » dans l'en-tête de chaque page (thème du système, clair ou sombre ; densité confortable ou compacte), mémorisé dans le navigateur. La densité compacte réduit la taille de base du texte, donc tous les espacements, d'un huitième.
+- **Recherche globale Ctrl+K** (⌘K sur Mac, ou bouton en haut du menu) : pages de la console, actions rapides, projets, analyses récentes, résultats ouverts (recherche côté serveur dès 3 caractères) et termes du glossaire. Lecture seule : chaque entrée ouvre une page.
+- **Glossaire intégré et info-bulles** : page Glossaire (33 termes, en français et en anglais, filtrable) et info-bulles sur les titres et colonnes concernés (quality gate, profil, SBOM, exception, verdict, couverture, EPSS, tri).
+- **Messages d'erreur actionnables** : pour chaque code d'erreur connu, la cause probable, l'action, une commande de diagnostic en lecture seule à copier (`journalctl`, `systemctl status`) et un lien vers la section de la documentation embarquée ; dans toutes les notifications d'erreur (bouton « Aide »), les alertes des pages principales, l'erreur d'une analyse et le test de connexion d'un dépôt.
+- **Frise chronologique (Gantt) d'une analyse** : une barre par module, du début à la fin de son exécution, sur un axe commun ; en direct pendant l'analyse, avec l'état et la durée de chaque module en info-bulle.
+- **Lancer une analyse depuis la liste des projets** : bouton par projet (branche par défaut et profil du projet proposés) et actions rapides (résultats, historique des analyses du projet, dernière analyse, réglages). La page Analyses accepte `?project=<id>`.
+- **Résultats regroupés** par fichier (ou paquet), module ou gravité, avec les compteurs par gravité et une barre empilée ; un clic filtre la liste sur le groupe (`GET /api/findings/groups`, mêmes filtres que la liste).
+- **Tendance des vulnérabilités sur 30 jours** en tête du tableau de bord : par projet, résultats ouverts à la fin de chaque jour et, dont, critiques ou élevés, avec l'écart sur la période (`GET /api/findings/trend`).
+- **Assistant d'ajout de projet en trois étapes** (source, connexion et détection, ajout) : test de connexion d'un dépôt HTTPS par une seule requête de lecture des références, sans clone (`POST /api/projects/test-connection`), branches trouvées et branche par défaut proposées ; première analyse lancée dès l'ajout (case cochée par défaut).
 ## 1.0.12 — non publiée
 
 ### Ajouté

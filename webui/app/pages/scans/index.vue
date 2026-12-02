@@ -18,7 +18,11 @@ const { label, scanError } = useScanText()
 const fmt = useFormat()
 
 const PAGE = 50
-const tab = ref<'queue' | 'history'>('queue')
+// 1.1 : historique d'un projet (?project=<id>, depuis la liste des projets).
+const route = useRoute()
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+const projectFilter = ref(typeof route.query.project === 'string' && UUID.test(route.query.project) ? route.query.project : '')
+const tab = ref<'queue' | 'history'>(projectFilter.value ? 'history' : 'queue')
 const page = ref(1)
 const filters = reactive({ status: 'all', verdict: 'all', trigger: 'all' })
 const items = ref<ScanSummary[]>([])
@@ -26,6 +30,7 @@ const total = ref(0)
 const loading = ref(false)
 
 const loadError = ref('')
+const loadErr = ref<unknown>(null)
 async function load(quiet = false) {
   if (!quiet) loading.value = true
   try {
@@ -36,6 +41,7 @@ async function load(quiet = false) {
       if (filters.status !== 'all') query.status = filters.status
       if (filters.verdict !== 'all') query.verdict = filters.verdict
       if (filters.trigger !== 'all') query.trigger = filters.trigger
+      if (projectFilter.value) query.project = projectFilter.value
     }
     const res = await api<{ items: ScanSummary[], total: number }>('/api/scans', { query })
     items.value = res.items
@@ -44,6 +50,7 @@ async function load(quiet = false) {
   }
   catch (err) {
     loadError.value = scanError(err)
+    loadErr.value = err
   }
   finally {
     loading.value = false
@@ -63,6 +70,10 @@ watch(tab, () => {
   void load()
 })
 watch(page, () => load())
+watch(projectFilter, () => {
+  if (page.value !== 1) page.value = 1
+  else void load()
+})
 watch(filters, () => {
   if (page.value !== 1) page.value = 1
   else void load()
@@ -119,11 +130,9 @@ const tabs = computed(() => [
 
 <template>
   <PageShell :title="t('scans.title')">
-    <UAlert
+    <ErrorAlert
       v-if="loadError"
-      color="error"
-      variant="subtle"
-      icon="i-lucide-circle-x"
+      :error="loadErr"
       :title="loadError"
     />
     <template #actions>
@@ -153,6 +162,26 @@ const tabs = computed(() => [
       v-else
       class="flex flex-wrap items-end gap-3"
     >
+      <UBadge
+        v-if="projectFilter"
+        color="primary"
+        variant="subtle"
+        class="self-center"
+        :label="t('scans.filters.project', { name: items[0]?.project_name ?? '…' })"
+        data-testid="scan-project-filter"
+      >
+        <template #trailing>
+          <UButton
+            size="xs"
+            color="neutral"
+            variant="link"
+            icon="i-lucide-x"
+            :aria-label="t('scans.filters.clearProject')"
+            class="p-0"
+            @click="projectFilter = ''"
+          />
+        </template>
+      </UBadge>
       <UFormField :label="t('scans.status')">
         <USelect
           v-model="filters.status"

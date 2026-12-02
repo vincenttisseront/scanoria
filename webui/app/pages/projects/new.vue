@@ -6,6 +6,9 @@ Assistant d'ajout d'un projet (F1) : dépôt d'une forge connue (avec aperçu
 de la détection), URL Git libre (jeton HTTPS, ou clé SSH et clés d'hôte
 relevées puis confirmées), ou archive téléversée. Profil, gate et
 planification sont choisis automatiquement et modifiables ensuite.
+1.1 : trois étapes visibles (source, connexion et détection, ajout), test de
+connexion d'un dépôt HTTPS (branches lues, branche par défaut proposée) et
+première analyse lancée dès l'ajout (case cochée par défaut).
 -->
 
 <script setup lang="ts">
@@ -16,6 +19,8 @@ const { t } = useI18n()
 useHead({ title: computed(() => t('projects.new.title')) })
 const session = useSession()
 const { api, message } = useProjects()
+const { errorToast } = useApi()
+const toast = useToast()
 
 type Mode = 'forge' | 'git' | 'archive'
 const mode = ref<Mode>('forge')
@@ -25,21 +30,41 @@ const modes = computed(() => [
   { label: t('projects.new.fromArchive'), value: 'archive' },
 ])
 const error = ref('')
+const errorObj = ref<unknown>(null)
 function setMode(m: Mode) {
   mode.value = m
   error.value = ''
+  errorObj.value = null
 }
 const saving = ref(false)
+// Première analyse dès l'ajout (défaut sûr : lecture seule, profil du projet).
+const firstScan = ref(true)
 
 async function created(body: Record<string, unknown>) {
   saving.value = true
   error.value = ''
+  errorObj.value = null
   try {
     const res = await api<{ project: Project }>('/api/projects', { method: 'POST', body })
-    await navigateTo(`/projects/${res.project.id}`)
+    const p = res.project
+    if (firstScan.value) {
+      try {
+        const ref = p.source_kind === 'archive' ? 'archive' : p.default_branch ?? p.tracked_branches?.[0] ?? 'main'
+        const scan = await api<{ scan_id: string, number: number }>(`/api/projects/${p.id}/scans`, { method: 'POST', body: { ref } })
+        toast.add({ title: t('projects.new.firstScanQueued', { number: scan.number }), color: 'success' })
+        await navigateTo(`/scans/${scan.scan_id}`)
+        return
+      }
+      catch (err) {
+        // Projet ajouté ; seule la première analyse n'a pas pu être déposée.
+        toast.add(errorToast(err, t('projects.new.firstScanFailed')))
+      }
+    }
+    await navigateTo(`/projects/${p.id}`)
   }
   catch (err) {
     error.value = message(err)
+    errorObj.value = err
   }
   finally {
     saving.value = false
@@ -64,6 +89,7 @@ onMounted(async () => {
   }
   catch (err) {
     error.value = message(err)
+    errorObj.value = err
   }
 })
 watch(forgeId, async (id) => {
@@ -77,6 +103,7 @@ watch(forgeId, async (id) => {
   }
   catch (err) {
     error.value = message(err)
+    errorObj.value = err
   }
   finally {
     reposLoading.value = false
@@ -98,6 +125,7 @@ async function pick(r: ForgeRepo) {
   }
   catch (err) {
     error.value = message(err)
+    errorObj.value = err
   }
   finally {
     previewing.value = false
@@ -129,11 +157,53 @@ async function scanKeys() {
   }
   catch (err) {
     error.value = message(err)
+    errorObj.value = err
   }
   finally {
     scanning.value = false
   }
 }
+// Test de connexion (HTTPS) : une requête de lecture des références, rien n'est
+// cloné ; les branches trouvées sont proposées. En SSH, le relevé des clés
+// d'hôte tient lieu de test.
+const conn = reactive({ state: 'idle' as 'idle' | 'testing' | 'ok' | 'failed', branches: [] as string[], defaultBranch: null as string | null, error: null as unknown, message: '' })
+watch(() => [git.url, git.auth, git.token, git.username], () => {
+  Object.assign(conn, { state: 'idle', branches: [], defaultBranch: null, error: null, message: '' })
+})
+async function testConnection() {
+  conn.state = 'testing'
+  try {
+    const res = await api<{ default_branch: string | null, branches: string[] }>('/api/projects/test-connection', {
+      method: 'POST',
+      body: {
+        url: git.url.trim(),
+        ...(git.auth === 'token' && git.token ? { token: git.token } : {}),
+        ...(git.auth === 'token' && git.username ? { username: git.username } : {}),
+      },
+    })
+    Object.assign(conn, { state: 'ok', branches: res.branches, defaultBranch: res.default_branch, error: null, message: '' })
+    if (!git.branch && res.default_branch) git.branch = res.default_branch
+  }
+  catch (err) {
+    Object.assign(conn, { state: 'failed', branches: [], defaultBranch: null, error: err, message: message(err) })
+  }
+}
+const otherBranches = computed(() => conn.branches.filter(b => b !== git.branch.trim()).slice(0, 10))
+
+// Étapes de l'assistant (affichage) : 1 source, 2 connexion et détection, 3 ajout.
+const step = computed(() => {
+  if (mode.value === 'forge') return selected.value ? (preview.value ? 3 : 2) : 1
+  if (mode.value === 'archive') return archiveFile.value ? (archiveName.value.trim() ? 3 : 2) : 1
+  if (!git.url.trim()) return 1
+  const tested = isSsh.value ? !!hostKeys.value && keysConfirmed.value : conn.state === 'ok'
+  return tested ? 3 : 2
+})
+const steps = computed(() => [
+  { n: 1, title: t('projects.wizard.source'), help: t('projects.wizard.sourceHelp') },
+  { n: 2, title: t('projects.wizard.connection'), help: t('projects.wizard.connectionHelp') },
+  { n: 3, title: t('projects.wizard.add'), help: t('projects.wizard.addHelp') },
+])
+
 const canAddGit = computed(() => {
   if (!git.url.trim()) return false
   if (git.auth === 'token') return !!git.token
@@ -171,6 +241,7 @@ async function addArchive() {
   }
   catch (err) {
     error.value = message(err)
+    errorObj.value = err
   }
   finally {
     uploading.value = false
@@ -194,6 +265,35 @@ async function addArchive() {
       {{ t('projects.new.help') }}
     </p>
 
+    <ol
+      class="grid gap-2 sm:grid-cols-3"
+      data-testid="wizard-steps"
+    >
+      <li
+        v-for="st in steps"
+        :key="st.n"
+        class="flex items-start gap-2 rounded-md border p-2"
+        :class="st.n === step ? 'border-primary bg-primary/5' : 'border-default'"
+        :aria-current="st.n === step ? 'step' : undefined"
+      >
+        <span
+          class="flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold"
+          :class="st.n < step ? 'bg-success text-inverted' : st.n === step ? 'bg-primary text-inverted' : 'bg-elevated text-muted'"
+        >
+          <UIcon
+            v-if="st.n < step"
+            name="i-lucide-check"
+            class="size-3.5"
+          />
+          <template v-else>{{ st.n }}</template>
+        </span>
+        <span>
+          <span class="block text-sm font-medium">{{ st.title }}</span>
+          <span class="block text-xs text-muted">{{ st.help }}</span>
+        </span>
+      </li>
+    </ol>
+
     <div
       class="flex flex-wrap gap-2"
       role="tablist"
@@ -210,10 +310,9 @@ async function addArchive() {
       />
     </div>
 
-    <UAlert
+    <ErrorAlert
       v-if="error"
-      color="error"
-      variant="subtle"
+      :error="errorObj"
       :title="error"
     />
 
@@ -325,7 +424,12 @@ async function addArchive() {
           :can-install="session.can('admin')"
         />
         <template #footer>
-          <div class="flex justify-end">
+          <div class="flex flex-wrap items-center justify-end gap-4">
+            <UCheckbox
+              v-model="firstScan"
+              :label="t('projects.new.firstScan')"
+              data-testid="first-scan"
+            />
             <UButton
               icon="i-lucide-plus"
               :loading="saving"
@@ -423,6 +527,34 @@ async function addArchive() {
             </div>
           </div>
         </template>
+        <div
+          v-if="!isSsh"
+          class="space-y-2"
+          data-testid="connection-test"
+        >
+          <UButton
+            icon="i-lucide-plug-zap"
+            color="neutral"
+            variant="subtle"
+            :loading="conn.state === 'testing'"
+            :disabled="!git.url.trim() || (git.auth === 'token' && !git.token)"
+            :label="t('projects.wizard.test')"
+            @click="testConnection"
+          />
+          <UAlert
+            v-if="conn.state === 'ok'"
+            color="success"
+            variant="subtle"
+            icon="i-lucide-circle-check"
+            :title="t('projects.wizard.testOk', { count: conn.branches.length })"
+            :description="conn.defaultBranch ? t('projects.wizard.defaultBranch', { branch: conn.defaultBranch }) : undefined"
+          />
+          <ErrorAlert
+            v-else-if="conn.state === 'failed'"
+            :error="conn.error"
+            :title="conn.message"
+          />
+        </div>
         <UFormField
           :label="t('projects.new.branch')"
           :help="t('projects.new.branchHelp')"
@@ -432,8 +564,27 @@ async function addArchive() {
             class="w-64"
             placeholder="main"
           />
+          <div
+            v-if="otherBranches.length"
+            class="mt-2 flex flex-wrap gap-1"
+          >
+            <UButton
+              v-for="b in otherBranches"
+              :key="b"
+              size="xs"
+              color="neutral"
+              variant="outline"
+              :label="b"
+              @click="git.branch = b"
+            />
+          </div>
         </UFormField>
-        <div class="flex justify-end">
+        <div class="flex flex-wrap items-center justify-end gap-4">
+          <UCheckbox
+            v-model="firstScan"
+            :label="t('projects.new.firstScan')"
+            data-testid="first-scan"
+          />
           <UButton
             type="submit"
             icon="i-lucide-plus"
@@ -478,7 +629,12 @@ async function addArchive() {
             maxlength="200"
           />
         </UFormField>
-        <div class="flex justify-end">
+        <div class="flex flex-wrap items-center justify-end gap-4">
+          <UCheckbox
+            v-model="firstScan"
+            :label="t('projects.new.firstScan')"
+            data-testid="first-scan"
+          />
           <UButton
             type="submit"
             icon="i-lucide-upload"

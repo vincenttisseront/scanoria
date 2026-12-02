@@ -9,7 +9,7 @@ import type { CatalogView } from '~/composables/useCatalog'
 
 const { t, locale, setLocale } = useI18n()
 const session = useSession()
-const { api, errorMessage } = useApi()
+const { api, errorToast } = useApi()
 const toast = useToast()
 const loggingOut = ref(false)
 
@@ -210,6 +210,7 @@ const navItems = computed<NavEntry[]>(() => {
       session.can('admin') && { label: t('backup.nav'), icon: 'i-lucide-hard-drive-download', to: '/backups', active: under('/backups') },
       session.can('admin') && { label: t('monitoring.nav'), icon: 'i-lucide-activity', to: '/system/monitoring', active: under('/system/monitoring') },
     ]),
+    { label: t('glossary.nav'), icon: 'i-lucide-book-open', to: '/help/glossary', active: under('/help/glossary') },
     { label: t('nav.short.about'), icon: 'i-lucide-info', to: '/system/about', active: under('/system/about') },
   ] as NavEntry[]).map(named)
 })
@@ -226,7 +227,7 @@ async function logout() {
     await api('/api/auth/logout', { method: 'POST' })
   }
   catch (err) {
-    toast.add({ title: errorMessage(err), color: 'error' })
+    toast.add(errorToast(err))
   }
   finally {
     loggingOut.value = false
@@ -262,6 +263,13 @@ const userMenu = computed<DropdownMenuItem[][]>(() => [
       </template>
 
       <template #default="{ collapsed }">
+        <!-- Recherche globale : Ctrl+K (⌘K sur Mac), ou ce bouton. -->
+        <UDashboardSearchButton
+          :collapsed="collapsed"
+          :label="t('search.button')"
+          class="mb-1"
+          data-testid="search-button"
+        />
         <UNavigationMenu
           :collapsed="collapsed"
           :items="navItems"
@@ -304,6 +312,7 @@ const userMenu = computed<DropdownMenuItem[][]>(() => [
     </UDashboardSidebar>
 
     <slot />
+    <GlobalSearch :pages="navItems" />
     <!-- 0.9 (E, I21) : assistant « Demander à Scanoria », masqué sans connecteur IA. -->
     <AssistantLauncher />
   </UDashboardGroup>

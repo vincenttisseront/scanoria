@@ -28,7 +28,7 @@ interface PolicyResponse {
 
 const { t } = useI18n()
 useHead({ title: computed(() => t('licenses.title')) })
-const { api, errorMessage } = useApi()
+const { api, errorToast } = useApi()
 const session = useSession()
 const toast = useToast()
 const fmt = useFormat()
@@ -48,7 +48,7 @@ async function load() {
     data.value = await api<PolicyResponse>('/api/licenses/policy', { query: projectId.value ? { project_id: projectId.value } : {} })
   }
   catch (err) {
-    toast.add({ title: errorMessage(err), color: 'error' })
+    toast.add(errorToast(err))
   }
   finally {
     loading.value = false
@@ -92,7 +92,7 @@ async function save() {
     await load()
   }
   catch (err) {
-    toast.add({ title: errorMessage(err), color: 'error' })
+    toast.add(errorToast(err))
   }
   finally {
     saving.value = false
@@ -117,7 +117,7 @@ async function remove() {
     await load()
   }
   catch (err) {
-    toast.add({ title: errorMessage(err), color: 'error' })
+    toast.add(errorToast(err))
   }
   finally {
     removing.value = false
@@ -135,7 +135,7 @@ async function evaluate() {
     trial.license = /^[A-Za-z0-9.+-]+$/.test(single) ? single : ''
   }
   catch (err) {
-    toast.add({ title: errorMessage(err), color: 'error' })
+    toast.add(errorToast(err))
   }
   finally {
     trial.loading = false

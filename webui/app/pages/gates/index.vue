@@ -100,7 +100,10 @@ async function create() {
 </script>
 
 <template>
-  <PageShell :title="t('gates.title')">
+  <PageShell
+    :title="t('gates.title')"
+    term="qualityGate"
+  >
     <UAlert
       v-if="loadError"
       color="error"

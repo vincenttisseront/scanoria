@@ -12,7 +12,7 @@ permet de relancer un export abandonné après 20 essais.
 const { t, te } = useI18n()
 const fmt = useFormat()
 useHead({ title: computed(() => t('dojo.title')) })
-const { api, errorMessage } = useApi()
+const { api, errorToast } = useApi()
 const toast = useToast()
 const session = useSession()
 
@@ -64,7 +64,7 @@ async function load() {
     status.value = await api<Status>('/api/system/defectdojo')
   }
   catch (err) {
-    toast.add({ title: errorMessage(err), color: 'error' })
+    toast.add(errorToast(err))
   }
   finally {
     loading.value = false
@@ -79,7 +79,7 @@ async function retry(row: ExportRow) {
     await load()
   }
   catch (err) {
-    toast.add({ title: errorMessage(err), color: 'error' })
+    toast.add(errorToast(err))
   }
   finally {
     retrying.value = null

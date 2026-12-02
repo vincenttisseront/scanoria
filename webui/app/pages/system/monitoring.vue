@@ -12,7 +12,7 @@ de la page Notifications. Administrateur.
 <script setup lang="ts">
 const { t } = useI18n()
 useHead({ title: computed(() => t('monitoring.title')) })
-const { api, errorMessage } = useApi()
+const { api, errorToast } = useApi()
 const toast = useToast()
 const fmt = useFormat()
 const session = useSession()
@@ -34,7 +34,7 @@ async function load() {
     data.value = await api<Monitoring>('/api/system/monitoring')
   }
   catch (err) {
-    toast.add({ title: errorMessage(err), color: 'error' })
+    toast.add(errorToast(err))
   }
   finally {
     loading.value = false
@@ -70,7 +70,7 @@ async function create() {
     await load()
   }
   catch (err) {
-    toast.add({ title: errorMessage(err), color: 'error' })
+    toast.add(errorToast(err))
   }
   finally {
     creating.value = false
@@ -110,7 +110,7 @@ async function runConfirm() {
     await load()
   }
   catch (err) {
-    toast.add({ title: errorMessage(err), color: 'error' })
+    toast.add(errorToast(err))
   }
   finally {
     busy.value = false
