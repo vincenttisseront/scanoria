@@ -47,7 +47,7 @@ const T = {
   },
 }
 
-const SEV_COLORS: Record<string, [number, number, number]> = {
+export const SEV_COLORS: Record<string, [number, number, number]> = {
   critical: [0.6, 0.11, 0.11], high: [0.86, 0.35, 0.1], medium: [0.85, 0.65, 0.1], low: [0.2, 0.45, 0.75], info: [0.45, 0.45, 0.5],
 }
 
@@ -63,7 +63,7 @@ function fill(tpl: string, v: Record<string, string | number | null>): string {
   return tpl.replace(/\{(\w+)\}/g, (_m, k: string) => String(v[k] ?? '—'))
 }
 
-class Writer {
+export class Writer {
   page!: PDFPage
   y = 0
   pages = 0

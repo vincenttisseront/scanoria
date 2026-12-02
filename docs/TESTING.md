@@ -198,7 +198,7 @@ de netpbm.
 Journaux (port série, captures d'écran toutes les 5 min, rapport selftest) :
 artefact `iso-boot-logs`.
 
-### Parcours de bout en bout dans la machine virtuelle (1.1.2)
+### Parcours de bout en bout dans la machine virtuelle (1.1.3)
 
 `.github/scripts/vm-e2e.sh` prolonge le test de démarrage par un parcours
 complet, piloté par la seule API de la console comme un administrateur
