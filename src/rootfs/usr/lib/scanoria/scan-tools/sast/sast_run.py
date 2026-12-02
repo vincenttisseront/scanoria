@@ -5,7 +5,8 @@
 Usage (dans le conteneur confiné du module, outil monté sur /scanoria) :
     python3 -I /scanoria/sast_run.py <moteur> [options]
 
-Moteurs : opengrep, semgrep, checkov, bandit, zizmor, scorecard.
+Moteurs : opengrep, semgrep, checkov, bandit, zizmor, scorecard ;
+lint : shellcheck, hadolint, actionlint (1.0.4).
 
 Disposition (CLAUDE.md § 6.4, contrat 34) :
   /src    sources, lecture seule ;
@@ -600,6 +601,273 @@ def run_scorecard(args):
     write_json(os.path.join(OUT, "scorecard.sarif"), doc)
 
 
+# --------------------------------------------------------------------------
+# Lint : ShellCheck, hadolint, actionlint (catégorie « lint »)
+# --------------------------------------------------------------------------
+# Les trois outils prennent une liste de fichiers : l'enveloppe les cherche dans
+# /src (sans suivre de lien, dossiers de dépendances écartés), les passe par
+# lots en chemins relatifs depuis /src, puis convertit leur JSON natif en SARIF.
+# Aucun extrait de code n'est recopié : les messages ne citent que des noms.
+
+LINT_SKIP_DIRS = {".git", "node_modules", "vendor", ".venv", "venv", "__pycache__", ".terraform", ".tox"}
+LINT_MAX_FILES = 5000
+LINT_MAX_BYTES = 1 << 20
+LINT_BATCH = 200
+SHELL_EXTS = (".sh", ".bash", ".ksh", ".dash", ".bats")
+SHEBANG_RE = re.compile(rb"^#![ \t]*\S*/(?:env[ \t]+(?:-\S+[ \t]+)*)?(?:ba|da|k|)sh(?:\s|$)")
+DOCKERFILE_RE = re.compile(r"^(?:(?:Docker|Container)file(?:\..+)?|.+\.(?:[Dd]ockerfile|[Cc]ontainerfile))$")
+# « Dockerfile.md » et semblables : documentation, pas un Dockerfile.
+DOCKERFILE_NOT = (".md", ".txt", ".rst", ".adoc", ".html", ".json", ".yml", ".yaml", ".sh", ".orig", ".bak", ".swp")
+WORKFLOW_DIRS = (".github/workflows", ".forgejo/workflows", ".gitea/workflows")
+# Gravité de la catégorie lint : jamais bloquante dans le quality gate (famille « other »).
+LINT_LEVEL_SEV = {"error": "medium", "warning": "low", "info": "info", "style": "info"}
+SARIF_LEVEL = {"medium": "warning", "low": "note", "info": "note"}
+
+
+def lint_walk(root=None):
+    """Fichiers ordinaires de /src (chemins relatifs, triés), sans lien ni dossier ignoré."""
+    root = root or SRC
+    found = []
+    for d, dirs, files in os.walk(root):
+        dirs[:] = sorted(x for x in dirs if x not in LINT_SKIP_DIRS and not os.path.islink(os.path.join(d, x)))
+        for name in sorted(files):
+            p = os.path.join(d, name)
+            if os.path.islink(p) or not os.path.isfile(p):
+                continue
+            rel = os.path.relpath(p, root).replace(os.sep, "/")
+            if rel_uri(rel) and os.path.getsize(p) <= LINT_MAX_BYTES:
+                found.append(rel)
+            if len(found) >= 20 * LINT_MAX_FILES:
+                return found
+    return found
+
+
+def is_shell_script(root, rel):
+    if rel.endswith(SHELL_EXTS):
+        return True
+    if "." in rel.rsplit("/", 1)[-1]:
+        return False
+    try:
+        with open(os.path.join(root, rel), "rb") as f:
+            return bool(SHEBANG_RE.match(f.read(128)))
+    except OSError:
+        return False
+
+
+def lint_targets(kind, root=None):
+    root = root or SRC
+    files = lint_walk(root)
+    if kind == "shellcheck":
+        out = [f for f in files if is_shell_script(root, f)]
+    elif kind == "hadolint":
+        out = [f for f in files if DOCKERFILE_RE.match(f.rsplit("/", 1)[-1]) and not f.lower().endswith(DOCKERFILE_NOT)]
+    else:
+        out = [f for f in files if f.rsplit("/", 1)[0] in WORKFLOW_DIRS and f.endswith((".yml", ".yaml"))]
+    return out[:LINT_MAX_FILES]
+
+
+def lint_batches(files):
+    for i in range(0, len(files), LINT_BATCH):
+        yield files[i:i + LINT_BATCH]
+
+
+def run_capture(argv, ok_codes):
+    """Lance l'outil depuis /src, sortie standard en JSON ; [] si rien."""
+    with tempfile.TemporaryFile() as f:
+        rc = run(argv, stdout=f, cwd=SRC)
+        if rc not in ok_codes:
+            raise ToolError(RC_TOOL, "%s exited with code %d" % (os.path.basename(argv[0]), rc))
+        if f.tell() > MAX_NATIVE:
+            raise ToolError(RC_TOOL, "%s output too large" % os.path.basename(argv[0]))
+        f.seek(0)
+        raw = f.read().decode("utf-8", "replace").strip()
+    if not raw or raw == "null":
+        return None
+    try:
+        return json.loads(raw)
+    except ValueError:
+        raise ToolError(RC_TOOL, "%s output is not JSON" % os.path.basename(argv[0]))
+
+
+def pos_int(v, default=1):
+    return v if isinstance(v, int) and not isinstance(v, bool) and v > 0 else default
+
+
+def lint_result(rule_id, index, sev, message, path, line, col=None, end_line=None, end_col=None, props=None):
+    res = {
+        "ruleId": rule_id,
+        "ruleIndex": index,
+        "level": SARIF_LEVEL[sev],
+        "message": {"text": clean(message) or rule_id},
+        "properties": dict({"severity": sev}, **(props or {})),
+    }
+    if path:
+        region = {"startLine": pos_int(line)}
+        if col is not None:
+            region["startColumn"] = pos_int(col)
+        if end_line is not None and pos_int(end_line) >= region["startLine"]:
+            region["endLine"] = pos_int(end_line)
+            if end_col is not None:
+                region["endColumn"] = pos_int(end_col)
+        res["locations"] = [{"physicalLocation": {"artifactLocation": {"uri": path}, "region": region}}]
+    return res
+
+
+class LintRules:
+    def __init__(self):
+        self.rules, self.index = [], {}
+
+    def get(self, rule_id, name, text, help_uri, tags):
+        if rule_id not in self.index:
+            self.index[rule_id] = len(self.rules)
+            self.rules.append({"id": rule_id, "name": name, "shortDescription": {"text": clean(text, 200) or rule_id},
+                               "helpUri": help_uri, "properties": {"tags": tags}})
+        return self.index[rule_id]
+
+
+SC_CODE_RE = re.compile(r"^(?:SC|DL)\d{4}$")
+
+
+def lint_code(value, prefix):
+    if isinstance(value, int) and not isinstance(value, bool) and 0 < value < 100000:
+        return "%s%04d" % (prefix, value)
+    if isinstance(value, str) and SC_CODE_RE.match(value):
+        return value
+    return None
+
+
+def shellcheck_uri(code):
+    return "https://www.shellcheck.net/wiki/%s" % code
+
+
+def convert_shellcheck(report, version="unknown"):
+    """Sortie « json1 » de ShellCheck ({"comments": [...]}), un ou plusieurs lots."""
+    reports = report if isinstance(report, list) else [report]
+    rules, results = LintRules(), []
+    for rep in reports:
+        if not isinstance(rep, dict) or not isinstance(rep.get("comments"), list):
+            raise ToolError(RC_TOOL, "shellcheck report is malformed")
+        for c in rep["comments"]:
+            if not isinstance(c, dict) or len(results) >= MAX_RESULTS:
+                continue
+            code = lint_code(c.get("code"), "SC")
+            if not code:
+                continue
+            rid = "shellcheck/%s" % code
+            msg = clean(c.get("message"))
+            idx = rules.get(rid, code, msg, shellcheck_uri(code), ["lint", "shell"])
+            sev = LINT_LEVEL_SEV.get(c.get("level"), "info")
+            results.append(lint_result(rid, idx, sev, "%s: %s" % (code, msg), rel_uri(c.get("file")),
+                                       c.get("line"), c.get("column"), c.get("endLine"), c.get("endColumn"),
+                                       {"shellcheck_level": clean(c.get("level"), 16)}))
+    return new_sarif("ShellCheck", clean(version, 40) or "unknown", "https://www.shellcheck.net",
+                     rules.rules, results, {"tool": "shellcheck"})
+
+
+def convert_hadolint(report, version="unknown"):
+    """Sortie JSON de hadolint (liste de résultats), un ou plusieurs lots."""
+    if not isinstance(report, list):
+        raise ToolError(RC_TOOL, "hadolint report is malformed")
+    rules, results = LintRules(), []
+    for r in report:
+        if not isinstance(r, dict) or len(results) >= MAX_RESULTS:
+            continue
+        code = lint_code(r.get("code"), "DL")
+        if not code:
+            continue
+        rid = "hadolint/%s" % code
+        msg = clean(r.get("message"))
+        uri = shellcheck_uri(code) if code.startswith("SC") else "https://github.com/hadolint/hadolint/wiki/%s" % code
+        idx = rules.get(rid, code, msg, uri, ["lint", "dockerfile"])
+        sev = LINT_LEVEL_SEV.get(r.get("level"), "info")
+        results.append(lint_result(rid, idx, sev, "%s: %s" % (code, msg), rel_uri(r.get("file")),
+                                   r.get("line"), r.get("column"), props={"hadolint_level": clean(r.get("level"), 16)}))
+    return new_sarif("hadolint", clean(version, 40) or "unknown", "https://github.com/hadolint/hadolint",
+                     rules.rules, results, {"tool": "hadolint"})
+
+
+ACTIONLINT_KIND_RE = re.compile(r"^[a-z][a-z0-9-]{0,40}$")
+# Forgejo et Gitea Actions acceptent des clés, étiquettes et un contexte « forge »
+# que actionlint (GitHub) refuse : écartés pour ces dossiers seulement.
+FORGEJO_NOISE_RE = re.compile(r"enable-openid-connect|label \"[^\"]*\" is unknown|undefined variable \"forge\"")
+
+
+def convert_actionlint(report, version="unknown"):
+    """Sortie « {{json .}} » d'actionlint (liste d'erreurs), un ou plusieurs lots."""
+    if not isinstance(report, list):
+        raise ToolError(RC_TOOL, "actionlint report is malformed")
+    rules, results = LintRules(), []
+    for e in report:
+        if not isinstance(e, dict) or len(results) >= MAX_RESULTS:
+            continue
+        kind = e.get("kind") if isinstance(e.get("kind"), str) and ACTIONLINT_KIND_RE.match(e.get("kind")) else "syntax-check"
+        path = rel_uri(e.get("filepath"))
+        msg = clean(e.get("message"))
+        if path and path.startswith((".forgejo/", ".gitea/")) and (kind == "runner-label" or FORGEJO_NOISE_RE.search(msg)):
+            continue
+        rid = "actionlint/%s" % kind
+        idx = rules.get(rid, kind, "actionlint: %s" % kind,
+                        "https://github.com/rhysd/actionlint/blob/main/docs/checks.md", ["lint", "ci"])
+        # actionlint ne relève que des erreurs ; les remarques de ShellCheck sur un
+        # script « run: » gardent leur niveau quand le message le porte.
+        m = re.search(r"\bSC\d{4}:(error|warning|info|style):", msg)
+        sev = LINT_LEVEL_SEV[m.group(1)] if m else "medium"
+        results.append(lint_result(rid, idx, sev, msg, path, e.get("line"), e.get("column"),
+                                   props={"actionlint_kind": kind}))
+    return new_sarif("actionlint", clean(version, 40) or "unknown", "https://github.com/rhysd/actionlint",
+                     rules.rules, results, {"tool": "actionlint"})
+
+
+def tool_version(argv, pattern):
+    try:
+        out = subprocess.run(argv, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=30, check=False).stdout
+    except (OSError, subprocess.SubprocessError):
+        return "unknown"
+    m = re.search(pattern, out.decode("utf-8", "replace"))
+    return m.group(1) if m else "unknown"
+
+
+def lint_write(engine, doc, files):
+    doc["runs"][0]["properties"]["scanoria"]["files"] = len(files)
+    write_json(os.path.join(OUT, engine + ".sarif"), doc)
+
+
+def run_shellcheck(args):
+    binary = os.environ.get("SCANORIA_SHELLCHECK_BIN") or "shellcheck"
+    files = lint_targets("shellcheck")
+    reports = []
+    # 0 : rien ; 1 : remarques ; 2 : un fichier illisible ; 3 et 4 : options refusées.
+    for batch in lint_batches(files):
+        rep = run_capture([binary, "--format=json1", "--severity=style", "--color=never", "--"] + batch, (0, 1))
+        reports.append(rep if rep is not None else {"comments": []})
+    version = tool_version([binary, "--version"], r"version:\s*([0-9][0-9A-Za-z.+-]*)")
+    lint_write("shellcheck", convert_shellcheck(reports, version), files)
+
+
+def run_hadolint(args):
+    binary = os.environ.get("SCANORIA_HADOLINT_BIN") or "hadolint"
+    files = lint_targets("hadolint")
+    report = []
+    for batch in lint_batches(files):
+        rep = run_capture([binary, "--no-fail", "--no-color", "--format", "json", "--"] + batch, (0,))
+        report.extend(rep or [])
+    version = tool_version([binary, "--version"], r"Linter\s+v?([0-9][0-9A-Za-z.+-]*)")
+    lint_write("hadolint", convert_hadolint(report, version), files)
+
+
+def run_actionlint(args):
+    binary = os.environ.get("SCANORIA_ACTIONLINT_BIN") or "actionlint"
+    sc = shutil.which("shellcheck") or ""
+    files = lint_targets("actionlint")
+    report = []
+    # 0 : rien ; 1 : erreurs trouvées ; 2 : ligne de commande ; 3 : erreur fatale.
+    for batch in lint_batches(files):
+        rep = run_capture([binary, "-format", "{{json .}}", "-no-color", "-shellcheck=" + sc, "-pyflakes=", "--"] + batch, (0, 1))
+        report.extend(rep or [])
+    version = tool_version([binary, "--version"], r"^\s*v?([0-9][0-9A-Za-z.+-]*)")
+    lint_write("actionlint", convert_actionlint(report, version), files)
+
+
 ENGINES = {
     "opengrep": lambda a: run_grep("opengrep", a),
     "semgrep": lambda a: run_grep("semgrep", a),
@@ -607,6 +875,9 @@ ENGINES = {
     "bandit": run_bandit,
     "zizmor": run_zizmor,
     "scorecard": run_scorecard,
+    "shellcheck": run_shellcheck,
+    "hadolint": run_hadolint,
+    "actionlint": run_actionlint,
 }
 
 

@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Vincent Tisseront
+# Banc d'essai d'actionlint : workflow Forgejo inerte ; l'étiquette « docker »
+# et la clé enable-openid-connect, propres à Forgejo, ne doivent rien signaler.
+name: release
+on: [push]
+jobs:
+  release:
+    runs-on: docker
+    enable-openid-connect: true
+    steps:
+      - run: echo "${{ forge.ref_name }}"

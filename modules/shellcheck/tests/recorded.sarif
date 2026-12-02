@@ -1,0 +1,232 @@
+{
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "ShellCheck",
+          "version": "0.11.0",
+          "informationUri": "https://www.shellcheck.net",
+          "rules": [
+            {
+              "id": "shellcheck/SC3014",
+              "name": "SC3014",
+              "shortDescription": {
+                "text": "In POSIX sh, == in place of = is undefined."
+              },
+              "helpUri": "https://www.shellcheck.net/wiki/SC3014",
+              "properties": {
+                "tags": [
+                  "lint",
+                  "shell"
+                ]
+              }
+            },
+            {
+              "id": "shellcheck/SC2164",
+              "name": "SC2164",
+              "shortDescription": {
+                "text": "Use 'cd ... || exit' or 'cd ... || return' in case cd fails."
+              },
+              "helpUri": "https://www.shellcheck.net/wiki/SC2164",
+              "properties": {
+                "tags": [
+                  "lint",
+                  "shell"
+                ]
+              }
+            },
+            {
+              "id": "shellcheck/SC2086",
+              "name": "SC2086",
+              "shortDescription": {
+                "text": "Double quote to prevent globbing and word splitting."
+              },
+              "helpUri": "https://www.shellcheck.net/wiki/SC2086",
+              "properties": {
+                "tags": [
+                  "lint",
+                  "shell"
+                ]
+              }
+            },
+            {
+              "id": "shellcheck/SC2045",
+              "name": "SC2045",
+              "shortDescription": {
+                "text": "Iterating over ls output is fragile. Use globs."
+              },
+              "helpUri": "https://www.shellcheck.net/wiki/SC2045",
+              "properties": {
+                "tags": [
+                  "lint",
+                  "shell"
+                ]
+              }
+            },
+            {
+              "id": "shellcheck/SC2035",
+              "name": "SC2035",
+              "shortDescription": {
+                "text": "Use ./*glob* or -- *glob* so names with dashes won't become options."
+              },
+              "helpUri": "https://www.shellcheck.net/wiki/SC2035",
+              "properties": {
+                "tags": [
+                  "lint",
+                  "shell"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "results": [
+        {
+          "ruleId": "shellcheck/SC3014",
+          "ruleIndex": 0,
+          "level": "note",
+          "message": {
+            "text": "SC3014: In POSIX sh, == in place of = is undefined."
+          },
+          "properties": {
+            "severity": "low",
+            "shellcheck_level": "warning"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "scripts/purge"
+                },
+                "region": {
+                  "startLine": 5,
+                  "startColumn": 9,
+                  "endLine": 5,
+                  "endColumn": 11
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "shellcheck/SC2164",
+          "ruleIndex": 1,
+          "level": "note",
+          "message": {
+            "text": "SC2164: Use 'cd ... || exit' or 'cd ... || return' in case cd fails."
+          },
+          "properties": {
+            "severity": "low",
+            "shellcheck_level": "warning"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "scripts/deploy.sh"
+                },
+                "region": {
+                  "startLine": 6,
+                  "startColumn": 1,
+                  "endLine": 6,
+                  "endColumn": 12
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "shellcheck/SC2086",
+          "ruleIndex": 2,
+          "level": "note",
+          "message": {
+            "text": "SC2086: Double quote to prevent globbing and word splitting."
+          },
+          "properties": {
+            "severity": "info",
+            "shellcheck_level": "info"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "scripts/deploy.sh"
+                },
+                "region": {
+                  "startLine": 7,
+                  "startColumn": 8,
+                  "endLine": 7,
+                  "endColumn": 15
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "shellcheck/SC2045",
+          "ruleIndex": 3,
+          "level": "warning",
+          "message": {
+            "text": "SC2045: Iterating over ls output is fragile. Use globs."
+          },
+          "properties": {
+            "severity": "medium",
+            "shellcheck_level": "error"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "scripts/deploy.sh"
+                },
+                "region": {
+                  "startLine": 8,
+                  "startColumn": 10,
+                  "endLine": 8,
+                  "endColumn": 21
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "shellcheck/SC2035",
+          "ruleIndex": 4,
+          "level": "note",
+          "message": {
+            "text": "SC2035: Use ./*glob* or -- *glob* so names with dashes won't become options."
+          },
+          "properties": {
+            "severity": "info",
+            "shellcheck_level": "info"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "scripts/deploy.sh"
+                },
+                "region": {
+                  "startLine": 8,
+                  "startColumn": 15,
+                  "endLine": 8,
+                  "endColumn": 16
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "properties": {
+        "scanoria": {
+          "wrapper": "sast_run",
+          "wrapper_version": "1.0.0",
+          "tool": "shellcheck",
+          "files": 2
+        }
+      }
+    }
+  ]
+}

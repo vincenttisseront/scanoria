@@ -1,0 +1,92 @@
+{
+  "comments": [
+    {
+      "file": "scripts/purge",
+      "line": 5,
+      "endLine": 5,
+      "column": 9,
+      "endColumn": 11,
+      "level": "warning",
+      "code": 3014,
+      "message": "In POSIX sh, == in place of = is undefined.",
+      "fix": null
+    },
+    {
+      "file": "scripts/deploy.sh",
+      "line": 6,
+      "endLine": 6,
+      "column": 1,
+      "endColumn": 12,
+      "level": "warning",
+      "code": 2164,
+      "message": "Use 'cd ... || exit' or 'cd ... || return' in case cd fails.",
+      "fix": {
+        "replacements": [
+          {
+            "column": 12,
+            "endColumn": 12,
+            "endLine": 6,
+            "insertionPoint": "beforeStart",
+            "line": 6,
+            "precedence": 5,
+            "replacement": " || exit"
+          }
+        ]
+      }
+    },
+    {
+      "file": "scripts/deploy.sh",
+      "line": 7,
+      "endLine": 7,
+      "column": 8,
+      "endColumn": 15,
+      "level": "info",
+      "code": 2086,
+      "message": "Double quote to prevent globbing and word splitting.",
+      "fix": {
+        "replacements": [
+          {
+            "column": 8,
+            "endColumn": 8,
+            "endLine": 7,
+            "insertionPoint": "afterEnd",
+            "line": 7,
+            "precedence": 7,
+            "replacement": "\""
+          },
+          {
+            "column": 15,
+            "endColumn": 15,
+            "endLine": 7,
+            "insertionPoint": "beforeStart",
+            "line": 7,
+            "precedence": 7,
+            "replacement": "\""
+          }
+        ]
+      }
+    },
+    {
+      "file": "scripts/deploy.sh",
+      "line": 8,
+      "endLine": 8,
+      "column": 10,
+      "endColumn": 21,
+      "level": "error",
+      "code": 2045,
+      "message": "Iterating over ls output is fragile. Use globs.",
+      "fix": null
+    },
+    {
+      "file": "scripts/deploy.sh",
+      "line": 8,
+      "endLine": 8,
+      "column": 15,
+      "endColumn": 16,
+      "level": "info",
+      "code": 2035,
+      "message": "Use ./*glob* or -- *glob* so names with dashes won't become options.",
+      "fix": null
+    }
+  ]
+}

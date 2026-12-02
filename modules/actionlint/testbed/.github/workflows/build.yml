@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Vincent Tisseront
+# Banc d'essai d'actionlint : workflow inerte, jamais lancé, fautif volontairement.
+name: build
+on: [push]
+permissions: {}
+jobs:
+  build:
+    runs-on: ubuntu-lates
+    steps:
+      - name: Version
+        run: echo "${{ matrix.version }}"
+      - name: Cible
+        run: echo $TARGET
+        env:
+          TARGET: dist

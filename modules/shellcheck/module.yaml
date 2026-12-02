@@ -1,0 +1,67 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Vincent Tisseront
+#
+# Module shellcheck (1.0.4, catégorie lint) : analyse statique des scripts
+# shell (citations manquantes, cd sans contrôle, boucles sur ls, syntaxe non
+# POSIX sous sh…). Fichiers retenus par l'enveloppe sast_run.py : extensions
+# .sh, .bash, .ksh, .dash, .bats, et fichiers sans extension dont la première
+# ligne désigne sh, bash, dash ou ksh. Les directives « # shellcheck disable »
+# et le .shellcheckrc du dépôt sont respectés. Catégorie lint : informatif,
+# jamais bloquant dans le quality gate (famille « autre »).
+#
+# Amont relevé le 2026-12-02 : ShellCheck v0.11.0 (étiquette v0.11.0 de
+# docker.io/koalaman/shellcheck, binaire statique), GPL-3.0. Image d'outil
+# Scanoria (image/Containerfile) : python:3.13-slim + binaire amont copié tel quel.
+id: shellcheck
+name: ShellCheck
+description:
+  fr: Analyse statique des scripts shell (sh, bash, dash, ksh) — erreurs, pièges de citation et constructions fragiles.
+  en: Static analysis of shell scripts (sh, bash, dash, ksh) — errors, quoting pitfalls and fragile constructs.
+type: scanner
+categories: [lint]
+license:
+  spdx: GPL-3.0-only
+  url: https://github.com/koalaman/shellcheck/blob/v0.11.0/LICENSE
+  restrictions: none
+  verified_at: "2026-12-02"
+  notes: ShellCheck (GPL-3.0), binaire de l'image officielle copié non modifié et lancé dans son conteneur ; image de base python:3.13-slim (PSF-2.0).
+upstream:
+  homepage: https://www.shellcheck.net
+  source: https://github.com/koalaman/shellcheck
+image_pending: true
+version: "0.11.0"
+resources: { min_ram_mb: 256, min_cpu: 1, disk_mb: 200 }
+hostname: null
+requires: { modules: [git-fetch], feeds: [], appliance: ">=0.7.0" }
+conflicts: []
+needs: { sysctl: {}, postgres: false }
+options:
+  type: object
+  additionalProperties: false
+  properties: {}
+scan:
+  inputs: [repo, archive]
+  command: ["python3", "-I", "/scanoria/sast_run.py", "shellcheck", "--out=/out/shellcheck.sarif"]
+  tool: sast
+  env:
+    PYTHONDONTWRITEBYTECODE: "1"
+  applies_to:
+    detect: [shell]
+    # Scripts sans extension, reconnus par leur première ligne dans le conteneur.
+    paths: ["**/bin/*", "**/scripts/*", "**/hooks/*", "**/*.{dash,bats}"]
+  timeout_s: 600
+  network: none
+  exit_codes_ok: [0]
+outputs:
+  sarif: { path: /out/shellcheck.sarif, version: "2.1.0" }
+testbed:
+  path: testbed/
+  expect:
+    # scripts/deploy.sh : variable non citée.
+    - { rule: shellcheck/SC2086, category: lint, min: 1 }
+    # scripts/deploy.sh : cd sans contrôle d'échec.
+    - { rule: shellcheck/SC2164, category: lint, min: 1 }
+    # scripts/purge (sans extension, #!/usr/bin/env sh) : « == » non POSIX.
+    - { rule: shellcheck/SC3014, category: lint, min: 1 }
+health: { command: ["shellcheck", "--version"] }
+upgrade: { policy: on-demand }

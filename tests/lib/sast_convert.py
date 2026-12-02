@@ -20,6 +20,12 @@ def main(engine, native, out, *opts):
         doc = sast_run.convert_bandit(report)
     elif engine == "scorecard":
         doc = sast_run.convert_scorecard(report, sast_run.parse_min_score(opts))
+    elif engine == "shellcheck":
+        doc = sast_run.convert_shellcheck([report], "0.11.0")
+    elif engine == "hadolint":
+        doc = sast_run.convert_hadolint(report, "2.15.1")
+    elif engine == "actionlint":
+        doc = sast_run.convert_actionlint(report, "1.7.12")
     else:
         raise SystemExit("unknown engine %s" % engine)
     with open(out, "w", encoding="utf-8") as f:

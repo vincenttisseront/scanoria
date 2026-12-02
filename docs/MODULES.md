@@ -49,6 +49,9 @@ qui est risqué ou irréversible (licence restrictive, désinstallation).
 | `bandit` | scanner | sast | 1.9.4 | Apache-2.0 | — |
 | `zizmor` | scanner (image construite, § 8) | ci | 1.33.1 | MIT | — |
 | `scorecard` | scanner (image construite, § 8) | ci | 5.7.0 | Apache-2.0 | — |
+| `shellcheck` | scanner (image construite, § 8, 1.0.4) | lint | 0.11.0 | GPL-3.0-only | — |
+| `hadolint` | scanner (image construite, § 8, 1.0.4) | lint | 2.15.1 | GPL-3.0-only | — |
+| `actionlint` | scanner (image construite, § 8, 1.0.4) | lint | 1.7.12 | MIT (ShellCheck inclus : GPL-3.0-only) | — |
 | `forgejo-runner` | runner (0.9) | ci | relevée par la CI (b44-live) | GPL-3.0-or-later | — |
 | `github-runner` | runner (0.9, dépôts privés seulement) | ci | 2.338.2 | MIT | — |
 | `zap` | scanner (DAST, 0.10) | dast | 2.17.1 | Apache-2.0 | cible DAST autorisée |
@@ -493,6 +496,36 @@ revérifier la licence, remplir le gabarit commenté de
   exemples de 8 Kio) ; le helper lance le module du moteur, confiné, sur les
   seules règles du jeu (règles intégrées retirées quand l'outil le permet) et
   rend `ok`, les erreurs du moteur et le nombre de résultats par exemple.
+
+### 4.7 Lint : ShellCheck, hadolint, actionlint (1.0.4)
+
+La catégorie `lint` est demandée par les profils `rapide`, `complet` et
+`release` et par la détection F1 (scripts shell, Dockerfile, workflows) ; sans
+ces modules, la console affichait « Aucun module du catalogue ne couvre :
+lint ». Les trois passent par l'enveloppe `sast_run.py` (moteurs `shellcheck`,
+`hadolint`, `actionlint`), qui cherche elle-même les fichiers dans `/src`
+(sans suivre de lien, hors `node_modules`, `vendor`, `.git`…, au plus 5 000
+fichiers de 1 Mio), les passe par lots en chemins relatifs, puis convertit le
+JSON natif en SARIF 2.1.0 (aucun extrait de code recopié) :
+
+- **ShellCheck** : `.sh`, `.bash`, `.ksh`, `.dash`, `.bats`, et fichiers sans
+  extension dont la première ligne désigne sh, bash, dash ou ksh ; règle
+  `shellcheck/SCxxxx`. `applies_to` : détection `shell`, plus `bin/`,
+  `scripts/` et `hooks/` pour les scripts sans extension.
+- **hadolint** : `Dockerfile`, `Containerfile`, `Dockerfile.<x>`,
+  `<x>.Dockerfile` (hors `.md`, `.txt`…) ; règles `hadolint/DLxxxx` et
+  `hadolint/SCxxxx` (ShellCheck intégré sur les `RUN`).
+- **actionlint** : `.github/`, `.forgejo/` et `.gitea/workflows/*.y{a,}ml`,
+  ShellCheck sur les scripts `run:` ; règle `actionlint/<kind>`. Pour Forgejo
+  et Gitea, les étiquettes de runner, la clé `enable-openid-connect` et le
+  contexte `forge` (valides là, refusés par actionlint) sont écartés.
+
+Gravités : `error` → `medium`, `warning` → `low`, `info` et `style` → `info`.
+La catégorie `lint` relève de la famille « autre » du quality gate : jamais
+bloquante. Le `.shellcheckrc`, le `.hadolint.yaml`, l'`actionlint.yaml` du
+dépôt et les directives en commentaire sont respectés. Images : binaire
+statique de l'image officielle (épinglée par empreinte, étape `upstream`)
+copié sur `python:3.13-slim` ; actionlint embarque aussi ShellCheck.
 
 ## 5. Banc d'essai (F12)
 
