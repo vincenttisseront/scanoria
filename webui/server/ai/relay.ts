@@ -37,10 +37,10 @@ import { z } from 'zod'
 import type { Queryable } from '../utils/db'
 import type { ActiveEndpoint, AiEndpoint } from './config'
 import { contextFor, modelLabel, RELAY_KEY, thinkOff, type ModelChoice, type Selection } from './models'
-import { EMBED_MAX_INPUTS, OllamaError, type ChatMessage, type IdleTimeouts } from './ollama'
+import { EMBED_MAX_INPUTS, type ChatMessage, type IdleTimeouts } from './ollama'
 import { redactText } from './redact'
 import type { CircuitBreaker, OllamaLike } from './service'
-import { inputHash } from './service'
+import { inputHash, serverAlive } from './service'
 
 /** Clé de la sélection des modèles (découverte) et type des lignes ai_calls / ai_cache du relais. */
 export const RELAY_KIND = RELAY_KEY
@@ -376,6 +376,7 @@ export class Relay {
     const numCtx = contextFor(req.chars, model.context, req.maxTokens ?? 2048)
     const result = await this.gate.run(async () => {
       if (!this.deps.circuit.canCall(this.now())) throw new RelayError(503, 'circuit_open')
+      const started = this.now()
       try {
         return await client.chat({
           model: model.model, messages: req.messages, format: req.format, numCtx,
@@ -383,9 +384,11 @@ export class Relay {
         }, this.deps.timeoutMs ?? RELAY_TIMEOUT_MS, this.deps.idle ?? RELAY_IDLE)
       }
       catch (err) {
-        const outcome = err instanceof OllamaError && err.kind === 'timeout' ? 'timeout' : 'error'
-        await this.callLog(auth, RELAY_KIND, model, 0, null, outcome)
-        if (this.deps.circuit.failure(this.now())) await this.callLog(auth, RELAY_KIND, model, 0, null, 'circuit-open')
+        // Serveur lent mais qui répond : « timeout », disjoncteur inchangé (comme la file IA).
+        const alive = await serverAlive(client, err)
+        const outcome = alive ? 'timeout' : 'error'
+        await this.callLog(auth, RELAY_KIND, model, 0, Math.max(0, Math.round(this.now() - started)), outcome)
+        if (!alive && this.deps.circuit.failure(this.now())) await this.callLog(auth, RELAY_KIND, model, 0, null, 'circuit-open')
         this.log(`relay: ${auth.token.module_id}: upstream ${outcome}`)
         throw new RelayError(502, 'upstream_error')
       }
@@ -409,13 +412,16 @@ export class Relay {
     if (!client.embed) throw new RelayError(503, 'no_embedding_model')
     const embed = client.embed.bind(client)
     const result = await this.gate.run(async () => {
+      const started = this.now()
       try {
         return await embed(model.model, input, this.deps.timeoutMs ?? RELAY_TIMEOUT_MS)
       }
       catch (err) {
-        const outcome = err instanceof OllamaError && err.kind === 'timeout' ? 'timeout' : 'error'
-        await this.callLog(auth, RELAY_EMBED_KIND, model, 0, null, outcome)
-        if (this.deps.circuit.failure(this.now())) await this.callLog(auth, RELAY_EMBED_KIND, model, 0, null, 'circuit-open')
+        // Serveur lent mais qui répond : « timeout », disjoncteur inchangé (comme la file IA).
+        const alive = await serverAlive(client, err)
+        const outcome = alive ? 'timeout' : 'error'
+        await this.callLog(auth, RELAY_EMBED_KIND, model, 0, Math.max(0, Math.round(this.now() - started)), outcome)
+        if (!alive && this.deps.circuit.failure(this.now())) await this.callLog(auth, RELAY_EMBED_KIND, model, 0, null, 'circuit-open')
         throw new RelayError(502, 'upstream_error')
       }
     })

@@ -209,7 +209,9 @@ describe.skipIf(!DATABASE_URL)('entretien de la file IA (PostgreSQL réel)', () 
 
   describe('vue d’ensemble (bannière de la page Santé)', () => {
     it('classes dans l’ordre de service, tâche en cours, durée estimée d’après l’historique', async () => {
-      // Historique : explain-finding 120 s, banc d'essai de triage-finding 300 s.
+      // Historique : explain-finding 120 s, banc d'essai de triage-finding 300 s. Sans appel
+      // journalisé, la durée des tâches sert de repli (la durée des appels est testée dans ai-slow-server).
+      await q('DELETE FROM ai_calls')
       for (let i = 0; i < 3; i++) {
         await q(`INSERT INTO ai_tasks (kind, subject_type, subject_id, priority, status, created_at, started_at, finished_at)
                  VALUES ('explain-finding', 'finding', gen_random_uuid()::text, 10, 'done', now() - interval '2 hours', now() - interval '2 hours', now() - interval '2 hours' + interval '120 seconds')`)

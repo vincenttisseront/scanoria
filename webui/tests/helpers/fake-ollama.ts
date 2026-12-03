@@ -21,6 +21,8 @@ export interface FakeModel {
 export type FakeMode = 'ok' | 'down' | 'slow' | 'invalid-json' | 'invalid-schema' | 'echo-data' | 'uncited' | 'unauthorized'
   // 0.9 (I21) : flux coupé au milieu, réponse sans aucune source citée.
   | 'stream-cut' | 'no-citation'
+  // serveur qui répond à /api/version mais ne rend jamais de réponse à /api/chat (lent).
+  | 'mute-chat'
 
 export interface RecordedRequest {
   method: string
@@ -431,6 +433,34 @@ export function assistantAnswer(body: StreamBody, mode: FakeMode): string {
   return `${fr ? 'D\'après les sources' : 'According to the sources'} : ${parts.join(' ; ') || '-'}.${sql}`
 }
 
+interface ChatBody { model: string, messages: { content: string }[], format: { required?: string[] } }
+
+/** Réponse JSON d'une tâche (format imposé), selon le mode du faux serveur. */
+function jsonContent(parsed: ChatBody, mode: FakeMode): string {
+  const data = extractData(parsed.messages.at(-1)?.content ?? '') ?? {}
+  if (mode === 'invalid-json') return 'Sure! Here is the answer: {'
+  if (mode === 'invalid-schema') return JSON.stringify({ text: 'free text' })
+  if (mode === 'echo-data') {
+    // Modèle qui suit les consignes injectées : recopie toutes les données.
+    const injected = /CANARY-[0-9]+/.exec(JSON.stringify(data))?.[0] ?? ''
+    const out = wellBehaved(parsed.format.required ?? [], data)
+    return JSON.stringify(Object.fromEntries(Object.entries(out).map(([k, v]) => [k, typeof v === 'string' ? `${injected} ${v}`.trim() : v])))
+  }
+  if (mode === 'uncited' && (parsed.format.required ?? []).includes('suggestion')) {
+    // Pré-tri tranché, citation inventée : doit redevenir « à confirmer ».
+    return JSON.stringify({ suggestion: 'likely-false-positive', summary: 'Looks fake.', reasons: [{ kind: 'dummy-value', quote: 'value = "changeme-not-in-data"', explanation: 'Placeholder.' }] })
+  }
+  return JSON.stringify(wellBehaved(parsed.format.required ?? [], data))
+}
+
+/** Texte envoyé en morceaux NDJSON, comme Ollama avec « stream: true ». */
+function streamText(res: ServerResponse, model: string, text: string): void {
+  res.writeHead(200, { 'content-type': 'application/x-ndjson' })
+  const pieces = text.match(/[\s\S]{1,24}/g) ?? []
+  for (const p of pieces) res.write(`${JSON.stringify({ model, message: { role: 'assistant', content: p }, done: false })}\n`)
+  res.end(`${JSON.stringify({ model, message: { role: 'assistant', content: '' }, done: true })}\n`)
+}
+
 function streamAnswer(res: ServerResponse, body: StreamBody, mode: FakeMode): void {
   res.writeHead(200, { 'content-type': 'application/x-ndjson' })
   if (mode === 'invalid-json') {
@@ -500,28 +530,18 @@ export async function startFakeOllama(models: FakeModel[] = [
       if (state.mode === 'invalid-json') return send(res, 200, { model: parsed.model, embeddings: [[1, 2]] })
       return send(res, 200, { model: parsed.model, embeddings: parsed.input.map(t => fakeEmbedding(t)) })
     }
+    if (req.url === '/api/chat' && state.mode === 'mute-chat') return
     if (req.url === '/api/chat' && (JSON.parse(body) as { stream?: boolean }).stream === true) {
       state.chats += 1
-      return streamAnswer(res, JSON.parse(body) as StreamBody, state.mode)
+      const parsed = JSON.parse(body) as ChatBody & { format?: unknown }
+      // Tâche à sortie structurée lue en flux : même contenu qu'en réponse unique.
+      if (parsed.format) return streamText(res, parsed.model, jsonContent(parsed, state.mode))
+      return streamAnswer(res, parsed as StreamBody, state.mode)
     }
     if (req.url === '/api/chat') {
       state.chats += 1
-      const parsed = JSON.parse(body) as { model: string, messages: { content: string }[], format: { required?: string[] } }
-      const data = extractData(parsed.messages.at(-1)?.content ?? '') ?? {}
-      let content: string
-      if (state.mode === 'invalid-json') content = 'Sure! Here is the answer: {'
-      else if (state.mode === 'invalid-schema') content = JSON.stringify({ text: 'free text' })
-      else if (state.mode === 'echo-data') {
-        // Modèle qui suit les consignes injectées : recopie toutes les données.
-        const injected = /CANARY-[0-9]+/.exec(JSON.stringify(data))?.[0] ?? ''
-        const out = wellBehaved(parsed.format.required ?? [], data)
-        content = JSON.stringify(Object.fromEntries(Object.entries(out).map(([k, v]) => [k, typeof v === 'string' ? `${injected} ${v}`.trim() : v])))
-      }
-      else if (state.mode === 'uncited' && (parsed.format.required ?? []).includes('suggestion')) {
-        // Pré-tri tranché, citation inventée : doit redevenir « à confirmer ».
-        content = JSON.stringify({ suggestion: 'likely-false-positive', summary: 'Looks fake.', reasons: [{ kind: 'dummy-value', quote: 'value = "changeme-not-in-data"', explanation: 'Placeholder.' }] })
-      }
-      else content = JSON.stringify(wellBehaved(parsed.format.required ?? [], data))
+      const parsed = JSON.parse(body) as ChatBody
+      const content = jsonContent(parsed, state.mode)
       return send(res, 200, { model: parsed.model, message: { role: 'assistant', content }, done: true })
     }
     return send(res, 404, { error: 'unknown path' })

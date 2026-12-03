@@ -15,7 +15,7 @@ import { COMPLETION_KINDS, TASK_KINDS, TASKS } from './tasks'
 import { EMBED_SUITE, SUITES } from './testbed'
 import { UUID_RE } from './task-kit'
 import { DEFAULT_KEY, EMBEDDING_KEY } from './models'
-import { circuitOpenFromCalls } from './queue'
+import { serverStateFromCalls } from './queue'
 import { failedModules, proposeTimeout, type TimeoutProposal } from './tasks/diagnose'
 import { ruleKey } from './tasks/translate'
 import { ADMIN_ONLY_KINDS, myFeedback } from './feedback'
@@ -244,7 +244,7 @@ export async function aiStatus(db: Queryable, paths: AiPaths = aiPaths()) {
   const probeStalled = probePending && pendingRow.stalled
   const latencies = calls.filter(c => c.outcome === 'ok' && c.duration_ms !== null).map(c => c.duration_ms!)
   const lastFailure = calls.find(c => c.outcome !== 'ok' && c.outcome !== 'invalid-output')
-  const circuitOpen = circuitOpenFromCalls(calls)
+  const serverState = serverStateFromCalls(calls)
   const selection = (lastGood?.output?.selection ?? null) as { tasks: Record<string, unknown>, embedding: unknown } | null
   const tasks = TASK_KINDS.map((kind) => {
     const embedding = !!TASKS[kind]!.embed
@@ -290,7 +290,7 @@ export async function aiStatus(db: Queryable, paths: AiPaths = aiPaths()) {
     /** Choix globaux : un modèle de rédaction pour toutes les tâches, un modèle d'embedding. */
     defaults: { generation: settings.models[DEFAULT_KEY] ?? null, embedding: settings.models[EMBEDDING_KEY] ?? null },
     tasks,
-    circuit: { state: endpoint.enabled && circuitOpen ? 'open' : 'closed', last_failure_at: lastFailure?.at.toISOString() ?? null },
+    circuit: { state: endpoint.enabled ? serverState : 'closed', last_failure_at: lastFailure?.at.toISOString() ?? null },
     latency_ms: latencies.length ? Math.round(latencies.reduce((a, b) => a + b, 0) / latencies.length) : null,
     queue: { queued: queue.find(q => q.status === 'queued')?.n ?? 0, running: queue.find(q => q.status === 'running')?.n ?? 0 },
   }

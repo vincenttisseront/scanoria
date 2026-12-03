@@ -20,6 +20,7 @@ import { getConfig } from '../utils/config'
 import { getRunningVersion, readPublishedState, stateSection } from '../utils/appliance'
 import { readModulesState, type ModulesState } from '../utils/catalog'
 import { renderMetrics, type MetricFamily, type Sample } from './format'
+import { circuitOpenFromCalls } from '../ai/queue'
 
 export const CACHE_MS = 10_000
 export const COLLECT_TIMEOUT_MS = 8_000
@@ -187,10 +188,9 @@ const aiPart: Part = async (db, f) => {
     `SELECT outcome, count(*)::int AS n FROM ai_calls WHERE at > now() - interval '1 hour' GROUP BY outcome`)).rows
   f.gauge('scanoria_ai_calls_1h', 'Calls to the external Ollama server during the last hour, by outcome',
     ['ok', 'invalid-output', 'timeout', 'error', 'circuit-open'].map(o => ({ labels: { outcome: o }, value: calls.find(r => r.outcome === o)?.n ?? 0 })))
-  // Même règle que la page du connecteur (ai/console.ts) : 3 échecs de suite, ou disjoncteur déjà ouvert.
+  // Même règle que la page du connecteur (ai/queue.ts, serverStateFromCalls) : un serveur lent n'ouvre pas le disjoncteur.
   const recent = (await db.query<{ outcome: string }>(`SELECT outcome FROM ai_calls ORDER BY at DESC, id DESC LIMIT 20`)).rows
-  const inRow = recent.findIndex(c => c.outcome === 'ok' || c.outcome === 'invalid-output')
-  const open = recent[0]?.outcome === 'circuit-open' || (inRow === -1 ? recent.length >= 3 : inRow >= 3)
+  const open = circuitOpenFromCalls(recent)
   f.gauge('scanoria_ai_circuit_open', 'Circuit breaker towards the AI server open (1) or closed (0)', open ? 1 : 0)
 }
 
