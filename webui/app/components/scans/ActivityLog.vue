@@ -143,7 +143,7 @@ const moduleItems = computed(() => {
   return [
     { label: t('scans.activity.filters.allModules'), value: 'all' },
     { label: t('scans.activity.filters.analysis'), value: '_analysis' },
-    ...[...ids].sort().map(id => ({ label: id, value: id })),
+    ...[...ids].sort((a, b) => a.localeCompare(b)).map(id => ({ label: id, value: id })),
   ]
 })
 const levelItems = computed(() => [
@@ -279,6 +279,7 @@ const clock = (iso: string) => {
             icon="i-lucide-copy"
             :label="t('scans.activity.copy')"
             :disabled="!shown.length"
+            data-testid="activity-copy"
             @click="copy"
           />
           <UButton
@@ -358,7 +359,6 @@ const clock = (iso: string) => {
       ref="box"
       class="h-[28rem] overflow-auto rounded-md bg-neutral-950 p-3 font-mono text-xs leading-5 text-neutral-100"
       data-testid="activity-box"
-      tabindex="0"
       :aria-label="t('scans.activity.title')"
       @scroll="onScroll"
     >

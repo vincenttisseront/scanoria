@@ -5,9 +5,9 @@
 // runner et de la console, commandes, sorties, raisons en clair, « en attente
 // de : … »), et plus aucun module « Réussi » avant d'avoir tourné.
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount } from '@vue/test-utils'
-import { bodyText, callsTo, clearBody, mountIn, resetApi, route, setLocale, settle, setUser } from './helpers'
+import { apiFail, bodyText, callsTo, clearBody, mountIn, resetApi, route, setLocale, settle, setUser } from './helpers'
 import ScanPage from '~/pages/scans/[id].vue'
 import type { ScanDetail } from '~/composables/useScans'
 
@@ -111,6 +111,14 @@ describe('activité en direct', () => {
     const filtered = document.body.querySelector('[data-testid="activity-box"]')!.textContent!
     expect(filtered).toContain('Scanning 120 files')
     expect(filtered).not.toContain('Tâche prise par le runner')
+    // Pause : instantané figé, puis reprise.
+    const pause = document.body.querySelector('[data-testid="activity-pause"]') as HTMLButtonElement
+    pause.click()
+    await settle()
+    expect(pause.textContent).toContain('Reprendre')
+    pause.click()
+    await settle()
+    expect(pause.textContent).toContain('Pause')
   })
 
   it('analyse en file : la place attendue est annoncée', async () => {
@@ -132,5 +140,69 @@ describe('activité en direct', () => {
     expect(document.body.querySelector('[data-testid="activity-waiting"]')).toBeNull()
     expect(document.body.querySelector('[data-testid="activity-empty"]')!.textContent).toContain('antérieure à la version 1.1.8')
     expect(bodyText()).toContain('Analyse terminée : Terminée')
+  })
+
+  it('reprise à la tentative suivante, pause, copie et téléchargement', async () => {
+    setUser('operator')
+    route('GET', `/api/scans/${ID}`, () => detail({ status: 'done', verdict: 'passed', attempt: 2, finished_at: new Date().toISOString(), live: null }))
+    route('GET', `/api/scans/${ID}/activity`, (event) => {
+      const q = new URL(event.node.req.url ?? '', 'http://x').searchParams
+      if (q.get('attempt') === '2') {
+        return { attempts: [1, 2], attempt: 2, next: 50, eof: true, live: false,
+          events: [ev(1, 30, { attempt: 2, ev: 'job.start', data: { planned: 3, runnable: 3, source: 'git' } })] }
+      }
+      if (q.get('offset') === '0') {
+        return { attempts: [1, 2], attempt: 1, next: 40, eof: false, live: false,
+          events: [ev(1, 1, { ev: 'job.start', data: { planned: 3, runnable: 3, source: 'git' } })] }
+      }
+      return { attempts: [1, 2], attempt: 1, next: 80, eof: true, live: false,
+        events: [ev(2, 5, { lvl: 'error', ev: 'module.end', mod: 'opengrep', data: { status: 'error', code: 'E_TIMEOUT', duration_ms: 900_000 } })] }
+    })
+    await mountIn(ScanPage, { route: `/scans/${ID}` })
+    await settle()
+    const queries = callsTo('GET', `/api/scans/${ID}/activity`).map(c => `${c.query.attempt ?? ''}:${c.query.offset}`)
+    expect(queries).toEqual([':0', '1:40', '2:0'])
+    expect(document.body.querySelector('[data-testid="activity-box"]')!.textContent).toContain('opengrep')
+
+    // Copie : presse-papiers en texte brut, puis échec signalé.
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    ;(document.body.querySelector('[data-testid="activity-copy"]') as HTMLButtonElement).click()
+    await settle()
+    expect(writeText).toHaveBeenCalledOnce()
+    expect(writeText.mock.calls[0]![0]).toContain('opengrep')
+    writeText.mockRejectedValueOnce(new Error('refusé'))
+    ;(document.body.querySelector('[data-testid="activity-copy"]') as HTMLButtonElement).click()
+    await settle()
+    expect(writeText).toHaveBeenCalledTimes(2)
+
+    // Téléchargement : fichier texte nommé d'après l'analyse.
+    const created = vi.fn(() => 'blob:x')
+    const revoke = vi.fn()
+    Object.assign(URL, { createObjectURL: created, revokeObjectURL: revoke })
+    const clicks: string[] = []
+    const orig = HTMLAnchorElement.prototype.click
+    HTMLAnchorElement.prototype.click = function (this: HTMLAnchorElement) {
+      clicks.push(this.download)
+    }
+    try {
+      ;(document.body.querySelector('[data-testid="activity-download"]') as HTMLButtonElement).click()
+      await settle()
+    }
+    finally {
+      HTMLAnchorElement.prototype.click = orig
+    }
+    expect(created).toHaveBeenCalledOnce()
+    expect(clicks).toEqual(['scanoria-analyse-9-activite.log'])
+  })
+
+  it('erreur de lecture du journal : message affiché', async () => {
+    setUser('viewer')
+    route('GET', `/api/scans/${ID}`, () => detail({ status: 'done', verdict: 'passed', finished_at: '2026-12-02T14:05:00Z', live: null }))
+    route('GET', `/api/scans/${ID}/activity`, () => apiFail(500, 'E_INTERNAL'))
+    await mountIn(ScanPage, { route: `/scans/${ID}` })
+    await settle()
+    const log = document.body.querySelector('[data-testid="activity-log"]')!
+    expect(log.querySelector('[data-testid="error-alert"]')).not.toBeNull()
   })
 })
