@@ -39,7 +39,7 @@ report() {
 		esac
 	done
 }
-py() { python3 -I -B - "$PYLIB" "$@" || echo "ko bloc Python interrompu (code $?)"; }
+py() { python3 -I -B - "$PYLIB" || echo "ko bloc Python interrompu (code $?)"; }
 
 # --- 1. Journal ---------------------------------------------------------------------------------
 py << 'PYEOF' | report
