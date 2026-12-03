@@ -51,7 +51,7 @@ describe('détail des échecs d\'appel IA', () => {
     const err = await failure(() => client('http').chatStream({ model: 'm', messages: [{ role: 'user', content: 'x' }], format: null, numCtx: 512 }, 2000, () => true, 300, 300))
     expect((err as OllamaError).kind).toBe('timeout')
     expect(failureDetail(err)).toBe('request')
-  })
+  }, 15_000)
 
   it('port fermé : connexion refusée, code réseau gardé', async () => {
     const closed = await new Promise<number>((resolve) => {

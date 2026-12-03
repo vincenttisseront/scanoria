@@ -33,6 +33,11 @@ export interface OllamaTarget {
  */
 export type OllamaPhase = 'connect' | 'tls' | 'request' | 'first-chunk' | 'stream'
 
+/** Lecture de /api/ps gardée ce temps-là (ms). */
+const PS_CACHE_MS = 30_000
+/** En dessous, la taille du modèle chargé n'est pas reprise (valeur aberrante). */
+const MIN_REUSED_CTX = 2048
+
 export class OllamaError extends Error {
   /** Étape atteinte ; code système d'une erreur réseau (ECONNREFUSED…). */
   public phase?: OllamaPhase
@@ -301,11 +306,49 @@ export class OllamaClient {
     return json as Record<string, unknown>
   }
 
+  private psCache: { at: number, models: Map<string, number> } | undefined
+
+  /**
+   * Taille de contexte du modèle déjà chargé par le serveur (/api/ps,
+   * context_length), lue au plus toutes les 30 s ; null s'il n'est pas chargé
+   * ou si le serveur ne la donne pas. Ollama recharge entièrement un modèle
+   * dès qu'une demande change num_ctx : sur un serveur partagé avec d'autres
+   * clients du même modèle, chaque demande de Scanoria le déchargeait et le
+   * rechargeait, jusqu'à ne plus jamais répondre (constaté sur un modèle de
+   * 14 milliards de paramètres).
+   */
+  async loadedContext(model: string): Promise<number | null> {
+    if (!this.psCache || Date.now() - this.psCache.at > PS_CACHE_MS) {
+      const models = new Map<string, number>()
+      try {
+        const { json } = await this.request('GET', '/api/ps', undefined, 5000)
+        const list = (json as { models?: unknown }).models
+        for (const m of Array.isArray(list) ? list : []) {
+          const o = m as { name?: unknown, model?: unknown, context_length?: unknown }
+          const ctx = o.context_length
+          if (typeof ctx !== 'number' || !Number.isInteger(ctx) || ctx < MIN_REUSED_CTX || ctx > 10_000_000) continue
+          for (const n of [o.name, o.model]) if (typeof n === 'string') models.set(n, ctx)
+        }
+      }
+      catch {
+        // /api/ps absent (proxy, ancienne version) : la taille demandée est gardée.
+      }
+      this.psCache = { at: Date.now(), models }
+    }
+    return this.psCache.models.get(model) ?? null
+  }
+
+  /** Taille de contexte envoyée : celle du modèle chargé si elle existe, sinon celle demandée. */
+  private async contextSize(req: ChatRequest): Promise<number> {
+    return (await this.loadedContext(req.model)) ?? req.numCtx
+  }
+
   /** Une réponse complète, contrainte par le schéma de la tâche (ou texte libre pour le relais). */
   async chat(req: ChatRequest, timeoutMs: number, idle?: IdleTimeouts): Promise<ChatResult> {
     // Serveur lent (relais IA) : la réponse est lue en flux, pour distinguer un
     // modèle qui écrit encore d'un serveur muet ; le résultat rendu est le même.
     if (idle) return this.chatStream({ ...req, temperature: req.temperature ?? 0.1 }, timeoutMs, () => true, idle.betweenMs, idle.firstMs)
+    req = { ...req, numCtx: await this.contextSize(req) }
     const options: Record<string, number> = { num_ctx: req.numCtx, temperature: req.temperature ?? 0.1 }
     if (req.maxTokens) options.num_predict = req.maxTokens
     const body: Record<string, unknown> = {
@@ -334,7 +377,11 @@ export class OllamaClient {
    * firstMs celle du premier (par défaut idleMs). Un morceau de raisonnement
    * (« thinking ») compte comme un signe de vie.
    */
-  chatStream(req: ChatRequest, timeoutMs: number, onText: (visible: string) => boolean | Promise<boolean>, idleMs = 60_000, firstMs = idleMs): Promise<ChatResult> {
+  async chatStream(req: ChatRequest, timeoutMs: number, onText: (visible: string) => boolean | Promise<boolean>, idleMs = 60_000, firstMs = idleMs): Promise<ChatResult> {
+    return await this.streamChat({ ...req, numCtx: await this.contextSize(req) }, timeoutMs, onText, idleMs, firstMs)
+  }
+
+  private streamChat(req: ChatRequest, timeoutMs: number, onText: (visible: string) => boolean | Promise<boolean>, idleMs: number, firstMs: number): Promise<ChatResult> {
     const t = this.target
     const options: Record<string, number> = { num_ctx: req.numCtx, temperature: req.temperature ?? 0.2 }
     if (req.maxTokens) options.num_predict = req.maxTokens

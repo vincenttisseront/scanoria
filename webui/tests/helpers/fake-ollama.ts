@@ -38,6 +38,8 @@ export interface FakeOllama {
   models: FakeModel[]
   mode: FakeMode
   delayMs: number
+  /** Modèles « chargés » rendus par /api/ps, avec leur taille de contexte. */
+  loaded: { name: string, context_length: number }[]
   chatCount: () => number
   close: () => Promise<void>
 }
@@ -492,7 +494,7 @@ export async function startFakeOllama(models: FakeModel[] = [
 ]): Promise<FakeOllama> {
   const state = { mode: 'ok' as FakeMode, delayMs: 0, chats: 0 }
   const requests: RecordedRequest[] = []
-  const fake = {} as FakeOllama
+  const fake = { loaded: [] } as unknown as FakeOllama
 
   const send = (res: ServerResponse, status: number, body: unknown) => {
     const text = typeof body === 'string' ? body : JSON.stringify(body)
@@ -510,6 +512,7 @@ export async function startFakeOllama(models: FakeModel[] = [
     if (state.mode === 'unauthorized') return send(res, 401, { error: 'unauthorized' })
     if (state.mode === 'slow' || state.delayMs) await new Promise(r => setTimeout(r, state.delayMs || 2000))
     if (req.url === '/api/version') return send(res, 200, { version: '0.12.3' })
+    if (req.url === '/api/ps') return send(res, 200, { models: fake.loaded.map(m => ({ name: m.name, model: m.name, context_length: m.context_length })) })
     if (req.url === '/api/tags') {
       return send(res, 200, { models: fake.models.map(m => ({ name: m.name, model: m.name, digest: m.digest, size: 1 })) })
     }
