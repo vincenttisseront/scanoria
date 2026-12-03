@@ -38,6 +38,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 from urllib.parse import quote, unquote, urlparse
 
 VERSION = "1.0.0"
@@ -93,15 +94,29 @@ def run_skill(src, rel, tmp, llm=False):
     target = os.path.normpath(os.path.join(src, rel))
     env = llm_env() if llm else {k: v for k, v in os.environ.items()
                                  if not k.startswith(("OPENAI_", "ANTHROPIC_", "AZURE_", "VIRUSTOTAL_", "AI_DEFENSE_", "SKILL_SCANNER_LLM"))}
+    # La cause d'un échec va au journal du module (G20), jamais le contenu du skill.
+    tag = "skill-scanner-llm" if llm else "skill-scanner"
+    t0 = time.monotonic()
     try:
-        subprocess.run(SCANNER + ["scan", target] + (LLM_FLAGS if llm else OFFLINE_FLAGS) + ["--output-sarif", out],
-                       env=env, cwd=src, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
-                       timeout=SKILL_TIMEOUT, check=False)
+        p = subprocess.run(SCANNER + ["scan", target] + (LLM_FLAGS if llm else OFFLINE_FLAGS) + ["--output-sarif", out],
+                           env=env, cwd=src, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                           timeout=SKILL_TIMEOUT, check=False)
+        if p.returncode != 0 and not os.path.exists(out):
+            last = [ln for ln in p.stderr.decode("utf-8", "replace").splitlines() if ln.strip()][-1:]
+            print("%s: skill %s : sortie %d (%s)" % (tag, clean(rel, 200), p.returncode, clean(last[0], 300) if last else "-"),
+                  file=sys.stderr)
+            return None
         if os.path.getsize(out) > MAX_SARIF:
+            print("%s: skill %s : SARIF trop volumineux" % (tag, clean(rel, 200)), file=sys.stderr)
             return None
         with open(out, encoding="utf-8") as fh:
             return json.load(fh)
-    except (OSError, ValueError, subprocess.SubprocessError):
+    except subprocess.TimeoutExpired:
+        print("%s: skill %s : délai de %d s dépassé" % (tag, clean(rel, 200), SKILL_TIMEOUT), file=sys.stderr)
+        return None
+    except (OSError, ValueError, subprocess.SubprocessError) as e:
+        print("%s: skill %s : %s après %d s (%s)" % (tag, clean(rel, 200), type(e).__name__, time.monotonic() - t0, clean(e, 200)),
+              file=sys.stderr)
         return None
 
 

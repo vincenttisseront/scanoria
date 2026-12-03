@@ -33,11 +33,12 @@
 # et conteneurs retirés.
 # Compatibilité des modèles (1.0.9, workflow ai-models.yml) : avec
 # OLLAMA_LIVE_URL et OLLAMA_LIVE_MODEL, la partie 1 est sautée et le relais
-# parle à ce vrai modèle. Restent exigés : analyse « ok », SARIF valide,
+# parle à ce vrai modèle. Restent exigés : analyse « ok » (ou hors verdict), SARIF valide,
 # chemins relatifs, appels journalisés, aucun outil transmis, modèle choisi
-# par l'appliance, « aucun envoi à l'IA ». Les attentes du banc d'essai et
-# l'enregistrement deviennent un relevé de qualité, sans échec : la qualité
-# d'un petit modèle n'est pas une incompatibilité.
+# par l'appliance, « aucun envoi à l'IA ». Les attentes du banc d'essai,
+# l'enregistrement et une analyse non aboutie (JSON tronqué, délai sur
+# processeur seul : skipped E_TOOL_EXIT, sans SARIF) deviennent un relevé de
+# qualité, sans échec : la qualité d'un petit modèle n'est pas une incompatibilité.
 # Dépendances : bash, python3, python3-yaml, python3-jsonschema, jq, curl,
 # openssl, podman, node et webui/node_modules (root).
 
@@ -244,8 +245,15 @@ for id in vulnhuntr mcp-scanner-llm skill-scanner-llm; do
 	calls=$(wc -l < "$LIVE/calls.jsonl" 2> /dev/null || echo 0)
 	jid=$(uuid); job "$jid" "$PROJ" "$id" "$version" "$src"
 	M=$(mod_of "$jid" "$id")
-	expect "$id : analyse ok par le relais" "$(jq -r .status <<< "$M")" ok
-	[[ "$(jq -r .status <<< "$M")" == ok ]] || { jq . <<< "$M"; tail -n 40 "$SCANS/results/$jid/"*.log 2> /dev/null || true; tail -n 20 "$LIVE/relay.err"; }
+	st=$(jq -r '.status + " " + (.error.code // "")' <<< "$M")
+	if [[ -n "$LIVE_MODEL" && "$st" == "skipped E_TOOL_EXIT" ]]; then
+		# Vrai modèle : sortie refusée ou délai dépassé sur processeur seul. Le module reste hors
+		# verdict, sans SARIF partiel ; son banc d'essai I23 le désactivera. Relevé, pas incompatibilité.
+		echo "info $id : analyse non aboutie avec $LIVE_MODEL (module hors verdict)"
+	else
+		expect "$id : analyse ok par le relais" "${st% }" ok
+	fi
+	[[ "$(jq -r .status <<< "$M")" == ok ]] || { jq . <<< "$M"; find "$SCANS/results/$jid" -name '*.log' -exec tail -n 40 {} + 2> /dev/null | sed 's/^/     /' || true; tail -n 20 "$LIVE/relay.err"; }
 	sarif=$(find "$SCANS/results/$jid" -name '*.sarif' | head -n 1)
 	if [[ -n "$sarif" && -s "$sarif" ]] && python3 "$MC" sarif "$WORK/sarif-schema.json" "$sarif" > "$WORK/s.log" 2>&1; then
 		ok "$id : SARIF 2.1.0 valide (schéma OASIS)"
@@ -258,12 +266,22 @@ for id in vulnhuntr mcp-scanner-llm skill-scanner-llm; do
 		elif [[ -n "$LIVE_MODEL" ]]; then echo "info $id : résultats propres au modèle $LIVE_MODEL"
 		else ko "$id : résultats différents de l'enregistrement"; sed 's/^/     /' "$WORK/d.log" | head -30; fi
 		[[ -n "${OLLAMA_LIVE_REPORT:-}" ]] && jq -c --arg m "$id" '{module: $m, results: ([.runs[].results[]] | length), rules: ([.runs[].results[].ruleId] | unique)}' "$sarif" >> "$OLLAMA_LIVE_REPORT"
-	else
+	elif [[ "$(jq -r .status <<< "$M")" == ok ]]; then
 		ko "$id : SARIF absent ou invalide"; sed 's/^/     /' "$WORK/s.log" 2> /dev/null || true
+	elif [[ -n "$sarif" ]]; then
+		ko "$id : SARIF laissé par une analyse non aboutie"
 	fi
 	new=$(tail -n +"$((calls + 1))" "$LIVE/calls.jsonl" 2> /dev/null || true)
-	expect "$id : appels journalisés au nom du module et du projet" \
-		"$(jq -s -c --arg p "$PROJ" --arg m "$id" '[length > 0, all(.module == $m and .project == $p and .outcome == "ok")]' <<< "$new")" '[true,true]'
+	if [[ -n "$LIVE_MODEL" && "$(jq -r .status <<< "$M")" != ok ]]; then
+		# Appels interrompus par le délai : ceux qui sont journalisés le sont au bon nom. Une
+		# requête du module précédent, abandonnée à son délai, peut finir pendant celui-ci.
+		expect "$id : appels journalisés au nom du module et du projet" \
+			"$(jq -s -c --arg p "$PROJ" 'all(.project == $p and (.module | IN("vulnhuntr", "mcp-scanner-llm", "skill-scanner-llm")))' <<< "$new")" true
+		jq -s -c 'group_by(.module) | map({module: .[0].module, outcome: (map(.outcome) | unique)})' <<< "$new" | sed 's/^/     appels : /'
+	else
+		expect "$id : appels journalisés au nom du module et du projet" \
+			"$(jq -s -c --arg p "$PROJ" --arg m "$id" '[length > 0, all(.module == $m and .project == $p and .outcome == "ok")]' <<< "$new")" '[true,true]'
+	fi
 	after "$id"
 	echo "::endgroup::"
 done

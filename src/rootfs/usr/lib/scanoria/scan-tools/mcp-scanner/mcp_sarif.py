@@ -350,7 +350,9 @@ def main(argv):
     try:
         doc = sarif(scan(items, analyzer, llm), tv, llm)
     except Exception as e:  # modèle ou relais injoignable : panne d'infrastructure (G12)
-        print("%s: analysis interrupted (%s)" % ("mcp-scanner-llm" if llm else "mcp-scanner", type(e).__name__), file=sys.stderr)
+        # Type et début du message (G20) : la cause, sans le contenu analysé en entier.
+        print("%s: analysis interrupted (%s: %s)" % ("mcp-scanner-llm" if llm else "mcp-scanner", type(e).__name__, clean(e, 300)),
+              file=sys.stderr)
         return 3
     write_json(out, doc)
     print("%s: %d element(s), %d result(s)" % ("mcp-scanner-llm" if llm else "mcp-scanner", len(items), len(doc["runs"][0]["results"])))
