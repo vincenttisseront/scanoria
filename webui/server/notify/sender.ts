@@ -14,7 +14,8 @@ import type { Queryable } from '../utils/db'
 import { decryptSecret } from '../utils/secrets'
 import { consoleUrl as defaultConsoleUrl } from '../forges/context'
 import { connectorEnabled } from '../ai/enqueue'
-import { AI_NOTE_TASK, BURST_EVENTS, NOTIFY_EVENTS, renderEmail, roleAllows, webhookPayload, type AiNote, type AiNoteTask, type NotifyData, type NotifyEvent, type RenderContext } from './render'
+import { AI_NOTE_TASK, BURST_EVENTS, NOTIFY_EVENTS, renderEmail, roleAllows, webhookPayload, type AiNote, type AiNoteTask, type NotifyData, type NotifyEvent, type RenderContext, type RenderedEmail } from './render'
+import { weeklyCsv, weeklyFileName } from '../reports/weekly'
 import { canonicalJson, webhookHeaders } from './signature'
 import { SmtpConfig, WebhookConfig } from './config'
 import { postWebhook, safeError, sendEmail } from './transport'
@@ -201,7 +202,10 @@ async function sendGroup(db: Queryable, group: DueRow[], deps: SenderDeps): Prom
         return 'dead'
       }
       secret = ch.credential_id ? (await decryptSecret(db, ch.credential_id)).value : null
-      await deps.sendEmail(cfg, secret, to, renderEmail(first.event, data, ctx))
+      const mail = renderEmail(first.event, data, ctx)
+      // Vue consolidée de la semaine : CSV complet joint, produit à l'envoi (jamais stocké).
+      if (first.event === 'findings.weekly') mail.attachments = await weeklyAttachments(db, data, locale)
+      await deps.sendEmail(cfg, secret, to, mail)
     }
     else if (isNativeKind(ch.kind)) {
       const locale = (ch.config as { locale?: 'fr' | 'en' } | null)?.locale === 'en' ? 'en' : 'fr'
@@ -233,6 +237,15 @@ async function sendGroup(db: Queryable, group: DueRow[], deps: SenderDeps): Prom
     await db.query(`UPDATE notification_channels SET last_error = $2 WHERE id = $1`, [ch.id, msg])
     return await finish(db, ids, false, msg, deps)
   }
+}
+
+async function weeklyAttachments(db: Queryable, data: NotifyData[], locale: 'fr' | 'en'): Promise<NonNullable<RenderedEmail['attachments']>> {
+  const out: NonNullable<RenderedEmail['attachments']> = []
+  for (const d of data.slice(0, 5)) {
+    const week = typeof d.facts?.week === 'string' ? d.facts.week : 'semaine'
+    out.push({ filename: weeklyFileName(week, d.project?.slug ?? null), content: await weeklyCsv(db, d.project?.id ?? null, locale), contentType: 'text/csv; charset=utf-8' })
+  }
+  return out
 }
 
 function scanIdsOf(data: NotifyData[]): string[] {

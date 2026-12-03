@@ -13,6 +13,7 @@ import { onNotifyWake } from '../notify/index'
 import { deliverDue } from '../notify/sender'
 import { notifyTick, registerNotifyListeners } from '../notify/events'
 import { monthlyReportTick } from '../reports/tick'
+import { weeklyExportTick } from '../reports/weekly'
 
 export default defineNitroPlugin((nitroApp) => {
   const raw = Number(process.env.NUXT_NOTIFY_INTERVAL_MS ?? 5_000)
@@ -51,6 +52,7 @@ export default defineNitroPlugin((nitroApp) => {
     try {
       await notifyTick(getPool())
       await monthlyReportTick(getPool()).catch((e: unknown) => console.error('[reports] tick error:', (e as Error).message))
+      await weeklyExportTick(getPool()).catch((e: unknown) => console.error('[reports] weekly tick error:', (e as Error).message))
     }
     finally {
       ticking = false

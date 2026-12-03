@@ -59,6 +59,7 @@ export async function sendEmail(cfg: SmtpConfig, password: string | null, to: st
       subject: mail.subject,
       text: mail.text,
       html: mail.html,
+      ...(mail.attachments?.length ? { attachments: mail.attachments.map(a => ({ filename: a.filename, content: a.content, contentType: a.contentType })) } : {}),
       disableFileAccess: true,
       disableUrlAccess: true,
       headers: { 'Auto-Submitted': 'auto-generated', 'X-Auto-Response-Suppress': 'All' },

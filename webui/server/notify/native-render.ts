@@ -111,6 +111,7 @@ export const EVENT_SEVERITY: Record<NotifyEvent, Severity> = {
   'remediation.opened': 'info',
   'scan.summary': 'info',
   'report.monthly': 'info',
+  'findings.weekly': 'info',
 }
 
 /** Une trame par élément du groupe : MSGID = événement, données structurées sans texte libre long. */
