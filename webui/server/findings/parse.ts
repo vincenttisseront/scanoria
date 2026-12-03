@@ -35,6 +35,8 @@ export interface ParsedFinding {
   package: PackageRef | null
   malicious: boolean
   secretType: string | null
+  /** Empreinte d'avant un changement de lecture (G19), pour reprendre le tri. */
+  legacyFingerprint?: string
 }
 
 export interface ParseIssue {
@@ -130,6 +132,11 @@ function finish(ctx: ParseContext, d: Draft): ParsedFinding {
   const fpContext = !d.snippet ? '' : secret ? snippet : redactForFingerprint(d.snippet)
   return {
     fingerprint: fingerprintOf({ tool: ctx.moduleId, ruleId, path: d.path, context: fpContext, pkg: d.pkg, vulnId, partial: d.partial }),
+    // 1.1.5 : avant la lecture du paquet de Grype, son empreinte était celle d'un résultat sans paquet ;
+    // l'ancienne clé permet de reprendre le tri déjà fait (ingest.ts, rekeyLegacy).
+    ...(ctx.moduleId === 'grype' && d.pkg
+      ? { legacyFingerprint: fingerprintOf({ tool: ctx.moduleId, ruleId, path: d.path, context: fpContext, pkg: null, vulnId: null, partial: d.partial }) }
+      : {}),
     tool: ctx.moduleId,
     ruleId,
     category,

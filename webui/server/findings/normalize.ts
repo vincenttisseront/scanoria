@@ -153,7 +153,7 @@ export function parsePurl(purl: unknown): PackageRef | null {
     return null
   }
   const type = m[1]!.toLowerCase()
-  return { ecosystem: PURL_TYPES[type] ?? type, name: cleanText(name, 255), version: version ? cleanText(version, 128) : null, fixed: [] }
+  return { ecosystem: Object.hasOwn(PURL_TYPES, type) ? PURL_TYPES[type]! : type, name: cleanText(name, 255), version: version ? cleanText(version, 128) : null, fixed: [] }
 }
 
 export function splitVersions(value: string | undefined | null): string[] {
@@ -173,17 +173,17 @@ export function packageFromMessage(text: string): PackageRef | null {
   // Grype : « A high vulnerability in npm package: ws, version 8.17.0 was found at: /package-lock.json ».
   const grype = /vulnerability in ([a-z0-9-]{1,32}) package: ([^,\s]{1,255}), version ([^\s]{1,128}) was found/i.exec(text)
   if (grype) {
-    return { ecosystem: GRYPE_TYPES[grype[1]!.toLowerCase()] ?? null, name: cleanText(grype[2], 255), version: cleanText(grype[3], 128), fixed: [] }
+    return { ecosystem: GRYPE_TYPES.get(grype[1]!.toLowerCase()) ?? null, name: cleanText(grype[2], 255), version: cleanText(grype[3], 128), fixed: [] }
   }
   return null
 }
 
 /** Types de paquet de Grype → écosystème (comme les purl). */
-const GRYPE_TYPES: Record<string, string> = {
+const GRYPE_TYPES = new Map<string, string>(Object.entries({
   'npm': 'npm', 'python': 'PyPI', 'go-module': 'Go', 'rust-crate': 'crates.io', 'java-archive': 'Maven',
   'gem': 'RubyGems', 'php-composer': 'Packagist', 'dotnet': 'NuGet', 'deb': 'Debian', 'apk': 'Alpine', 'rpm': 'RPM',
   'hex': 'Hex', 'dart-pub': 'Pub',
-}
+}))
 
 /** Version corrigée de l'aide de Grype (« Fix Version: 1.2.6 »). */
 export function fixedFromGrypeHelp(text: string): string[] {

@@ -105,6 +105,14 @@ describe('findings : Grype (paquet lu dans le message)', () => {
     expect(minimist.package).toEqual({ ecosystem: 'npm', name: 'minimist', version: '1.2.5', fixed: ['1.2.6'] })
     expect(minimist.category).toBe('sca')
     for (const f of out.findings) expect(f.package?.name).toBeTruthy()
+    // Ancienne empreinte (sans paquet) gardée pour reprendre le tri.
+    expect(minimist.legacyFingerprint).toBe(fingerprintOf({ tool: 'grype', ruleId: minimist.ruleId, path: minimist.path, context: '', pkg: null, vulnId: null, partial: null }))
+    expect(minimist.legacyFingerprint).not.toBe(minimist.fingerprint)
+  })
+
+  it('type de paquet inconnu ou hérité d\'Object : aucun écosystème', () => {
+    expect(packageFromMessage('A high vulnerability in constructor package: x, version 1 was found at: ')?.ecosystem).toBeNull()
+    expect(parsePurl('pkg:constructor/x@1')?.ecosystem).toBe('constructor')
   })
 
   it('re-corrélation (SBOM de purl) : même empreinte avec ou sans chemin', () => {

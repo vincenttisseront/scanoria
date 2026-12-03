@@ -1643,7 +1643,7 @@ export default {
       replay: 'Replay',
       trial: 'Version trial',
       external: 'External results',
-      recorrelate: 'Recorrelation (vulnerability database updated, dependencies only)',
+      recorrelate: 'Re-correlation (vulnerability database updated, dependencies only)',
     },
     errorClass: {
       infra: 'Infrastructure error (retried automatically)',
