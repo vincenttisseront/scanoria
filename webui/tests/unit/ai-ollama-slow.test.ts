@@ -23,6 +23,11 @@ beforeAll(async () => {
     let body = ''
     req.on('data', (c: Buffer) => (body += c.toString('utf8')))
     req.on('end', () => {
+      // Taille du modèle chargé (/api/ps), lue avant le chat : aucun modèle chargé.
+      if (req.method === 'GET' && req.url === '/api/ps') {
+        res.writeHead(200, { 'content-type': 'application/json' })
+        return res.end('{"models":[]}')
+      }
       bodies.push(JSON.parse(body) as Record<string, unknown>)
       res.writeHead(200, { 'content-type': 'application/x-ndjson' })
       const steps = [...script]

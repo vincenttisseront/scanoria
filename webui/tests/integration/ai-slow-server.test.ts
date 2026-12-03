@@ -8,7 +8,7 @@
 // fondée sur la durée réelle des appels.
 
 import { randomBytes, randomUUID } from 'node:crypto'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
@@ -21,6 +21,8 @@ import { OllamaClient } from '../../server/ai/ollama'
 import { loadEndpoint, type AiEndpoint } from '../../server/ai/config'
 import { AI_EMBED_QUEUE_MAX, AI_PRECOMPUTE_KIND_MAX, AI_PRECOMPUTE_QUEUE_MAX, AI_PRIORITY, clearConnectorCache, enqueueAiTask } from '../../server/ai/enqueue'
 import { aiQueueOverview, clearAiQueueOverviewCache, maintainAiQueue, skipResolvedPrecomputes, trimPrecomputeBacklog } from '../../server/ai/queue'
+import { latestConnectionTest, requestConnectionTest } from '../../server/ai/console'
+import { connectionTestTick } from '../../server/ai/runtime'
 
 describe.skipIf(!DATABASE_URL)('serveur Ollama lent (PostgreSQL réel, faux Ollama)', () => {
   let db: TestDatabase
@@ -110,10 +112,12 @@ describe.skipIf(!DATABASE_URL)('serveur Ollama lent (PostgreSQL réel, faux Olla
     expect(await task(id!)).toMatchObject({ status: 'error', error: 'timeout' })
     expect(s.circuit.state).toBe('closed')
     expect(s.slowCircuit.state).toBe('open')
-    const calls = (await pool.query<{ outcome: string, duration_ms: number | null }>(
-      `SELECT outcome, duration_ms FROM ai_calls WHERE task_id = $1 ORDER BY id`, [id])).rows
+    const calls = (await pool.query<{ outcome: string, duration_ms: number | null, detail: string | null }>(
+      `SELECT outcome, duration_ms, detail FROM ai_calls WHERE task_id = $1 ORDER BY id`, [id])).rows
     expect(calls.map(c => c.outcome)).toEqual(['timeout', 'timeout'])
     expect(calls.every(c => (c.duration_ms ?? 0) >= 350)).toBe(true)
+    // Cause journalisée : la requête est partie, aucune réponse n'est revenue.
+    expect(calls.map(c => c.detail)).toEqual(['request', 'request'])
     // Une demande en file : la bannière annonce un serveur lent, avec une estimation.
     await enqueueAiTask(pool, { kind: 'explain-finding', subjectType: 'finding', subjectId: await finding(), projectId, priority: 50 })
     const o = await aiQueueOverview(pool, { enabled: true })
@@ -336,5 +340,84 @@ describe.skipIf(!DATABASE_URL)('serveur Ollama lent (PostgreSQL réel, faux Olla
     expect(o.queued).toBe(AI_PRECOMPUTE_QUEUE_MAX + AI_EMBED_QUEUE_MAX + 1)
     // Un second passage n'écarte plus rien.
     expect(await trimPrecomputeBacklog(pool)).toBe(0)
+  })
+  it('test de connexion : servi hors de la file, pas à pas, disjoncteurs refermés s\'il réussit', async () => {
+    const s = makeService()
+    const id = await requestConnectionTest(pool, null)
+    expect(id).not.toBeNull()
+    // Une seconde demande rapprochée reprend la première.
+    expect(await requestConnectionTest(pool, null)).toBe(id)
+    // La file ordinaire ne le prend jamais.
+    expect((await s.tick()).state).toBe('idle')
+    expect((await task(id!)).status).toBe('queued')
+    // Serveur déclaré injoignable par la file : le test réussi le rouvre aussitôt.
+    for (let i = 0; i < 5; i++) s.circuit.failure(Date.now())
+    expect(s.circuit.state).toBe('open')
+    const ep = await loadEndpoint(join(dir, 'ai.json'))
+    const target = { scheme: 'http' as const, host: 'ollama.exemple.test', port: fake.port, addresses: ['127.0.0.1'] }
+    const worked = await connectionTestTick({ db: pool, runtimeDir: dir, version: '9.9.9' }, s,
+      async () => ({ target, client: new OllamaClient(target) }))
+    expect(worked).toBe(true)
+    expect(ep.enabled).toBe(true)
+    expect(s.circuit.state).toBe('closed')
+    const r = await latestConnectionTest(pool, '9.9.8')
+    expect(r.test).toMatchObject({ state: 'done', service_version: '9.9.9', version_mismatch: true })
+    const steps = r.test!.steps as { step: string, status: string }[]
+    expect(steps.map(x => `${x.step}:${x.status}`)).toEqual(['addresses:ok', 'tcp:ok', 'tls:skipped', 'version:ok', 'tags:ok', 'generation:ok'])
+    // Plus rien à servir.
+    expect(await connectionTestTick({ db: pool, runtimeDir: dir }, s)).toBe(false)
+  })
+
+  it('test de connexion : port fermé, service ancien ou arrêté signalés', async () => {
+    const s = makeService()
+    await requestConnectionTest(pool, null)
+    const closed = { scheme: 'http' as const, host: 'ollama.exemple.test', port: 9, addresses: ['127.0.0.1'] }
+    await connectionTestTick({ db: pool, runtimeDir: dir, version: '9.9.9' }, s, async () => ({ target: closed, client: new OllamaClient(closed) }))
+    const r = await latestConnectionTest(pool, '9.9.9')
+    expect(r.test).toMatchObject({ state: 'failed', version_mismatch: false })
+    const steps = r.test!.steps as { step: string, status: string, detail: Record<string, unknown> }[]
+    expect(steps[1]).toMatchObject({ step: 'tcp', status: 'fail', detail: { code: 'ECONNREFUSED' } })
+    expect(steps.slice(2).every(x => x.status === 'skipped')).toBe(true)
+    // Service d'une version antérieure : la tâche inconnue est écartée par sa file.
+    const old = await requestConnectionTest(pool, null)
+    await pool.query(`UPDATE ai_tasks SET status = 'skipped', error = 'unknown-kind', finished_at = now() WHERE id = $1`, [old])
+    expect((await latestConnectionTest(pool, '9.9.9')).test).toMatchObject({ state: 'old-service' })
+    // Service arrêté ou figé : la demande reste en file.
+    const stuck = await requestConnectionTest(pool, null)
+    expect((await latestConnectionTest(pool, '9.9.9')).test).toMatchObject({ state: 'pending' })
+    await pool.query(`UPDATE ai_tasks SET created_at = now() - interval '10 minutes' WHERE kind = 'connection-test' AND id <> $1`, [stuck])
+    await pool.query(`UPDATE ai_tasks SET created_at = now() - interval '1 minute' WHERE id = $1`, [stuck])
+    expect((await latestConnectionTest(pool, '9.9.9')).test).toMatchObject({ state: 'not-picked' })
+  })
+
+  it('test de connexion : client construit par défaut, erreur interne, connecteur retiré', async () => {
+    const s = makeService()
+    const logs: string[] = []
+    const opts = { db: pool, runtimeDir: dir, version: '9.9.9', log: (m: string) => void logs.push(m) }
+    // Construction par défaut : adresses épinglées et port lus dans ai.json (faux serveur).
+    await requestConnectionTest(pool, null)
+    expect(await connectionTestTick(opts, s)).toBe(true)
+    const steps = (await latestConnectionTest(pool, '9.9.9')).test!.steps as { step: string, status: string }[]
+    expect(steps.find(x => x.step === 'version')?.status).toBe('ok')
+    expect(logs.at(-1)).toMatch(/^connection test: /)
+    // Erreur interne pendant la construction : tâche en erreur, consignée.
+    await requestConnectionTest(pool, null)
+    await connectionTestTick(opts, s, async () => {
+      throw new Error('boom')
+    })
+    expect((await latestConnectionTest(pool, '9.9.9')).test).toMatchObject({ state: 'error', error: 'internal', service_version: '9.9.9' })
+    expect(logs.at(-1)).toBe('connection test error: boom')
+    // Connecteur retiré entre la demande et la prise en charge.
+    await requestConnectionTest(pool, null)
+    const file = join(dir, 'ai.json')
+    const saved = readFileSync(file, 'utf8')
+    writeFileSync(file, JSON.stringify({ version: 1, enabled: false }))
+    try {
+      expect(await connectionTestTick(opts, s)).toBe(true)
+    }
+    finally {
+      writeFileSync(file, saved)
+    }
+    expect((await latestConnectionTest(pool, '9.9.9')).test).toMatchObject({ state: 'disabled' })
   })
 })

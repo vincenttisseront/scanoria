@@ -40,7 +40,7 @@ import { contextFor, modelLabel, RELAY_KEY, thinkOff, type ModelChoice, type Sel
 import { EMBED_MAX_INPUTS, type ChatMessage, type IdleTimeouts } from './ollama'
 import { redactText } from './redact'
 import type { CircuitBreaker, OllamaLike } from './service'
-import { inputHash, serverAlive, TASK_IDLE } from './service'
+import { inputHash, serverCheck, TASK_IDLE } from './service'
 import { GATE_PRIORITY_RELAY, OllamaGate } from './gate'
 
 /** Clé de la sélection des modèles (découverte) et type des lignes ai_calls / ai_cache du relais. */
@@ -340,12 +340,12 @@ export class Relay {
     return choice
   }
 
-  private async callLog(auth: Authorized, kind: string, model: ModelChoice | null, bytes: number, durationMs: number | null, outcome: string): Promise<void> {
+  private async callLog(auth: Authorized, kind: string, model: ModelChoice | null, bytes: number, durationMs: number | null, outcome: string, detail: string | null = null): Promise<void> {
     try {
       await this.deps.db.query(
-        `INSERT INTO ai_calls (task_id, kind, project_id, model, bytes_sent, duration_ms, outcome, via, module_id)
-         VALUES (NULL, $1, $2, $3, $4, $5, $6, 'relay', $7)`,
-        [kind, auth.token.project_id, model ? modelLabel(model) : null, bytes, durationMs, outcome, auth.token.module_id],
+        `INSERT INTO ai_calls (task_id, kind, project_id, model, bytes_sent, duration_ms, outcome, via, module_id, detail)
+         VALUES (NULL, $1, $2, $3, $4, $5, $6, 'relay', $7, $8)`,
+        [kind, auth.token.project_id, model ? modelLabel(model) : null, bytes, durationMs, outcome, auth.token.module_id, detail],
       )
     }
     catch (err) {
@@ -406,9 +406,9 @@ export class Relay {
       }
       catch (err) {
         // Serveur lent mais qui répond : « timeout », disjoncteur inchangé (comme la file IA).
-        const alive = await serverAlive(client, err)
+        const { alive, detail } = await serverCheck(client, err)
         const outcome = alive ? 'timeout' : 'error'
-        await this.callLog(auth, RELAY_KIND, model, 0, Math.max(0, Math.round(this.now() - started)), outcome)
+        await this.callLog(auth, RELAY_KIND, model, 0, Math.max(0, Math.round(this.now() - started)), outcome, detail)
         if (!alive && this.deps.circuit.failure(this.now())) await this.callLog(auth, RELAY_KIND, model, 0, null, 'circuit-open')
         this.log(`relay: ${auth.token.module_id}: upstream ${outcome}`)
         throw new RelayError(502, 'upstream_error')
@@ -439,9 +439,9 @@ export class Relay {
       }
       catch (err) {
         // Serveur lent mais qui répond : « timeout », disjoncteur inchangé (comme la file IA).
-        const alive = await serverAlive(client, err)
+        const { alive, detail } = await serverCheck(client, err)
         const outcome = alive ? 'timeout' : 'error'
-        await this.callLog(auth, RELAY_EMBED_KIND, model, 0, Math.max(0, Math.round(this.now() - started)), outcome)
+        await this.callLog(auth, RELAY_EMBED_KIND, model, 0, Math.max(0, Math.round(this.now() - started)), outcome, detail)
         if (!alive && this.deps.circuit.failure(this.now())) await this.callLog(auth, RELAY_EMBED_KIND, model, 0, null, 'circuit-open')
         throw new RelayError(502, 'upstream_error')
       }

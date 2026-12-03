@@ -89,3 +89,30 @@ describe('modèles à raisonnement', () => {
     expect(stripReasoning('<think>tronqué')).toBe('<think>tronqué')
   })
 })
+
+describe('taille de contexte du modèle déjà chargé (/api/ps)', () => {
+  const ask = {
+    model: 'qwen-test:14b', messages: [{ role: 'user' as const, content: '<data-00>\n{"rule_id":"r","title":"t"}\n</data-00>' }],
+    format: { type: 'object', required: ['summary', 'blocking', 'actions'] }, numCtx: 6144,
+  }
+  const lastCtx = () => (JSON.parse(fake.requests.filter(r => r.path === '/api/chat').at(-1)!.body) as { options: { num_ctx: number } }).options.num_ctx
+
+  it('modèle chargé : sa taille est reprise, aucun rechargement imposé au serveur', async () => {
+    fake.loaded = [{ name: 'qwen-test:14b', context_length: 16384 }]
+    const psBefore = fake.requests.filter(r => r.path === '/api/ps').length
+    const c = client()
+    await c.chat(ask, 10_000)
+    expect(lastCtx()).toBe(16384)
+    await c.chatStream(ask, 10_000, () => true)
+    expect(lastCtx()).toBe(16384)
+    // Lecture de /api/ps gardée 30 s : une seule pour deux appels.
+    expect(fake.requests.filter(r => r.path === '/api/ps').length - psBefore).toBe(1)
+  })
+
+  it('modèle non chargé : la taille demandée est envoyée', async () => {
+    fake.loaded = [{ name: 'autre:1b', context_length: 8192 }]
+    await client().chat(ask, 10_000)
+    expect(lastCtx()).toBe(6144)
+    fake.loaded = []
+  })
+})

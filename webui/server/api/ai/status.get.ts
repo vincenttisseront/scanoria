@@ -8,8 +8,12 @@ import { defineEventHandler } from 'h3'
 import { getPool } from '../../utils/db'
 import { requireRole } from '../../utils/http'
 import { aiStatus } from '../../ai/console'
+import { getConfig } from '../../utils/config'
+import { getRunningVersion } from '../../utils/appliance'
 
 export default defineEventHandler(async (event) => {
   requireRole(event, 'operator')
-  return { ...(await aiStatus(getPool())), token_supported: true }
+  const status = await aiStatus(getPool())
+  // Service IA resté sur une autre version que la console (non redémarré après une mise à jour).
+  return { ...status, console_version: await getRunningVersion(getConfig().versionFile), token_supported: true }
 })

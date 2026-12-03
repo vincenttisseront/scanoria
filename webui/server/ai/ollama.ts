@@ -25,11 +25,60 @@ export interface OllamaTarget {
   verifyTls?: boolean
 }
 
+/**
+ * Étape atteinte par une requête au moment de l'échec : connexion TCP jamais
+ * établie (paquets perdus : pare-feu, routage, serveur éteint), poignée TLS,
+ * requête envoyée sans en-têtes de réponse, réponse sans premier morceau, ou
+ * flux interrompu. Journalisée avec l'appel (ai_calls.detail), jamais le contenu.
+ */
+export type OllamaPhase = 'connect' | 'tls' | 'request' | 'first-chunk' | 'stream'
+
+/** Lecture de /api/ps gardée ce temps-là (ms). */
+const PS_CACHE_MS = 30_000
+/** En dessous, la taille du modèle chargé n'est pas reprise (valeur aberrante). */
+const MIN_REUSED_CTX = 2048
+
 export class OllamaError extends Error {
+  /** Étape atteinte ; code système d'une erreur réseau (ECONNREFUSED…). */
+  public phase?: OllamaPhase
+  public code?: string
   constructor(public readonly kind: 'timeout' | 'network' | 'http' | 'protocol' | 'cancelled', message: string, public readonly status?: number) {
     super(message)
     this.name = 'OllamaError'
   }
+}
+
+/** Suit l'étape d'une requête : connexion, TLS, envoi, réponse. */
+function trackPhase(req: http.ClientRequest, secure: boolean): { get: () => OllamaPhase, set: (p: OllamaPhase) => void } {
+  let phase: OllamaPhase = 'connect'
+  req.on('socket', (socket) => {
+    const connected = () => {
+      if (phase === 'connect') phase = secure ? 'tls' : 'request'
+    }
+    if (secure) {
+      socket.once('connect', connected)
+      socket.once('secureConnect', () => {
+        if (phase === 'connect' || phase === 'tls') phase = 'request'
+      })
+    }
+    else socket.once('connect', connected)
+  })
+  return {
+    get: () => phase,
+    set: (p) => {
+      phase = p
+    },
+  }
+}
+
+const NET_CODE_RE = /^E[A-Z0-9_]{2,40}$/
+
+/** Erreur annotée de l'étape atteinte et du code système éventuel. */
+function annotate(err: OllamaError, phase: OllamaPhase, cause?: unknown): OllamaError {
+  err.phase = phase
+  const code = (cause as { code?: unknown } | undefined)?.code
+  if (typeof code === 'string' && (NET_CODE_RE.test(code) || /^[A-Z_]{3,60}$/.test(code))) err.code = code.slice(0, 60)
+  return err
 }
 
 export interface ChatMessage {
@@ -179,12 +228,14 @@ export class OllamaClient {
     const mod = t.scheme === 'https' ? https : http
     return new Promise((resolve, reject) => {
       let settled = false
-      const fail = (err: OllamaError) => {
+      const track: { phase?: ReturnType<typeof trackPhase> } = {}
+      const fail = (err: OllamaError, cause?: unknown) => {
         if (settled) return
         settled = true
-        reject(err)
+        reject(annotate(err, track.phase?.get() ?? 'connect', cause))
       }
       const req = mod.request(options, (res) => {
+        track.phase?.set('stream')
         const chunks: Buffer[] = []
         let size = 0
         res.on('data', (c: Buffer) => {
@@ -222,7 +273,8 @@ export class OllamaClient {
         req.destroy()
         fail(new OllamaError('timeout', `timed out after ${timeoutMs} ms`))
       })
-      req.on('error', (err: Error) => fail(new OllamaError('network', err.message.slice(0, 200))))
+      track.phase = trackPhase(req, t.scheme === 'https')
+      req.on('error', (err: Error) => fail(new OllamaError('network', err.message.slice(0, 200)), err))
       req.on('close', () => clearTimeout(timer))
       if (payload) req.write(payload)
       req.end()
@@ -254,11 +306,49 @@ export class OllamaClient {
     return json as Record<string, unknown>
   }
 
+  private psCache: { at: number, models: Map<string, number> } | undefined
+
+  /**
+   * Taille de contexte du modèle déjà chargé par le serveur (/api/ps,
+   * context_length), lue au plus toutes les 30 s ; null s'il n'est pas chargé
+   * ou si le serveur ne la donne pas. Ollama recharge entièrement un modèle
+   * dès qu'une demande change num_ctx : sur un serveur partagé avec d'autres
+   * clients du même modèle, chaque demande de Scanoria le déchargeait et le
+   * rechargeait, jusqu'à ne plus jamais répondre (constaté sur un modèle de
+   * 14 milliards de paramètres).
+   */
+  async loadedContext(model: string): Promise<number | null> {
+    if (!this.psCache || Date.now() - this.psCache.at > PS_CACHE_MS) {
+      const models = new Map<string, number>()
+      try {
+        const { json } = await this.request('GET', '/api/ps', undefined, 5000)
+        const list = (json as { models?: unknown }).models
+        for (const m of Array.isArray(list) ? list : []) {
+          const o = m as { name?: unknown, model?: unknown, context_length?: unknown }
+          const ctx = o.context_length
+          if (typeof ctx !== 'number' || !Number.isInteger(ctx) || ctx < MIN_REUSED_CTX || ctx > 10_000_000) continue
+          for (const n of [o.name, o.model]) if (typeof n === 'string') models.set(n, ctx)
+        }
+      }
+      catch {
+        // /api/ps absent (proxy, ancienne version) : la taille demandée est gardée.
+      }
+      this.psCache = { at: Date.now(), models }
+    }
+    return this.psCache.models.get(model) ?? null
+  }
+
+  /** Taille de contexte envoyée : celle du modèle chargé si elle existe, sinon celle demandée. */
+  private async contextSize(req: ChatRequest): Promise<number> {
+    return (await this.loadedContext(req.model)) ?? req.numCtx
+  }
+
   /** Une réponse complète, contrainte par le schéma de la tâche (ou texte libre pour le relais). */
   async chat(req: ChatRequest, timeoutMs: number, idle?: IdleTimeouts): Promise<ChatResult> {
     // Serveur lent (relais IA) : la réponse est lue en flux, pour distinguer un
     // modèle qui écrit encore d'un serveur muet ; le résultat rendu est le même.
     if (idle) return this.chatStream({ ...req, temperature: req.temperature ?? 0.1 }, timeoutMs, () => true, idle.betweenMs, idle.firstMs)
+    req = { ...req, numCtx: await this.contextSize(req) }
     const options: Record<string, number> = { num_ctx: req.numCtx, temperature: req.temperature ?? 0.1 }
     if (req.maxTokens) options.num_predict = req.maxTokens
     const body: Record<string, unknown> = {
@@ -287,7 +377,11 @@ export class OllamaClient {
    * firstMs celle du premier (par défaut idleMs). Un morceau de raisonnement
    * (« thinking ») compte comme un signe de vie.
    */
-  chatStream(req: ChatRequest, timeoutMs: number, onText: (visible: string) => boolean | Promise<boolean>, idleMs = 60_000, firstMs = idleMs): Promise<ChatResult> {
+  async chatStream(req: ChatRequest, timeoutMs: number, onText: (visible: string) => boolean | Promise<boolean>, idleMs = 60_000, firstMs = idleMs): Promise<ChatResult> {
+    return await this.streamChat({ ...req, numCtx: await this.contextSize(req) }, timeoutMs, onText, idleMs, firstMs)
+  }
+
+  private streamChat(req: ChatRequest, timeoutMs: number, onText: (visible: string) => boolean | Promise<boolean>, idleMs: number, firstMs: number): Promise<ChatResult> {
     const t = this.target
     const options: Record<string, number> = { num_ctx: req.numCtx, temperature: req.temperature ?? 0.2 }
     if (req.maxTokens) options.num_predict = req.maxTokens
@@ -314,14 +408,15 @@ export class OllamaClient {
       let size = 0
       let pending = ''
       let chain: Promise<void> = Promise.resolve()
-      const done = (err: Error | null) => {
+      const track: { phase?: ReturnType<typeof trackPhase> } = {}
+      const done = (err: Error | null, cause?: unknown) => {
         if (settled) return
         settled = true
         clearTimeout(total)
         clearTimeout(idle)
         if (err) {
           req.destroy()
-          reject(err)
+          reject(err instanceof OllamaError ? annotate(err, track.phase?.get() ?? 'connect', cause) : err)
         }
         else resolve({ content: stripReasoning(raw), bytesSent: payload.length, durationMs: Date.now() - started })
       }
@@ -359,8 +454,10 @@ export class OllamaClient {
           done(new OllamaError('http', `HTTP ${status}`, status))
           return
         }
+        track.phase?.set('first-chunk')
         res.setEncoding('utf8')
         res.on('data', (c: string) => {
+          track.phase?.set('stream')
           clearTimeout(idle)
           idle = setTimeout(() => done(new OllamaError('timeout', `no data for ${idleMs} ms`)), idleMs)
           size += Buffer.byteLength(c, 'utf8')
@@ -384,8 +481,9 @@ export class OllamaClient {
         res.on('error', () => done(new OllamaError('network', 'response error')))
         res.on('aborted', () => done(new OllamaError('network', 'response aborted')))
       })
+      track.phase = trackPhase(req, t.scheme === 'https')
       req.on('timeout', () => done(new OllamaError('timeout', `timed out after ${timeoutMs} ms`)))
-      req.on('error', (err: Error) => done(new OllamaError('network', err.message.slice(0, 200))))
+      req.on('error', (err: Error) => done(new OllamaError('network', err.message.slice(0, 200)), err))
       req.write(payload)
       req.end()
     })
