@@ -1431,11 +1431,11 @@ def act_update_module(c):
 # refresh-catalog
 # --------------------------------------------------------------------------
 
-# Champs d'un scanner relus à chaque analyse, sans effet sur ce que
-# l'installation a posé (unités, sysctl, réseau, bases) : un index signé plus
+# Champs d'un scanner relus à chaque analyse ou à l'affichage, sans effet sur
+# ce que l'installation a posé ou vérifié (unités, sysctl, bases requises,
+# ressources, banc d'essai passé, licence acceptée) : un index signé plus
 # récent peut les compléter pour la même version et la même image.
-_SCANNER_SYNC_KEYS = ("scan", "categories", "outputs", "options", "options_i18n", "name", "description",
-                      "license", "upstream", "testbed")
+_SCANNER_SYNC_KEYS = ("scan", "categories", "outputs", "options", "options_i18n", "name", "description")
 
 
 def sync_manifests(reg, mods):
@@ -1455,6 +1455,13 @@ def sync_manifests(reg, mods):
         new = next((m for m in mods if m.get("id") == mid and m.get("version") == old.get("version")
                     and not isinstance(m.get("origin"), str)), None)
         if new is None or new.get("type") != "scanner" or new.get("image") != old.get("image"):
+            continue
+        if e.get("status") != "healthy":
+            continue
+        # Principe 1 : une licence changée passe par une nouvelle installation, acceptée.
+        if new.get("license") != old.get("license") or new.get("needs") != old.get("needs") \
+                or new.get("requires") != old.get("requires"):
+            common.log("catalog: manifest of %s not refreshed: licence or requirements changed" % mid)
             continue
         merged = dict(old)
         for k in _SCANNER_SYNC_KEYS:
@@ -1487,8 +1494,12 @@ def act_refresh_catalog(c):
             mods = catalogverify.installed_index().get("modules") or []
         synced = sync_manifests(reg, mods)
         if synced:
-            save_registry(reg)
-            common.log("catalog: manifests refreshed for %s (same version and image)" % ", ".join(synced))
+            try:
+                save_registry(reg)
+                common.log("catalog: manifests refreshed for %s (same version and image)" % ", ".join(synced))
+            except OSError as err:
+                common.log("catalog: refreshed manifests not saved: %r" % err)
+                synced = []
         out["manifests_refreshed"] = synced
         ups = []
         for mid, e in sorted(reg["modules"].items()):

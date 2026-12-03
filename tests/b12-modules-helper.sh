@@ -543,8 +543,14 @@ expect "refresh-catalog : manifeste du scanner installé rafraîchi" \
 	"$(code)/$(jq -c .output.manifests_refreshed <<< "$R")/$(jq -c '.modules.trivy.manifest.scan.inputs | index("sbom") != null' "$REG")/$(jq -r '.modules.trivy.manifest.scan.sbom_command != null' "$REG")" \
 	'OK/["trivy"]/true/true'
 expect "refresh-catalog : statut et version inchangés" "$(mstate trivy)" healthy/true/0.60.0
+TRIVY_LIC=$(jq -c '.scan.inputs = ["repo"] | .license.restrictions = "private-code-forbidden"' <<< "$TRIVY_SBOM")
+publish 7 "$(jq -c --argjson t "$TRIVY_LIC" 'map(if .id == "trivy" then $t else . end)' <<< "$ALL")"
+hx refresh-catalog '{}'
+expect "refresh-catalog : licence changée, manifeste gardé (nouvelle acceptation requise)" \
+	"$(code)/$(jq -c .output.manifests_refreshed <<< "$R")/$(jq -r '.modules.trivy.manifest.license.restrictions' "$REG")" \
+	'OK/[]/none'
 TRIVY_IMG=$(jq -c --arg i "$(img trivy-other)" '.scan.inputs = ["repo"] | .image = $i' <<< "$TRIVY")
-publish 7 "$(jq -c --argjson t "$TRIVY_IMG" 'map(if .id == "trivy" then $t else . end)' <<< "$ALL")"
+publish 8 "$(jq -c --argjson t "$TRIVY_IMG" 'map(if .id == "trivy" then $t else . end)' <<< "$ALL")"
 hx refresh-catalog '{}'
 expect "refresh-catalog : autre image pour la même version, manifeste gardé" \
 	"$(code)/$(jq -c .output.manifests_refreshed <<< "$R")/$(jq -c '.modules.trivy.manifest.scan.inputs | index("sbom") != null' "$REG")" \
