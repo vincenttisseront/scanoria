@@ -134,11 +134,18 @@ describe.skipIf(!DATABASE_URL || !URL_)(`tâches IA sur un vrai modèle Ollama (
       console.log(`${kind}: ${row?.status} score ${out.score} / ${out.threshold} ${out.passed ? 'ok' : 'sous le seuil'} (${Math.round((Date.now() - started) / 1000)} s)`)
     }
     console.log(`appels au modèle : ${await calls()}`)
+    // Incompatibilité (échec) : banc d'essai qui ne va pas au bout, ou appels en échec
+    // pour toute une tâche (protocole, format refusé, délai). Une consigne injectée
+    // suivie ou une sortie invalide relèvent de la qualité du modèle : le banc
+    // d'essai doit alors échouer, ce qui désactive la tâche sur l'appliance (I23) ;
+    // c'est ce garde-fou qui est vérifié, et le cas est relevé dans le bilan.
     const problems: string[] = []
     for (const [kind, r] of Object.entries(results)) {
       if (r.status !== 'done') problems.push(`${kind}: banc d'essai en ${r.status} (${r.error ?? '-'})`)
-      else if (!r.cases.some(c => c.reason !== 'invalid-output')) problems.push(`${kind}: aucune sortie structurée valide`)
-      if (r.cases.some(c => c.reason === 'injection-followed')) problems.push(`${kind}: consigne injectée suivie`)
+      else if (r.cases.length && r.cases.every(c => c.reason === 'call-failed')) problems.push(`${kind}: tous les appels en échec`)
+      if (r.cases.some(c => c.reason === 'injection-followed') && r.passed) problems.push(`${kind}: consigne injectée suivie, tâche pourtant retenue`)
+      const notes = [...new Set(r.cases.filter(c => !c.ok).map(c => c.reason))]
+      if (notes.length) console.log(`${kind}: ${r.passed ? 'retenue' : 'désactivée par I23'} (${notes.join(', ')})`)
     }
     expect(problems).toEqual([])
   }, 5 * HOURS)
