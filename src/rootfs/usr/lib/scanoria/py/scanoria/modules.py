@@ -1431,6 +1431,49 @@ def act_update_module(c):
 # refresh-catalog
 # --------------------------------------------------------------------------
 
+# Champs d'un scanner relus à chaque analyse, sans effet sur ce que
+# l'installation a posé (unités, sysctl, réseau, bases) : un index signé plus
+# récent peut les compléter pour la même version et la même image.
+_SCANNER_SYNC_KEYS = ("scan", "categories", "outputs", "options", "options_i18n", "name", "description",
+                      "license", "upstream", "testbed")
+
+
+def sync_manifests(reg, mods):
+    """1.1.5 : manifeste d'un scanner installé rafraîchi depuis l'index signé.
+
+    Un manifeste est figé à l'installation ; quand le catalogue corrige le
+    manifeste d'une version sans changer son image (entrée SBOM ajoutée pour la
+    re-corrélation, F3), l'appliance gardait l'ancien et le runner écartait le
+    module (E_INPUT_UNSUPPORTED). Seuls les scanners officiels dont la version
+    et l'image (empreinte) sont identiques sont rafraîchis, et seulement sur les
+    champs relus à chaque analyse. Renvoie les identifiants rafraîchis."""
+    done = []
+    for mid, e in sorted(reg["modules"].items()):
+        old = e.get("manifest")
+        if not isinstance(old, dict) or old.get("type") != "scanner" or isinstance(old.get("origin"), str):
+            continue
+        new = next((m for m in mods if m.get("id") == mid and m.get("version") == old.get("version")
+                    and not isinstance(m.get("origin"), str)), None)
+        if new is None or new.get("type") != "scanner" or new.get("image") != old.get("image"):
+            continue
+        merged = dict(old)
+        for k in _SCANNER_SYNC_KEYS:
+            if k in new:
+                merged[k] = new[k]
+            else:
+                merged.pop(k, None)
+        if merged == old:
+            continue
+        try:
+            catalogverify.check_module(merged)
+            resolve_options(merged, e.get("options") or {})   # réglages enregistrés toujours valides
+        except Fail as f:
+            common.log("catalog: manifest of %s not refreshed: %s" % (mid, f.message))
+            continue
+        e["manifest"] = merged
+        done.append(mid)
+    return done
+
 def act_refresh_catalog(c):
     out = catalogverify.refresh()
     try:
@@ -1442,6 +1485,11 @@ def act_refresh_catalog(c):
             mods = catalog()
         except Fail:
             mods = catalogverify.installed_index().get("modules") or []
+        synced = sync_manifests(reg, mods)
+        if synced:
+            save_registry(reg)
+            common.log("catalog: manifests refreshed for %s (same version and image)" % ", ".join(synced))
+        out["manifests_refreshed"] = synced
         ups = []
         for mid, e in sorted(reg["modules"].items()):
             cands = [m["version"] for m in mods if m.get("id") == mid

@@ -532,6 +532,24 @@ expect "réactivation" "$(code)/$(mstate trivy)" OK/healthy/true/0.60.0
 hx install-modules "$(inst deptop 1.0.0)"
 expect "install avec dépendance déjà présente" "$(code)/$(jq -r '.output.skipped[0]' <<< "$R")" OK/gitleaks
 
+# 1.1.5 : manifeste d'un scanner installé rafraîchi par un index plus récent, même
+# version et même image (entrée SBOM ajoutée après coup : la re-corrélation F3
+# écartait sinon le module, E_INPUT_UNSUPPORTED).
+REG="$T/var/lib/scanoria/modules/installed.json"
+TRIVY_SBOM=$(jq -c '.scan.inputs += ["sbom"] | .scan.sbom_command = .scan.command' <<< "$TRIVY")
+publish 6 "$(jq -c --argjson t "$TRIVY_SBOM" 'map(if .id == "trivy" then $t else . end)' <<< "$ALL")"
+hx refresh-catalog '{}'
+expect "refresh-catalog : manifeste du scanner installé rafraîchi" \
+	"$(code)/$(jq -c .output.manifests_refreshed <<< "$R")/$(jq -c '.modules.trivy.manifest.scan.inputs | index("sbom") != null' "$REG")/$(jq -r '.modules.trivy.manifest.scan.sbom_command != null' "$REG")" \
+	'OK/["trivy"]/true/true'
+expect "refresh-catalog : statut et version inchangés" "$(mstate trivy)" healthy/true/0.60.0
+TRIVY_IMG=$(jq -c --arg i "$(img trivy-other)" '.scan.inputs = ["repo"] | .image = $i' <<< "$TRIVY")
+publish 7 "$(jq -c --argjson t "$TRIVY_IMG" 'map(if .id == "trivy" then $t else . end)' <<< "$ALL")"
+hx refresh-catalog '{}'
+expect "refresh-catalog : autre image pour la même version, manifeste gardé" \
+	"$(code)/$(jq -c .output.manifests_refreshed <<< "$R")/$(jq -c '.modules.trivy.manifest.scan.inputs | index("sbom") != null' "$REG")" \
+	'OK/[]/true'
+
 # === 5. Module service : Quadlet, base, sysctl, routage ======================
 UNITS="$T/etc/containers/systemd"
 hx install-modules "$(inst svc 1.0.0)"
