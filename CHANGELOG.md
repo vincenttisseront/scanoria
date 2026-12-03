@@ -10,11 +10,21 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
-## 1.1.3 — non publiée
+## 1.1.4 — non publiée
 
 ### Ajouté
 
 - **Vue consolidée de la semaine, envoyée automatiquement** : chaque lundi à partir de 7 h (heure de l'appliance), ou dès que la console tourne si elle était arrêtée, les problèmes ouverts de la vue consolidée (F16 : un problème par ligne avec les outils qui le confirment, les résultats d'un module d'analyse IA non confirmés écartés) partent vers les abonnés du nouvel événement « Vue consolidée de la semaine ». Aucun réglage : il suffit de s'abonner dans Système › Notifications, pour toute l'appliance ou pour un projet, sur un canal courriel, webhook signé, Mattermost, Teams, Matrix ou syslog. Le message donne la semaine ISO, le nombre de problèmes ouverts, critiques, élevés et nouveaux de la semaine, et les 20 plus graves ; le courriel joint le **CSV complet** (20 000 lignes au plus, dépassement signalé ; point-virgule en français), produit au moment de l'envoi et jamais stocké. Une synthèse par portée et par semaine (déduplication), aucun arriéré pour un abonnement créé après le lundi, nouvel essai toutes les 15 minutes si aucun destinataire n'a pu être servi. Événement `findings.weekly` (migration 026, rôle `viewer`).
+
+## 1.1.3 — non publiée
+
+### Corrigé
+
+- **Dépôts témoins instables** : les faux secrets des témoins étaient tirés au hasard à chaque exécution, et la règle `generic-api-key` de gitleaks en manquait parfois un, ce qui faisait échouer `temoins-live` sans régression. Ils sont désormais calculés avec une graine fixe, dans une forme sans voyelle (aucun mot de la liste d'exclusion de la règle) ; ils ne figurent toujours pas dans le dépôt.
+
+### Tests
+
+- **Parcours de bout en bout dans une machine virtuelle à chaque version** (`.github/scripts/vm-e2e.sh`, `tests/lib/vm_e2e.py`) : après installation de l'ISO, la console est pilotée par son API comme un administrateur : catalogue, installation de modules (gitleaks, OSV-Scanner, Trivy, Bandit, ShellCheck), projet créé avec le dépôt témoin Python, analyse attendue jusqu'au bout avec chaque module `ok` et les résultats attendus. Avant toute publication (`release.yml`, job `vm-update`), la dernière version publiée est installée puis mise à jour par le lot signé de la nouvelle, et la même analyse est rejouée. Les analyses tournent sous les vraies unités systemd : l'erreur `EROFS` du runner corrigée en 1.0.7 aurait été vue ici.
 
 ## 1.1.2 — non publiée
 

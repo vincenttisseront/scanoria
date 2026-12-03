@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Vincent Tisseront
 //
-// Vue consolidée de la semaine (1.1.3) : chaque lundi à partir de 7 h (heure
+// Vue consolidée de la semaine (1.1.4) : chaque lundi à partir de 7 h (heure
 // de l'appliance), ou dès que la console tourne si elle était arrêtée, les
 // problèmes ouverts de la vue consolidée (F16, un problème par ligne avec les
 // outils qui le confirment) sont envoyés aux abonnés de « findings.weekly »,

@@ -5,7 +5,7 @@
 
   temoins.py modules                       modules éprouvés sur les témoins (un id par ligne)
   temoins.py materialize TÉMOIN DEST       copie prête à analyser (suffixe .temoin retiré,
-                                           secrets factices tirés au hasard, dépôt Git)
+                                           secrets factices de graine fixe, dépôt Git)
   temoins.py plan TÉMOIN                   modules applicables au témoin (V6), un par ligne
   temoins.py check-spec                    attendus.yaml cohérents avec le catalogue (code 1 sinon)
   temoins.py compare TÉMOIN MODULE SARIF   résultat d'un module comparé à attendus.yaml (code 1 sinon)
@@ -16,7 +16,7 @@ anciennes, code fautif, IaC fautive, faux secrets. Ses fichiers portent le
 suffixe .temoin : les outils du dépôt Scanoria (dependency-review, SonarQube
 Cloud, CodeQL, osv-scanner, shellcheck) ne les voient pas comme du code. Les
 secrets n'y figurent que sous forme de marqueur (@@SECRET:<forme>@@), remplacé
-à chaque essai par une valeur aléatoire : aucune exception gitleaks.
+à la matérialisation par une valeur de graine fixe : aucune exception gitleaks.
 
 attendus.yaml liste, pour chaque module applicable au témoin (applicabilité
 de l'appliance, V6), soit des attentes {rule, min}, soit « empty: true » avec
@@ -45,7 +45,9 @@ sys.path.insert(0, os.path.join(ROOT, "tests", "lib"))
 # Formes de secrets factices : (alphabet, longueur, préfixe).
 SECRETS = {
     "aws-key": (string.ascii_uppercase + "234567", 16, "AKIA"),
-    "generic": (string.ascii_letters + string.digits, 40, ""),
+    # Chiffres et lettres rares, sans voyelle : aucun mot de la liste d'exclusion
+    # de la règle generic-api-key, entropie au-dessus de son seuil (3,5).
+    "generic": (string.digits + "QXZJKVqxzjkv", 40, ""),
 }
 
 
@@ -88,8 +90,15 @@ def source_files(name):
             yield os.path.relpath(os.path.join(d, f), base)
 
 
+# Graine fixe : les faux secrets sont les mêmes à chaque exécution. Tirés au hasard,
+# certains tirages contenaient un mot de la liste d'exclusion de la règle
+# generic-api-key de gitleaks et n'étaient pas détectés (b57 instable). Ils ne
+# figurent toujours pas dans le dépôt : ils sont calculés à la matérialisation.
+SEED = "scanoria-temoins-v1"
+
+
 def materialize(name, dest, git=True):
-    rnd = random.SystemRandom()
+    rnd = random.Random("%s/%s" % (SEED, name))
     base = os.path.join(TEMOINS, name)
     os.makedirs(dest, exist_ok=True)
     for rel in source_files(name):

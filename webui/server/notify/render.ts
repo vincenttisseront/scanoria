@@ -22,7 +22,7 @@ export const NOTIFY_EVENTS = [
   // 1.0 (socle, migration 025) : sauvegarde globale en échec (C), compte
   // verrouillé après des échecs de connexion répétés (A).
   'backup.failed', 'login.failed',
-  // 1.1.3 : vue consolidée de la semaine (problèmes ouverts, CSV joint au courriel).
+  // 1.1.4 : vue consolidée de la semaine (problèmes ouverts, CSV joint au courriel).
   'findings.weekly',
 ] as const
 export type NotifyEvent = (typeof NOTIFY_EVENTS)[number]

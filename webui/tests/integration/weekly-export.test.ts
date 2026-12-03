@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Vincent Tisseront
 //
-// Vue consolidée de la semaine (1.1.3) contre un vrai PostgreSQL : lundi
+// Vue consolidée de la semaine (1.1.4) contre un vrai PostgreSQL : lundi
 // 7 h, une synthèse par portée (toute l'appliance, projet), un seul envoi
 // par semaine, aucun arriéré, CSV complet joint au courriel, webhook signé
 // avec les problèmes les plus graves.
