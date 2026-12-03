@@ -149,9 +149,9 @@ def update(con, password, bundle_dir, version):
     else:
         raise Fail("mise à jour : /api/health ne rend pas la version %s" % version)
     con.login(password)
-    obj, _ = con.call("GET", "/api/requests/%s" % req["request_id"])
-    if obj.get("status") != "ok":
-        raise Fail("mise à jour : demande en %s" % obj.get("status"))
+    # La demande reste « running » après le redémarrage : la version installée la
+    # termine après sa surveillance de santé (retour automatique, 1.1.1).
+    wait_request(con, req["request_id"], "mise à jour", 1800)
 
 
 def install_modules(con, mods):
