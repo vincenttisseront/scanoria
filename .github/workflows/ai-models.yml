@@ -107,7 +107,7 @@ jobs:
         working-directory: webui
         env:
           OLLAMA_LIVE_REPORT: ${{ runner.temp }}/console.json
-        run: npx vitest run --project server tests/integration/ai-models-live.test.ts
+        run: npm run test -- --project server tests/integration/ai-models-live.test.ts
       - name: Modules par le relais (b36-live, ce modèle)
         env:
           OLLAMA_LIVE_REPORT: ${{ runner.temp }}/modules.jsonl
