@@ -132,21 +132,26 @@ const items = ref<FindingRow[]>([])
 const total = ref(0)
 const loading = ref(false)
 const summary = ref<SummaryRow[]>([])
+// Synthèse pas encore lue (squelette) ou en échec (tirets au lieu de zéros).
+const summaryState = ref<'loading' | 'ready' | 'error'>('loading')
 
 async function loadSummary() {
   try {
     summary.value = (await api<{ projects: SummaryRow[] }>('/api/findings/summary')).projects
+    summaryState.value = 'ready'
   }
   catch (err) {
+    summaryState.value = 'error'
     toast.add(errorToast(err))
   }
 }
 
+const TOOL_ID = /^[a-z0-9][a-z0-9-]{1,40}$/
 function query(): Record<string, unknown> {
   const out: Record<string, unknown> = { limit: PAGE, offset: (page.value - 1) * PAGE }
   if (filters.project_id !== 'all') out.project_id = filters.project_id
   if (filters.scan_id) out.scan_id = filters.scan_id
-  if (/^[a-z0-9][a-z0-9-]{1,40}$/.test(filters.tool.trim())) out.tool = filters.tool.trim()
+  if (TOOL_ID.test(filters.tool.trim())) out.tool = filters.tool.trim()
   if (filters.severity !== 'all') out.severity = filters.severity
   if (filters.category !== 'all') out.category = filters.category
   if (filters.status === 'open') out.status = 'new,confirmed'
@@ -385,7 +390,7 @@ const severityCounts = computed(() => {
 const ADVANCED = ['category', 'origin', 'tool', 'is_new', 'secret', 'malicious', 'mine', 'epss_min', 'kev', 'grouped'] as const
 const isActive = (k: (typeof ADVANCED)[number]) => {
   const v = filters[k]
-  return k === 'grouped' ? v === false : typeof v === 'boolean' ? v : k === 'tool' ? !!String(v).trim() : v !== 'all'
+  return k === 'grouped' ? v === false : typeof v === 'boolean' ? v : k === 'tool' ? TOOL_ID.test(String(v).trim()) : v !== 'all'
 }
 const advancedCount = computed(() => ADVANCED.filter(isActive).length)
 const moreOpen = ref(advancedCount.value > 0)
@@ -403,7 +408,7 @@ const chips = computed<Chip[]>(() => {
   if (filters.q.trim()) add('q', `« ${filters.q.trim()} »`, () => (filters.q = ''))
   if (filters.category !== 'all') add('category', `${t('findings.filters.category')} : ${categoryLabel(filters.category)}`, () => (filters.category = 'all'))
   if (filters.origin !== 'all') add('origin', `${t('external.origin.label')} : ${t(`external.origin.${filters.origin}`)}`, () => (filters.origin = 'all'))
-  if (filters.tool.trim()) add('tool', `${t('findings.filters.tool')} : ${filters.tool.trim()}`, () => (filters.tool = ''))
+  if (TOOL_ID.test(filters.tool.trim())) add('tool', `${t('findings.filters.tool')} : ${filters.tool.trim()}`, () => (filters.tool = ''))
   if (filters.is_new) add('is_new', t('findings.filters.onlyNew'), () => (filters.is_new = false))
   if (filters.secret) add('secret', t('findings.filters.onlySecrets'), () => (filters.secret = false))
   if (filters.malicious) add('malicious', t('findings.filters.onlyMalicious'), () => (filters.malicious = false))
@@ -576,6 +581,7 @@ const setSecret = (state: 'to-revoke' | 'false-positive') => post('secret', { st
     <FindingsSeveritySummary
       v-model="filters.severity"
       :counts="severityCounts"
+      :state="summaryState"
     />
 
     <section
@@ -610,7 +616,7 @@ const setSecret = (state: 'to-revoke' | 'false-positive') => post('secret', { st
           <UButton
             variant="link"
             :label="p.project_name"
-            :aria-label="t('findings.byProject.select')"
+            :aria-label="`${t('findings.byProject.select')} : ${p.project_name}`"
             class="px-0"
             @click="filters.project_id = p.project_id"
           />

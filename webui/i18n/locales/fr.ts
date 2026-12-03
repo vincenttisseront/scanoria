@@ -1761,7 +1761,8 @@ export default {
     },
     summary: {
       title: 'Résultats ouverts par gravité',
-      total: '{count} ouverts',
+      total: '{count} ouverts, tous outils confondus',
+      error: 'Synthèse indisponible',
       filter: 'Afficher seulement la gravité {severity}',
     },
     toolbar: {

@@ -1761,7 +1761,8 @@ export default {
     },
     summary: {
       title: 'Open findings by severity',
-      total: '{count} open',
+      total: '{count} open, all tools',
+      error: 'Summary unavailable',
       filter: 'Show only {severity} severity',
     },
     toolbar: {

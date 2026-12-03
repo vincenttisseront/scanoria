@@ -11,7 +11,7 @@ un second clic retire le filtre (bouton à bascule, aria-pressed).
 import { SEVERITIES } from '#shared/analysis'
 
 type Counts = Record<(typeof SEVERITIES)[number], number>
-const props = defineProps<{ counts: Counts }>()
+const props = withDefaults(defineProps<{ counts: Counts, state?: 'loading' | 'ready' | 'error' }>(), { state: 'ready' })
 const selected = defineModel<string>({ default: 'all' })
 const { t } = useI18n()
 
@@ -40,10 +40,18 @@ function toggle(s: string) {
       <h2 class="text-sm font-semibold text-highlighted">
         {{ t('findings.summary.title') }}
       </h2>
-      <span class="text-sm text-muted">{{ t('findings.summary.total', { count: total }) }}</span>
+      <span
+        v-if="state === 'ready'"
+        class="text-sm text-muted"
+      >{{ t('findings.summary.total', { count: total }) }}</span>
+      <span
+        v-else-if="state === 'error'"
+        class="text-sm text-muted"
+        data-testid="summary-error"
+      >{{ t('findings.summary.error') }}</span>
     </div>
     <div
-      v-if="total"
+      v-if="state === 'ready' && total"
       class="mb-4 flex h-1.5 overflow-hidden rounded-full bg-elevated"
       aria-hidden="true"
     >
@@ -74,10 +82,16 @@ function toggle(s: string) {
           />
           {{ t(`findings.severity.${s}`) }}
         </span>
+        <USkeleton
+          v-if="state === 'loading'"
+          class="h-5 w-6"
+          data-testid="summary-loading"
+        />
         <span
+          v-else
           class="text-lg font-semibold tabular-nums"
-          :class="counts[s] ? 'text-highlighted' : 'text-dimmed'"
-        >{{ counts[s] }}</span>
+          :class="state === 'ready' && counts[s] ? 'text-highlighted' : 'text-dimmed'"
+        >{{ state === 'ready' ? counts[s] : '—' }}</span>
       </button>
     </div>
   </section>

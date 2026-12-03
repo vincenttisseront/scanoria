@@ -7,7 +7,7 @@
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { enableAutoUnmount } from '@vue/test-utils'
-import { bodyText, callsTo, clearBody, click, mountIn, resetApi, route, setLocale, settle, setUser } from './helpers'
+import { apiFail, bodyText, callsTo, clearBody, click, mountIn, resetApi, route, setLocale, settle, setUser } from './helpers'
 import FindingsPage from '~/pages/findings/index.vue'
 
 enableAutoUnmount(afterEach)
@@ -54,7 +54,7 @@ describe('page Résultats (1.1.7)', () => {
     routes()
     const w = await mountIn(FindingsPage)
     await settle()
-    expect(q('[data-testid="severity-summary"]')!.textContent).toContain('8 ouverts')
+    expect(q('[data-testid="severity-summary"]')!.textContent).toContain('8 ouverts, tous outils confondus')
     expect(q('[data-testid="summary-high"]')!.textContent).toContain('4')
     const high = q('[data-testid="summary-high"]')!
     expect(high.getAttribute('aria-pressed')).toBe('false')
@@ -165,5 +165,19 @@ describe('page Résultats (1.1.7)', () => {
     await click(autre)
     await waitDebounce()
     expect((w.vm as unknown as Vm).filters.project_id).toBe(P2)
+  })
+})
+
+describe('synthèse par gravité : attente et échec', () => {
+  it('tirets et message quand la synthèse échoue ; un outil invalide ne fait ni puce ni filtre', async () => {
+    setUser('viewer')
+    route('GET', '/api/findings', () => ({ items: [ROW], total: 1 }))
+    route('GET', '/api/findings/summary', () => apiFail(500, 'E_INTERNAL'))
+    await mountIn(FindingsPage, { route: '/findings?tool=Trivy' })
+    await settle()
+    expect(q('[data-testid="summary-error"]')!.textContent).toBe('Synthèse indisponible')
+    expect(q('[data-testid="summary-high"]')!.textContent).toContain('—')
+    expect(q('[data-testid="chip-tool"]')).toBeNull()
+    expect(callsTo('GET', '/api/findings')[0]!.query.tool).toBeUndefined()
   })
 })
