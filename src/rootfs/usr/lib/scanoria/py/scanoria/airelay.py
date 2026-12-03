@@ -51,6 +51,14 @@ TOKEN_NAME = "relay-token"
 COMMAND_MOUNT = MOUNT + "/command.json"
 COMMAND_MAX_ARGS = 256
 MODEL_ALIAS = "scanoria"
+# Délai d'un appel au modèle, vu de l'outil (SCANORIA_AI_TIMEOUT_S) : jamais plus
+# court que celui du relais (RELAY_CALL_MAX_MS, relay.ts : 20 min d'attente du
+# premier morceau + 15 min de génération) augmenté de l'attente au guichet
+# partagé avec la file IA. Le délai du module (scan.timeout_s) reste la borne
+# de l'analyse : les enveloppes passent cette valeur à leur client
+# (PR-Agent, LiteLLM, OpenAI, promptfoo…) au lieu de leurs défauts amont,
+# souvent de 30 s à 5 min, trop courts pour un serveur sans GPU.
+CALL_TIMEOUT_S = 3600
 NOBODY = 65534
 PYTHON_RE = re.compile(r"(python3|/[A-Za-z0-9._/-]{1,120}/python3(\.[0-9]{1,2})?)\Z")
 SECRET_RE = re.compile(r"scanoria-relay-[0-9a-f]{16}\Z")
@@ -351,6 +359,7 @@ class Lease:
                 "--env", "OPENAI_BASE_URL=" + base,
                 "--env", "OPENAI_API_BASE=" + base,
                 "--env", "SCANORIA_AI_MODEL=" + MODEL_ALIAS,
+                "--env", "SCANORIA_AI_TIMEOUT_S=%d" % CALL_TIMEOUT_S,
                 "--env", "SCANORIA_RELAY_PORT=%d" % PORT,
                 "--env", "SSL_CERT_FILE=" + ca,
                 "--env", "REQUESTS_CA_BUNDLE=" + ca,

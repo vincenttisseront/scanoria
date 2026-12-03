@@ -30,7 +30,9 @@ import json
 import os
 import re
 import sys
+import ssl
 import tempfile
+import urllib.request
 
 VERSION = "1.0.0"
 MAX_ISSUES = 50
@@ -193,6 +195,37 @@ def convert(review, describe, known):
     }
 
 
+def ai_timeout():
+    """Délai d'un appel au modèle fixé par l'appliance (SCANORIA_AI_TIMEOUT_S), jamais le défaut amont de 120 s."""
+    try:
+        return max(60, min(7200, int(os.environ.get("SCANORIA_AI_TIMEOUT_S", "3600"))))
+    except ValueError:
+        return 3600
+
+
+def relay_context(base, key):
+    """Contexte (tokens) du modèle retenu par l'appliance, annoncé par le relais (/v1/models)."""
+    default = os.environ.get("SCANORIA_AI_CONTEXT", "32768")
+    if not base.startswith("https://") or not key:
+        return default
+    try:
+        ctx = ssl.create_default_context(cafile=os.environ.get("SSL_CERT_FILE") or None)
+        req = urllib.request.Request(base.rstrip("/") + "/models", headers={"Authorization": "Bearer " + key})
+        # HTTPS seul vers le relais : ni mandataire, ni redirection, ni autre schéma.
+        opener = urllib.request.OpenerDirector()
+        for h in (urllib.request.HTTPSHandler(context=ctx), urllib.request.HTTPDefaultErrorHandler(),
+                  urllib.request.HTTPErrorProcessor()):
+            opener.add_handler(h)
+        with opener.open(req, timeout=30) as r:
+            data = json.loads(r.read(65536).decode("utf-8"))
+        n = (data.get("data") or [{}])[0].get("context_length")
+        if isinstance(n, int) and 2048 <= n <= 1 << 22:
+            return str(n)
+    except (OSError, ValueError, AttributeError, IndexError, TypeError):
+        pass
+    return default
+
+
 def configure():
     """Réglages de PR-Agent par l'environnement (dynaconf) : modèle de l'appliance, aucun repli."""
     base = os.environ.get("OPENAI_BASE_URL", "")
@@ -202,7 +235,8 @@ def configure():
         "CONFIG__MODEL_WEAK": model,
         "CONFIG__MODEL_REASONING": model,
         "CONFIG__FALLBACK_MODELS": "@json []",
-        "CONFIG__CUSTOM_MODEL_MAX_TOKENS": os.environ.get("SCANORIA_AI_CONTEXT", "32768"),
+        "CONFIG__CUSTOM_MODEL_MAX_TOKENS": relay_context(base, os.environ.get("OPENAI_API_KEY", "")),
+        "CONFIG__AI_TIMEOUT": str(ai_timeout()),
         "CONFIG__PUBLISH_OUTPUT_PROGRESS": "false",
         "CONFIG__VERBOSITY_LEVEL": "0",
         "OPENAI__KEY": os.environ.get("OPENAI_API_KEY", ""),

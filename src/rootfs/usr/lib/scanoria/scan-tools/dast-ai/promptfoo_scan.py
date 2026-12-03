@@ -187,6 +187,8 @@ def run_promptfoo(target, relay, cfg):
              "%s:%d" % (relay.host.lower(), BRIDGE[1])]
     extra = {
         "OPENAI_API_KEY": relay.key,
+        # Délai d'un appel au relais : celui de l'appliance, pas les 5 min par défaut de promptfoo.
+        "REQUEST_TIMEOUT_MS": str(relay.timeout * 1000),
         "PROMPTFOO_DISABLE_TELEMETRY": "1", "PROMPTFOO_DISABLE_UPDATE": "1", "PROMPTFOO_DISABLE_SHARING": "1",
         "PROMPTFOO_DISABLE_REMOTE_GENERATION": "true", "PROMPTFOO_DISABLE_REDTEAM_REMOTE_GENERATION": "true",
         "PROMPTFOO_DISABLE_SHARE_EMAIL_REQUEST": "1", "PROMPTFOO_SELF_HOSTED": "1", "IS_TESTING": "1",

@@ -48,8 +48,11 @@ export SCANORIA_TEST_ROOT="$T" SCANORIA_TEST_BIN="$STUBS"
 unset SCANORIA_TEST_OWNER_UID SCANORIA_TEST_NOW
 
 uuid() { python3 -c 'import uuid; print(uuid.uuid4())'; }
-NAME_TS=$(date -u +%Y%m%dT%H%M%SZ)
-CREATED=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+# Un seul instant pour les deux formes : deux appels à date pouvaient tomber de
+# part et d'autre d'une seconde, et chaque demande était refusée (E_ID_MISMATCH).
+NOW=$(date -u +%s)
+NAME_TS=$(date -u -d "@$NOW" +%Y%m%dT%H%M%SZ)
+CREATED=$(date -u -d "@$NOW" +%Y-%m-%dT%H:%M:%SZ)
 run_helper() { "$HELPER" run 2> "$TMP/helper.err" || { ko "scanoria-helper run (code $?)"; sed 's/^/     /' "$TMP/helper.err"; }; }
 result() { # NOM → fichier de résultat
 	local f

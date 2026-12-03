@@ -120,6 +120,11 @@ describe('relais IA en HTTPS sur socket Unix (startRelay)', () => {
     expect(JSON.parse(r.text).data.map((m: { id: string }) => m.id)).toEqual(['scanoria'])
   })
 
+  it('/v1/models : contexte du modèle retenu par l’appliance annoncé aux modules', async () => {
+    const r = await call('GET', '/v1/models', good)
+    expect(JSON.parse(r.text).data[0].context_length).toBe(MODEL.context)
+  })
+
   it('/v1/chat/completions : réponse au format OpenAI, sous l’alias du modèle', async () => {
     const r = await call('POST', '/v1/chat/completions', good, { model: 'gpt-4o', messages: [{ role: 'user', content: 'hello' }] })
     expect(r.status).toBe(200)

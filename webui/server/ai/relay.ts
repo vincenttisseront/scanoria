@@ -6,7 +6,7 @@
 // leur conteneur reste en --network=none et un pont de l'appliance
 // (scan-tools/ai-relay/bridge.py) relaie, octet par octet, la connexion TLS de
 // l'outil vers le socket Unix de ce relais. Le relais sert :
-//   GET  /v1/models            un seul modèle, l'alias « scanoria »
+//   GET  /v1/models            un seul modèle, l'alias « scanoria » (et son contexte, context_length)
 //   GET  /v1/relay/check       vérification préalable du runner (prêt ou non, et pourquoi)
 //   POST /v1/chat/completions  rédaction (flux SSE accepté, renvoyé en un seul morceau)
 //   POST /v1/embeddings        embeddings (modèle d'embedding retenu, I7)
@@ -40,7 +40,8 @@ import { contextFor, modelLabel, RELAY_KEY, thinkOff, type ModelChoice, type Sel
 import { EMBED_MAX_INPUTS, type ChatMessage, type IdleTimeouts } from './ollama'
 import { redactText } from './redact'
 import type { CircuitBreaker, OllamaLike } from './service'
-import { inputHash, serverAlive } from './service'
+import { inputHash, serverAlive, TASK_IDLE } from './service'
+import { GATE_PRIORITY_RELAY, OllamaGate } from './gate'
 
 /** Clé de la sélection des modèles (découverte) et type des lignes ai_calls / ai_cache du relais. */
 export const RELAY_KIND = RELAY_KEY
@@ -59,14 +60,26 @@ export const RELAY_MAX_CHARS = 240_000
 export const RELAY_MAX_OUTPUT_TOKENS = 8192
 export const RELAY_MAX_EMBED_CHARS = 32_000
 /**
- * Durée maximale d'une réponse du modèle. Un serveur Ollama lent (processeur
- * seul, modèle à raisonnement) dépasse vite cinq minutes : tant que le modèle
- * écrit, l'appel continue jusqu'à cette borne.
+ * Part de la borne totale d'un appel réservée à la génération (s'ajoute à
+ * l'attente maximale du premier morceau, RELAY_CALL_MAX_MS). Un serveur Ollama
+ * lent (processeur seul, modèle à raisonnement) dépasse vite cinq minutes :
+ * tant que le modèle écrit, l'appel continue jusqu'à la borne totale.
  */
 export const RELAY_TIMEOUT_MS = 900_000
-/** Serveur muet : 5 min pour le premier morceau (chargement du modèle), 2 min entre deux. */
-export const RELAY_IDLE: IdleTimeouts = { firstMs: 300_000, betweenMs: 120_000 }
-/** Requêtes en attente au-delà de celle en cours ; au-delà : 503 « busy ». */
+/**
+ * Attentes du serveur : les mêmes que la file IA (TASK_IDLE, service.ts), pour
+ * que les modules K tolèrent le même serveur lent que les fonctions de la
+ * console (premier morceau attendu jusqu'à 20 min, puis 2 min entre deux).
+ */
+export const RELAY_IDLE: IdleTimeouts = TASK_IDLE
+/**
+ * Borne totale d'un appel du relais vers le serveur (35 min, attente du premier
+ * morceau comprise ; l'attente au guichet n'y est pas comptée).
+ * Les enveloppes des modules la reçoivent (SCANORIA_AI_TIMEOUT_S, airelay.py)
+ * pour ne jamais abandonner avant le relais.
+ */
+export const RELAY_CALL_MAX_MS = RELAY_IDLE.firstMs + RELAY_TIMEOUT_MS
+/** Requêtes du relais en attente au guichet ; au-delà : 503 « busy ». */
 export const RELAY_MAX_QUEUE = 8
 
 const TOKEN_RE = /^scr_[A-Za-z0-9_-]{40,120}$/
@@ -269,6 +282,8 @@ export interface RelayDeps {
   log?: (msg: string) => void
   timeoutMs?: number
   idle?: IdleTimeouts
+  /** Guichet partagé avec la file IA (runtime.ts) : un seul appel à la fois vers le serveur. */
+  gate?: OllamaGate
 }
 
 interface Authorized {
@@ -276,36 +291,25 @@ interface Authorized {
   endpoint: ActiveEndpoint
 }
 
-/** File d'attente bornée : une seule requête du relais à la fois vers Ollama. */
-class Gate {
-  private busy = false
-  private readonly waiters: (() => void)[] = []
+/** Passage au guichet partagé, borné : au-delà de RELAY_MAX_QUEUE requêtes du relais en attente, 503 « busy ». */
+class RelayLane {
+  constructor(private readonly gate: OllamaGate) {}
 
   async run<T>(fn: () => Promise<T>): Promise<T> {
-    if (this.busy) {
-      if (this.waiters.length >= RELAY_MAX_QUEUE) throw new RelayError(503, 'busy')
-      await new Promise<void>(resolve => this.waiters.push(resolve))
-    }
-    this.busy = true
-    try {
-      return await fn()
-    }
-    finally {
-      const next = this.waiters.shift()
-      if (next) next()
-      else this.busy = false
-    }
+    if (!this.gate.idle && this.gate.waiting('relay') >= RELAY_MAX_QUEUE) throw new RelayError(503, 'busy')
+    return this.gate.run(GATE_PRIORITY_RELAY, fn, 'relay')
   }
 }
 
 export class Relay {
-  private readonly gate = new Gate()
+  private readonly gate: RelayLane
   private readonly now: () => number
   private readonly log: (msg: string) => void
 
   constructor(private readonly deps: RelayDeps) {
     this.now = deps.now ?? Date.now
     this.log = deps.log ?? (() => {})
+    this.gate = new RelayLane(deps.gate ?? new OllamaGate())
   }
 
   /** Jeton, projet, connecteur et disjoncteur ; lève RelayError sinon. */
@@ -350,6 +354,20 @@ export class Relay {
     }
   }
 
+  /**
+   * Contexte du modèle retenu pour le relais (tokens), annoncé par /v1/models
+   * pour qu'un module dimensionne ses invites sur le modèle réel, quel qu'il
+   * soit ; null s'il est inconnu ou qu'aucun modèle n'est retenu.
+   */
+  async modelContext(): Promise<number | null> {
+    try {
+      return (await this.model(false)).context ?? null
+    }
+    catch {
+      return null
+    }
+  }
+
   /** Vérification préalable du runner : prêt, avec le modèle retenu. */
   async check(header: string | undefined): Promise<{ ready: true, model: string }> {
     await this.authorize(header)
@@ -357,7 +375,7 @@ export class Relay {
     return { ready: true, model: modelLabel(model) }
   }
 
-  async chat(header: string | undefined, raw: unknown): Promise<{ content: string, model: ModelChoice, stream: boolean, promptChars: number }> {
+  async chat(header: string | undefined, raw: unknown, gone: () => boolean = () => false): Promise<{ content: string, model: ModelChoice, stream: boolean, promptChars: number }> {
     const auth = await this.authorize(header)
     const req = prepareChat(raw)
     const model = await this.model(false)
@@ -376,12 +394,15 @@ export class Relay {
     const numCtx = contextFor(req.chars, model.context, req.maxTokens ?? 2048)
     const result = await this.gate.run(async () => {
       if (!this.deps.circuit.canCall(this.now())) throw new RelayError(503, 'circuit_open')
+      // Outil parti pendant l'attente au guichet (délai de son client dépassé) : le
+      // serveur n'est pas occupé pour une réponse que personne ne lira.
+      if (gone()) throw new RelayError(503, 'client_gone')
       const started = this.now()
       try {
         return await client.chat({
           model: model.model, messages: req.messages, format: req.format, numCtx,
           temperature: req.temperature, maxTokens: req.maxTokens ?? undefined, ...thinkOff(model),
-        }, this.deps.timeoutMs ?? RELAY_TIMEOUT_MS, this.deps.idle ?? RELAY_IDLE)
+        }, this.deps.timeoutMs ?? RELAY_CALL_MAX_MS, this.deps.idle ?? RELAY_IDLE)
       }
       catch (err) {
         // Serveur lent mais qui répond : « timeout », disjoncteur inchangé (comme la file IA).
@@ -414,7 +435,7 @@ export class Relay {
     const result = await this.gate.run(async () => {
       const started = this.now()
       try {
-        return await embed(model.model, input, this.deps.timeoutMs ?? RELAY_TIMEOUT_MS)
+        return await embed(model.model, input, this.deps.timeoutMs ?? RELAY_CALL_MAX_MS)
       }
       catch (err) {
         // Serveur lent mais qui répond : « timeout », disjoncteur inchangé (comme la file IA).
@@ -501,7 +522,8 @@ export function relayHandler(relay: Relay, log: (msg: string) => void = () => {}
       // dépend que du jeton éphémère (portée lue côté serveur), jamais de la requête.
       await relay.authorize(auth)
       if (req.method === 'GET' && path === '/v1/models') {
-        send(res, 200, { object: 'list', data: [{ id: RELAY_MODEL_ALIAS, object: 'model', created: 0, owned_by: 'scanoria' }] })
+        const context = await relay.modelContext()
+        send(res, 200, { object: 'list', data: [{ id: RELAY_MODEL_ALIAS, object: 'model', created: 0, owned_by: 'scanoria', ...(context ? { context_length: context } : {}) }] })
         return
       }
       if (req.method === 'GET' && path === '/v1/relay/check') {
@@ -509,7 +531,7 @@ export function relayHandler(relay: Relay, log: (msg: string) => void = () => {}
         return
       }
       if (req.method === 'POST' && path === '/v1/chat/completions') {
-        const out = await relay.chat(auth, await readJson(req))
+        const out = await relay.chat(auth, await readJson(req), () => res.destroyed || req.socket.destroyed)
         const created = Math.floor(Date.now() / 1000)
         const id = completionId()
         const promptTokens = Math.ceil(out.promptChars / 4)

@@ -244,6 +244,14 @@ def write(doc, out):
     print("vulnhuntr: %d result(s)" % len(doc["runs"][0]["results"]))
 
 
+def ai_timeout():
+    """Délai d'un appel au modèle fixé par l'appliance (SCANORIA_AI_TIMEOUT_S)."""
+    try:
+        return max(60, min(7200, int(os.environ.get("SCANORIA_AI_TIMEOUT_S", "3600"))))
+    except ValueError:
+        return 3600
+
+
 def analyse(src, out, min_conf):
     for k in list(os.environ):
         if k.startswith(("ANTHROPIC_", "OLLAMA_")):
@@ -292,6 +300,10 @@ def analyse(src, out, min_conf):
             # pas fait échouer le banc vite, avec la cause (exit 3, infrastructure).
             import functools
             LLMs.openai.OpenAI = functools.partial(LLMs.openai.OpenAI, timeout=TESTBED_REQUEST_TIMEOUT, max_retries=0)
+        else:
+            # Délai de l'appliance (SCANORIA_AI_TIMEOUT_S), pas les 10 min du client OpenAI.
+            import functools
+            LLMs.openai.OpenAI = functools.partial(LLMs.openai.OpenAI, timeout=ai_timeout())
         vh.run()
     except Exception as e:  # erreurs du modèle ou du relais : panne d'infrastructure (G12)
         # Dernière ligne de la pile seulement, pour le journal du module (G20).

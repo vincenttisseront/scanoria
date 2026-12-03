@@ -13,6 +13,7 @@ import { createHash } from 'node:crypto'
 import type { Queryable } from '../utils/db'
 import type { ActiveEndpoint, AiEndpoint } from './config'
 import { loadAiSettings } from './config'
+import { GATE_PRIORITY_RELAY, OllamaGate } from './gate'
 import { UUID_RE } from './task-kit'
 import { contextFor, modelInfo, RELAY_KEY, selectModels, thinkOff, type ModelInfo, type Selection } from './models'
 import { EMBED_MAX_INPUTS, OllamaError, type ChatRequest, type ChatResult, type EmbedResult, type IdleTimeouts } from './ollama'
@@ -41,6 +42,8 @@ export interface ServiceDeps {
   log?: (msg: string) => void
   /** Attentes de la réponse lue en flux (tests) ; TASK_IDLE par défaut. */
   idle?: IdleTimeouts
+  /** Guichet partagé avec le relais ; un guichet propre au service par défaut. */
+  gate?: OllamaGate
 }
 
 /**
@@ -53,6 +56,8 @@ export interface ServiceDeps {
  * Indépendant du modèle : seul compte le signe de vie du serveur.
  */
 export const TASK_IDLE: IdleTimeouts = { firstMs: 20 * 60_000, betweenMs: 120_000 }
+/** Attente maximale d'un précalcul refusé au guichet avant d'y prendre son tour. */
+export const GATE_PATIENCE_MS = 10 * 60_000
 /** Vérification qu'un serveur en délai dépassé répond encore (/api/version). */
 export const ALIVE_CHECK_MS = 5000
 
@@ -177,6 +182,9 @@ class InvalidOutput extends Error {}
 
 export class AiService {
   readonly circuit = new CircuitBreaker()
+  /** Guichet unique vers le serveur, partagé avec le relais des modules K (runtime.ts). */
+  readonly gate: OllamaGate
+  private gateRefusedSince: number | null = null
   /**
    * Pause des précalculs quand le serveur est lent (délais dépassés alors
    * qu'il répond) : un serveur vivant mais muet ne retient plus la file des
@@ -189,6 +197,7 @@ export class AiService {
   constructor(private readonly deps: ServiceDeps) {
     this.now = deps.now ?? Date.now
     this.log = deps.log ?? (() => {})
+    this.gate = deps.gate ?? new OllamaGate()
   }
 
   /** Au démarrage : une tâche « running » est celle d'un service interrompu. */
@@ -330,7 +339,35 @@ export class AiService {
     if (!p || this.now() - p.finishedAt.getTime() > PROBE_MAX_AGE_MS) await this.enqueueInternal('probe', 'connector', PRIORITY.probe)
   }
 
+  /**
+   * Une tâche de la file, servie au guichet unique partagé avec le relais
+   * (gate.ts) : un seul appel à la fois vers le serveur. Une tâche plus urgente
+   * que le relais (sonde, banc d'essai, demande d'une personne) attend son tour
+   * au guichet ; un précalcul repasse plus tard, sans retenir la file.
+   */
   async tick(): Promise<TickResult> {
+    const { rows } = await this.deps.db.query<{ top: number | null }>(
+      `SELECT max(priority)::int AS top FROM ai_tasks WHERE status = 'queued'`)
+    const top = rows[0]?.top ?? null
+    if (top === null) return { state: 'idle' }
+    if (this.gate.tryAcquire(top)) this.gateRefusedSince = null
+    else {
+      // Précalcul refusé au guichet depuis GATE_PATIENCE_MS (lot long de modules) :
+      // il prend sa place dans la file du relais, à son rang d'arrivée (aucune famine, G17).
+      this.gateRefusedSince ??= this.now()
+      if (top <= GATE_PRIORITY_RELAY && this.now() - this.gateRefusedSince < GATE_PATIENCE_MS) return { state: 'waiting', ms: 1000 }
+      await this.gate.acquire(Math.max(top, GATE_PRIORITY_RELAY), 'queue')
+      this.gateRefusedSince = null
+    }
+    try {
+      return await this.tickLocked()
+    }
+    finally {
+      this.gate.release()
+    }
+  }
+
+  private async tickLocked(): Promise<TickResult> {
     const task = await this.claim()
     if (!task) return { state: 'idle' }
     try {

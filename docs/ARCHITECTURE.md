@@ -840,7 +840,13 @@ conteneur du module (--network=none, utilisateur 65534)
   (`https://ai-relay.<nom>:8443/v1`), `SCANORIA_AI_MODEL=scanoria` (alias : le
   modèle est choisi par l'appliance, clé de sélection `relay`, qui suit le
   modèle par défaut), `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`,
-  `NODE_EXTRA_CA_CERTS` (`/run/scanoria-relay/ca.pem`). La commande du module
+  `NODE_EXTRA_CA_CERTS` (`/run/scanoria-relay/ca.pem`), et
+  `SCANORIA_AI_TIMEOUT_S=3600` : délai d'un appel au modèle que chaque
+  enveloppe passe à son client (PR-Agent, LiteLLM, OpenAI, Cisco MCP Scanner,
+  skill-scanner, promptfoo, garak), jamais plus court que la borne du relais
+  augmentée de l'attente au guichet ; `GET /v1/models` annonce le contexte
+  (`context_length`) du modèle retenu, que PR-Agent utilise pour dimensionner
+  ses invites. La commande du module
   est lancée sous le pont (`python3 -I /scanoria-relay/bridge.py`, interpréteur
   réglable par `scan.relay_python`), qui la lit dans
   `/run/scanoria-relay/command.json` (écrit par le runner, 0400, jamais en
@@ -865,8 +871,14 @@ conteneur du module (--network=none, utilisateur 65534)
   et contenus non textuels refusés ; chaque message masqué (secrets, y compris
   les messages système fournis par l'outil) ; corps ≤ 512 Kio, 64 messages,
   240 000 caractères ; `max_tokens` borné ; JSON (`response_format`) transmis à
-  Ollama ; sortie nettoyée. Une requête à la fois vers Ollama (file de 8, puis
-  503), même disjoncteur que les tâches de la console, cache par projet et
+  Ollama ; sortie nettoyée. Une requête à la fois vers Ollama, **au même
+  guichet que la file IA** (`server/ai/gate.ts`) : après les sondes, bancs
+  d'essai et demandes des personnes, avant les précalculs ; au-delà de 8
+  requêtes du relais en attente, 503 ; un précalcul refusé depuis 10 min y
+  prend son tour (aucune famine) ; un appel dont l'outil est parti pendant
+  l'attente n'est pas envoyé. Mêmes délais que la file (premier morceau
+  attendu jusqu'à 20 min, puis 2 min entre deux, 35 min au total), même
+  disjoncteur que les tâches de la console, cache par projet et
   module (`ai_cache`, kind `relay`), journal `ai_calls` (`via = 'relay'`,
   `module_id`, modèle `nom@empreinte12`), sans le contenu. Routes :
   `GET /v1/models`, `POST /v1/chat/completions` (flux SSE en un morceau si

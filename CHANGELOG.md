@@ -18,6 +18,8 @@ jamais reconstruits : une version rejetée est remplacée par la suivante.
 
 ### Corrigé
 
+- **Modules d'analyse par IA alignés sur la configuration IA de l'appliance** : adresse, jeton, vérification TLS, modèle, disjoncteur et masquage passaient déjà par le connecteur central et le relais de `scanoria-ai`, mais pas les délais ni la file. Le relais suit désormais les délais de la file IA (premier morceau attendu jusqu'à 20 min, au lieu de 5). La file et le relais passent par un guichet unique vers Ollama, un appel à la fois : demandes des personnes d'abord, puis modules, puis précalculs ; un précalcul n'attend jamais plus de 10 min, et un appel abandonné par son outil n'est pas envoyé. PR-Agent (120 s), Cisco MCP Scanner (30 s), skill-scanner (120 s), promptfoo (5 min), le juge de garak et Vulnhuntr (10 min) reçoivent le délai de l'appliance (`SCANORIA_AI_TIMEOUT_S`) au lieu de celui de leur outil, et Fraim aussi, explicitement. `GET /v1/models` du relais annonce le contexte du modèle retenu, que PR-Agent utilise à la place des 32 768 tokens supposés.
+
 - **Plan de l'analyse** : un module prévu n'apparaît plus « Réussi » avant d'avoir tourné (pendant la récupération du dépôt, tous les modules l'étaient). Un module repris d'une analyse identique est marqué « Résultat réutilisé » dès l'exécution. La raison d'un module ignoré ou en échec est écrite en clair sous sa ligne (par exemple `E_RELAY_UNAVAILABLE` : relais IA indisponible, avec le message du runner), et les codes d'erreur du runner sont traduits.
 
 ## 1.1.7 — non publiée

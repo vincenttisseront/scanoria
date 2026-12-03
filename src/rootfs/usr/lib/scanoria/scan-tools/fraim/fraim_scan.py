@@ -320,10 +320,24 @@ def use_diff_file(diff):
     git_diff.GitDiff._git_diff = lambda self, repo: diff
 
 
+def ai_timeout():
+    """Délai d'un appel au modèle fixé par l'appliance (SCANORIA_AI_TIMEOUT_S)."""
+    try:
+        return max(60, min(7200, int(os.environ.get("SCANORIA_AI_TIMEOUT_S", "3600"))))
+    except ValueError:
+        return 3600
+
+
 def configure():
     os.environ.update({"LITELLM_LOCAL_MODEL_COST_MAP": "True", "GIT_PYTHON_REFRESH": "quiet"})
     for k in ("GITHUB_TOKEN", "GH_TOKEN", "SLACK_WEBHOOK_URL"):
         os.environ.pop(k, None)
+    # Délai de l'appliance pour chaque appel LiteLLM, explicite plutôt que le défaut amont.
+    try:
+        import litellm  # noqa: PLC0415 (après LITELLM_LOCAL_MODEL_COST_MAP)
+    except ImportError:
+        return
+    litellm.request_timeout = ai_timeout()
 
 
 def main(argv):
