@@ -245,7 +245,7 @@ for id in vulnhuntr mcp-scanner-llm skill-scanner-llm; do
 	jid=$(uuid); job "$jid" "$PROJ" "$id" "$version" "$src"
 	M=$(mod_of "$jid" "$id")
 	expect "$id : analyse ok par le relais" "$(jq -r .status <<< "$M")" ok
-	[[ "$(jq -r .status <<< "$M")" == ok ]] || { jq . <<< "$M"; tail -n 40 "$SCANS/results/$jid/"*.log 2> /dev/null || true; tail -n 20 "$LIVE/relay.err"; }
+	[[ "$(jq -r .status <<< "$M")" == ok ]] || { jq . <<< "$M"; find "$SCANS/results/$jid" -name '*.log' -exec tail -n 40 {} + 2> /dev/null | sed 's/^/     /' || true; tail -n 20 "$LIVE/relay.err"; }
 	sarif=$(find "$SCANS/results/$jid" -name '*.sarif' | head -n 1)
 	if [[ -n "$sarif" && -s "$sarif" ]] && python3 "$MC" sarif "$WORK/sarif-schema.json" "$sarif" > "$WORK/s.log" 2>&1; then
 		ok "$id : SARIF 2.1.0 valide (schéma OASIS)"
