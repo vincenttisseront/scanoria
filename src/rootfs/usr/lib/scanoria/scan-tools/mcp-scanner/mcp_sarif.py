@@ -286,6 +286,14 @@ def sarif(found, tool_version=None, llm=False):
     }
 
 
+def ai_timeout():
+    """Délai d'un appel au modèle fixé par l'appliance (SCANORIA_AI_TIMEOUT_S)."""
+    try:
+        return max(60, min(7200, int(os.environ.get("SCANORIA_AI_TIMEOUT_S", "3600"))))
+    except ValueError:
+        return 3600
+
+
 def llm_analyzer():
     """Analyseur LLM de l'amont relié au seul relais ; None sans relais."""
     base, key = os.environ.get("OPENAI_BASE_URL"), os.environ.get("OPENAI_API_KEY")
@@ -298,7 +306,9 @@ def llm_analyzer():
     os.environ["LITELLM_LOCAL_MODEL_COST_MAP"] = "True"
     from mcpscanner.config.config import Config
     from mcpscanner.core.analyzers.llm_analyzer import LLMAnalyzer
-    return LLMAnalyzer(Config(llm_provider_api_key=key, llm_model="openai/" + model, llm_base_url=base))
+    # Délai de l'appliance (SCANORIA_AI_TIMEOUT_S), jamais le défaut amont de 30 s.
+    return LLMAnalyzer(Config(llm_provider_api_key=key, llm_model="openai/" + model, llm_base_url=base,
+                              llm_timeout=float(ai_timeout())))
 
 
 SRC_DIR = "/src"

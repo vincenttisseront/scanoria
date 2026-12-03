@@ -156,6 +156,11 @@ class Relay:
         self.base = env.get("OPENAI_BASE_URL") or ""
         self.key = env.get("OPENAI_API_KEY") or ""
         self.model = env.get("SCANORIA_AI_MODEL") or "scanoria"
+        # Délai d'un appel au modèle fixé par l'appliance (airelay.py), jamais le défaut de l'outil.
+        try:
+            self.timeout = max(60, min(7200, int(env.get("SCANORIA_AI_TIMEOUT_S") or 3600)))
+        except ValueError:
+            self.timeout = 3600
         self.ca = env.get("SSL_CERT_FILE") or ""
         u = urllib.parse.urlsplit(self.base)
         if u.scheme != "https" or not u.hostname or not self.key:

@@ -81,6 +81,7 @@ export async function startRelay(opts: RuntimeOptions, service: AiService, clien
     loadEndpoint: () => loadEndpoint(join(opts.runtimeDir, 'ai.json')),
     clientFor: client,
     circuit: service.circuit,
+    gate: service.gate,
     selection: async () => (await service.latestProbe())?.selection ?? null,
     log,
   })

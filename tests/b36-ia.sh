@@ -341,6 +341,15 @@ expect "skill-llm : environnement du juge limité au relais" \
 	"$(OPENAI_BASE_URL=https://ai-relay.exemple.test:8443/v1 OPENAI_API_KEY=k VIRUSTOTAL_API_KEY=v ANTHROPIC_API_KEY=a SKILL_SCANNER_LLM_PROVIDER=x \
 		pycall "$SKILL" 'e = m.llm_env(); print(e["SKILL_SCANNER_LLM_BASE_URL"], e["SKILL_SCANNER_LLM_MODEL"], sorted(k for k in e if k.startswith(("VIRUSTOTAL", "ANTHROPIC", "OPENAI_", "SKILL_SCANNER_LLM_PROVIDER"))))')" \
 	"https://ai-relay.exemple.test:8443/v1 scanoria []"
+# Juge LLM : délai d'appel de l'appliance imposé à skill-scanner (défaut amont 120 s, sans réglage).
+mkdir -p "$TMP/fsk/skill_scanner/core/analyzers" "$TMP/fsk/skill_scanner/cli"
+touch "$TMP/fsk/skill_scanner/__init__.py" "$TMP/fsk/skill_scanner/core/__init__.py" "$TMP/fsk/skill_scanner/core/analyzers/__init__.py" "$TMP/fsk/skill_scanner/cli/__init__.py"
+printf 'class LLMAnalyzer:\n    def __init__(self, model=None, timeout=120):\n        self.timeout = timeout\n' > "$TMP/fsk/skill_scanner/core/analyzers/llm_analyzer.py"
+printf 'import sys\ndef main():\n    from skill_scanner.core.analyzers.llm_analyzer import LLMAnalyzer\n    print(LLMAnalyzer(model="x").timeout, sys.argv[1:])\n    return 0\n' > "$TMP/fsk/skill_scanner/cli/cli.py"
+LAUNCH=$(pycall "$SKILL" 'print(m.LLM_LAUNCHER)')
+expect "skill-llm : délai d'appel de l'appliance (SCANORIA_AI_TIMEOUT_S), arguments transmis" \
+	"$(cd "$TMP/fsk" && SCANORIA_AI_TIMEOUT_S=2100 python3 -B -c "$LAUNCH" scan x)" "2100 ['scan', 'x']"
+expect "skill-llm : juge lancé par ce point d'entrée isolé" "$(pycall "$SKILL" 'print(m.LLM_SCANNER[:3])')" "['python3', '-I', '-c']"
 pycall "$MCP" '
 class F:
     def __init__(s, cat, details, sev="HIGH"):

@@ -50,6 +50,22 @@ SKIP_DIRS = {".git", "node_modules", "vendor", ".venv", "venv", "__pycache__", "
 CTRL_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]")
 RULE_RE = re.compile(r"[^A-Za-z0-9_.-]+")
 SCANNER = ["skill-scanner"]
+# Juge LLM : même outil, lancé par un point d'entrée qui impose le délai d'appel
+# de l'appliance (SCANORIA_AI_TIMEOUT_S) au lieu du défaut amont de 120 s, que
+# ni la ligne de commande ni l'environnement de skill-scanner ne règlent.
+LLM_LAUNCHER = (
+    "import os, sys\n"
+    "from skill_scanner.core.analyzers import llm_analyzer as m\n"
+    "t = max(60, min(7200, int(os.environ.get('SCANORIA_AI_TIMEOUT_S') or 3600)))\n"
+    "init = m.LLMAnalyzer.__init__\n"
+    "def patched(self, *a, **k):\n"
+    "    k.setdefault('timeout', t)\n"
+    "    init(self, *a, **k)\n"
+    "m.LLMAnalyzer.__init__ = patched\n"
+    "from skill_scanner.cli.cli import main\n"
+    "sys.exit(main())\n"
+)
+LLM_SCANNER = ["python3", "-I", "-c", LLM_LAUNCHER]
 OFFLINE_FLAGS = ["--use-behavioral", "--format", "sarif"]
 LLM_FLAGS = ["--use-llm", "--llm-provider", "openai-compatible", "--format", "sarif"]
 LLM_FAILURES = {"LLM_ANALYSIS_FAILED", "LLM_CONTEXT_BUDGET_EXCEEDED"}
@@ -75,6 +91,14 @@ def skills(src):
     return out
 
 
+def ai_timeout():
+    """Délai d'un appel au modèle fixé par l'appliance (SCANORIA_AI_TIMEOUT_S)."""
+    try:
+        return max(60, min(7200, int(os.environ.get("SCANORIA_AI_TIMEOUT_S", "3600"))))
+    except ValueError:
+        return 3600
+
+
 def llm_env():
     """Environnement du juge LLM : le relais seulement, jamais un autre fournisseur."""
     env = {k: v for k, v in os.environ.items()
@@ -96,11 +120,13 @@ def run_skill(src, rel, tmp, llm=False):
                                  if not k.startswith(("OPENAI_", "ANTHROPIC_", "AZURE_", "VIRUSTOTAL_", "AI_DEFENSE_", "SKILL_SCANNER_LLM"))}
     # La cause d'un échec va au journal du module (G20), jamais le contenu du skill.
     tag = "skill-scanner-llm" if llm else "skill-scanner"
+    # Juge LLM : chaque skill attend le modèle aussi longtemps que l'appliance le permet.
+    limit = max(SKILL_TIMEOUT, ai_timeout()) if llm else SKILL_TIMEOUT
     t0 = time.monotonic()
     try:
-        p = subprocess.run(SCANNER + ["scan", target] + (LLM_FLAGS if llm else OFFLINE_FLAGS) + ["--output-sarif", out],
+        p = subprocess.run((LLM_SCANNER if llm else SCANNER) + ["scan", target] + (LLM_FLAGS if llm else OFFLINE_FLAGS) + ["--output-sarif", out],
                            env=env, cwd=src, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
-                           timeout=SKILL_TIMEOUT, check=False)
+                           timeout=limit, check=False)
         if p.returncode != 0 and not os.path.exists(out):
             last = [ln for ln in p.stderr.decode("utf-8", "replace").splitlines() if ln.strip()][-1:]
             print("%s: skill %s : sortie %d (%s)" % (tag, clean(rel, 200), p.returncode, clean(last[0], 300) if last else "-"),
@@ -112,7 +138,7 @@ def run_skill(src, rel, tmp, llm=False):
         with open(out, encoding="utf-8") as fh:
             return json.load(fh)
     except subprocess.TimeoutExpired:
-        print("%s: skill %s : délai de %d s dépassé" % (tag, clean(rel, 200), SKILL_TIMEOUT), file=sys.stderr)
+        print("%s: skill %s : délai de %d s dépassé" % (tag, clean(rel, 200), limit), file=sys.stderr)
         return None
     except (OSError, ValueError, subprocess.SubprocessError) as e:
         print("%s: skill %s : %s après %d s (%s)" % (tag, clean(rel, 200), type(e).__name__, time.monotonic() - t0, clean(e, 200)),

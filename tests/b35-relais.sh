@@ -342,6 +342,7 @@ expect "conteneur : commande de l'outil remise au pont par un fichier" "$(jq -c 
 expect "conteneur : hosts et commande en 0400 (utilisateur du conteneur seul)" "$(jq -r '.modes | [.["/etc/hosts"], .["/run/scanoria-relay/command.json"]] | join(" ")' "$TMP/run-state")" "0o400 0o400"
 expect "conteneur : base OpenAI vers le relais en HTTPS" "$(jq -r '.[] | select(startswith("OPENAI_BASE_URL="))' <<< "$RUN")" "OPENAI_BASE_URL=https://$H:8443/v1"
 expect "conteneur : modèle choisi par l'appliance (alias)" "$(jq -r '.[] | select(startswith("SCANORIA_AI_MODEL="))' <<< "$RUN")" "SCANORIA_AI_MODEL=scanoria"
+expect "conteneur : délai d'appel de l'appliance (jamais le défaut de l'outil)" "$(jq -r '.[] | select(startswith("SCANORIA_AI_TIMEOUT_S="))' <<< "$RUN")" "SCANORIA_AI_TIMEOUT_S=3600"
 TOKV=$(cat "$TMP/secret-value")
 [[ "$TOKV" =~ ^scr_[A-Za-z0-9_-]{64}$ ]] && ok "jeton : forme scr_ et 48 octets aléatoires" || ko "jeton : forme ($TOKV)"
 grep -qF "$TOKV" "$TMP/podman.log" && ko "jeton : présent dans les arguments de podman" || ok "jeton : jamais dans les arguments de podman"
@@ -646,7 +647,8 @@ def run(inargs):
     with open(os.environ["ESSAI_LOG"], "a") as f:
         f.write(json.dumps({"args": inargs, "model": os.environ.get("CONFIG__MODEL"), "key": os.environ.get("OPENAI__KEY"),
                             "base": os.environ.get("OPENAI__API_BASE"), "extra": os.environ.get("PR_AGENT_EXTRA_CONFIG_URL"),
-                            "cwd": os.getcwd()}) + "\n")
+                            "cwd": os.getcwd(), "timeout": os.environ.get("CONFIG__AI_TIMEOUT"),
+                            "ctx": os.environ.get("CONFIG__CUSTOM_MODEL_MAX_TOKENS")}) + "\n")
     cmd, out = inargs[-1], inargs[inargs.index("--json-output") + 1]
     src = os.environ.get("ESSAI_" + cmd.upper())
     if src == "raise":
@@ -738,6 +740,8 @@ expect "PR-Agent : review et describe sur le diff seul, SARIF écrit" "$rc $(jq 
 expect "PR-Agent : modèle de l'appliance par le relais, jeton du pont, aucune configuration distante" \
 	"$(jq -sc '[.[] | [.args[0], .args[-1], .model, .key, .base, .extra, (.cwd | startswith($e))]]' --arg e "$ESS/pr-agent-" "$ESS/log.jsonl")" \
 	'[["--diff-file","review","openai/scanoria","scr_essai","https://ai-relay.exemple.test:8443/v1",null,true],["--diff-file","describe","openai/scanoria","scr_essai","https://ai-relay.exemple.test:8443/v1",null,true]]'
+expect "PR-Agent : délai d'appel de l'appliance, contexte par défaut sans relais joignable" \
+	"$(jq -sc '[.[] | [.timeout, .ctx]] | unique' "$ESS/log.jsonl")" '[["3600","32768"]]'
 set +e
 SCANORIA_PR_DIFF="$ESS/absent.diff" tool "$PA" "$ESS/pa2.sarif"; rc1=$?
 SCANORIA_PR_DIFF="$ROOT/modules/pr-agent/testbed/pr.diff" ESSAI_REVIEW=raise ESSAI_DESCRIBE="$ESS/describe.json" tool "$PA" "$ESS/pa2.sarif"; rc2=$?
