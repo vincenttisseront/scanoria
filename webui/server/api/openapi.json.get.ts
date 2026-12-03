@@ -98,6 +98,10 @@ const OPS: Record<string, Record<string, Op>> = {
   '/api/ai/connector': { post: { summary: 'Request set-ai-endpoint: enable or change the Ollama connector (confirmed: true required)', role: 'admin', body: 'AiConnector', status: 202 } },
   '/api/ai/disconnect': { post: { summary: 'Request set-ai-endpoint: remove the connector and close its firewall rule', role: 'admin', status: 202 } },
   '/api/ai/probe': { post: { summary: 'Rediscover the models of the AI server', role: 'admin', status: 202 } },
+  '/api/ai/connection-test': {
+    post: { summary: 'Test the connection to the Ollama server now, step by step (addresses, TCP, TLS, version, models, minimal generation), run by scanoria-ai outside the queue; audited', role: 'admin', status: 202 },
+    get: { summary: 'Latest connection test with its steps, the running AI service version and whether the service picked it up', role: 'operator' },
+  },
   '/api/ai/models': { put: { summary: 'Choose the text generation model for all tasks (default), the embedding model (embedding) or a model per task; null goes back to automatic', role: 'admin', body: 'AiModels' } },
   '/api/ai/explain': { post: { summary: 'Interactive AI request: explanation (I2, I9), pre-triage (I3), scan summary (I5), secret type (I14), failure diagnosis (I15), rule translation (I17)', role: 'viewer', body: 'AiExplain', status: 202 } },
   '/api/ai/output': { get: { summary: 'Latest AI output for a finding, a scan or a rule key, marked as AI with model and digest, with the caller\'s feedback', role: 'viewer' } },
