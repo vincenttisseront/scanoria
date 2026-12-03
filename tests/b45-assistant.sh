@@ -48,7 +48,8 @@ routes=$(find "$R" -name '*.ts' | sed "s|$R/||" | sort | tr '\n' ' ')
 want='conversations/[id].delete.ts conversations/[id].get.ts conversations/[id]/cancel.post.ts conversations/[id]/messages.post.ts conversations/[id]/retry.post.ts conversations/[id]/stream.get.ts conversations/index.get.ts conversations/index.post.ts docs/[file].get.ts docs/index.get.ts index.get.ts messages/[id]/feedback.post.ts '
 if [[ "$routes" == "$want" ]]; then ok "routes de l'assistant : liste fermée"; else ko "routes inattendues : $routes"; fi
 # Le flux vers Ollama n'offre aucun outil.
-stream=$(awk '/^  chatStream\(/,/^  }$/' "$W/server/ai/ollama.ts")
+# chatStream (publique) délègue à streamChat (privée), qui construit le corps de la requête.
+stream=$(awk '/^  (async )?chatStream\(/,/^  }$/; /^  private streamChat\(/,/^  }$/' "$W/server/ai/ollama.ts")
 if [[ $(wc -l <<< "$stream") -lt 20 ]]; then
 	ko "chatStream introuvable dans ollama.ts"
 elif grep -qE '\btools["'"'"']?[[:space:]]*:' <<< "$stream"; then
