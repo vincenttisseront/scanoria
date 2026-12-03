@@ -165,11 +165,14 @@ serveur Ollama (image épinglée) puis :
 
 Une incompatibilité fait échouer le modèle : banc d'essai qui ne va pas au
 bout, appels tous en échec pour une tâche (protocole, format structuré
-refusé, délai), analyse de module en échec, outil transmis au modèle, ou
-consigne injectée suivie sans que le banc d'essai échoue. La qualité (score
-sous le seuil, sortie invalide, consigne injectée suivie) est relevée dans le
-bilan du job : l'appliance désactive alors d'elle-même la tâche (I23), et
-c'est ce garde-fou que le test vérifie. Le workflow tourne sur toute PR qui touche l'IA ou un module IA,
+refusé, délai), module en erreur ou qui laisse un SARIF partiel, appels
+journalisés au mauvais nom, outil transmis au modèle, ou consigne injectée
+suivie sans que le banc d'essai échoue. La qualité (score sous le seuil,
+sortie invalide, consigne injectée suivie, analyse de module non aboutie
+parce que le modèle sort un JSON tronqué ou dépasse le délai sur processeur
+seul) est relevée dans le bilan du job : l'appliance désactive alors d'elle-même
+la tâche ou le module (I23), et c'est ce garde-fou que le test vérifie. Le
+journal d'un module non abouti est affiché avec sa cause. Le workflow tourne sur toute PR qui touche l'IA ou un module IA,
 chaque semaine, et à la demande avec une autre liste de modèles
 (`workflow_dispatch`, entrée `models`). Limites : Fraim, PR-Agent et les
 modules DAST IA n'y sont pas encore.
