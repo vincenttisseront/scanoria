@@ -141,6 +141,8 @@ export async function purgeAiTasks(db: Queryable, batch = AI_PURGE_BATCH): Promi
                AND EXISTS (SELECT 1 FROM ai_tasks n WHERE n.kind = 'testbed' AND n.subject_id = t.subject_id
                               AND n.model_digest IS NOT DISTINCT FROM t.model_digest AND n.status IN ('done', 'error')
                               AND n.finished_at > t.finished_at))
+           -- tests de connexion manuels : une semaine suffit au diagnostic
+           OR (t.kind = 'connection-test' AND t.status = 'done' AND t.finished_at < now() - interval '7 days')
            OR (t.kind = 'probe' AND t.status = 'done' AND t.finished_at < now() - make_interval(days => $3)
                AND EXISTS (SELECT 1 FROM ai_tasks n WHERE n.kind = 'probe' AND n.status = 'done' AND n.finished_at > t.finished_at))
         LIMIT $4)`,

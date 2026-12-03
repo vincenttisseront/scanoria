@@ -178,6 +178,61 @@ export async function requestProbe(db: Queryable): Promise<boolean> {
   return true
 }
 
+/**
+ * « Tester Ollama maintenant » : demande servie par scanoria-ai hors de la file
+ * (connection-test.ts). Une demande encore en attente ou en cours depuis moins
+ * de 5 min est reprise plutôt que doublée. null sans connecteur.
+ */
+export async function requestConnectionTest(db: Queryable, userId: number | null): Promise<string | null> {
+  if (!(await connectorEnabled(0))) return null
+  const pending = await db.query<{ id: string }>(
+    `SELECT id FROM ai_tasks WHERE kind = 'connection-test' AND status IN ('queued', 'running')
+        AND created_at > now() - interval '5 minutes' ORDER BY created_at DESC LIMIT 1`)
+  if (pending.rows[0]) return pending.rows[0].id
+  const { rows } = await db.query<{ id: string }>(
+    `INSERT INTO ai_tasks (kind, subject_type, subject_id, priority, requested_by)
+     VALUES ('connection-test', 'testbed', 'connector', 95, $1) RETURNING id`, [userId])
+  return rows[0]?.id ?? null
+}
+
+/** Délai au-delà duquel un test non pris en charge signale un service IA arrêté ou figé (s). */
+export const CONNECTION_TEST_PICKUP_S = 30
+
+/**
+ * Dernier test de connexion, avec l'état vu par la console : pris en charge ou
+ * non par le service (arrêté, figé, ou d'une version qui ne connaît pas ce
+ * test : il l'écarte alors comme tâche inconnue).
+ */
+export async function latestConnectionTest(db: Queryable, consoleVersion: string | null) {
+  const { rows } = await db.query<{ id: string, status: string, error: string | null, output: Record<string, unknown> | null, created_at: Date, started_at: Date | null, finished_at: Date | null, waited_s: number }>(
+    `SELECT id, status, error, output, created_at, started_at, finished_at,
+            extract(epoch FROM now() - created_at)::float8 AS waited_s
+       FROM ai_tasks WHERE kind = 'connection-test' ORDER BY created_at DESC LIMIT 1`)
+  const r = rows[0]
+  if (!r) return { test: null, console_version: consoleVersion }
+  const serviceVersion = typeof r.output?.service_version === 'string' ? r.output.service_version : null
+  let state: 'pending' | 'running' | 'not-picked' | 'old-service' | 'done' | 'failed' | 'disabled' | 'error'
+  if (r.status === 'queued') state = r.waited_s > CONNECTION_TEST_PICKUP_S ? 'not-picked' : 'pending'
+  else if (r.status === 'running') state = 'running'
+  else if (r.status === 'skipped' && r.error === 'unknown-kind') state = 'old-service'
+  else if (r.status === 'skipped' && r.error === 'connector-disabled') state = 'disabled'
+  else if (r.status === 'done') state = r.output?.ok === true ? 'done' : 'failed'
+  else state = 'error'
+  return {
+    console_version: consoleVersion,
+    test: {
+      id: r.id, state, error: r.error,
+      steps: Array.isArray(r.output?.steps) ? r.output.steps : [],
+      target: r.output?.target ?? null,
+      model: typeof r.output?.model === 'string' ? r.output.model : null,
+      service_version: serviceVersion,
+      version_mismatch: !!serviceVersion && !!consoleVersion && serviceVersion !== consoleVersion,
+      created_at: r.created_at.toISOString(),
+      finished_at: r.finished_at?.toISOString() ?? null,
+    },
+  }
+}
+
 export async function saveSetting(db: Queryable, key: string, value: unknown, userId: number | null): Promise<void> {
   if (value === null) {
     await db.query('DELETE FROM appliance_settings WHERE key = $1', [key])
@@ -207,7 +262,7 @@ export async function setModelOverrides(db: Queryable, models: Partial<Record<st
 
 export async function recentCalls(db: Queryable, limit = 100) {
   const { rows } = await db.query(
-    `SELECT c.id, c.kind, c.model, c.bytes_sent, c.duration_ms, c.outcome, c.at, p.slug AS project
+    `SELECT c.id, c.kind, c.model, c.bytes_sent, c.duration_ms, c.outcome, c.detail, c.at, p.slug AS project
        FROM ai_calls c LEFT JOIN projects p ON p.id = c.project_id
       ORDER BY c.at DESC, c.id DESC LIMIT $1`,
     [Math.max(1, Math.min(500, limit))],
@@ -281,6 +336,8 @@ export async function aiStatus(db: Queryable, paths: AiPaths = aiPaths()) {
       ? {
           status: probeRow.status, error: probeRow.error, at: probeRow.finished_at?.toISOString() ?? null,
           version: (lastGood?.output?.version as string | undefined) ?? null, pending: probePending, stalled: probeStalled,
+          /** Version du service scanoria-ai qui a fait la dernière découverte (absente avant la 1.1.9). */
+          service_version: (lastGood?.output?.service_version as string | undefined) ?? null,
         }
       : (probePending ? { status: 'queued', error: null, at: null, version: null, pending: true, stalled: probeStalled } : null),
     /** Liste de la dernière découverte réussie, et sa date (gardée si le serveur ne répond plus). */

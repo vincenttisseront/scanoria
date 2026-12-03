@@ -35,6 +35,8 @@ export interface OllamaLike {
 }
 
 export interface ServiceDeps {
+  /** Version du code en marche, rapportée par la découverte (service resté sur une ancienne version). */
+  version?: string | null
   db: Queryable
   loadEndpoint: () => Promise<AiEndpoint>
   clientFor: (endpoint: ActiveEndpoint) => Promise<OllamaLike>
@@ -68,14 +70,35 @@ export const ALIVE_CHECK_MS = 5000
  * annonce à tort un serveur injoignable).
  */
 export async function serverAlive(client: Pick<OllamaLike, 'version'>, err: unknown): Promise<boolean> {
-  if (!(err instanceof OllamaError) || err.kind !== 'timeout') return false
+  return (await serverCheck(client, err)).alive
+}
+
+/**
+ * Comme serverAlive, avec le détail journalisé de l'échec (ai_calls.detail) :
+ * étape atteinte par l'appel (connect, tls, request, first-chunk, stream) ou
+ * code d'erreur, puis, quand /api/version a été essayé sans succès, son propre
+ * détail après « version: ». Jamais de contenu, 200 caractères au plus.
+ */
+export async function serverCheck(client: Pick<OllamaLike, 'version'>, err: unknown): Promise<{ alive: boolean, detail: string | null }> {
+  const main = failureDetail(err)
+  if (!(err instanceof OllamaError) || err.kind !== 'timeout') return { alive: false, detail: main }
   try {
     await client.version(ALIVE_CHECK_MS)
-    return true
+    return { alive: true, detail: main }
   }
-  catch {
-    return false
+  catch (e) {
+    return { alive: false, detail: `${main ?? 'timeout'} version:${failureDetail(e) ?? 'error'}`.slice(0, 200) }
   }
+}
+
+/** Détail court d'un échec d'appel : code d'erreur réseau, statut HTTP ou étape atteinte. */
+export function failureDetail(err: unknown): string | null {
+  if (!(err instanceof OllamaError)) return null
+  if (err.kind === 'http') return err.status ? `http-${err.status}` : 'http'
+  if (err.kind === 'protocol') return 'protocol'
+  if (err.kind === 'cancelled') return 'cancelled'
+  const parts = [err.phase ?? null, err.kind === 'network' ? (err.code ?? 'network') : null].filter(Boolean)
+  return parts.length ? parts.join(':').slice(0, 200) : err.kind
 }
 
 /** La découverte des modèles passe avant tout (une requête à /api/tags) : sans elle, rien d'autre ne démarre,
@@ -200,6 +223,15 @@ export class AiService {
     this.gate = deps.gate ?? new OllamaGate()
   }
 
+  /**
+   * Test de connexion manuel réussi (connection-test.ts) : le serveur répond et
+   * génère, les disjoncteurs se referment sans attendre leur prochain essai.
+   */
+  connectionRestored(): void {
+    this.circuit.success()
+    this.slowCircuit.success()
+  }
+
   /** Au démarrage : une tâche « running » est celle d'un service interrompu. */
   async recover(): Promise<number> {
     const r = await this.deps.db.query(`UPDATE ai_tasks SET status = 'queued', started_at = NULL WHERE status = 'running'`)
@@ -209,7 +241,7 @@ export class AiService {
   private async claim(): Promise<AiTaskRow | null> {
     const { rows } = await this.deps.db.query<AiTaskRow>(
       `UPDATE ai_tasks SET status = 'running', started_at = now(), attempts = attempts + 1
-        WHERE id = (SELECT id FROM ai_tasks WHERE status = 'queued'
+        WHERE id = (SELECT id FROM ai_tasks WHERE status = 'queued' AND kind <> 'connection-test'
                      ORDER BY priority DESC, created_at, id LIMIT 1 FOR UPDATE SKIP LOCKED)
         RETURNING id, kind, project_id, subject_type, subject_id, locale, priority, attempts, context`,
     )
@@ -241,8 +273,8 @@ export class AiService {
    */
   private async callFailed(task: AiTaskRow | null, kind: string, client: OllamaLike, model: string | null, err: unknown, started: number): Promise<void> {
     const elapsed = Math.max(0, Math.round(this.now() - started))
-    const alive = await serverAlive(client, err)
-    await this.callLog(task, kind, model, 0, elapsed, alive ? 'timeout' : 'error')
+    const { alive, detail } = await serverCheck(client, err)
+    await this.callLog(task, kind, model, 0, elapsed, alive ? 'timeout' : 'error', detail)
     if (alive) {
       this.log(`${kind}: no answer from ${model ?? 'the server'} after ${Math.round(elapsed / 1000)} s, server still answering: slow, circuit left closed`)
       if (this.slowCircuit.failure(this.now())) this.log('server slow: precomputes paused')
@@ -251,11 +283,11 @@ export class AiService {
     if (this.circuit.failure(this.now())) await this.callLog(task, kind, model, 0, null, 'circuit-open')
   }
 
-  private async callLog(task: AiTaskRow | null, kind: string, model: string | null, bytes: number, durationMs: number | null, outcome: string): Promise<void> {
+  private async callLog(task: AiTaskRow | null, kind: string, model: string | null, bytes: number, durationMs: number | null, outcome: string, detail: string | null = null): Promise<void> {
     await this.deps.db.query(
-      `INSERT INTO ai_calls (task_id, kind, project_id, model, bytes_sent, duration_ms, outcome)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-      [task?.id ?? null, kind, task?.project_id ?? null, model, bytes, durationMs, outcome],
+      `INSERT INTO ai_calls (task_id, kind, project_id, model, bytes_sent, duration_ms, outcome, detail)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      [task?.id ?? null, kind, task?.project_id ?? null, model, bytes, durationMs, outcome, detail],
     )
   }
 
@@ -791,7 +823,7 @@ export class AiService {
       // 0.7 (contrat 31) : le relais IA des modules prend le modèle de rédaction par défaut.
       const selection = selectModels(models, [...COMPLETION_KINDS, RELAY_KEY], settings.models)
       await this.finish(task.id, 'done', {
-        output: { version, latency_ms: latency, models, selection, checked_at: new Date(this.now()).toISOString() },
+        output: { version, latency_ms: latency, models, selection, checked_at: new Date(this.now()).toISOString(), service_version: this.deps.version ?? null },
       })
       for (const kind of TASK_KINDS) {
         const c = choiceFor(selection, kind)

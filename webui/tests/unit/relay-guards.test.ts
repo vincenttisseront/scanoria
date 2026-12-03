@@ -300,7 +300,7 @@ describe('relais IA : appels, journal, cache, disjoncteur (contrat 31)', () => {
     const log = s.calls.filter(c => c.sql.includes('INSERT INTO ai_calls'))
     expect(log).toHaveLength(1)
     expect(log[0]!.sql).toContain(`'relay'`)
-    expect(log[0]!.params).toEqual(['relay', p1, modelLabel(MODEL), 1234, 42, 'ok', 'fraim'])
+    expect(log[0]!.params).toEqual(['relay', p1, modelLabel(MODEL), 1234, 42, 'ok', 'fraim', null])
     for (const c of s.calls) expect(JSON.stringify(c.params)).not.toContain(secret)
     expect(JSON.stringify(log)).not.toContain('unique-content')
     // Rien de secret n'est sorti vers Ollama non plus.

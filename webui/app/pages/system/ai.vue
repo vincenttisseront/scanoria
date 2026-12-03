@@ -31,7 +31,8 @@ interface AiStatusResponse {
     resolution: { pinned: string[], current: string[], changed: boolean, error: string | null } | null
     candidate: { url: string, version: string, addresses: string[], insecure: boolean } | null
   } | null
-  probe: { status: string, error: string | null, at: string | null, version: string | null, pending?: boolean, stalled?: boolean } | null
+  probe: { status: string, error: string | null, at: string | null, version: string | null, pending?: boolean, stalled?: boolean, service_version?: string | null } | null
+  console_version?: string | null
   models: { name: string, capabilities: string[], parameters_b?: number | null, context?: number | null }[]
   models_at?: string | null
   embedding: { model: string, reason: string } | null
@@ -42,7 +43,7 @@ interface AiStatusResponse {
   queue: { queued: number, running: number }
 }
 interface AgreementRow { kind: string, model: string | null, votes: number, up: number, rate: number | null, triaged: number | null, matched: number | null, triage_rate: number | null }
-interface CallRow { id: number, kind: string, model: string | null, bytes_sent: number, duration_ms: number | null, outcome: string, at: string, project: string | null }
+interface CallRow { id: number, kind: string, model: string | null, bytes_sent: number, duration_ms: number | null, outcome: string, detail?: string | null, at: string, project: string | null }
 
 const URL_RE = /^https?:\/\/(\[[0-9a-f:.]{2,45}\]|[a-z0-9.-]{1,253})(:[0-9]{1,5})?\/?$/
 
@@ -188,6 +189,8 @@ async function rediscover() {
 }
 // Demande en attente depuis plus de deux minutes : scanoria-ai ne la traite pas.
 const probeStalled = computed(() => !!info.value?.probe?.stalled)
+/** Service scanoria-ai resté sur une autre version que la console (non redémarré après une mise à jour). */
+const serviceMismatch = computed(() => !!info.value?.probe?.service_version && !!info.value?.console_version && info.value.probe.service_version !== info.value.console_version)
 const probeBusy = computed(() => probing.value || (!!info.value?.probe?.pending && !probeStalled.value))
 const probeFailed = computed(() => !probeBusy.value && info.value?.probe?.status === 'error')
 
@@ -281,6 +284,17 @@ const connectLabel = computed(() => connectReq.label.value)
 const removing = computed(() => removeReq.running.value)
 const removeLabel = computed(() => removeReq.label.value)
 const formatDate = (iso: string | null | undefined) => fmt.date(iso)
+/** Durée d'un appel : en ms sous 10 s, sinon en minutes et secondes (délais de 20 min). */
+const callDuration = (ms: number | null) => ms === null ? '—' : ms < 10_000 ? `${ms} ms` : fmt.duration(ms)
+/** Détail d'un échec (étape atteinte, code réseau, puis vérification /api/version). */
+function failureLabel(detail: string): string {
+  return detail.split(' ').map((part) => {
+    const isVersion = part.startsWith('version:')
+    const rest = isVersion ? part.slice(8) : part
+    const label = rest.split(':').map(p => te(`ai.failure.${p}`) ? t(`ai.failure.${p}`) : p).join(', ')
+    return isVersion ? t('ai.failure.versionCheck', { detail: label }) : label
+  }).join(' ; ')
+}
 const resolution = computed(() => info.value?.check?.resolution ?? null)
 </script>
 
@@ -805,7 +819,19 @@ const resolution = computed(() => info.value?.check?.resolution ?? null)
             {{ t('ai.health.queue') }}
           </dt>
           <dd>{{ t('ai.health.queueValue', info.queue) }}</dd>
+          <dt class="text-muted">
+            {{ t('ai.health.service') }}
+          </dt>
+          <dd :class="serviceMismatch ? 'text-warning' : ''">
+            {{ info.probe?.service_version ?? t('ai.health.serviceUnknown') }}
+            <span v-if="serviceMismatch"> · {{ t('ai.health.serviceMismatch', { console: info.console_version }) }}</span>
+          </dd>
         </dl>
+        <USeparator class="my-4" />
+        <AiConnectionTest
+          :can-run="isAdmin"
+          @done="refresh(true)"
+        />
       </UCard>
 
       <UCard>
@@ -875,10 +901,14 @@ const resolution = computed(() => info.value?.check?.resolution ?? null)
                   {{ c.bytes_sent }}
                 </td>
                 <td class="py-1 pr-4 text-right">
-                  {{ c.duration_ms === null ? '—' : `${c.duration_ms} ms` }}
+                  {{ callDuration(c.duration_ms) }}
                 </td>
                 <td class="py-1">
                   {{ c.outcome === 'ok' ? 'ok' : outcomeLabel(c.outcome) }}
+                  <span
+                    v-if="c.detail"
+                    class="block text-xs text-muted"
+                  >{{ failureLabel(c.detail) }}</span>
                 </td>
               </tr>
             </tbody>

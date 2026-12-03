@@ -9,6 +9,10 @@
 import pg from 'pg'
 import { runLoop } from '../server/ai/runtime'
 
+/** Version du lot, fixée par scripts/bundle-services.mjs (absente hors regroupement). */
+declare const __SCANORIA_VERSION__: string | undefined
+const version = typeof __SCANORIA_VERSION__ === 'string' && __SCANORIA_VERSION__ ? __SCANORIA_VERSION__ : null
+
 const databaseUrl = process.env.SCANORIA_AI_DATABASE_URL || 'postgresql:///scanoria?host=/var/run/postgresql'
 const runtimeDir = process.env.SCANORIA_AI_RUNTIME_DIR || '/run/scanoria-ai'
 
@@ -18,7 +22,7 @@ pool.on('error', err => console.error('[scanoria-ai] idle client error:', err.me
 const controller = new AbortController()
 for (const sig of ['SIGTERM', 'SIGINT'] as const) process.on(sig, () => controller.abort())
 
-runLoop({ db: pool, runtimeDir }, controller.signal)
+runLoop({ db: pool, runtimeDir, version }, controller.signal)
   .then(() => pool.end())
   .then(() => process.exit(0))
   .catch((err: Error) => {

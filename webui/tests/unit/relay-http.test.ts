@@ -133,7 +133,7 @@ describe('relais IA en HTTPS sur socket Unix (startRelay)', () => {
     expect(doc.model).toBe('scanoria')
     expect(doc.choices[0].message).toEqual({ role: 'assistant', content: 'Looks fine.' })
     const log = calls.find(c => c.sql.includes('INSERT INTO ai_calls'))
-    expect(log?.params.slice(5)).toEqual(['ok', 'pr-agent'])
+    expect(log?.params.slice(5)).toEqual(['ok', 'pr-agent', null])
   })
 
   it('flux demandé : SSE en un morceau, puis [DONE]', async () => {
