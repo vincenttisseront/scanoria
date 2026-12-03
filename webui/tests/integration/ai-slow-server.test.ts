@@ -260,7 +260,7 @@ describe.skipIf(!DATABASE_URL)('serveur Ollama lent (PostgreSQL réel, faux Olla
   const reachCtx = (files: number) => ({
     index: { languages: ['javascript'], files, truncated: false },
     symbols: ['merge'],
-    locations: [{ kind: 'import', path: 'src/app.js', line: 3, symbol: '', module: 'lodash', excerpt: "const _ = require('lodash')" }],
+    locations: [{ kind: 'import', path: 'src/app.js', line: 3, symbol: '', module: 'lodash', excerpt: `const _ = require('lodash')` }],
   })
   const queuedOf = async (kind: string) => (await pool.query<{ n: number }>(
     `SELECT count(*)::int AS n FROM ai_tasks WHERE status = 'queued' AND kind = $1`, [kind])).rows[0]!.n

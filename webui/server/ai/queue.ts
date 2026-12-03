@@ -116,9 +116,9 @@ export async function trimPrecomputeBacklog(db: Queryable): Promise<number> {
        SELECT q.*, row_number() OVER (PARTITION BY kind ORDER BY priority DESC, sev, created_at DESC, id) AS rk FROM q),
      overall AS (
        SELECT id, row_number() OVER (PARTITION BY embed ORDER BY priority DESC, sev, created_at DESC, id) AS rg, embed
-         FROM by_kind WHERE embed OR rk <= $3),
+         FROM by_kind WHERE embed OR rk <= $3::int),
      keep AS (
-       SELECT id FROM overall WHERE rg <= CASE WHEN embed THEN $5 ELSE $4 END)
+       SELECT id FROM overall WHERE rg <= CASE WHEN embed THEN $5::int ELSE $4::int END)
      UPDATE ai_tasks t SET status = 'skipped', error = 'over-cap', finished_at = now()
        FROM q WHERE t.id = q.id AND t.status = 'queued' AND NOT EXISTS (SELECT 1 FROM keep k WHERE k.id = q.id)`,
     [AI_PRIORITY.interactive, [...EMBED_KINDS], AI_PRECOMPUTE_KIND_MAX, AI_PRECOMPUTE_QUEUE_MAX, AI_EMBED_QUEUE_MAX],

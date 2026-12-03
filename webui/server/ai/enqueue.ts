@@ -128,8 +128,8 @@ export async function enqueueAiTask(db: Queryable, req: AiTaskRequest): Promise<
       if ((full.rows[0]?.n ?? 0) >= (def.embed ? AI_EMBED_QUEUE_MAX : AI_PRECOMPUTE_QUEUE_MAX)) return null
       if (!def.embed) {
         const own = await db.query<{ n: number }>(
-          `SELECT count(*)::int AS n FROM ai_tasks WHERE status = 'queued' AND kind = $1 AND priority >= $2 AND priority < $3`,
-          [req.kind, priority, AI_PRIORITY.interactive],
+          `SELECT count(*)::int AS n FROM ai_tasks WHERE status = 'queued' AND kind = $1 AND priority < $2`,
+          [req.kind, AI_PRIORITY.interactive],
         )
         if ((own.rows[0]?.n ?? 0) >= AI_PRECOMPUTE_KIND_MAX) return null
       }

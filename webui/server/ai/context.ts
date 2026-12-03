@@ -92,15 +92,26 @@ export function sanitizeReachContext(context: unknown): ReachContext | null {
  * vulnérabilités du projet à chaque analyse.
  */
 export function contextDedupKey(kind: string, context: unknown): string {
-  if (kind === 'assess-reachability' && context && typeof context === 'object') {
-    const c = context as { index?: Record<string, unknown> }
-    if (c.index && typeof c.index === 'object') {
-      const index = { ...c.index }
-      delete index.files
-      return JSON.stringify({ ...c, index })
+  let c = context
+  if (kind === 'assess-reachability' && c && typeof c === 'object') {
+    const index = (c as { index?: unknown }).index
+    if (index && typeof index === 'object') {
+      const rest = { ...(index as Record<string, unknown>) }
+      delete rest.files
+      c = { ...c, index: rest }
     }
   }
-  return JSON.stringify(context ?? null)
+  return JSON.stringify(canonical(c ?? null))
+}
+
+/** Clés triées récursivement : jsonb ne garde pas l'ordre des clés du contexte déposé. */
+function canonical(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(canonical)
+  if (v && typeof v === 'object') {
+    const o = v as Record<string, unknown>
+    return Object.fromEntries(Object.keys(o).sort().map(k => [k, canonical(o[k])]))
+  }
+  return v
 }
 
 /** Contexte accepté par enqueueAiTask : revalidé, remasqué, borné ; null sinon. */
