@@ -10,6 +10,22 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.1.9 — non publiée
+
+### Ajouté
+
+- **« Tester Ollama maintenant »** (Système › IA, administrateurs) : un test de connexion servi par `scanoria-ai` dans une boucle à part, donc hors de la file : ni une tâche de 20 min en cours ni un disjoncteur ouvert ne le retardent. Étapes dans l'ordre, arrêtées au premier échec : adresses épinglées, TCP vers chaque adresse, poignée TLS (protocole, certificat, vérification), `/api/version`, `/api/tags` (modèle retenu présent ou non), puis génération de quelques mots avec le délai du premier mot (3 min au plus). Un test réussi referme les disjoncteurs. Requête auditée (`ai.connection.test`) ; les tests terminés sont purgés après 7 jours.
+- **Cause des échecs dans le journal des appels IA** : l'étape atteinte par chaque requête (`connect`, `tls`, `request`, `first-chunk`, `stream`) et le code réseau (`ECONNREFUSED`…) sont enregistrés (migration 027, colonne `ai_calls.detail`), par la file comme par le relais, et affichés traduits ; les durées passent en minutes au-delà de 10 s.
+- **Version du service IA** : rapportée par la découverte (lancée à chaque démarrage) et par le test ; la console signale un service sur une autre version qu'elle, un test non pris en charge au bout de 30 s (service arrêté ou figé) ou ignoré comme tâche inconnue (service antérieur).
+
+### Corrigé
+
+- **Serveur Ollama partagé** : Scanoria reprend la taille de contexte du modèle déjà chargé (`/api/ps`, lue au plus toutes les 30 s) au lieu d'imposer la sienne, qui variait à chaque demande. Ollama recharge un modèle dès que `num_ctx` change : sur un serveur partagé avec un autre client du même modèle, chaque demande le rechargeait, jusqu'à ne plus jamais répondre. C'est la cause des « délai dépassé » en série et des 15 min d'attente avant le premier mot. Sans `/api/ps` (proxy qui le filtre, version ancienne), la taille demandée est gardée comme avant.
+- Arrêt du service IA en 5 s, même pendant un appel : systemd ne le tue plus au bout de 90 s à chaque redémarrage ou mise à jour, et la tâche interrompue est remise en file.
+- File IA : plafond de 75 précalculs en file **par type** (atteignabilité, explication, pré-tri…), en plus des 150 au total ; un seul type ne remplit plus la file.
+- Atteignabilité des vulnérabilités (I11) : critical avant high ; une nouvelle analyse aux mêmes preuves (emplacements, symboles) ne refait plus l'évaluation : le nombre de fichiers du dépôt, qui changeait à chaque commit, n'entre plus dans la comparaison. Elle était redéposée pour chaque vulnérabilité critical/high à chaque analyse.
+- Entretien de la file (toutes les 15 min, et dès le démarrage de la console après une mise à jour) : les précalculs au-delà des plafonds sont écartés (« over-cap »), les critiques et les plus récents gardés ; l'arriéré accumulé avant la 1.1.8 (près de mille tâches) est vidé au premier passage. Un précalcul écarté reste disponible à la demande. La bannière de la file affiche le nombre de précalculs écartés ces dernières 24 h.
+
 ## 1.1.8 — non publiée
 
 ### Ajouté
