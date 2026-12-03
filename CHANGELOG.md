@@ -15,6 +15,7 @@ jamais reconstruits : une version rejetée est remplacée par la suivante.
 ### Corrigé
 
 - **Publication 1.1.3 bloquée par le parcours VM de mise à jour** : la mise à jour de la 1.1.0 vers la 1.1.3 réussissait dans la machine virtuelle, mais le parcours lisait la demande de mise à jour juste après le redémarrage de la console, encore « en cours » pendant la surveillance de santé (retour automatique de la 1.1.1), et échouait. Il attend désormais la fin de la demande.
+- **Résultats de Grype sans paquet, et re-corrélations sans chemin** : le paquet d'un résultat de Grype (nom, version, écosystème, version corrigée) n'était pas lu, faute de reconnaître la forme de son message ; les résultats de Grype restaient donc sans paquet, ne se recoupaient pas avec ceux d'OSV-Scanner et de Trivy (F16), et une re-corrélation (F3) les signalait comme une exposition nouvelle alors que le projet les connaissait déjà. Le paquet est désormais lu ; l'empreinte des résultats de Grype change une fois (les anciens passent « corrigé » à la prochaine analyse complète). Une re-corrélation, qui ne relit que les composants du SBOM, reprend aussi le fichier de verrouillage d'origine de chaque composant au lieu d'un chemin vide, et son déclencheur est nommé « Re-corrélation » dans la console au lieu de `recorrelate`.
 
 ### Tests
 

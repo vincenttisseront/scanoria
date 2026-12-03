@@ -122,10 +122,13 @@ interface ScanRow {
   project_id: string
   ref: string
   commit_sha: string | null
+  /** Re-corrélation (F3) : analyse d'origine du SBOM relu. */
+  sbom_source: string | null
 }
 
 async function loadScan(db: Queryable, scanId: string): Promise<ScanRow> {
-  const r = await db.query<ScanRow>('SELECT id, project_id, ref, commit_sha FROM scans WHERE id = $1', [scanId])
+  const r = await db.query<ScanRow>(`SELECT id, project_id, ref, commit_sha, CASE WHEN trigger = 'recorrelate' THEN sbom_source::text END AS sbom_source
+       FROM scans WHERE id = $1`, [scanId])
   const scan = r.rows[0]
   if (!scan) throw new Error(`scan not found: ${scanId}`)
   return scan
@@ -230,6 +233,29 @@ async function upsert(db: Queryable, scan: ScanRow, findings: (ParsedFinding & {
   return out
 }
 
+/**
+ * Re-corrélation (F3) : le SBOM relu n'a que des purl, donc aucun chemin. Un
+ * résultat de dépendance sans chemin reprend le fichier de verrouillage
+ * d'origine du composant (sbom_components.paths de l'analyse d'origine).
+ * L'empreinte d'une dépendance ne dépend pas du chemin (G19) : elle est inchangée.
+ */
+export async function withSbomPaths(db: Queryable, scan: Pick<ScanRow, 'project_id' | 'sbom_source'>, findings: ParsedFinding[]): Promise<ParsedFinding[]> {
+  if (!scan.sbom_source || !findings.some(f => f.package && !f.path)) return findings
+  const r = await db.query<{ name: string, version: string | null, path: string }>(
+    `SELECT name, version, paths[1] AS path FROM sbom_components
+      WHERE scan_id = $1 AND project_id = $2 AND cardinality(paths) > 0 AND paths[1] <> '/'`, [scan.sbom_source, scan.project_id])
+  const byPkg = new Map<string, string>()
+  for (const c of r.rows) {
+    const key = `${c.name}\u001f${c.version ?? ''}`
+    if (!byPkg.has(key)) byPkg.set(key, c.path)
+  }
+  return findings.map((f) => {
+    if (!f.package || f.path) return f
+    const path = byPkg.get(`${f.package.name}\u001f${f.package.version ?? ''}`)
+    return path ? { ...f, path: path.slice(0, 1024) } : f
+  })
+}
+
 /** Contrat 5 : sorties d'un module « ok » → résultats unifiés. */
 export async function ingestModuleOutputs(db: Db, input: IngestInput): Promise<IngestOutcome> {
   const errors: IngestError[] = []
@@ -256,7 +282,7 @@ export async function ingestModuleOutputs(db: Db, input: IngestInput): Promise<I
     parsed.push(...out.findings)
   }
   // Deux sorties du même module peuvent décrire le même résultat : une seule ligne.
-  const unique = [...new Map(parsed.map(f => [f.fingerprint, f])).values()]
+  const unique = await withSbomPaths(db, scan, [...new Map(parsed.map(f => [f.fingerprint, f])).values()])
 
   const rows = await inTransaction(db, async (q) => {
     const severities = await resolveSeverities(q, input.moduleId, unique.map(f => f.nativeSeverity), hints.severityMap)

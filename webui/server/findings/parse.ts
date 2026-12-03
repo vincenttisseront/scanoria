@@ -10,7 +10,7 @@ import { maskToken, redact } from './redact'
 import { redactForFingerprint } from './redact-v1'
 import {
   cleanText, ecosystemFromPath, extractCwe, extractVulnIds, fingerprintOf, fixedFromHelp,
-  inferCategory, isVulnId, normalizePath, packageFromMessage, parsePurl, primaryVulnId, splitVersions,
+  fixedFromGrypeHelp, inferCategory, isVulnId, normalizePath, packageFromMessage, parsePurl, primaryVulnId, splitVersions,
   type PackageRef,
 } from './normalize'
 import { nativeKey } from './severity'
@@ -231,6 +231,7 @@ export function parseSarif(doc: unknown, ctx: ParseContext): ParseOutput {
         if (!pkg.fixed.length) {
           const help = isObj(rule.help) ? str(rule.help.markdown) ?? str(rule.help.text) ?? '' : ''
           pkg.fixed = fixedFromHelp(help, pkg.name)
+          if (!pkg.fixed.length && isObj(rule.help)) pkg.fixed = fixedFromGrypeHelp(str(rule.help.text) ?? '')
           if (!pkg.fixed.length) pkg.fixed = splitVersions(str(props.fixedVersion) ?? str(props.fixed_version))
         }
       }

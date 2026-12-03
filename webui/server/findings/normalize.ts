@@ -170,7 +170,25 @@ export function packageFromMessage(text: string): PackageRef | null {
   }
   const osv = /Package '((?:@[^/'\s]+\/)?[^@'\s]+)@([^'\s]+)'/.exec(text)
   if (osv) return { ecosystem: null, name: cleanText(osv[1], 255), version: cleanText(osv[2], 128), fixed: [] }
+  // Grype : « A high vulnerability in npm package: ws, version 8.17.0 was found at: /package-lock.json ».
+  const grype = /vulnerability in ([a-z0-9-]{1,32}) package: ([^,\s]{1,255}), version ([^\s]{1,128}) was found/i.exec(text)
+  if (grype) {
+    return { ecosystem: GRYPE_TYPES[grype[1]!.toLowerCase()] ?? null, name: cleanText(grype[2], 255), version: cleanText(grype[3], 128), fixed: [] }
+  }
   return null
+}
+
+/** Types de paquet de Grype → écosystème (comme les purl). */
+const GRYPE_TYPES: Record<string, string> = {
+  'npm': 'npm', 'python': 'PyPI', 'go-module': 'Go', 'rust-crate': 'crates.io', 'java-archive': 'Maven',
+  'gem': 'RubyGems', 'php-composer': 'Packagist', 'dotnet': 'NuGet', 'deb': 'Debian', 'apk': 'Alpine', 'rpm': 'RPM',
+  'hex': 'Hex', 'dart-pub': 'Pub',
+}
+
+/** Version corrigée de l'aide de Grype (« Fix Version: 1.2.6 »). */
+export function fixedFromGrypeHelp(text: string): string[] {
+  const m = /^Fix Version:[ \t]*([^\n]*)$/m.exec(text)
+  return m ? splitVersions(m[1]) : []
 }
 
 /** Versions corrigées dans le tableau « Fixed Versions » de l'aide d'OSV-Scanner. */
