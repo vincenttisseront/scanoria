@@ -16,6 +16,7 @@ import { CATEGORIES } from '#shared/analysis'
 import { enqueueFindingTasks } from '../ai/hooks'
 import type { Queryable } from '../utils/db'
 import { readModuleHints } from './manifest'
+import { normalizePath } from './normalize'
 import { parseCycloneDx, parseSarif, type ParsedFinding, type ParseIssue } from './parse'
 import { resolveSeverities } from './severity'
 import { computeCoverage, mergeCoverageGaps, type CoverageGap } from './coverage'
@@ -122,10 +123,13 @@ interface ScanRow {
   project_id: string
   ref: string
   commit_sha: string | null
+  /** Re-corrélation (F3) : analyse d'origine du SBOM relu. */
+  sbom_source: string | null
 }
 
 async function loadScan(db: Queryable, scanId: string): Promise<ScanRow> {
-  const r = await db.query<ScanRow>('SELECT id, project_id, ref, commit_sha FROM scans WHERE id = $1', [scanId])
+  const r = await db.query<ScanRow>(`SELECT id, project_id, ref, commit_sha, CASE WHEN trigger = 'recorrelate' THEN sbom_source::text END AS sbom_source
+       FROM scans WHERE id = $1`, [scanId])
   const scan = r.rows[0]
   if (!scan) throw new Error(`scan not found: ${scanId}`)
   return scan
@@ -162,8 +166,27 @@ async function informationalUntilConfirmed<F extends { fingerprint: string, seve
   return findings.map(f => (confirmed.has(f.fingerprint) ? f : { ...f, severity: 'info' }))
 }
 
+/**
+ * G19 : un résultat dont l'empreinte a changé avec la lecture (paquet de Grype,
+ * 1.1.5) reprend sa ligne, donc son statut de tri, ses exceptions et son
+ * historique, tant que la nouvelle empreinte n'existe pas déjà.
+ */
+export async function rekeyLegacy(db: Queryable, projectId: string, findings: Pick<ParsedFinding, 'fingerprint' | 'legacyFingerprint'>[]): Promise<number> {
+  const pairs = findings.filter(f => f.legacyFingerprint && f.legacyFingerprint !== f.fingerprint)
+    .map(f => ({ old: f.legacyFingerprint!, new: f.fingerprint }))
+  if (!pairs.length) return 0
+  const r = await db.query(
+    `UPDATE findings f SET fingerprint = x.new, updated_at = now()
+       FROM (SELECT DISTINCT ON (old) old, new FROM jsonb_to_recordset($2::jsonb) AS y(old text, new text) ORDER BY old, new) x
+      WHERE f.project_id = $1 AND f.fingerprint = x.old
+        AND NOT EXISTS (SELECT 1 FROM findings n WHERE n.project_id = $1 AND n.fingerprint = x.new)`,
+    [projectId, JSON.stringify(pairs)])
+  return r.rowCount ?? 0
+}
+
 async function upsert(db: Queryable, scan: ScanRow, findings: (ParsedFinding & { severity: string })[], origin: 'module' | 'ai' = 'module'): Promise<UpsertRow[]> {
   const out: UpsertRow[] = []
+  await rekeyLegacy(db, scan.project_id, findings)
   for (let i = 0; i < findings.length; i += BATCH) {
     const batch = findings.slice(i, i + BATCH).map(f => ({
       fingerprint: f.fingerprint,
@@ -230,6 +253,34 @@ async function upsert(db: Queryable, scan: ScanRow, findings: (ParsedFinding & {
   return out
 }
 
+/**
+ * Re-corrélation (F3) : le SBOM relu n'a que des purl, donc aucun chemin. Un
+ * résultat de dépendance sans chemin reprend le fichier de verrouillage
+ * d'origine du composant (sbom_components.paths de l'analyse d'origine).
+ * L'empreinte d'une dépendance ne dépend pas du chemin (G19) : elle est inchangée.
+ */
+export async function withSbomPaths(db: Queryable, scan: Pick<ScanRow, 'project_id' | 'sbom_source'>, findings: ParsedFinding[]): Promise<ParsedFinding[]> {
+  if (!scan.sbom_source || !findings.some(f => f.package && !f.path)) return findings
+  const r = await db.query<{ ecosystem: string, name: string, version: string | null, path: string }>(
+    `SELECT ecosystem, name, version, paths[1] AS path FROM sbom_components
+      WHERE scan_id = $1 AND project_id = $2 AND cardinality(paths) > 0
+      ORDER BY name, version, ecosystem, paths[1]`, [scan.sbom_source, scan.project_id])
+  const byPkg = new Map<string, { ecosystem: string, path: string }[]>()
+  for (const c of r.rows) {
+    const path = normalizePath(c.path)
+    if (!path || path === '/') continue
+    const key = `${c.name}\u001f${c.version ?? ''}`
+    byPkg.set(key, [...(byPkg.get(key) ?? []), { ecosystem: c.ecosystem, path }])
+  }
+  return findings.map((f) => {
+    if (!f.package || f.path) return f
+    const cands = byPkg.get(`${f.package.name}\u001f${f.package.version ?? ''}`) ?? []
+    const eco = f.package.ecosystem
+    const hit = (eco ? cands.find(c => c.ecosystem.toLowerCase() === eco.toLowerCase()) : undefined) ?? (eco ? undefined : cands[0])
+    return hit ? { ...f, path: hit.path.slice(0, 1024) } : f
+  })
+}
+
 /** Contrat 5 : sorties d'un module « ok » → résultats unifiés. */
 export async function ingestModuleOutputs(db: Db, input: IngestInput): Promise<IngestOutcome> {
   const errors: IngestError[] = []
@@ -256,7 +307,7 @@ export async function ingestModuleOutputs(db: Db, input: IngestInput): Promise<I
     parsed.push(...out.findings)
   }
   // Deux sorties du même module peuvent décrire le même résultat : une seule ligne.
-  const unique = [...new Map(parsed.map(f => [f.fingerprint, f])).values()]
+  const unique = await withSbomPaths(db, scan, [...new Map(parsed.map(f => [f.fingerprint, f])).values()])
 
   const rows = await inTransaction(db, async (q) => {
     const severities = await resolveSeverities(q, input.moduleId, unique.map(f => f.nativeSeverity), hints.severityMap)

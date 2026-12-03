@@ -10,7 +10,7 @@ import { maskToken, redact } from './redact'
 import { redactForFingerprint } from './redact-v1'
 import {
   cleanText, ecosystemFromPath, extractCwe, extractVulnIds, fingerprintOf, fixedFromHelp,
-  inferCategory, isVulnId, normalizePath, packageFromMessage, parsePurl, primaryVulnId, splitVersions,
+  fixedFromGrypeHelp, inferCategory, isVulnId, normalizePath, packageFromMessage, parsePurl, primaryVulnId, splitVersions,
   type PackageRef,
 } from './normalize'
 import { nativeKey } from './severity'
@@ -35,6 +35,8 @@ export interface ParsedFinding {
   package: PackageRef | null
   malicious: boolean
   secretType: string | null
+  /** Empreinte d'avant un changement de lecture (G19), pour reprendre le tri. */
+  legacyFingerprint?: string
 }
 
 export interface ParseIssue {
@@ -130,6 +132,11 @@ function finish(ctx: ParseContext, d: Draft): ParsedFinding {
   const fpContext = !d.snippet ? '' : secret ? snippet : redactForFingerprint(d.snippet)
   return {
     fingerprint: fingerprintOf({ tool: ctx.moduleId, ruleId, path: d.path, context: fpContext, pkg: d.pkg, vulnId, partial: d.partial }),
+    // 1.1.5 : avant la lecture du paquet de Grype, son empreinte était celle d'un résultat sans paquet ;
+    // l'ancienne clé permet de reprendre le tri déjà fait (ingest.ts, rekeyLegacy).
+    ...(ctx.moduleId === 'grype' && d.pkg
+      ? { legacyFingerprint: fingerprintOf({ tool: ctx.moduleId, ruleId, path: d.path, context: fpContext, pkg: null, vulnId: null, partial: d.partial }) }
+      : {}),
     tool: ctx.moduleId,
     ruleId,
     category,
@@ -231,6 +238,7 @@ export function parseSarif(doc: unknown, ctx: ParseContext): ParseOutput {
         if (!pkg.fixed.length) {
           const help = isObj(rule.help) ? str(rule.help.markdown) ?? str(rule.help.text) ?? '' : ''
           pkg.fixed = fixedFromHelp(help, pkg.name)
+          if (!pkg.fixed.length && isObj(rule.help)) pkg.fixed = fixedFromGrypeHelp(str(rule.help.text) ?? '')
           if (!pkg.fixed.length) pkg.fixed = splitVersions(str(props.fixedVersion) ?? str(props.fixed_version))
         }
       }

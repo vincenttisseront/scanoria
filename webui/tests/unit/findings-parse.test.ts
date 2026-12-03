@@ -97,6 +97,37 @@ describe('findings : SARIF réels des bancs d\'essai', () => {
   })
 })
 
+describe('findings : Grype (paquet lu dans le message)', () => {
+  it('banc d\'essai : paquet, version, écosystème et version corrigée', () => {
+    const out = parseSarif(recorded('grype'), { moduleId: 'grype', moduleCategories: ['sca', 'sbom'] })
+    expect(out.findings.length).toBeGreaterThan(0)
+    const minimist = out.findings.find(f => f.ruleId === 'GHSA-xvch-5gv4-984h-minimist')!
+    expect(minimist.package).toEqual({ ecosystem: 'npm', name: 'minimist', version: '1.2.5', fixed: ['1.2.6'] })
+    expect(minimist.category).toBe('sca')
+    for (const f of out.findings) expect(f.package?.name).toBeTruthy()
+    // Ancienne empreinte (sans paquet) gardée pour reprendre le tri.
+    expect(minimist.legacyFingerprint).toBe(fingerprintOf({ tool: 'grype', ruleId: minimist.ruleId, path: minimist.path, context: '', pkg: null, vulnId: null, partial: null }))
+    expect(minimist.legacyFingerprint).not.toBe(minimist.fingerprint)
+  })
+
+  it('type de paquet inconnu ou hérité d\'Object : aucun écosystème', () => {
+    expect(packageFromMessage('A high vulnerability in constructor package: x, version 1 was found at: ')?.ecosystem).toBeNull()
+    expect(parsePurl('pkg:constructor/x@1')?.ecosystem).toBe('constructor')
+  })
+
+  it('re-corrélation (SBOM de purl) : même empreinte avec ou sans chemin', () => {
+    const doc = recorded('grype') as { runs: { results: { message: { text: string }, locations: { physicalLocation: { artifactLocation: { uri: string } } }[] }[] }[] }
+    const withPath = parseSarif(structuredClone(doc), { moduleId: 'grype', moduleCategories: ['sca'] }).findings
+    for (const r of doc.runs[0]!.results) {
+      r.locations[0]!.physicalLocation.artifactLocation.uri = ''
+      r.message.text = r.message.text.replace(/was found at: .*$/, 'was found at: ')
+    }
+    const noPath = parseSarif(doc, { moduleId: 'grype', moduleCategories: ['sca'] }).findings
+    expect(noPath.map(f => f.fingerprint)).toEqual(withPath.map(f => f.fingerprint))
+    expect(noPath.every(f => f.package !== null)).toBe(true)
+  })
+})
+
 describe('findings : documents hostiles', () => {
   const ctx = { moduleId: 'semgrep', moduleCategories: ['sast'] }
 
@@ -208,6 +239,8 @@ describe('findings : normalisation', () => {
     expect(parsePurl('nope')).toBeNull()
     expect(parsePurl('pkg:npm/%E0%A4%A@1')).toBeNull()
     expect(packageFromMessage('nothing')).toBeNull()
+    expect(packageFromMessage('A high vulnerability in npm package: @scope/ws, version 8.17.0 was found at: ')).toEqual({ ecosystem: 'npm', name: '@scope/ws', version: '8.17.0', fixed: [] })
+    expect(packageFromMessage('A low vulnerability in go-module package: golang.org/x/net, version v0.1.0 was found at: /go.mod')).toMatchObject({ ecosystem: 'Go', name: 'golang.org/x/net' })
     expect(ecosystemFromPath('a/poetry.lock')).toBe('PyPI')
     expect(ecosystemFromPath('README.md')).toBeNull()
     expect(ecosystemFromPath(null)).toBeNull()

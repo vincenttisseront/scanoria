@@ -1643,6 +1643,7 @@ export default {
       replay: 'Rejeu',
       trial: 'Essai de version',
       external: 'Résultats externes',
+      recorrelate: 'Re-corrélation (base de vulnérabilités mise à jour, dépendances seules)',
     },
     errorClass: {
       infra: 'Erreur d’infrastructure (relancée automatiquement)',
