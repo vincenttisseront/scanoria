@@ -168,6 +168,12 @@ def iso(dt):
     return dt.astimezone(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def iso_ms(dt=None):
+    """Horodatage à la milliseconde (journal d'activité, 1.1.8)."""
+    dt = (dt or datetime.datetime.now(datetime.timezone.utc)).astimezone(datetime.timezone.utc)
+    return dt.strftime("%Y-%m-%dT%H:%M:%S.") + "%03dZ" % (dt.microsecond // 1000)
+
+
 def parse_iso(s):
     m = re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,6})?Z", s)
     if not m:

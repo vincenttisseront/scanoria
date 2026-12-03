@@ -10,6 +10,16 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.1.8 — non publiée
+
+### Ajouté
+
+- **Activité en direct d'une analyse** : la page d'une analyse ouvre une fenêtre façon terminal qui montre, dans l'ordre et horodaté à la milliseconde, tout ce que font la console et le runner : mise en file, relance prévue et sa raison, prise par le runner, bases épinglées, verrou du miroir Git, résolution de la forge, conteneur git-fetch et ses sorties, source prête (commit, fichiers, taille, miroir), contenu détecté, modules écartés et pourquoi, attente de place mémoire ou d'un autre module, préparation de chaque module, commande lancée (celle du manifeste, jamais l'argv de podman), image, entrée, réseau, limites et délai, sorties stdout et stderr des outils, fin avec état, durée, code de sortie, résultats et raison en clair, puis ingestion et verdict. Un bandeau dit en permanence ce que l'analyse attend et depuis quand (« En attente de : sonar-scanner (dernière sortie il y a 24 s) · depuis 6 min »). Filtres par module et par niveau, recherche, suivi automatique, pause, copie et téléchargement du journal. Relu chaque seconde par curseur pendant l'analyse ; ensuite, le worker garde le journal de chaque tentative avec les journaux des modules. Les sorties des outils sont réservées aux opérateurs. Secrets masqués par le runner (jeton de la forge et ses encodages, jetons du relais IA, des services et des forges de remédiation) puis par la console ; journal borné à 4 Mio. Nouvelle route `GET /api/scans/:id/activity`. Aucun changement de schéma de base. Captures dans `docs/captures/activite-1.1.8/`.
+
+### Corrigé
+
+- **Plan de l'analyse** : un module prévu n'apparaît plus « Réussi » avant d'avoir tourné (pendant la récupération du dépôt, tous les modules l'étaient). Un module repris d'une analyse identique est marqué « Résultat réutilisé » dès l'exécution. La raison d'un module ignoré ou en échec est écrite en clair sous sa ligne (par exemple `E_RELAY_UNAVAILABLE` : relais IA indisponible, avec le message du runner), et les codes d'erreur du runner sont traduits.
+
 ## 1.1.7 — non publiée
 
 ### Modifié

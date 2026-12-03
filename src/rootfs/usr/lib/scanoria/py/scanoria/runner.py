@@ -38,7 +38,7 @@ import contextlib
 
 from . import airelay, applicability, catalogverify, codeowners, common, feeds, fetch, forgenet, gitmirror, modules, resultcache, \
     sbom, schedule, schema, svcnet, testbed, vigilance, workspace
-from . import aidast, dastnet, imagesrc
+from . import activity, aidast, dastnet, imagesrc
 from . import patch as patch_mod
 from .common import Fail
 from . import rulesets as rulesets_mod
@@ -787,8 +787,10 @@ def run_module(job, entry, spec, ws, rdir, reg, secrets, ctx=None):
     projet monté en lecture seule sur /mirror pour l'historique (V2)."""
     ctx = ctx or {}
     leases = ctx.get("leases")
+    journal = ctx.get("journal") or activity.Null()
     m, mid = spec["manifest"], spec["manifest"]["id"]
     scan = m["scan"]
+    journal.emit("module.prepare", mod=mid, version=entry.get("version"), image=fetch._short_image(m.get("image")))
     entry["feeds"] = feeds_info(reg, m, leases)
     entry["started_at"] = common.iso(common.now())
     t0 = time.monotonic()
@@ -819,6 +821,11 @@ def run_module(job, entry, spec, ws, rdir, reg, secrets, ctx=None):
                                                % (error or {}).get("message", "failed"))[:2000])
         entry.update(status=status, error=error, exit_code=rc, finished_at=common.iso(common.now()))
         entry.setdefault("stats", {})["duration_ms"] = int((time.monotonic() - t0) * 1000)
+        err = error or {}
+        found = ((ctx.get("live") or {}).get(mid) or {}).get("results") if isinstance(ctx.get("live"), dict) else None
+        journal.emit("module.end", level={"ok": "info", "skipped": "warn", "not-applicable": "info"}.get(status, "error"),
+                     mod=mid, status=status, exit_code=rc, duration_ms=entry["stats"]["duration_ms"],
+                     code=err.get("code"), message=err.get("message"), results=found)
         if os.path.isfile(log_tmp):
             with open(log_tmp, "rb") as f:
                 write_result_file(os.path.join(mdir, "module.log"), f.read(fetch.MAX_LOG + 4096))
@@ -886,6 +893,7 @@ def run_module(job, entry, spec, ws, rdir, reg, secrets, ctx=None):
         # 0.10 (A) : un DAST dépend de l'application qui tourne, pas du commit : jamais repris.
         entry.pop("cache_key", None)
     elif reuse_cached(job, entry, spec, ws, mdir, sbom_dir, use_sbom):
+        journal.emit("module.reused", mod=mid)
         finish("ok")
         _drop_stats(entry)
         return None
@@ -961,6 +969,8 @@ def run_module(job, entry, spec, ws, rdir, reg, secrets, ctx=None):
     if relay:
         args = args + lease.args()
         secrets = list(secrets or []) + [lease.token]
+        journal.add_secrets([lease.token])
+        journal.emit("module.relay", mod=mid)
     if svc:
         try:
             att = stack.enter_context(svcnet.Attachment(svc, svc["key"], budget_s=max(60, timeout - 60)))
@@ -995,13 +1005,23 @@ def run_module(job, entry, spec, ws, rdir, reg, secrets, ctx=None):
                 return finish("error", _err("E_MODULE_INVALID", "input", getattr(u, "message", str(u))))
         args += ["--entrypoint", json.dumps([cmd[0]]), m["image"]] + list(cmd[1:])
         sampler = Sampler(name)
+        mem_mb, cpus = schedule.need(m)
+        net = "relay" if relay else ("dast" if dastnet.uses_target(m) else ("forge" if forge_env is not None and forgenet.uses_forge(m)
+                                                                        else ("service" if svc else "none")))
+        journal.add_secrets(secrets)
+        # Commande du manifeste seulement : jamais l'argv de podman (variables d'environnement).
+        journal.emit("module.run", mod=mid, image=fetch._short_image(m["image"]), command=" ".join(str(c) for c in cmd)[:400],
+                     input="sbom" if use_sbom else "src", timeout_s=timeout, memory_mb=mem_mb, cpus=cpus, network=net)
         sampler.start()
     except BaseException:
         stack.close()   # secret Podman du jeton jamais laissé derrière
         raise
     try:
+        out_secrets = list(secrets or [])
         rc, _, timed_out = fetch.run_logged(args, log_tmp, timeout + 30, forge_env, secrets,
-                                            live_path=os.path.join(mdir, LIVE_LOG))
+                                            live_path=os.path.join(mdir, LIVE_LOG),
+                                            on_output=lambda lines: journal.output(
+                                                mid, [fetch.redact(ln, out_secrets) for ln in lines]))
         sampler.sample()
     finally:
         stack.close()
@@ -1202,7 +1222,9 @@ def _progress_entry(e, live):
     nombre de résultats SARIF ; jamais le message d'erreur ni le journal."""
     info = live.get(e["id"]) or {}
     status = e.get("status")
-    if status in (None, "pending", "running"):
+    # 1.1.8 : un module prévu part avec l'état « ok » du plan ; tant qu'il n'a pas
+    # fini (finished_at), il est en attente ou en cours, jamais « Réussi ».
+    if status in (None, "pending", "running") or (status == "ok" and not e.get("finished_at")):
         status = "running" if info.get("started_at") else "pending"
     done = status not in ("pending", "running")
     out = {"id": e["id"], "status": status, "outputs": (e.get("outputs") or {}) if done else {},
@@ -1216,6 +1238,8 @@ def _progress_entry(e, live):
             out["error"] = {"code": err["code"][:64], "class": str(err.get("class") or "")[:16]}
         if isinstance(info.get("results"), int):
             out["results"] = info["results"]
+        if e.get("reused_from"):
+            out["reused"] = True
     return out
 
 
@@ -1261,15 +1285,27 @@ def run_modules(job, runnable, ws, rdir, reg, secrets, ctx=None):
         except Exception as e:  # noqa: BLE001 — une erreur d'un module n'arrête pas les autres
             common.log("runner: module %s failed: %r" % (ent["id"], e))
             ent.update(status="error", error=_internal_error("internal runner error", e))
+            journal.emit("module.end", level="error", mod=ent["id"], status="error", code="E_RUNNER_INTERNAL",
+                         message=ent["error"].get("message"))
         write_progress(rdir, entries, live)
     def not_started(ent, e):
         common.log("runner: module %s not started: %r" % (ent["id"], e))
         ent.update(status="error", error=_internal_error("module could not be started", e))
+        journal.emit("module.end", level="error", mod=ent["id"], status="error", code="E_RUNNER_INTERNAL",
+                     message="module could not be started")
+    journal = ctx.get("journal") or activity.Null()
+
+    def waiting(mid, why, detail):
+        if why == "dependencies":
+            journal.emit("module.wait_dependencies", mod=mid, after=list(detail or []))
+        else:
+            journal.emit("module.wait_resources", mod=mid, **(detail or {}))
     write_progress(rdir, entries, live)
     heart = threading.Thread(target=beat, name="progress-%s" % job["id"][:8], daemon=True)
     heart.start()
     try:
-        schedule.run_all(job["id"], runnable, schedule.dependencies(job, runnable), one, on_start_error=not_started)
+        schedule.run_all(job["id"], runnable, schedule.dependencies(job, runnable), one, on_start_error=not_started,
+                         on_wait=waiting)
     finally:
         stop.set()
         heart.join(5)
@@ -1280,34 +1316,43 @@ def run_modules(job, runnable, ws, rdir, reg, secrets, ctx=None):
 # Tâche complète
 # --------------------------------------------------------------------------
 
-def _fetch_source(job, ws, reg, runnable, history, secrets, source):
+def _fetch_source(job, ws, reg, runnable, history, secrets, source, journal=None):
     """Récupère la source Git par le miroir du projet (V2), en mémoire si possible
     (V9), puis applique les exclusions communes ; retourne (session, commit).
 
     La session reste ouverte (verrou du miroir tenu) : l'appelant la ferme."""
     pid = job.get("project_id")
     session = gitmirror.Session(pid, job["source"]["url"], ws)
+    if journal is not None:
+        # Verrou du miroir du projet : une autre analyse du même dépôt peut le tenir.
+        journal.emit("source.mirror_lock", shared=bool(pid))
     session.__enter__()
+    if journal is not None:
+        journal.emit("source.mirror_ready", state=session.state)
     try:
         biggest = max([testbed.memory_mb(sp["manifest"]) for _, sp in runnable] or [0])
         size_mb = workspace.tmpfs_size_mb(workspace.mem_available_mb(), biggest, fetch.FETCH_MEMORY_MB,
                                           gitmirror.last_tree_bytes(session.project_id))
         src = os.path.join(ws, "src")
         tmpfs = size_mb > 0 and workspace.mount_tmpfs(src, size_mb)
+        if journal is not None:
+            journal.emit("source.workdir", workdir="tmpfs" if tmpfs else "disk", size_mb=size_mb if tmpfs else None)
         info = {}
         log = os.path.join(ws, "logs", "fetch.log")
         base = pr_base(job) if any(prdiff_mode(sp["manifest"]) for _, sp in runnable) else None
         try:
             commit = fetch.fetch_git(job, ws, reg["modules"], history, log, secrets, mirror=session, info=info,
-                                     extra_memory_mb=size_mb if tmpfs else 0, pr_base=base)
+                                     extra_memory_mb=size_mb if tmpfs else 0, pr_base=base, journal=journal)
         except fetch.NoSpace:
             # Arbre plus gros que prévu : repris sur disque, sans nouvelle récupération.
             common.log("runner: source of job %s does not fit in memory, extracted on disk" % job["id"])
             workspace.unmount(src)
             shutil.rmtree(src, ignore_errors=True)
             tmpfs = False
+            if journal is not None:
+                journal.emit("source.disk_fallback", level="warn")
             commit = fetch.fetch_git(job, ws, reg["modules"], history, log, secrets, mirror=session, info=info,
-                                     pr_base=base)
+                                     pr_base=base, journal=journal)
         source["workdir"] = "tmpfs" if tmpfs else "disk"
         source["mirror"] = info.get("mirror") or "ephemeral"
         if base:
@@ -1366,6 +1411,17 @@ def execute(job):
     os.mkdir(ws, 0o700)          # échoue si l'espace existe déjà : il n'est alors jamais supprimé ici
     # 1.0.8 : la console affiche « récupération de la source » avant le premier module.
     write_progress(rdir, entries, phase="source")
+    # 1.1.8 : journal d'activité en direct (activity.py), masqué avec les secrets de la source.
+    journal = activity.Journal(rdir, secrets)
+    t_job = time.monotonic()
+    journal.emit("job.start", source=src["kind"], planned=len(entries), runnable=len(runnable),
+                 attempt=job.get("attempt") if isinstance(job.get("attempt"), int) else None)
+    for ent in entries:
+        if not any(ent is e for e, _ in runnable):
+            err = ent.get("error") or {}
+            journal.emit("module.excluded", level="warn" if ent.get("status") in ("missing", "error") else "info",
+                         mod=ent["id"], status=ent.get("status"), code=err.get("code"), message=err.get("message"))
+    outcome = ["error"]
     leases = {}
     session = None
     try:
@@ -1375,13 +1431,19 @@ def execute(job):
                            if isinstance(f, str) and catalogverify.MODULE_ID_RE.match(f)}):
             try:
                 leases[fid] = feeds.lease(fid, job["id"])
+                journal.emit("feed.leased", feed=fid)
             except Fail as f:
                 common.log("runner: %s" % f.message)
                 leases[fid] = None
+                journal.emit("feed.unavailable", level="warn", feed=fid, message=f.message)
         try:
+            t_src = time.monotonic()
+            journal.emit("source.start", kind=src["kind"], ref=src.get("ref") if src["kind"] == "git" else None,
+                         history=history)
             if src["kind"] == "git":
-                with schedule.BUDGET.hold(job["id"], fetch.FETCH_MEMORY_MB, 1):
-                    session, source["commit"] = _fetch_source(job, ws, reg, runnable, history, secrets, source)
+                with schedule.BUDGET.hold(job["id"], fetch.FETCH_MEMORY_MB, 1, on_wait=lambda used, total: journal.emit(
+                        "source.wait_resources", memory_mb=fetch.FETCH_MEMORY_MB, used_mb=used, total_mb=total)):
+                    session, source["commit"] = _fetch_source(job, ws, reg, runnable, history, secrets, source, journal)
                 files, size, skipped = fetch.bound_tree(os.path.join(ws, "src"))
                 if session.project_id and history != "full":
                     session.__exit__(None, None, None)    # le miroir n'est plus lu : verrou rendu
@@ -1396,6 +1458,9 @@ def execute(job):
         except (fetch.SourceError, gitmirror.MirrorError) as e:
             if isinstance(e, gitmirror.MirrorError):
                 e = fetch.SourceError(e.code, "infra", e.message)
+            err = e.as_error()
+            journal.emit("source.error", level="error", code=err.get("code"), message=err.get("message"),
+                         error_class=err.get("class"), duration_ms=int((time.monotonic() - t_src) * 1000))
             source.pop("masks", None)
             for ent, _ in runnable:
                 ent.update(status="skipped", error=None)
@@ -1404,10 +1469,14 @@ def execute(job):
             _copy_fetch_log(ws, rdir)
             return result
         source.update(files=files, bytes=size, skipped=skipped)
+        journal.emit("source.done", commit=source.get("commit"), files=files, bytes=size, skipped=len(skipped or []),
+                     mirror=source.get("mirror"), workdir=source.get("workdir"),
+                     duration_ms=int((time.monotonic() - t_src) * 1000))
         # 0.9 (C, contrat 46) : correctif IA appliqué sur la copie de travail, bornes revalidées ici.
         if job.get("verify") is True:
             failure = apply_patch(job, ws)
             if failure is not None:
+                journal.emit("source.patch_error", level="error", code=failure.get("code"), message=failure.get("message"))
                 source.pop("masks", None)
                 for ent, _ in runnable:
                     ent.update(status="skipped", error=None)
@@ -1423,10 +1492,20 @@ def execute(job):
         masks = source.pop("masks", None) or []
         workspace.mask_mounts(ws, masks)
         ctx = {"leases": leases, "mirror": session.path if session is not None and history == "full" else None,
-               "masks": masks, "pr_diff": source.get("pr_diff"), "entries": entries}
+               "masks": masks, "pr_diff": source.get("pr_diff"), "entries": entries, "journal": journal}
+        before = [e["id"] for e, _ in runnable]
         runnable = inspect_source(job, ws, source, runnable)
+        kept = {e["id"] for e, _ in runnable}
+        det = source.get("detection") or {}
+        journal.emit("source.detected", keys=["%s:%d" % (k, n) for k, n in sorted(det.items(), key=lambda kv: (-kv[1], kv[0]))[:16]],
+                     runnable=len(runnable), not_applicable=[i for i in before if i not in kept])
         schedule.configure_from(reg)
+        journal.emit("modules.start", count=len(runnable))
         run_modules(job, runnable, ws, rdir, reg, secrets, ctx)
+        outcome[0] = "ok"
+    except BaseException as e:
+        journal.emit("job.exception", level="error", error_type=type(e).__name__)
+        raise
     finally:
         if session is not None:
             session.__exit__(None, None, None)
@@ -1436,6 +1515,9 @@ def execute(job):
             workspace.unmount(os.path.join(ws, "src"))
         workspace.unmount_all(ws)
         shutil.rmtree(ws, ignore_errors=True)
+        journal.emit("job.end", status=result.get("status") if outcome[0] == "ok" else "error",
+                     duration_ms=int((time.monotonic() - t_job) * 1000))
+        journal.close()
     result["finished_at"] = common.iso(common.now())
     return result
 

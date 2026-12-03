@@ -59,14 +59,19 @@ class Budget:
                 self.per_job.pop(job_id, None)
             self.cv.notify_all()
 
-    def hold(self, job_id, mem, cpu):
-        """Réservation pour la durée d'un bloc (récupération de la source)."""
+    def hold(self, job_id, mem, cpu, on_wait=None):
+        """Réservation pour la durée d'un bloc (récupération de la source) ;
+        on_wait (1.1.8) est appelée une fois si la réservation doit attendre."""
         budget = self
 
         class _Hold:
             def __enter__(self):
                 with budget.cv:
+                    told = False
                     while not budget.admit(job_id, mem, cpu):
+                        if on_wait is not None and not told:
+                            told = True
+                            _safe(on_wait, budget.mem_used, budget.mem_total)
                         budget.cv.wait(1.0)
 
             def __exit__(self, *exc):
@@ -116,13 +121,29 @@ def dependencies(job, runnable):
     return deps
 
 
-def run_all(job_id, runnable, deps, run_one, budget=None, max_parallel=None, on_start_error=None):
+def _safe(fn, *args):
+    try:
+        fn(*args)
+    except Exception as e:  # noqa: BLE001 — le journal d'activité ne bloque jamais l'ordonnancement
+        common.log("runner: wait notice failed: %r" % e)
+
+
+def run_all(job_id, runnable, deps, run_one, budget=None, max_parallel=None, on_start_error=None, on_wait=None):
     """Lance run_one(entry, spec) pour chaque module, graphe et budget respectés ; attend la fin.
 
-    run_one ne doit pas lever (le runner attrape déjà les erreurs d'un module)."""
+    run_one ne doit pas lever (le runner attrape déjà les erreurs d'un module).
+    on_wait(id, raison, détail) (1.1.8) : un module attend d'autres modules
+    (« dependencies », leurs identifiants) ou de la place (« resources », mémoire
+    demandée, utilisée, totale) ; une seule fois par raison et par module."""
     budget = budget or BUDGET
     remaining = list(runnable)
     done, running, threads = set(), set(), []
+    told = set()
+
+    def notice(mid, why, detail):
+        if on_wait is not None and (mid, why) not in told:
+            told.add((mid, why))
+            _safe(on_wait, mid, why, detail)
 
     def worker(entry, spec, mem, cpu):
         try:
@@ -140,11 +161,16 @@ def run_all(job_id, runnable, deps, run_one, budget=None, max_parallel=None, on_
             ready = [it for it in remaining if not (deps.get(it[0]["id"], set()) - done)]
             if not ready and not running and remaining:
                 ready = remaining[:1]      # graphe impossible (cycle) : on avance quand même, dans l'ordre
+            for it in remaining:
+                if it not in ready:
+                    notice(it[0]["id"], "dependencies", sorted(deps.get(it[0]["id"], set()) - done))
             for it in ready:
                 if max_parallel is not None and len(running) >= max_parallel:
                     break
                 mem, cpu = need(it[1]["manifest"])
                 if not budget.admit(job_id, mem, cpu):
+                    notice(it[0]["id"], "resources", {"memory_mb": mem, "cpus": cpu, "used_mb": budget.mem_used,
+                                                      "total_mb": budget.mem_total})
                     continue
                 remaining.remove(it)
                 running.add(it[0]["id"])
