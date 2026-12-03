@@ -149,6 +149,30 @@ secrets ne sont que des marqueurs `@@SECRET:<forme>@@`, remplacés à la
 matérialisation par une valeur pseudo-aléatoire de graine fixe (toujours la
 même, donc un résultat de gitleaks stable) : aucune exception gitleaks.
 
+### Compatibilité avec plusieurs modèles Ollama (1.1.5)
+
+L'appliance doit rester agnostique du modèle. Le workflow `ai-models.yml`
+lance, pour chaque modèle d'une liste (par défaut `qwen3:1.7b`,
+`llama3.2:3b`, `ministral-3:3b`, `gemma3:1b`, processeur seul), un vrai
+serveur Ollama (image épinglée) puis :
+
+- `webui/tests/integration/ai-models-live.test.ts` (sauté sans
+  `OLLAMA_LIVE_URL`) : découverte et choix du modèle, puis banc d'essai I23 de
+  chaque tâche de la console jusqu'au bout ;
+- `tests/b36-live.sh` avec `OLLAMA_LIVE_URL` et `OLLAMA_LIVE_MODEL` : les
+  modules d'analyse par le relais (Vulnhuntr, juges LLM de MCP Scanner et Skill
+  Scanner) par le vrai runner et le vrai relais, vers ce modèle.
+
+Une incompatibilité fait échouer le modèle : appel en erreur, format
+structuré refusé, aucune sortie valide pour une tâche, analyse en échec,
+consigne injectée suivie, outil transmis au modèle. La qualité (score sous le
+seuil, résultats différents de l'enregistrement) est seulement relevée dans
+le bilan du job : l'appliance désactive d'elle-même une tâche sous son seuil
+(I23). Le workflow tourne sur toute PR qui touche l'IA ou un module IA,
+chaque semaine, et à la demande avec une autre liste de modèles
+(`workflow_dispatch`, entrée `models`). Limites : Fraim, PR-Agent et les
+modules DAST IA n'y sont pas encore.
+
 ### Mesure des délais (0.6)
 
 `tests/b28-orchestration.sh` (sans root) couvre l'applicabilité (V6), le cache de résultats (V4), l'ordonnancement (V5) et le graphe SBOM (V3) du runner. `tests/bench/` mesure les délais réels sur 2 vCPU / 4 Go (workflow `bench.yml`, hors de `ci-ok`) : voir `tests/bench/README.md`.

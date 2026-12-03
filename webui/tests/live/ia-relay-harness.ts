@@ -10,12 +10,17 @@
 //   - vulnhuntr : résumé du README (sans format), puis rapports (format JSON)
 //     qui signalent SSRF et RCE quand le code cité les contient.
 // Journaux : $RELAY_LIVE_DIR/ollama.jsonl et calls.jsonl, comme relay-harness.ts.
+//
+// Compatibilité des modèles (1.0.9, ai-models.yml) : avec OLLAMA_LIVE_URL et
+// OLLAMA_LIVE_MODEL, le relais parle à un vrai serveur Ollama et à ce modèle
+// au lieu du faux ; les requêtes restent journalisées dans ollama.jsonl.
 
 import { appendFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileTokenLookup } from '../../server/ai/relay'
 import { startRelay } from '../../server/ai/runtime'
 import { AiService, type OllamaLike } from '../../server/ai/service'
+import { OllamaClient } from '../../server/ai/ollama'
 import { RELAY_KEY } from '../../server/ai/models'
 import type { Queryable } from '../../server/utils/db'
 
@@ -27,7 +32,11 @@ if (!runtimeDir || !out) {
   process.exit(2)
 }
 const record = (file: string, doc: unknown) => appendFileSync(join(out, file), `${JSON.stringify(doc)}\n`)
-const MODEL = { model: 'faux-modele:7b', digest: 'e'.repeat(64), context: 32768, reason: 'best-balance' }
+const liveUrl = process.env.OLLAMA_LIVE_URL ?? ''
+const liveModel = process.env.OLLAMA_LIVE_MODEL ?? ''
+const MODEL = liveUrl
+  ? { model: liveModel, digest: 'f'.repeat(64), context: 32768, reason: 'best-balance' }
+  : { model: 'faux-modele:7b', digest: 'e'.repeat(64), context: 32768, reason: 'best-balance' }
 
 const db: Queryable = {
   query: (async (sql: string, params: unknown[] = []) => {
@@ -72,7 +81,7 @@ function answer(messages: { role: string, content: string }[], format: unknown):
   })
 }
 
-const client: OllamaLike = {
+const fake: OllamaLike = {
   version: async () => '0.12.3',
   tags: async () => [],
   show: async () => ({}),
@@ -82,6 +91,21 @@ const client: OllamaLike = {
     return { content, bytesSent: JSON.stringify(req.messages).length, durationMs: 1 }
   },
 }
+
+function liveClient(): OllamaLike {
+  const u = new URL(liveUrl)
+  const real = new OllamaClient({ scheme: u.protocol === 'https:' ? 'https' : 'http', host: u.hostname, port: Number(u.port || 11434), addresses: [u.hostname] })
+  return {
+    version: t => real.version(t),
+    tags: t => real.tags(t),
+    show: (m, t) => real.show(m, t),
+    chat: async (req, timeoutMs, idle) => {
+      record('ollama.jsonl', { model: req.model, messages: req.messages, keys: Object.keys(req) })
+      return await real.chat(req, timeoutMs, idle)
+    },
+  }
+}
+const client: OllamaLike = liveUrl ? liveClient() : fake
 
 const service = new AiService({ db, loadEndpoint: async () => ({ version: 1, enabled: false }), clientFor: async () => client })
 const server = await startRelay({ db, runtimeDir, log: m => console.error(m) }, service, async () => client, fileTokenLookup(process.env.RELAY_TOKEN_DIR))
