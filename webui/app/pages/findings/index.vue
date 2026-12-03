@@ -262,7 +262,7 @@ const projectItems = computed(() => [
 // Liste de valeurs posée par la recherche en langage naturel (I8) : proposée telle quelle.
 const listItem = (v: string, prefix: string) => (v.includes(',') ? [{ label: v.split(',').map(x => t(`${prefix}.${x}`)).join(' + '), value: v }] : [])
 const severityItems = computed(() => [
-  { label: t('findings.filters.all'), value: 'all' },
+  { label: t('findings.filters.allSeverities'), value: 'all' },
   ...SEVERITIES.map(s => ({ label: t(`findings.severity.${s}`), value: s })),
   ...listItem(filters.severity, 'findings.severity'),
 ])
@@ -289,6 +289,7 @@ const location = (r: { path: string | null, start_line: number | null, package: 
 const statusColor = (s: string) => (s === 'new' ? 'warning' : s === 'confirmed' ? 'error' : s === 'fixed' ? 'success' : 'neutral')
 
 const UBadge = resolveComponent('UBadge')
+const UIcon = resolveComponent('UIcon')
 const SeverityBadge = resolveComponent('FindingsSeverityBadge')
 const IntelBadges = resolveComponent('FindingsIntelBadges')
 const CorrelationBadge = resolveComponent('FindingsCorrelationBadge')
@@ -297,39 +298,75 @@ const AiOriginBadge = resolveComponent('FindingsAiOriginBadge')
 const Glossary = resolveComponent('GlossaryTerm')
 // En-tête de colonne avec info-bulle du glossaire.
 const withTerm = (label: string, term: string) => () => h('span', { class: 'inline-flex items-center gap-1' }, [label, h(Glossary, { term, icon: true })])
+// Ligne secondaire sous le titre : icône discrète et texte.
+const meta = (icon: string, text: string, mono = false) => h('span', { class: 'inline-flex min-w-0 items-center gap-1' }, [
+  h(UIcon, { 'name': icon, 'class': 'size-3.5 shrink-0 text-dimmed', 'aria-hidden': 'true' }),
+  h('span', { class: mono ? 'truncate font-mono' : 'truncate' }, text),
+])
+// 1.1.7 : colonnes alignées. Le titre tient sur deux lignes (texte entier en
+// info-bulle) ; projet et emplacement passent dessous, en texte secondaire.
+// Le titre est un bouton : le détail s'ouvre aussi au clavier (Entrée, Espace) ;
+// le tableau ignore le clic d'un bouton, qui ouvre donc le détail lui-même.
 const columns = computed<TableColumn<FindingRow>[]>(() => [
-  { accessorKey: 'severity', header: t('findings.columns.severity'), cell: ({ row }) => h(SeverityBadge, { severity: row.original.severity }) },
+  {
+    accessorKey: 'severity',
+    header: t('findings.columns.severity'),
+    meta: { class: { th: 'w-28', td: 'align-top' } },
+    cell: ({ row }) => h(SeverityBadge, { severity: row.original.severity }),
+  },
   {
     id: 'title',
     header: t('findings.columns.title'),
-    cell: ({ row }) => h('div', { class: 'flex flex-wrap items-center gap-1' }, [
-      row.original.malicious ? h(UBadge, { color: 'error', variant: 'solid', icon: 'i-lucide-skull', label: t('findings.badges.malicious') }) : null,
-      row.original.secret_type ? h(UBadge, { color: 'warning', variant: 'outline', icon: 'i-lucide-key-round', label: t('findings.badges.secret') }) : null,
-      row.original.is_new ? h(UBadge, { color: 'info', variant: 'subtle', label: t('findings.badges.new') }) : null,
-      h('span', { class: 'font-medium' }, row.original.title),
-      h(CorrelationBadge, { group: row.original.group }),
-    ]),
+    meta: { class: { td: 'min-w-52 sm:min-w-72 whitespace-normal align-top' } },
+    cell: ({ row }) => {
+      const r = row.original
+      const flags = [
+        r.malicious ? h(UBadge, { color: 'error', variant: 'solid', size: 'sm', icon: 'i-lucide-skull', label: t('findings.badges.malicious') }) : null,
+        r.secret_type ? h(UBadge, { color: 'warning', variant: 'soft', size: 'sm', icon: 'i-lucide-key-round', label: t('findings.badges.secret') }) : null,
+        r.is_new ? h(UBadge, { color: 'info', variant: 'soft', size: 'sm', label: t('findings.badges.new') }) : null,
+      ].filter(Boolean)
+      return h('div', { class: 'flex min-w-0 flex-col gap-1.5' }, [
+        h('button', {
+          'type': 'button',
+          'class': 'line-clamp-2 text-start text-sm font-medium leading-snug break-words text-highlighted rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
+          'title': r.title,
+          'data-testid': 'finding-title',
+          'onClick': () => void openDetail(r.id),
+        }, r.title),
+        h('div', { class: 'flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted' }, [
+          ...flags,
+          filters.project_id === 'all' ? meta('i-lucide-folder-git-2', r.project_name) : null,
+          meta(r.package ? 'i-lucide-package' : 'i-lucide-file-code', location(r), true),
+        ]),
+      ])
+    },
   },
-  { id: 'intel', header: withTerm(t('intel.epss'), 'epss'), cell: ({ row }) => h(IntelBadges, { epss: row.original.epss, epssPercentile: row.original.epss_percentile, kev: row.original.kev, kevAdded: row.original.kev_added }) },
-  { accessorKey: 'project_name', header: t('findings.columns.project') },
   {
     accessorKey: 'tool',
     header: t('findings.columns.tool'),
-    cell: ({ row }) => h('div', { class: 'flex flex-wrap items-center gap-1' }, [
-      h('span', { class: 'font-mono text-xs' }, row.original.tool),
+    meta: { class: { th: 'hidden md:table-cell', td: 'hidden md:table-cell align-top' } },
+    cell: ({ row }) => h('div', { class: 'flex flex-wrap items-center gap-1.5' }, [
+      h('span', { class: 'font-mono text-xs text-toned' }, row.original.tool),
+      h(CorrelationBadge, { group: row.original.group, compact: true }),
       h(ExternalBadge, { origin: row.original.origin, source: row.original.external_source }),
       h(AiOriginBadge, { origin: row.original.origin }),
     ]),
   },
-  { id: 'location', header: t('findings.columns.location'), cell: ({ row }) => h('span', { class: 'font-mono text-xs break-all' }, location(row.original)) },
+  {
+    id: 'intel',
+    header: withTerm(t('intel.epss'), 'epss'),
+    meta: { class: { th: 'hidden lg:table-cell', td: 'hidden lg:table-cell align-top' } },
+    cell: ({ row }) => h(IntelBadges, { epss: row.original.epss, epssPercentile: row.original.epss_percentile, kev: row.original.kev, kevAdded: row.original.kev_added }),
+  },
   {
     accessorKey: 'status',
     header: withTerm(t('findings.columns.status'), 'triage'),
+    meta: { class: { td: 'align-top' } },
     cell: ({ row }) => {
-      const status = h(UBadge, { color: statusColor(row.original.status), variant: 'subtle', label: t(`findings.status.${row.original.status}`) })
+      const status = h(UBadge, { color: statusColor(row.original.status), variant: 'soft', label: t(`findings.status.${row.original.status}`) })
       const s = row.original.status === 'new' ? suggestions.value[row.original.id] : undefined
       if (!s || !SUGGESTION_COLORS[s.value]) return status
-      return h('div', { class: 'flex flex-wrap items-center gap-1' }, [
+      return h('div', { class: 'flex flex-col items-start gap-1' }, [
         status,
         h(UBadge, {
           'color': SUGGESTION_COLORS[s.value], 'variant': 'outline', 'size': 'sm', 'icon': 'i-lucide-sparkles',
@@ -339,6 +376,44 @@ const columns = computed<TableColumn<FindingRow>[]>(() => [
     },
   },
 ])
+
+// --- Synthèse, filtres secondaires et puces des filtres actifs (1.1.7) ---
+const severityCounts = computed(() => {
+  const rows = filters.project_id === 'all' ? summary.value : summary.value.filter(p => p.project_id === filters.project_id)
+  return Object.fromEntries(SEVERITIES.map(s => [s, rows.reduce((n, p) => n + p[s], 0)])) as Record<(typeof SEVERITIES)[number], number>
+})
+const ADVANCED = ['category', 'origin', 'tool', 'is_new', 'secret', 'malicious', 'mine', 'epss_min', 'kev', 'grouped'] as const
+const isActive = (k: (typeof ADVANCED)[number]) => {
+  const v = filters[k]
+  return k === 'grouped' ? v === false : typeof v === 'boolean' ? v : k === 'tool' ? !!String(v).trim() : v !== 'all'
+}
+const advancedCount = computed(() => ADVANCED.filter(isActive).length)
+const moreOpen = ref(advancedCount.value > 0)
+const byProjectOpen = ref(false)
+
+interface Chip { key: string, label: string, clear: () => void }
+const chips = computed<Chip[]>(() => {
+  const out: Chip[] = []
+  const add = (key: string, label: string, clear: () => void) => out.push({ key, label, clear })
+  const projectName = summary.value.find(p => p.project_id === filters.project_id)?.project_name
+  if (filters.project_id !== 'all') add('project_id', `${t('findings.filters.project')} : ${projectName ?? filters.project_id.slice(0, 8)}`, () => (filters.project_id = 'all'))
+  if (filters.scan_id) add('scan_id', t('findings.chips.scan'), () => (filters.scan_id = ''))
+  if (filters.severity !== 'all') add('severity', `${t('findings.filters.severity')} : ${filters.severity.split(',').map(s => t(`findings.severity.${s}`)).join(', ')}`, () => (filters.severity = 'all'))
+  if (filters.status !== 'open') add('status', `${t('findings.filters.status')} : ${filters.status === 'all' ? t('findings.filters.all') : filters.status.split(',').map(s => t(`findings.status.${s}`)).join(', ')}`, () => (filters.status = 'open'))
+  if (filters.q.trim()) add('q', `« ${filters.q.trim()} »`, () => (filters.q = ''))
+  if (filters.category !== 'all') add('category', `${t('findings.filters.category')} : ${categoryLabel(filters.category)}`, () => (filters.category = 'all'))
+  if (filters.origin !== 'all') add('origin', `${t('external.origin.label')} : ${t(`external.origin.${filters.origin}`)}`, () => (filters.origin = 'all'))
+  if (filters.tool.trim()) add('tool', `${t('findings.filters.tool')} : ${filters.tool.trim()}`, () => (filters.tool = ''))
+  if (filters.is_new) add('is_new', t('findings.filters.onlyNew'), () => (filters.is_new = false))
+  if (filters.secret) add('secret', t('findings.filters.onlySecrets'), () => (filters.secret = false))
+  if (filters.malicious) add('malicious', t('findings.filters.onlyMalicious'), () => (filters.malicious = false))
+  if (filters.mine) add('mine', t('triage.owners.mine'), () => (filters.mine = false))
+  if (filters.owner) add('owner', t('triage.owners.filtered', { owner: filters.owner }), () => (filters.owner = ''))
+  if (filters.epss_min !== 'all') add('epss_min', `${t('intel.epss')} ${t('intel.filters.epssFrom', { pct: `${Number(filters.epss_min) * 100} %` })}`, () => (filters.epss_min = 'all'))
+  if (filters.kev) add('kev', t('intel.kev'), () => (filters.kev = false))
+  if (!filters.grouped) add('grouped', t('findings.chips.ungrouped'), () => (filters.grouped = true))
+  return out
+})
 
 // --- Détail et tri ---
 const detail = ref<FindingDetail | null>(null)
@@ -476,200 +551,346 @@ const setSecret = (state: 'to-revoke' | 'false-positive') => post('secret', { st
       :title="t('findings.alerts.malicious', { count: totals.malicious })"
       :actions="[{ label: t('findings.alerts.show'), color: 'neutral', variant: 'outline', onClick: () => { resetFilters(); filters.status = 'all'; filters.malicious = true } }]"
     />
-    <UAlert
+    <!-- 1.1.7 : rappel des secrets sur une ligne, sans aplat jaune. -->
+    <div
       v-if="totals.secrets"
-      color="warning"
-      variant="subtle"
-      icon="i-lucide-key-round"
-      :title="t('findings.alerts.secrets', { count: totals.secrets })"
-      :actions="[{ label: t('findings.alerts.show'), color: 'neutral', variant: 'outline', onClick: () => { resetFilters(); filters.status = 'all'; filters.secret = true } }]"
+      class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-warning/40 bg-warning/5 px-4 py-2.5 text-sm"
+      role="status"
+      data-testid="secrets-banner"
+    >
+      <UIcon
+        name="i-lucide-key-round"
+        class="size-4 shrink-0 text-warning"
+        aria-hidden="true"
+      />
+      <span class="min-w-0 flex-1 text-default">{{ t('findings.alerts.secrets', { count: totals.secrets }) }}</span>
+      <UButton
+        size="sm"
+        color="warning"
+        variant="soft"
+        :label="t('findings.alerts.show')"
+        @click="() => { resetFilters(); filters.status = 'all'; filters.secret = true }"
+      />
+    </div>
+
+    <FindingsSeveritySummary
+      v-model="filters.severity"
+      :counts="severityCounts"
     />
 
-    <UCard v-if="summary.length > 1 && filters.project_id === 'all'">
-      <template #header>
-        <h2 class="font-semibold">
-          {{ t('findings.byProject.title') }}
-        </h2>
-      </template>
-      <ul class="divide-y divide-default text-sm">
+    <section
+      v-if="summary.length > 1 && filters.project_id === 'all'"
+      class="rounded-lg border border-default"
+      data-testid="by-project"
+    >
+      <button
+        type="button"
+        class="flex w-full items-center justify-between gap-2 rounded-lg px-4 py-3 text-start text-sm font-semibold text-highlighted hover:bg-elevated/50 focus-visible:outline-2 focus-visible:outline-primary"
+        :aria-expanded="byProjectOpen"
+        aria-controls="findings-by-project"
+        @click="byProjectOpen = !byProjectOpen"
+      >
+        <span>{{ t('findings.byProject.title') }} <span class="font-normal text-muted">({{ summary.length }})</span></span>
+        <UIcon
+          :name="byProjectOpen ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
+          class="size-4 text-muted"
+          aria-hidden="true"
+        />
+      </button>
+      <ul
+        v-show="byProjectOpen"
+        id="findings-by-project"
+        class="divide-y divide-default border-t border-default text-sm"
+      >
         <li
           v-for="p in summary"
           :key="p.project_id"
-          class="flex flex-wrap items-center justify-between gap-2 py-2"
+          class="flex flex-wrap items-center justify-between gap-2 px-4 py-2"
         >
           <UButton
             variant="link"
             :label="p.project_name"
             :aria-label="t('findings.byProject.select')"
+            class="px-0"
             @click="filters.project_id = p.project_id"
           />
-          <span class="flex flex-wrap items-center gap-1">
+          <span class="flex flex-wrap items-center gap-3 tabular-nums">
             <UBadge
               v-if="p.malicious"
               color="error"
               variant="solid"
+              size="sm"
               :label="`${t('findings.badges.malicious')} ${p.malicious}`"
             />
-            <FindingsSeverityBadge
+            <span
               v-for="s in (['critical', 'high', 'medium'] as const).filter(s => p[s] > 0)"
               :key="s"
-              :severity="s"
-            />
+              class="text-toned"
+            >{{ t(`findings.severity.${s}`) }} <strong class="font-semibold text-highlighted">{{ p[s] }}</strong></span>
             <span class="text-muted">{{ t('findings.byProject.open') }} : {{ p.open }}</span>
           </span>
         </li>
       </ul>
-    </UCard>
+    </section>
 
     <AiNlSearch
       target="findings"
       @apply="applyNl"
     />
 
-    <div class="flex flex-wrap items-end gap-3">
-      <UFormField :label="t('findings.filters.project')">
-        <USelect
-          v-model="filters.project_id"
-          :items="projectItems"
-          class="w-48"
-        />
-      </UFormField>
-      <UFormField :label="t('findings.filters.severity')">
-        <USelect
-          v-model="filters.severity"
-          :items="severityItems"
-          class="w-36"
-        />
-      </UFormField>
-      <UFormField :label="t('findings.filters.category')">
-        <USelect
-          v-model="filters.category"
-          :items="categoryItems"
-          class="w-40"
-        />
-      </UFormField>
-      <UFormField :label="t('findings.filters.status')">
-        <USelect
-          v-model="filters.status"
-          :items="statusItems"
-          class="w-48"
-        />
-      </UFormField>
-      <UFormField :label="t('external.origin.label')">
-        <USelect
-          v-model="filters.origin"
-          :items="originItems"
-          class="w-40"
-          data-testid="filter-origin"
-        />
-      </UFormField>
-      <UFormField :label="t('findings.filters.tool')">
-        <UInput
-          v-model="filters.tool"
-          class="w-36"
-        />
-      </UFormField>
-      <UFormField
-        :label="t('findings.filters.search')"
-        class="grow"
-      >
+    <!-- 1.1.7 : barre de filtres compacte, le reste dans « Plus de filtres ». -->
+    <section
+      class="space-y-3"
+      :aria-label="t('findings.toolbar.label')"
+    >
+      <div class="flex flex-wrap items-center gap-2">
         <UInput
           v-model="filters.q"
           icon="i-lucide-search"
-          class="w-full"
+          size="lg"
+          :placeholder="t('findings.filters.search')"
+          :aria-label="t('findings.filters.search')"
+          class="min-w-64 flex-1"
+          data-testid="filter-q"
         />
-      </UFormField>
-    </div>
-    <div class="flex flex-wrap items-center gap-4">
-      <UCheckbox
-        v-model="filters.is_new"
-        :label="t('findings.filters.onlyNew')"
-      />
-      <UCheckbox
-        v-model="filters.secret"
-        :label="t('findings.filters.onlySecrets')"
-      />
-      <UCheckbox
-        v-model="filters.malicious"
-        :label="t('findings.filters.onlyMalicious')"
-      />
-      <UCheckbox
-        v-model="filters.mine"
-        :label="t('triage.owners.mine')"
-        data-testid="filter-mine"
-      />
-      <UBadge
-        v-if="filters.owner"
-        color="neutral"
-        variant="subtle"
-        :label="t('triage.owners.filtered', { owner: filters.owner })"
-        data-testid="filter-owner"
-      />
-      <UButton
-        size="xs"
-        color="neutral"
-        variant="ghost"
-        icon="i-lucide-x"
-        :label="t('findings.filters.reset')"
-        @click="resetFilters"
-      />
-    </div>
-    <FindingsIntelFilters
-      v-model:epss-min="filters.epss_min"
-      v-model:kev="filters.kev"
-      v-model:grouped="filters.grouped"
-    />
-
-    <div class="flex flex-wrap items-center gap-2">
-      <span class="text-sm text-muted">{{ t('findings.groups.label') }}</span>
-      <UTabs
-        v-model="groupBy"
-        :items="groupByItems"
-        :content="false"
-        size="xs"
-        color="neutral"
-        variant="pill"
-        data-testid="group-by"
-      />
-    </div>
-
-    <FindingsGroupView
-      v-if="groupBy !== 'none'"
-      :by="groupBy"
-      :query="groupQuery"
-      @pick="pickGroup"
-    />
-    <UCard v-else>
-      <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <p class="text-xs text-muted">
-          {{ t('findings.total', { total }) }} · {{ t('findings.clickHint') }}
-        </p>
-        <!-- § 6.3 : export de la vue affichée (mêmes filtres, vue consolidée F16 comprise). -->
-        <FindingsExportMenu
-          v-if="total > 0"
-          size="xs"
-          :query="query()"
+        <USelect
+          v-model="filters.project_id"
+          :items="projectItems"
+          size="lg"
+          :aria-label="t('findings.filters.project')"
+          class="w-full sm:w-52"
         />
+        <USelect
+          v-model="filters.severity"
+          :items="severityItems"
+          size="lg"
+          :aria-label="t('findings.filters.severity')"
+          class="w-[calc(50%-0.25rem)] sm:w-36"
+        />
+        <USelect
+          v-model="filters.status"
+          :items="statusItems"
+          size="lg"
+          :aria-label="t('findings.filters.status')"
+          class="w-[calc(50%-0.25rem)] sm:w-48"
+        />
+        <UButton
+          size="lg"
+          color="neutral"
+          :variant="moreOpen ? 'soft' : 'outline'"
+          icon="i-lucide-sliders-horizontal"
+          :aria-expanded="moreOpen"
+          aria-controls="findings-more-filters"
+          data-testid="more-filters"
+          @click="moreOpen = !moreOpen"
+        >
+          {{ moreOpen ? t('findings.toolbar.less') : t('findings.toolbar.more') }}
+          <UBadge
+            v-if="advancedCount"
+            size="sm"
+            color="primary"
+            variant="solid"
+            :label="String(advancedCount)"
+          />
+        </UButton>
       </div>
-      <UTable
-        :data="items"
-        :columns="columns"
-        :loading="loading"
-        :empty="t('common.none')"
-        class="cursor-pointer"
-        @select="onSelect"
-      />
+
       <div
-        v-if="total > PAGE"
-        class="mt-4 flex justify-end"
+        v-show="moreOpen"
+        id="findings-more-filters"
+        class="space-y-4 rounded-lg border border-default bg-elevated/30 p-4"
+        data-testid="more-filters-panel"
       >
-        <UPagination
-          v-model:page="page"
-          :total="total"
-          :items-per-page="PAGE"
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <UFormField :label="t('findings.filters.category')">
+            <USelect
+              v-model="filters.category"
+              :items="categoryItems"
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField :label="t('external.origin.label')">
+            <USelect
+              v-model="filters.origin"
+              :items="originItems"
+              class="w-full"
+              data-testid="filter-origin"
+            />
+          </UFormField>
+          <UFormField :label="t('findings.filters.tool')">
+            <UInput
+              v-model="filters.tool"
+              class="w-full"
+              :placeholder="t('findings.toolbar.toolPlaceholder')"
+            />
+          </UFormField>
+        </div>
+        <div class="flex flex-wrap items-center gap-x-6 gap-y-3">
+          <UCheckbox
+            v-model="filters.is_new"
+            :label="t('findings.filters.onlyNew')"
+          />
+          <UCheckbox
+            v-model="filters.secret"
+            :label="t('findings.filters.onlySecrets')"
+          />
+          <UCheckbox
+            v-model="filters.malicious"
+            :label="t('findings.filters.onlyMalicious')"
+          />
+          <UCheckbox
+            v-model="filters.mine"
+            :label="t('triage.owners.mine')"
+            data-testid="filter-mine"
+          />
+        </div>
+        <USeparator />
+        <FindingsIntelFilters
+          v-model:epss-min="filters.epss_min"
+          v-model:kev="filters.kev"
+          v-model:grouped="filters.grouped"
         />
       </div>
-    </UCard>
+
+      <div
+        v-if="chips.length"
+        class="flex flex-wrap items-center gap-2"
+        data-testid="active-filters"
+      >
+        <span class="text-sm text-muted">{{ t('findings.chips.label') }}</span>
+        <span
+          v-for="c in chips"
+          :key="c.key"
+          class="inline-flex items-center gap-1 rounded-full border border-default bg-elevated/50 py-0.5 ps-3 pe-1 text-sm text-default"
+          :data-testid="c.key === 'owner' ? 'filter-owner' : `chip-${c.key}`"
+        >
+          {{ c.label }}
+          <UButton
+            size="xs"
+            color="neutral"
+            variant="ghost"
+            icon="i-lucide-x"
+            class="rounded-full"
+            :aria-label="t('findings.chips.remove', { label: c.label })"
+            @click="c.clear"
+          />
+        </span>
+        <UButton
+          size="sm"
+          color="neutral"
+          variant="link"
+          :label="t('findings.filters.reset')"
+          @click="resetFilters"
+        />
+      </div>
+    </section>
+
+    <section class="overflow-hidden rounded-lg border border-default bg-default">
+      <div class="flex flex-wrap items-center justify-between gap-3 border-b border-default px-4 py-3">
+        <p
+          class="text-sm text-toned"
+          aria-live="polite"
+        >
+          <strong class="font-semibold text-highlighted tabular-nums">{{ t('findings.total', { total }) }}</strong>
+          <span class="hidden text-muted sm:inline"> · {{ t('findings.clickHint') }}</span>
+        </p>
+        <div class="flex flex-wrap items-center gap-3">
+          <div class="flex items-center gap-2">
+            <span class="text-sm text-muted">{{ t('findings.groups.label') }}</span>
+            <UTabs
+              v-model="groupBy"
+              :items="groupByItems"
+              :content="false"
+              size="sm"
+              color="neutral"
+              variant="pill"
+              data-testid="group-by"
+            />
+          </div>
+          <!-- § 6.3 : export de la vue affichée (mêmes filtres, vue consolidée F16 comprise). -->
+          <FindingsExportMenu
+            v-if="total > 0 && groupBy === 'none'"
+            size="sm"
+            :query="query()"
+          />
+        </div>
+      </div>
+
+      <div
+        v-if="groupBy !== 'none'"
+        class="p-4"
+      >
+        <FindingsGroupView
+          :by="groupBy"
+          :query="groupQuery"
+          @pick="pickGroup"
+        />
+      </div>
+      <template v-else>
+        <UTable
+          :data="items"
+          :columns="columns"
+          :loading="loading"
+          :ui="{
+            th: 'py-2.5 text-xs font-medium text-muted bg-elevated/40',
+            td: 'py-3.5 text-sm',
+            tr: 'cursor-pointer transition-colors hover:bg-elevated/50 focus-within:bg-elevated/50',
+          }"
+          @select="onSelect"
+        >
+          <template #loading>
+            <div
+              class="space-y-3 px-4 py-6"
+              data-testid="findings-loading"
+            >
+              <USkeleton
+                v-for="n in 5"
+                :key="n"
+                class="h-10 w-full"
+              />
+            </div>
+          </template>
+          <template #empty>
+            <div
+              class="flex flex-col items-center gap-3 px-4 py-12 text-center"
+              data-testid="findings-empty"
+            >
+              <span class="flex size-12 items-center justify-center rounded-full bg-elevated">
+                <UIcon
+                  :name="chips.length || advancedCount ? 'i-lucide-search-x' : 'i-lucide-shield-check'"
+                  class="size-6 text-muted"
+                  aria-hidden="true"
+                />
+              </span>
+              <p class="text-base font-medium text-highlighted">
+                {{ t('findings.empty.title') }}
+              </p>
+              <p class="max-w-md text-sm text-muted">
+                {{ chips.length || advancedCount ? t('findings.empty.filtered') : t('findings.empty.clean') }}
+              </p>
+              <UButton
+                v-if="chips.length || advancedCount"
+                color="neutral"
+                variant="outline"
+                icon="i-lucide-x"
+                :label="t('findings.filters.reset')"
+                @click="resetFilters"
+              />
+            </div>
+          </template>
+        </UTable>
+        <div
+          v-if="total > PAGE"
+          class="flex justify-end border-t border-default px-4 py-3"
+        >
+          <UPagination
+            v-model:page="page"
+            :total="total"
+            :items-per-page="PAGE"
+          />
+        </div>
+      </template>
+    </section>
 
     <USlideover
       v-model:open="detailOpen"

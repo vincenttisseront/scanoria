@@ -1701,6 +1701,7 @@ export default {
     filters: {
       project: 'Projet',
       allProjects: 'Tous les projets',
+      allSeverities: 'Toutes les gravités',
       tool: 'Outil',
       severity: 'Gravité',
       category: 'Catégorie',
@@ -1757,6 +1758,28 @@ export default {
       new: 'nouveau',
       secret: 'secret',
       malicious: 'malveillant',
+    },
+    summary: {
+      title: 'Résultats ouverts par gravité',
+      total: '{count} ouverts',
+      filter: 'Afficher seulement la gravité {severity}',
+    },
+    toolbar: {
+      label: 'Filtres des résultats',
+      more: 'Plus de filtres',
+      less: 'Moins de filtres',
+      toolPlaceholder: 'trivy, gitleaks…',
+    },
+    chips: {
+      label: 'Filtres actifs',
+      remove: 'Retirer le filtre {label}',
+      scan: 'Une analyse',
+      ungrouped: 'Résultats recoupés séparés',
+    },
+    empty: {
+      title: 'Aucun résultat',
+      filtered: 'Aucun résultat ne correspond à ces filtres. Retirez-en un ou effacez-les tous.',
+      clean: 'Aucun résultat ouvert : rien à traiter pour le moment.',
     },
     alerts: {
       malicious: '{count} paquet(s) malveillant(s) : toute release est bloquée et aucune exception n’est possible.',
