@@ -108,7 +108,8 @@ def secret_values(credential):
 
 
 def redact(text, values):
-    for v in values:
+    # Le plus long d'abord : un secret qui en contient un autre est masqué en entier.
+    for v in sorted((v for v in values or () if v), key=len, reverse=True):
         text = text.replace(v, "***")
     return text
 
@@ -535,7 +536,7 @@ def _prepare_dirs(ws, history, pr_base=None):
 
 
 def fetch_git(job, ws, registry_modules, history, log_path, secrets, mirror=None, info=None,
-              extra_memory_mb=0, pr_base=None):
+              extra_memory_mb=0, pr_base=None, journal=None):
     """Met à jour le miroir du projet (V2) puis extrait le commit dans ws/src (et
     ws/git pour l'historique complet) ; retourne le commit.
 
@@ -558,6 +559,9 @@ def fetch_git(job, ws, registry_modules, history, log_path, secrets, mirror=None
         pr_base = None
     m = _container_ready(registry_modules)
     addrs = resolve(host, port)
+    if journal is not None:
+        # 1.1.8 : hôte, port et adresse épinglée seulement ; jamais l'URL (identifiants possibles).
+        journal.emit("source.resolved", host=host, port=port, address=addrs[0])
     ensure_network()
     info = info if info is not None else {}
     own = mirror is None
@@ -568,9 +572,11 @@ def fetch_git(job, ws, registry_modules, history, log_path, secrets, mirror=None
         for attempt in (0, 1):
             _prepare_dirs(ws, history, pr_base)
             rc, out = _fetch_once(job, ws, m, host, port, addrs, history, want, log_path, secrets,
-                                  mirror.path, extra_memory_mb, pr_base)
+                                  mirror.path, extra_memory_mb, pr_base, journal)
             if rc == 74 and attempt == 0:
                 common.log("runner: git mirror unusable, recreated by a shallow clone")
+                if journal is not None:
+                    journal.emit("source.mirror_recreate", level="warn")
                 mirror.recreate()
                 continue
             break
@@ -601,7 +607,7 @@ def fetch_git(job, ws, registry_modules, history, log_path, secrets, mirror=None
 
 
 def _fetch_once(job, ws, m, host, port, addrs, history, want, log_path, secrets, mirror_path, extra_mb,
-                pr_base=None):
+                pr_base=None, journal=None):
     """Un passage du conteneur git-fetch ; (code de sortie, sortie)."""
     from . import gitmirror
     src = job["source"]
@@ -635,8 +641,13 @@ def _fetch_once(job, ws, m, host, port, addrs, history, want, log_path, secrets,
     try:
         allow(ip, addrs, port)
         allowed = True
+        if journal is not None:
+            journal.emit("source.fetch_container", image=_short_image(m["image"]), history=history,
+                         timeout_s=FETCH_TIMEOUT, memory_mb=manifest["resources"]["min_ram_mb"])
+        sink = None if journal is None else (
+            lambda lines: journal.output(None, [redact(ln, secrets) for ln in lines], stream="source.out"))
         rc, out, timed_out = run_logged(args, log_path, FETCH_TIMEOUT + 60, secret_env, secrets,
-                                        watch=lambda: storage_check(ws, mirror_path))
+                                        watch=lambda: storage_check(ws, mirror_path), on_output=sink)
     finally:
         if allowed:
             revoke(ip, addrs, port)
@@ -695,6 +706,7 @@ def _read_log(path):
 
 
 LIVE_EVERY_S = 2
+OUTPUT_EVERY_S = 1
 LIVE_TAIL_BYTES = 32 * 1024
 
 
@@ -719,12 +731,20 @@ def write_live_tail(path, chunks, secrets=(), final=False):
         common.log("runner: live log not written: %r" % e)
 
 
-def run_logged(args, log_path, timeout, env=None, secrets=(), watch=None, live_path=None):
+def _short_image(image):
+    """Image d'un conteneur pour le journal : nom et début de l'empreinte."""
+    name, _, digest = str(image).partition("@")
+    return "%s@%s" % (name, digest[:19]) if digest else name
+
+
+def run_logged(args, log_path, timeout, env=None, secrets=(), watch=None, live_path=None, on_output=None):
     """Lance podman ; journal (stdout+stderr) borné à MAX_LOG et masqué ; (rc, stdout, délai dépassé).
 
     watch : appelée toutes les WATCH_EVERY_S secondes ; une valeur non nulle arrête
     le conteneur et est rendue à la place de « délai dépassé ».
-    live_path : fin du journal réécrite toutes les LIVE_EVERY_S secondes (1.0.8)."""
+    live_path : fin du journal réécrite toutes les LIVE_EVERY_S secondes (1.0.8).
+    on_output (1.1.8) : reçoit, toutes les OUTPUT_EVERY_S secondes, les nouvelles
+    lignes complètes de la sortie (journal d'activité, qui les masque)."""
     exe = common.resolve("podman")
     if exe is None:
         with open(common.p("/test-commands.log"), "a", encoding="utf-8") as f:
@@ -747,14 +767,32 @@ def run_logged(args, log_path, timeout, env=None, secrets=(), watch=None, live_p
     t.start()
     timed_out = False
     deadline = time.monotonic() + timeout
-    tick = LIVE_EVERY_S if live_path else WATCH_EVERY_S
+    tick = OUTPUT_EVERY_S if on_output else (LIVE_EVERY_S if live_path else WATCH_EVERY_S)
     next_watch = time.monotonic() + WATCH_EVERY_S
+    next_live = time.monotonic() + LIVE_EVERY_S
+    splitter = None
+    seen = [0]
+    if on_output is not None:
+        from .activity import LineSplitter
+        splitter = LineSplitter(on_output)
+
+    def flush_output(final=False):
+        if splitter is None:
+            return
+        try:
+            new = chunks[seen[0]:]
+            seen[0] += len(new)
+            splitter.feed(b"".join(new), final=final)
+        except Exception as e:  # noqa: BLE001 — l'activité ne fait jamais échouer l'analyse
+            common.log("runner: activity output lost: %r" % e)
     while True:
         try:
             proc.wait(timeout=max(0.1, min(tick, deadline - time.monotonic())))
             break
         except subprocess.TimeoutExpired:
-            if live_path:
+            flush_output()
+            if live_path and time.monotonic() >= next_live:
+                next_live = time.monotonic() + LIVE_EVERY_S
                 write_live_tail(live_path, list(chunks), secrets)
             if time.monotonic() >= deadline:
                 timed_out = True
@@ -765,6 +803,7 @@ def run_logged(args, log_path, timeout, env=None, secrets=(), watch=None, live_p
                 common.kill_group(proc)
                 break
     t.join(10)
+    flush_output(final=True)
     if live_path:
         write_live_tail(live_path, list(chunks), secrets, final=True)
     text = redact(b"".join(chunks).decode("utf-8", "replace"), secrets)

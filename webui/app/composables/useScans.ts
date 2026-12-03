@@ -94,6 +94,8 @@ export interface LiveModule {
   duration_ms?: number
   results?: number
   error?: { code: string, class: string }
+  /** 1.1.8 : sortie reprise d'une analyse identique (V4). */
+  reused?: boolean
 }
 export interface LiveProgress {
   phase: 'source' | 'modules' | null

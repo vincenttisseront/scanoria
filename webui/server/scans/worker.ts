@@ -19,6 +19,7 @@ import { DIAGNOSE_FAILED_STATES } from '../ai/tasks/diagnose'
 import { gitRef, scanJobSchema, type JobCredential, type RunnerError, type ScanJob, type ScanResult } from './contract'
 import { checkEarlyFailure } from './early'
 import { isPullRequestScan } from '../gates/pr-baseline'
+import { copyActivity } from './activity'
 import { copyModuleLog, jobPending, listIncomingJobs, readResult, readRunnerState, resultDir, withdrawJob, writeJob } from './files'
 import { defaultIntegrations, pendingGate, type Integrations } from './integrations'
 import {
@@ -590,6 +591,7 @@ export class ScanWorker {
         WHERE id = $1 AND job_id = $3 AND status IN ('dispatched', 'running', 'ingesting')`,
       [scan.id, result.source.commit, scan.job_id, wanted !== null])
     if (!moved.rowCount) return
+    await this.keepActivity(scan)
     // G11 : un rejeu ou une analyse épinglée doit porter sur le commit demandé, sinon rien n'est ingéré.
     if (wanted && result.source.commit && result.source.commit !== wanted) {
       await this.pool.query(
@@ -736,6 +738,7 @@ export class ScanWorker {
 
   /** Erreur infra (G12) : relance avec recul tant qu'il reste des essais, sinon analyse en erreur. */
   private async failInfra(scan: ActiveRow, error: RunnerError): Promise<void> {
+    await this.keepActivity(scan)
     if (scan.attempt <= this.cfg.maxInfraRetries) {
       await this.retry(scan, error)
       return
@@ -750,7 +753,15 @@ export class ScanWorker {
     await this.conclude(scan.id, { status: 'error', error, complete: false })
   }
 
+  /** 1.1.8 : journal d'activité de la tentative gardé avec les journaux des modules. */
+  private async keepActivity(scan: ActiveRow): Promise<void> {
+    if (!scan.job_id) return
+    await copyActivity(this.cfg.scansDir, scan.job_id, this.cfg.scanLogsDir, scan.id, scan.attempt)
+      .catch((e: unknown) => this.log(`scan ${scan.id}: activity copy failed: ${(e as Error).message}`))
+  }
+
   private async retry(scan: ActiveRow, error: RunnerError): Promise<void> {
+    await this.keepActivity(scan)
     const delay = retryDelayS(scan.attempt, this.cfg.retryBaseS)
     const res = await this.pool.query(
       `UPDATE scans SET status = 'queued', attempt = attempt + 1, job_id = NULL,
