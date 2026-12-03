@@ -529,8 +529,13 @@ sys.path.insert(0, sys.argv[3])
 from scanoria import variants
 from scanoria.common import Fail
 from variant import IMG, with_variant
-base = json.load(open(sys.argv[2]))
-assert base["service"]["variants"] == [], "aucune variante sans plugin compatible publié"
+pub = json.load(open(sys.argv[2]))
+# Manifeste publié : plugin compatible épinglé, actif par défaut (principe 8).
+assert len(pub["service"]["variants"]) == 1, pub["service"]["variants"]
+assert variants.features(pub, {})["branches"]["active"] is True
+assert variants.effective(pub, {})["image"] == pub["service"]["variants"][0]["image"] != pub["image"]
+base = json.loads(json.dumps(pub))
+base["service"]["variants"] = []
 st = variants.features(base, {"branches": True})["branches"]
 assert st["active"] is False and st["code"] == "unavailable", st
 assert variants.features(base, {"branches": False})["branches"]["code"] == "disabled"

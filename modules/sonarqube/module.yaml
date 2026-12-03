@@ -69,20 +69,21 @@ service:
     - { name: sonarqube }
   # Fonction optionnelle portée par l'option du même nom ; fournie par une
   # variante d'image compatible (même version de SonarQube, plugin de même
-  # majeure.mineure). Gabarit de la variante, à ajouter dès que le plugin
-  # 26.11.x est publié (empreinte relevée sur Docker Hub, licence revérifiée) :
-  #   variants:
-  #     - feature: branches
-  #       option: branches
-  #       image: docker.io/mc1arke/sonarqube-with-community-branch-plugin@sha256:<empreinte de 26.11.0.134175-community>
-  #       version: "26.11.0"            # version du plugin
-  #       base_version: "26.11.0.134175" # SonarQube embarqué, égal à version
-  #       license: { spdx: LGPL-3.0-only, url: https://github.com/mc1arke/sonarqube-community-branch-plugin/blob/master/LICENSE, verified_at: "AAAA-MM-JJ", restrictions: none }
-  #       upstream: { source: https://github.com/mc1arke/sonarqube-community-branch-plugin }
-  #       leaves:
-  #         - { volume: extensions, dir: plugins, prefix: sonarqube-community-branch-plugin }
+  # majeure.mineure). À chaque montée de SonarQube : relever l'empreinte du tag
+  # <version>-community sur Docker Hub, revérifier la licence, ou retirer la
+  # variante tant que le plugin compatible n'est pas publié.
   features: [branches]
-  variants: []
+  variants:
+    - feature: branches
+      option: branches
+      # Tag 26.11.0.134175-community (informatif), épinglé par empreinte.
+      image: docker.io/mc1arke/sonarqube-with-community-branch-plugin@sha256:f9457951fe4cfbb0fe041ca207d8498417f87d2a3279af0e6d2dd58e71a7c3cb
+      version: "26.11.0"
+      base_version: "26.11.0.134175"
+      license: { spdx: LGPL-3.0-only, url: https://github.com/mc1arke/sonarqube-community-branch-plugin/blob/26.11.0/LICENSE, verified_at: "2026-12-03", restrictions: none }
+      upstream: { source: https://github.com/mc1arke/sonarqube-community-branch-plugin }
+      leaves:
+        - { volume: extensions, dir: plugins, prefix: sonarqube-community-branch-plugin }
   volumes:
     - { name: data, path: /opt/sonarqube/data }
     - { name: extensions, path: /opt/sonarqube/extensions }
