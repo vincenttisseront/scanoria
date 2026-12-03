@@ -5,7 +5,7 @@
 // (délais dépassés alors qu'il répond) n'est jamais annoncé injoignable.
 
 import { describe, expect, it } from 'vitest'
-import { circuitOpenFromCalls, serverStateFromCalls } from '../../server/ai/queue'
+import { circuitOpenFromCalls, serverStateFromCalls, SLOW_STATE_MS } from '../../server/ai/queue'
 import { OllamaError } from '../../server/ai/ollama'
 import { serverAlive } from '../../server/ai/service'
 
@@ -23,6 +23,10 @@ describe('état du serveur IA d’après le journal des appels', () => {
     expect(serverStateFromCalls(calls('invalid-output', 'timeout'))).toBe('closed')
     expect(circuitOpenFromCalls(calls('timeout', 'timeout', 'timeout'))).toBe(false)
     expect(circuitOpenFromCalls(calls('circuit-open'))).toBe(true)
+    // « Lent » ne reste pas figé : un délai dépassé ancien ne compte plus.
+    const now = Date.parse('2026-12-03T12:00:00Z')
+    expect(serverStateFromCalls([{ outcome: 'timeout', at: new Date(now - SLOW_STATE_MS - 1000) }], now)).toBe('closed')
+    expect(serverStateFromCalls([{ outcome: 'timeout', at: new Date(now - 60_000) }], now)).toBe('slow')
   })
 
   it('délai dépassé : le serveur répond-il encore ?', async () => {

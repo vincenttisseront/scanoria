@@ -104,18 +104,35 @@ describe.skipIf(!DATABASE_URL)('serveur Ollama lent (PostgreSQL réel, faux Olla
     const s = makeService()
     const id = await enqueueAiTask(pool, { kind: 'explain-finding', subjectType: 'finding', subjectId: await finding(), projectId, priority: 50 })
     await drain(s, 10)
-    // Quatre tentatives, toutes en délai dépassé : la tâche échoue, le serveur n'est pas déclaré en panne.
+    // Deux tentatives (l'attente est déjà longue), toutes en délai dépassé : la tâche échoue,
+    // le serveur n'est pas déclaré en panne, les précalculs sont mis en pause.
     expect(await task(id!)).toMatchObject({ status: 'error', error: 'timeout' })
     expect(s.circuit.state).toBe('closed')
+    expect(s.slowCircuit.state).toBe('open')
     const calls = (await pool.query<{ outcome: string, duration_ms: number | null }>(
       `SELECT outcome, duration_ms FROM ai_calls WHERE task_id = $1 ORDER BY id`, [id])).rows
-    expect(calls.map(c => c.outcome)).toEqual(['timeout', 'timeout', 'timeout', 'timeout'])
+    expect(calls.map(c => c.outcome)).toEqual(['timeout', 'timeout'])
     expect(calls.every(c => (c.duration_ms ?? 0) >= 350)).toBe(true)
     // Une demande en file : la bannière annonce un serveur lent, avec une estimation.
     await enqueueAiTask(pool, { kind: 'explain-finding', subjectType: 'finding', subjectId: await finding(), projectId, priority: 50 })
     const o = await aiQueueOverview(pool, { enabled: true })
     expect(o.circuit).toBe('slow')
     expect(o.estimate_s).not.toBeNull()
+    await pool.query(`UPDATE ai_tasks SET status = 'skipped' WHERE status = 'queued'`)
+    // Serveur lent : un précalcul attend sans appeler le serveur, une demande d'une personne passe.
+    fake.mode = 'ok'
+    const chatsBefore = fake.chatCount()
+    const pre = await enqueueAiTask(pool, { kind: 'explain-finding', subjectType: 'finding', subjectId: await finding(), projectId })
+    expect((await s.tick()).state).toBe('waiting')
+    expect((await task(pre!)).status).toBe('queued')
+    expect(fake.chatCount()).toBe(chatsBefore)
+    const asked = await enqueueAiTask(pool, { kind: 'explain-finding', subjectType: 'finding', subjectId: await finding(), projectId, priority: 50 })
+    await s.tick()
+    expect((await task(asked!)).status).toBe('done')
+    // Réponse obtenue : la pause est levée, le précalcul repart.
+    expect(s.slowCircuit.state).toBe('closed')
+    await s.tick()
+    expect((await task(pre!)).status).toBe('done')
   })
 
   it('serveur muet : disjoncteur ouvert, aucune heure de fin annoncée', async () => {
@@ -141,6 +158,8 @@ describe.skipIf(!DATABASE_URL)('serveur Ollama lent (PostgreSQL réel, faux Olla
     expect(await enqueueAiTask(pool, { kind: 'explain-finding', subjectType: 'finding', subjectId: f, projectId })).not.toBeNull()
     await fill(AI_PRECOMPUTE_QUEUE_MAX, AI_PRIORITY.precompute)
     expect(await enqueueAiTask(pool, { kind: 'classify-secret', subjectType: 'finding', subjectId: f, projectId })).toBeNull()
+    // Le résumé d'une analyse n'est jamais plafonné.
+    expect(await enqueueAiTask(pool, { kind: 'summarize-scan', subjectType: 'scan', subjectId: randomUUID(), projectId })).not.toBeNull()
     expect(await enqueueAiTask(pool, { kind: 'triage-finding', subjectType: 'finding', subjectId: f, projectId, priority: AI_PRIORITY.interactive })).not.toBeNull()
   })
 

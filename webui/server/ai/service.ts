@@ -30,7 +30,7 @@ export interface OllamaLike {
   /** Embeddings (I7) ; absent d'un double de test ancien : la tâche échoue proprement. */
   embed?: (model: string, input: string[], timeoutMs: number) => Promise<EmbedResult>
   /** Réponse en flux (I21) ; absente d'un double de test ancien : la tâche échoue proprement. */
-  chatStream?: (req: ChatRequest, timeoutMs: number, onText: (visible: string) => boolean | Promise<boolean>) => Promise<ChatResult>
+  chatStream?: (req: ChatRequest, timeoutMs: number, onText: (visible: string) => boolean | Promise<boolean>, idleMs?: number, firstMs?: number) => Promise<ChatResult>
 }
 
 export interface ServiceDeps {
@@ -77,6 +77,8 @@ export async function serverAlive(client: Pick<OllamaLike, 'version'>, err: unkn
  *  et une file de bancs d'essai lents (serveur de modèle qui ne répond plus) ne doit pas la retarder. */
 export const PRIORITY = { probe: 90, testbed: 80, interactive: 50, precompute: 10 } as const
 const MAX_ATTEMPTS = 4
+/** Délai dépassé d'un serveur qui répond (lent) : une seule nouvelle tentative, l'attente étant déjà longue. */
+const MAX_SLOW_ATTEMPTS = 2
 const MAX_INVALID = 2
 const PROBE_MAX_AGE_MS = 6 * 3600_000
 /** Banc d'essai en erreur : la tâche reste désactivée ce temps-là, puis il est rejoué. */
@@ -175,6 +177,12 @@ class InvalidOutput extends Error {}
 
 export class AiService {
   readonly circuit = new CircuitBreaker()
+  /**
+   * Pause des précalculs quand le serveur est lent (délais dépassés alors
+   * qu'il répond) : un serveur vivant mais muet ne retient plus la file des
+   * heures durant. Les demandes des personnes passent toujours.
+   */
+  readonly slowCircuit = new CircuitBreaker(2, 15 * 60_000, 60 * 60_000)
   private readonly now: () => number
   private readonly log: (msg: string) => void
 
@@ -228,6 +236,7 @@ export class AiService {
     await this.callLog(task, kind, model, 0, elapsed, alive ? 'timeout' : 'error')
     if (alive) {
       this.log(`${kind}: no answer from ${model ?? 'the server'} after ${Math.round(elapsed / 1000)} s, server still answering: slow, circuit left closed`)
+      if (this.slowCircuit.failure(this.now())) this.log('server slow: precomputes paused')
       return
     }
     if (this.circuit.failure(this.now())) await this.callLog(task, kind, model, 0, null, 'circuit-open')
@@ -334,6 +343,13 @@ export class AiService {
         await this.requeue(task.id, false)
         return { state: 'waiting', ms: this.circuit.retryIn(this.now()) }
       }
+      if (task.priority < PRIORITY.interactive && !this.slowCircuit.canCall(this.now())) {
+        // Serveur lent : précalculs et bancs d'essai nocturnes en pause ; une demande d'une
+        // personne déposée entre-temps passe devant (elle est servie au tick suivant).
+        await this.requeue(task.id, false)
+        const person = await this.deps.db.query(`SELECT 1 FROM ai_tasks WHERE status = 'queued' AND priority >= $1 LIMIT 1`, [PRIORITY.interactive])
+        return { state: 'waiting', ms: person.rows.length ? 0 : Math.min(10_000, this.slowCircuit.retryIn(this.now())) }
+      }
       const client = await this.deps.clientFor(endpoint)
       if (task.kind === 'probe') return await this.runProbe(task, client)
       if (task.kind === 'testbed') return await this.runTestbed(task, client)
@@ -388,6 +404,7 @@ export class AiService {
       throw err
     }
     this.circuit.success()
+    this.slowCircuit.success()
     let parsed: unknown
     try {
       parsed = JSON.parse(result.content)
@@ -564,7 +581,8 @@ export class AiService {
     let result: ChatResult
     const started = this.now()
     try {
-      result = await client.chatStream({ model: model.model, messages, format: null, numCtx, maxTokens: Math.ceil(spec.maxChars / 2), ...thinkOff(model) }, def.timeoutMs, onText)
+      const idle = this.deps.idle ?? TASK_IDLE
+      result = await client.chatStream({ model: model.model, messages, format: null, numCtx, maxTokens: Math.ceil(spec.maxChars / 2), ...thinkOff(model) }, idle.firstMs + def.timeoutMs, onText, idle.betweenMs, idle.firstMs)
     }
     catch (err) {
       const cancelled = err instanceof OllamaError && err.kind === 'cancelled'
@@ -574,6 +592,7 @@ export class AiService {
       throw err
     }
     this.circuit.success()
+    this.slowCircuit.success()
     const out = spec.finalize(result.content, input)
     const valid = out === null ? null : def.output.safeParse(out)
     await this.callLog(task, def.kind, model.model, result.bytesSent, result.durationMs, valid?.success ? 'ok' : 'invalid-output')
@@ -583,7 +602,8 @@ export class AiService {
 
   private async failed(task: AiTaskRow, err: unknown, choice: { model: string, digest: string }, hash?: string): Promise<TickResult> {
     const invalid = err instanceof InvalidOutput
-    const limit = invalid ? MAX_INVALID : MAX_ATTEMPTS
+    const slow = err instanceof OllamaError && err.kind === 'timeout'
+    const limit = invalid ? MAX_INVALID : slow ? MAX_SLOW_ATTEMPTS : MAX_ATTEMPTS
     if (task.attempts < limit) {
       await this.requeue(task.id, true)
       return { state: 'waiting', ms: invalid ? 0 : this.circuit.retryIn(this.now()) || Math.min(60_000, 2 ** task.attempts * 1000) }
@@ -612,6 +632,7 @@ export class AiService {
       throw err
     }
     this.circuit.success()
+    this.slowCircuit.success()
     await this.callLog(task, kind, model, r.bytesSent, r.durationMs, 'ok')
     return r.embeddings
   }

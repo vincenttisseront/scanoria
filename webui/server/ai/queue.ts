@@ -76,10 +76,13 @@ export async function expireAiTasks(db: Queryable): Promise<number> {
  */
 export async function skipResolvedPrecomputes(db: Queryable): Promise<number> {
   const r = await db.query(
-    `UPDATE ai_tasks t SET status = 'skipped', error = 'subject-resolved', finished_at = now()
-       FROM findings f
-      WHERE t.status = 'queued' AND t.subject_type = 'finding' AND t.priority < $1
-        AND f.id::text = t.subject_id
+    `WITH q AS MATERIALIZED (
+       SELECT id, kind, subject_id::uuid AS finding_id FROM ai_tasks
+        WHERE status = 'queued' AND subject_type = 'finding' AND priority < $1
+          AND subject_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
+     UPDATE ai_tasks t SET status = 'skipped', error = 'subject-resolved', finished_at = now()
+       FROM q JOIN findings f ON f.id = q.finding_id
+      WHERE t.id = q.id AND t.status = 'queued'
         AND (f.status IN ('fixed', 'false-positive', 'accepted') OR (t.kind = 'triage-finding' AND f.status <> 'new'))`,
     [AI_PRIORITY.interactive],
   )
@@ -181,14 +184,18 @@ export type AiServerState = 'open' | 'slow' | 'closed'
  * - closed : sinon.
  * Même règle pour la page Système › IA, la bannière de la file et /metrics.
  */
-export function serverStateFromCalls(calls: { outcome: string }[]): AiServerState {
+export function serverStateFromCalls(calls: { outcome: string, at?: Date }[], now = Date.now()): AiServerState {
   const end = calls.findIndex(c => c.outcome === 'ok' || c.outcome === 'invalid-output')
   const run = end === -1 ? calls : calls.slice(0, end)
   if (run[0]?.outcome === 'circuit-open') return 'open'
   if (run.filter(c => c.outcome === 'error').length >= 3) return 'open'
-  if (run.some(c => c.outcome === 'timeout')) return 'slow'
+  // « Lent » se fonde sur un délai dépassé récent : sans appel depuis, l'état ne reste pas figé.
+  if (run.some(c => c.outcome === 'timeout' && (!c.at || now - c.at.getTime() < SLOW_STATE_MS))) return 'slow'
   return 'closed'
 }
+
+/** Durée pendant laquelle un délai dépassé fait annoncer un serveur lent. */
+export const SLOW_STATE_MS = 60 * 60_000
 
 export function circuitOpenFromCalls(calls: { outcome: string }[]): boolean {
   return serverStateFromCalls(calls) === 'open'
@@ -217,7 +224,7 @@ export async function aiQueueOverview(db: Queryable, opts: { enabled: boolean, n
     db.query<{ kind: string, subject_id: string, priority: number, created_at: Date, started_at: Date | null, elapsed_s: number | null }>(
       `SELECT kind, subject_id, priority, created_at, started_at, extract(epoch FROM now() - started_at)::float8 AS elapsed_s
          FROM ai_tasks WHERE status = 'running' ORDER BY started_at LIMIT 1`),
-    db.query<{ outcome: string }>(`SELECT outcome FROM ai_calls ORDER BY at DESC, id DESC LIMIT 20`),
+    db.query<{ outcome: string, at: Date }>(`SELECT outcome, at FROM ai_calls ORDER BY at DESC, id DESC LIMIT 20`),
     db.query<{ n: number }>(
       `SELECT count(*)::int AS n FROM ai_tasks WHERE status = 'skipped' AND error = 'expired' AND finished_at > now() - interval '24 hours'`),
   ])
@@ -281,7 +288,7 @@ export async function aiQueueOverview(db: Queryable, opts: { enabled: boolean, n
     queued += g.n
     total += g.n * estimate(g.kind, g.subject)
   }
-  const circuit = opts.enabled ? serverStateFromCalls(calls.rows) : 'closed'
+  const circuit = opts.enabled ? serverStateFromCalls(calls.rows, now) : 'closed'
   const value: AiQueueOverview = {
     enabled: opts.enabled,
     circuit,

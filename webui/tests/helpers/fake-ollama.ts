@@ -536,7 +536,7 @@ export async function startFakeOllama(models: FakeModel[] = [
       const parsed = JSON.parse(body) as ChatBody & { format?: unknown }
       // Tâche à sortie structurée lue en flux : même contenu qu'en réponse unique.
       if (parsed.format) return streamText(res, parsed.model, jsonContent(parsed, state.mode))
-      return streamAnswer(res, parsed as StreamBody, state.mode)
+      return streamAnswer(res, parsed as unknown as StreamBody, state.mode)
     }
     if (req.url === '/api/chat') {
       state.chats += 1

@@ -20,7 +20,7 @@ import { getConfig } from '../utils/config'
 import { getRunningVersion, readPublishedState, stateSection } from '../utils/appliance'
 import { readModulesState, type ModulesState } from '../utils/catalog'
 import { renderMetrics, type MetricFamily, type Sample } from './format'
-import { circuitOpenFromCalls } from '../ai/queue'
+import { serverStateFromCalls } from '../ai/queue'
 
 export const CACHE_MS = 10_000
 export const COLLECT_TIMEOUT_MS = 8_000
@@ -189,9 +189,11 @@ const aiPart: Part = async (db, f) => {
   f.gauge('scanoria_ai_calls_1h', 'Calls to the external Ollama server during the last hour, by outcome',
     ['ok', 'invalid-output', 'timeout', 'error', 'circuit-open'].map(o => ({ labels: { outcome: o }, value: calls.find(r => r.outcome === o)?.n ?? 0 })))
   // Même règle que la page du connecteur (ai/queue.ts, serverStateFromCalls) : un serveur lent n'ouvre pas le disjoncteur.
-  const recent = (await db.query<{ outcome: string }>(`SELECT outcome FROM ai_calls ORDER BY at DESC, id DESC LIMIT 20`)).rows
-  const open = circuitOpenFromCalls(recent)
+  const recent = (await db.query<{ outcome: string, at: Date }>(`SELECT outcome, at FROM ai_calls ORDER BY at DESC, id DESC LIMIT 20`)).rows
+  const state = serverStateFromCalls(recent)
+  const open = state === 'open'
   f.gauge('scanoria_ai_circuit_open', 'Circuit breaker towards the AI server open (1) or closed (0)', open ? 1 : 0)
+  f.gauge('scanoria_ai_server_slow', 'AI server answering but slower than the task time limit (1) or not (0)', state === 'slow' ? 1 : 0)
 }
 
 const dastPart: Part = async (db, f) => {
