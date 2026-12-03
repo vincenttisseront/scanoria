@@ -19,8 +19,8 @@ import { AiService, GATE_PATIENCE_MS, type TickResult } from '../../server/ai/se
 import { GATE_PRIORITY_RELAY } from '../../server/ai/gate'
 import { OllamaClient } from '../../server/ai/ollama'
 import { loadEndpoint, type AiEndpoint } from '../../server/ai/config'
-import { AI_PRECOMPUTE_QUEUE_MAX, AI_PRIORITY, clearConnectorCache, enqueueAiTask } from '../../server/ai/enqueue'
-import { aiQueueOverview, clearAiQueueOverviewCache, skipResolvedPrecomputes } from '../../server/ai/queue'
+import { AI_EMBED_QUEUE_MAX, AI_PRECOMPUTE_KIND_MAX, AI_PRECOMPUTE_QUEUE_MAX, AI_PRIORITY, clearConnectorCache, enqueueAiTask } from '../../server/ai/enqueue'
+import { aiQueueOverview, clearAiQueueOverviewCache, maintainAiQueue, skipResolvedPrecomputes, trimPrecomputeBacklog } from '../../server/ai/queue'
 
 describe.skipIf(!DATABASE_URL)('serveur Ollama lent (PostgreSQL réel, faux Ollama)', () => {
   let db: TestDatabase
@@ -256,5 +256,85 @@ describe.skipIf(!DATABASE_URL)('serveur Ollama lent (PostgreSQL réel, faux Olla
     const o = await aiQueueOverview(pool, { enabled: true })
     expect(o.next[0]).toMatchObject({ kind: 'summarize-scan', estimate_s: 907 })
     expect(o.circuit).toBe('closed')
+  })
+  const reachCtx = (files: number) => ({
+    index: { languages: ['javascript'], files, truncated: false },
+    symbols: ['merge'],
+    locations: [{ kind: 'import', path: 'src/app.js', line: 3, symbol: '', module: 'lodash', excerpt: `const _ = require('lodash')` }],
+  })
+  const queuedOf = async (kind: string) => (await pool.query<{ n: number }>(
+    `SELECT count(*)::int AS n FROM ai_tasks WHERE status = 'queued' AND kind = $1`, [kind])).rows[0]!.n
+  const fillKind = (kind: string, n: number, priority: number) => pool.query(
+    `INSERT INTO ai_tasks (kind, project_id, subject_type, subject_id, priority, created_at)
+     SELECT $1, $2, 'finding', gen_random_uuid()::text, $3, now() - make_interval(secs => g) FROM generate_series(1, $4) g`,
+    [kind, projectId, priority, n])
+
+  it('atteignabilité : plafond par type, une autre tâche entre encore', async () => {
+    await fillKind('assess-reachability', AI_PRECOMPUTE_KIND_MAX, AI_PRIORITY.precompute)
+    const f = await finding()
+    expect(await enqueueAiTask(pool, {
+      kind: 'assess-reachability', subjectType: 'finding', subjectId: f, projectId, context: reachCtx(10),
+    })).toBeNull()
+    expect(await enqueueAiTask(pool, { kind: 'explain-finding', subjectType: 'finding', subjectId: f, projectId })).not.toBeNull()
+  })
+
+  it('atteignabilité : une nouvelle analyse qui ajoute un fichier ne refait pas une évaluation déjà faite', async () => {
+    const f = await finding()
+    const { rows } = await pool.query<{ id: string }>(
+      `INSERT INTO ai_tasks (kind, project_id, subject_type, subject_id, priority, status, context, finished_at, model_digest)
+       VALUES ('assess-reachability', $1, 'finding', $2, 10, 'done', $3, now(),
+               (SELECT output->'selection'->'tasks'->'assess-reachability'->>'digest' FROM ai_tasks
+                 WHERE kind = 'probe' AND status = 'done' ORDER BY finished_at DESC LIMIT 1))
+       RETURNING id`, [projectId, f, JSON.stringify(reachCtx(10))])
+    const again = await enqueueAiTask(pool, {
+      kind: 'assess-reachability', subjectType: 'finding', subjectId: f, projectId, context: reachCtx(11),
+    })
+    expect(again).toBe(rows[0]!.id)
+    // Des preuves différentes (nouvel emplacement) donnent bien une nouvelle évaluation.
+    const changed = reachCtx(11)
+    changed.locations.push({ kind: 'call', path: 'src/merge.js', line: 8, symbol: 'merge', module: 'lodash', excerpt: '_.merge(a, b)' })
+    const fresh = await enqueueAiTask(pool, { kind: 'assess-reachability', subjectType: 'finding', subjectId: f, projectId, context: changed })
+    expect(fresh).not.toBeNull()
+    expect(fresh).not.toBe(rows[0]!.id)
+  })
+
+  it('arriéré d\'avant les plafonds : ramené sous eux au premier entretien, critiques et récents gardés', async () => {
+    // Situation d'une appliance en 1.1.7 : près de mille vérifications d'atteignabilité en file.
+    const critical = (await pool.query<{ id: string }>(
+      `INSERT INTO findings (project_id, fingerprint, tool, rule_id, category, severity, title, path, start_line, status)
+       VALUES ($1, $2, 'osv-scanner', 'GHSA-xxxx', 'sca', 'critical', 'lodash', 'package-lock.json', 1, 'new') RETURNING id`,
+      [projectId, fingerprint()])).rows[0]!.id
+    // La plus ancienne de la file, mais critique : elle reste.
+    const kept = (await pool.query<{ id: string }>(
+      `INSERT INTO ai_tasks (kind, project_id, subject_type, subject_id, priority, created_at)
+       VALUES ('assess-reachability', $1, 'finding', $2, 10, now() - interval '3 days') RETURNING id`, [projectId, critical])).rows[0]!.id
+    await fillKind('assess-reachability', 997, AI_PRIORITY.precompute)
+    await fillKind('explain-finding', 60, AI_PRIORITY.precompute)
+    await fillKind('triage-finding', 60, AI_PRIORITY.precompute - 5)
+    await fillKind('embed-finding', AI_EMBED_QUEUE_MAX + 10, AI_PRIORITY.precompute - 8)
+    // Le résumé d'une analyse n'est jamais écarté.
+    const summary = await enqueueAiTask(pool, { kind: 'summarize-scan', subjectType: 'scan', subjectId: randomUUID(), projectId })
+
+    const r = await maintainAiQueue(pool, { force: true })
+    expect(r?.trimmed).toBe(998 - AI_PRECOMPUTE_KIND_MAX + (AI_PRECOMPUTE_KIND_MAX + 60 + 60 - AI_PRECOMPUTE_QUEUE_MAX) + 10)
+    expect(await queuedOf('assess-reachability')).toBe(AI_PRECOMPUTE_KIND_MAX)
+    // Total plafonné à 150 : les moins prioritaires (pré-tri, priorité 5) cèdent leur place.
+    expect(await queuedOf('explain-finding')).toBe(60)
+    expect(await queuedOf('triage-finding')).toBe(AI_PRECOMPUTE_QUEUE_MAX - AI_PRECOMPUTE_KIND_MAX - 60)
+    expect(await queuedOf('embed-finding')).toBe(AI_EMBED_QUEUE_MAX)
+    expect(await task(kept)).toMatchObject({ status: 'queued' })
+    expect(await task(summary!)).toMatchObject({ status: 'queued' })
+    // Les plus récentes sont gardées : la plus ancienne des tâches sans gravité est écartée.
+    const oldest = (await pool.query<{ status: string, error: string }>(
+      `SELECT status, error FROM ai_tasks WHERE kind = 'assess-reachability' AND subject_id <> $1
+        ORDER BY created_at LIMIT 1`, [critical])).rows[0]!
+    expect(oldest).toEqual({ status: 'skipped', error: 'over-cap' })
+    // La bannière le dit, et le compte en file est honnête.
+    clearAiQueueOverviewCache()
+    const o = await aiQueueOverview(pool, { enabled: true })
+    expect(o.trimmed_24h).toBe(r!.trimmed)
+    expect(o.queued).toBe(AI_PRECOMPUTE_QUEUE_MAX + AI_EMBED_QUEUE_MAX + 1)
+    // Un second passage n'écarte plus rien.
+    expect(await trimPrecomputeBacklog(pool)).toBe(0)
   })
 })

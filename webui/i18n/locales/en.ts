@@ -1186,6 +1186,8 @@ export default {
       order: 'Service order: model discovery, testbed of a new model, requests from people, precomputations, then nightly testbeds (at most 3 per night, paused as soon as someone is waiting).',
       expired: '{n} stale tasks removed in the last 24 h.',
       expiredOne: '1 stale task removed in the last 24 h.',
+      trimmed: '{n} precomputations dropped in the last 24 h: the queue was over its caps. They remain available on demand, finding by finding.',
+      trimmedOne: '1 precomputation dropped in the last 24 h: the queue was over its caps. It remains available on demand.',
       probe: 'Model discovery',
       testbedOf: 'Testbed: {kind}',
       classes: {
@@ -1497,6 +1499,7 @@ export default {
       'connector-disabled': 'connector inactive',
       'expired': 'stale task removed from the queue: ask again',
       'superseded': 'replaced by a higher-priority task',
+      'over-cap': 'precomputation dropped, queue full: available on demand',
       'opt-out': 'project excluded',
       'disabled-by-testbed': 'task disabled by the testbed',
       'no-model': 'no model',

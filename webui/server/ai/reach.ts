@@ -170,8 +170,8 @@ export async function enqueueReachability(db: Queryable, input: { scanId: string
     if (!jobId) return 0
     const index = await readScanIndex(input.scansDir, jobId)
     if (!index) return 0
-    const { rows } = await db.query<{ id: string, package: unknown }>(
-      `SELECT f.id, f.package FROM scan_findings sf JOIN findings f ON f.id = sf.finding_id
+    const { rows } = await db.query<{ id: string, package: unknown, severity: string }>(
+      `SELECT f.id, f.package, f.severity FROM scan_findings sf JOIN findings f ON f.id = sf.finding_id
         WHERE sf.scan_id = $1 AND f.project_id = $2 AND f.category = 'sca' AND f.severity IN ('critical', 'high')
           AND f.status <> 'fixed' AND f.package IS NOT NULL AND cardinality(f.vuln_ids) > 0
         ORDER BY (f.severity = 'critical') DESC, f.id LIMIT $3`,
@@ -183,7 +183,9 @@ export async function enqueueReachability(db: Queryable, input: { scanId: string
       if (!pkg?.name) continue
       const id = await enqueueAiTask(db, {
         kind: 'assess-reachability', subjectType: 'finding', subjectId: f.id, projectId: input.projectId,
-        priority: AI_PRIORITY.precompute, context: reachContext(index, pkg, symbolsOf(f.package)),
+        // Critical avant high : le plafond de la file écarte d'abord les moins urgents.
+        priority: f.severity === 'critical' ? AI_PRIORITY.precompute : AI_PRIORITY.precompute - 3,
+        context: reachContext(index, pkg, symbolsOf(f.package)),
       })
       if (id) n++
     }

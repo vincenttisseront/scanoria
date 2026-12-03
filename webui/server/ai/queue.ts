@@ -18,7 +18,7 @@
 //   découverte, restent toujours, sinon I23 serait rejoué.
 
 import type { Queryable } from '../utils/db'
-import { AI_PRIORITY } from './enqueue'
+import { AI_EMBED_QUEUE_MAX, AI_PRECOMPUTE_KIND_MAX, AI_PRECOMPUTE_QUEUE_MAX, AI_PRIORITY } from './enqueue'
 import { EMBED_KINDS } from './tasks'
 
 /** Délais d'expiration des tâches en file, en heures. */
@@ -49,6 +49,8 @@ const SERVICE_PRIORITY = 80
 
 export interface AiQueueMaintenance {
   expired: number
+  /** Précalculs au-delà des plafonds de la file, écartés (« over-cap »). */
+  trimmed: number
   purged: number
 }
 
@@ -89,6 +91,41 @@ export async function skipResolvedPrecomputes(db: Queryable): Promise<number> {
   return r.rowCount ?? 0
 }
 
+/**
+ * Précalculs par résultat ou par règle au-delà des plafonds de la file
+ * (AI_PRECOMPUTE_KIND_MAX par type, AI_PRECOMPUTE_QUEUE_MAX en tout,
+ * AI_EMBED_QUEUE_MAX pour les embeddings) : « skipped », motif « over-cap ».
+ * enqueueAiTask ne dépose plus au-delà, mais une file remplie avant ces
+ * plafonds (1.1.7 et avant : près de mille vérifications d'atteignabilité)
+ * est ramenée sous eux dès le premier entretien après la mise à jour. Gardés
+ * d'abord : la priorité, puis la gravité du résultat, puis les plus récents.
+ * Un précalcul écarté reste disponible à la demande depuis la console.
+ */
+export async function trimPrecomputeBacklog(db: Queryable): Promise<number> {
+  const uuid = `'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'`
+  const r = await db.query(
+    `WITH q AS MATERIALIZED (
+       SELECT t.id, t.kind, t.priority, t.created_at, (t.kind = ANY($2::text[])) AS embed,
+              CASE f.severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 WHEN 'low' THEN 3 ELSE 4 END AS sev
+         FROM ai_tasks t
+         LEFT JOIN findings f ON t.subject_type = 'finding'
+               AND f.id = CASE WHEN t.subject_id ~ ${uuid} THEN t.subject_id::uuid END
+        WHERE t.status = 'queued' AND t.subject_type IN ('finding', 'rule') AND t.kind NOT IN ('probe', 'testbed')
+          AND t.priority < $1),
+     by_kind AS (
+       SELECT q.*, row_number() OVER (PARTITION BY kind ORDER BY priority DESC, sev, created_at DESC, id) AS rk FROM q),
+     overall AS (
+       SELECT id, row_number() OVER (PARTITION BY embed ORDER BY priority DESC, sev, created_at DESC, id) AS rg, embed
+         FROM by_kind WHERE embed OR rk <= $3::int),
+     keep AS (
+       SELECT id FROM overall WHERE rg <= CASE WHEN embed THEN $5::int ELSE $4::int END)
+     UPDATE ai_tasks t SET status = 'skipped', error = 'over-cap', finished_at = now()
+       FROM q WHERE t.id = q.id AND t.status = 'queued' AND NOT EXISTS (SELECT 1 FROM keep k WHERE k.id = q.id)`,
+    [AI_PRIORITY.interactive, [...EMBED_KINDS], AI_PRECOMPUTE_KIND_MAX, AI_PRECOMPUTE_QUEUE_MAX, AI_EMBED_QUEUE_MAX],
+  )
+  return r.rowCount ?? 0
+}
+
 /** Lignes terminées sans valeur durable, supprimées par lot. */
 export async function purgeAiTasks(db: Queryable, batch = AI_PURGE_BATCH): Promise<number> {
   const r = await db.query(
@@ -122,8 +159,10 @@ export async function maintainAiQueue(db: Queryable, opts: { force?: boolean, no
   if (!opts.force && now - lastMaintenance < AI_MAINTENANCE_EVERY_MS) return null
   lastMaintenance = now
   const expired = await expireAiTasks(db) + await skipResolvedPrecomputes(db)
+  // Après l'expiration : seuls les précalculs encore utiles comptent pour les plafonds.
+  const trimmed = await trimPrecomputeBacklog(db)
   const purged = await purgeAiTasks(db)
-  return { expired, purged }
+  return { expired, trimmed, purged }
 }
 
 // ---- Vue d'ensemble de la file (bannière de la page Santé) ----
@@ -167,6 +206,8 @@ export interface AiQueueOverview {
   estimate_partial: boolean
   /** Expirations faites par l'entretien automatique ces dernières 24 h. */
   expired_24h: number
+  /** Précalculs écartés ces dernières 24 h parce que la file dépassait ses plafonds. */
+  trimmed_24h: number
 }
 
 const durationKey = (kind: string, subject: string | null) => (kind === 'testbed' && subject ? `testbed:${subject}` : kind)
@@ -225,8 +266,9 @@ export async function aiQueueOverview(db: Queryable, opts: { enabled: boolean, n
       `SELECT kind, subject_id, priority, created_at, started_at, extract(epoch FROM now() - started_at)::float8 AS elapsed_s
          FROM ai_tasks WHERE status = 'running' ORDER BY started_at LIMIT 1`),
     db.query<{ outcome: string, at: Date }>(`SELECT outcome, at FROM ai_calls ORDER BY at DESC, id DESC LIMIT 20`),
-    db.query<{ n: number }>(
-      `SELECT count(*)::int AS n FROM ai_tasks WHERE status = 'skipped' AND error = 'expired' AND finished_at > now() - interval '24 hours'`),
+    db.query<{ n: number, trimmed: number }>(
+      `SELECT count(*) FILTER (WHERE error = 'expired')::int AS n, count(*) FILTER (WHERE error = 'over-cap')::int AS trimmed
+         FROM ai_tasks WHERE status = 'skipped' AND error IN ('expired', 'over-cap') AND finished_at > now() - interval '24 hours'`),
   ])
   const keys = new Map<string, { kind: string, subject: string | null }>()
   for (const r of [...groups.rows.map(g => ({ kind: g.kind, subject: g.subject })), ...running.rows.map(r => ({ kind: r.kind, subject: r.kind === 'testbed' ? r.subject_id : null }))]) {
@@ -300,6 +342,7 @@ export async function aiQueueOverview(db: Queryable, opts: { enabled: boolean, n
     estimate_s: circuit !== 'open' && (runningItem || queued) ? Math.round(total) : null,
     estimate_partial: partial,
     expired_24h: expired.rows[0]?.n ?? 0,
+    trimmed_24h: expired.rows[0]?.trimmed ?? 0,
   }
   overviewCache = { at: now, enabled: opts.enabled, value }
   return value

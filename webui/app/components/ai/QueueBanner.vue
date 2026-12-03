@@ -21,6 +21,7 @@ interface QueueOverview {
   estimate_s: number | null
   estimate_partial: boolean
   expired_24h: number
+  trimmed_24h?: number
 }
 
 const props = withDefaults(defineProps<{ refreshMs?: number }>(), { refreshMs: 15_000 })
@@ -151,6 +152,12 @@ const title = computed(() => {
           class="text-muted"
         >
           {{ data.expired_24h === 1 ? t('ai.queue.expiredOne') : t('ai.queue.expired', { n: data.expired_24h }) }}
+        </p>
+        <p
+          v-if="data.trimmed_24h"
+          class="text-muted"
+        >
+          {{ data.trimmed_24h === 1 ? t('ai.queue.trimmedOne') : t('ai.queue.trimmed', { n: data.trimmed_24h }) }}
         </p>
       </div>
     </template>

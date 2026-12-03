@@ -10,7 +10,7 @@
 import type { AiSubjectType } from '#shared/analysis'
 import type { Queryable } from '../utils/db'
 import { aiPaths, loadEndpoint } from './config'
-import { CONTEXT_KINDS, CONTEXT_REQUIRED, sanitizeContext } from './context'
+import { CONTEXT_KINDS, CONTEXT_REQUIRED, contextDedupKey, sanitizeContext } from './context'
 import { UUID_RE } from './task-kit'
 import { TASKS } from './tasks'
 
@@ -43,6 +43,13 @@ export const AI_PRIORITY = { interactive: 50, precompute: 10 } as const
  * de priorité la plus basse, ont leur propre plafond.
  */
 export const AI_PRECOMPUTE_QUEUE_MAX = 150
+/**
+ * Plafond par type de précalcul (atteignabilité, explication, pré-tri…) : un
+ * seul type ne remplit jamais toute la file. L'atteignabilité (I11), déposée
+ * pour chaque vulnérabilité critical / high de chaque analyse, occupait à elle
+ * seule près de mille places avant ce plafond.
+ */
+export const AI_PRECOMPUTE_KIND_MAX = 75
 export const AI_EMBED_QUEUE_MAX = 2000
 
 let endpointCache: { at: number, enabled: boolean } | undefined
@@ -95,7 +102,7 @@ export async function enqueueAiTask(db: Queryable, req: AiTaskRequest): Promise<
         ORDER BY created_at DESC LIMIT 1`,
       [req.kind, req.subjectType, req.subjectId, locale, priority < AI_PRIORITY.interactive, !!def.embed],
     )
-    const sameContext = (c: unknown) => !given || JSON.stringify(c ?? null) === JSON.stringify(given)
+    const sameContext = (c: unknown) => !given || contextDedupKey(req.kind, c) === contextDedupKey(req.kind, given)
     const found = existing.rows.find(r => r.status !== 'done' || sameContext(r.context))
     if (found) {
       // Tâche encore en file avec un autre contexte (nouvelle analyse) : elle prend le plus récent.
@@ -119,6 +126,13 @@ export async function enqueueAiTask(db: Queryable, req: AiTaskRequest): Promise<
         def.embed ? [embedKinds] : [embedKinds, priority, AI_PRIORITY.interactive],
       )
       if ((full.rows[0]?.n ?? 0) >= (def.embed ? AI_EMBED_QUEUE_MAX : AI_PRECOMPUTE_QUEUE_MAX)) return null
+      if (!def.embed) {
+        const own = await db.query<{ n: number }>(
+          `SELECT count(*)::int AS n FROM ai_tasks WHERE status = 'queued' AND kind = $1 AND priority < $2`,
+          [req.kind, AI_PRIORITY.interactive],
+        )
+        if ((own.rows[0]?.n ?? 0) >= AI_PRECOMPUTE_KIND_MAX) return null
+      }
     }
     let context = given
     if (!context && req.context === undefined && (CONTEXT_KINDS as readonly string[]).includes(req.kind)) {
