@@ -10,13 +10,28 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.1.6 — non publiée
+
+### Ajouté
+
+- **Analyse des branches dans SonarQube** : le plugin libre de branches (`sonarqube-community-branch-plugin`, LGPL-3.0, licence revérifiée) est publié en 26.11.0. La variante d'image du module `sonarqube` est donc épinglée par empreinte, et l'option `branches`, active par défaut, analyse désormais les branches autres que la principale. Les appliances déjà en 26.11.0.134175 voient la variante proposée comme mise à jour (sauvegarde préalable, retour arrière si la santé échoue). Catalogue 39. L'analyse des PR reste à brancher avec G18.
+
+### Corrigé
+
+- **Résultats de Grype sans paquet, et re-corrélations sans chemin** : le paquet d'un résultat de Grype (nom, version, écosystème, version corrigée) n'était pas lu, faute de reconnaître la forme de son message ; les résultats de Grype restaient donc sans paquet, ne se recoupaient pas avec ceux d'OSV-Scanner et de Trivy (F16), et une re-corrélation (F3) les signalait comme une exposition nouvelle alors que le projet les connaissait déjà. Le paquet est désormais lu. L'empreinte des résultats de Grype change donc une fois, mais chaque résultat existant reprend sa ligne à la première ingestion : statut de tri, exceptions et historique sont conservés. Une re-corrélation, qui ne relit que les composants du SBOM, reprend aussi le fichier de verrouillage d'origine de chaque composant au lieu d'un chemin vide, et son déclencheur est nommé « Re-corrélation (base de vulnérabilités mise à jour, dépendances seules) » dans la console au lieu de `recorrelate`.
+- **OSV-Scanner et Trivy écartés des re-corrélations** : le manifeste d'un module est figé à son installation. Un scanner installé avant l'ajout de son entrée SBOM, sans changement de version ni d'image, gardait donc l'ancien manifeste, et le runner l'écartait de chaque re-corrélation (« module trivy does not read a sbom source »). Grype restait alors seul à re-corréler. L'actualisation du catalogue (quotidienne, ou à la demande) rafraîchit maintenant le manifeste d'un scanner officiel installé quand l'index signé publie la même version avec la même image, pour un module sain, sur les seuls champs de l'analyse et de l'affichage (commande, entrées, sorties, catégories, options), et seulement si les réglages enregistrés restent valides. Une licence, des bases requises ou des besoins différents demandent toujours une nouvelle installation, acceptée.
+- **Messages d'erreur plus précis des modules d'analyse par IA** : skill-scanner et mcp-scanner écrivent la cause d'un échec (délai dépassé, erreur de l'amont) dans le journal du module, rangé dans `results/<analyse>/<module>/module.log`.
+
+### Tests
+
+- **Banc multi-modèles** (`ai-models`) : sur quatre petits modèles, la compatibilité est confirmée (les bancs d'essai vont au bout, le format structuré est tenu). Le test vérifie désormais le garde-fou I23 (une tâche dont le banc d'essai échoue, par exemple une consigne injectée suivie, est désactivée) au lieu d'échouer sur la qualité du modèle ; l'étape des modules par le relais tourne même si l'étape console échoue.
+- **b36-live** : un module d'analyse par IA non abouti sur petit modèle (module ignoré, hors verdict, sans SARIF partiel) est relevé comme un cas de qualité, avec ses causes au journal ; module en erreur, SARIF laissé par une analyse non aboutie, appels journalisés au mauvais nom ou mauvais modèle restent des échecs.
+
 ## 1.1.5 — non publiée
 
 ### Corrigé
 
 - **Publication 1.1.3 bloquée par le parcours VM de mise à jour** : la mise à jour de la 1.1.0 vers la 1.1.3 réussissait dans la machine virtuelle, mais le parcours lisait la demande de mise à jour juste après le redémarrage de la console, encore « en cours » pendant la surveillance de santé (retour automatique de la 1.1.1), et échouait. Il attend désormais la fin de la demande.
-- **Résultats de Grype sans paquet, et re-corrélations sans chemin** : le paquet d'un résultat de Grype (nom, version, écosystème, version corrigée) n'était pas lu, faute de reconnaître la forme de son message ; les résultats de Grype restaient donc sans paquet, ne se recoupaient pas avec ceux d'OSV-Scanner et de Trivy (F16), et une re-corrélation (F3) les signalait comme une exposition nouvelle alors que le projet les connaissait déjà. Le paquet est désormais lu. L'empreinte des résultats de Grype change donc une fois, mais chaque résultat existant reprend sa ligne à la première ingestion : statut de tri, exceptions et historique sont conservés. Une re-corrélation, qui ne relit que les composants du SBOM, reprend aussi le fichier de verrouillage d'origine de chaque composant au lieu d'un chemin vide, et son déclencheur est nommé « Re-corrélation (base de vulnérabilités mise à jour, dépendances seules) » dans la console au lieu de `recorrelate`.
-- **OSV-Scanner et Trivy écartés des re-corrélations** : le manifeste d'un module est figé à son installation. Un scanner installé avant l'ajout de son entrée SBOM, sans changement de version ni d'image, gardait donc l'ancien manifeste, et le runner l'écartait de chaque re-corrélation (« module trivy does not read a sbom source »). Grype restait alors seul à re-corréler. L'actualisation du catalogue (quotidienne, ou à la demande) rafraîchit maintenant le manifeste d'un scanner officiel installé quand l'index signé publie la même version avec la même image, pour un module sain, sur les seuls champs de l'analyse et de l'affichage (commande, entrées, sorties, catégories, options), et seulement si les réglages enregistrés restent valides. Une licence, des bases requises ou des besoins différents demandent toujours une nouvelle installation, acceptée.
 
 ### Tests
 
