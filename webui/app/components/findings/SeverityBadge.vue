@@ -19,5 +19,6 @@ const label = computed(() => (te(`findings.severity.${props.severity}`) ? t(`fin
     :color="COLORS[severity] ?? 'neutral'"
     :variant="severity === 'critical' ? 'solid' : 'subtle'"
     :label="label"
+    class="min-w-16 justify-center"
   />
 </template>

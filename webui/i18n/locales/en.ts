@@ -1701,6 +1701,7 @@ export default {
     filters: {
       project: 'Project',
       allProjects: 'All projects',
+      allSeverities: 'All severities',
       tool: 'Tool',
       severity: 'Severity',
       category: 'Category',
@@ -1757,6 +1758,29 @@ export default {
       new: 'new',
       secret: 'secret',
       malicious: 'malicious',
+    },
+    summary: {
+      title: 'Open findings by severity',
+      total: '{count} open, all tools',
+      error: 'Summary unavailable',
+      filter: 'Show only {severity} severity',
+    },
+    toolbar: {
+      label: 'Finding filters',
+      more: 'More filters',
+      less: 'Fewer filters',
+      toolPlaceholder: 'trivy, gitleaks…',
+    },
+    chips: {
+      label: 'Active filters',
+      remove: 'Remove filter {label}',
+      scan: 'One scan',
+      ungrouped: 'Correlated findings split',
+    },
+    empty: {
+      title: 'No findings',
+      filtered: 'No finding matches these filters. Remove one or clear them all.',
+      clean: 'No open finding: nothing to handle right now.',
     },
     alerts: {
       malicious: '{count} malicious package(s): every release is blocked and no exception is possible.',

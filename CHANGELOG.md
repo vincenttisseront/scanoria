@@ -10,6 +10,12 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.1.7 — non publiée
+
+### Modifié
+
+- **Page Résultats refondue** : une synthèse des résultats ouverts par gravité (nombre et barre de proportion) ouvre la page, et chaque tuile filtre la liste d'un clic (un second clic retire le filtre). La barre de filtres tient sur une ligne : recherche, projet, gravité et statut ; catégorie, origine, outil, cases à cocher, EPSS, KEV et regroupement passent dans « Plus de filtres », ouvert d'office quand l'adresse en porte un. Chaque filtre actif s'affiche en puce et se retire seul. Le tableau aligne ses colonnes (gravité, résultat, outil, EPSS et KEV, statut) : le titre tient sur deux lignes, en entier dans l'info-bulle, avec projet et emplacement dessous ; « Confirmé par N outils » devient une pastille compacte dans la colonne Outil (libellé complet pour les lecteurs d'écran et en info-bulle). Texte plus grand et plus contrasté, lignes aérées, regroupement par fichier, module ou gravité dans l'en-tête de la liste, vue par projet repliable, rappel des secrets sur une ligne, état vide et chargement soignés, titre ouvrable au clavier, colonnes secondaires masquées sur petit écran. Aucun changement d'API ni de schéma. Captures avant et après dans `docs/captures/resultats-1.1.7/`.
+
 ## 1.1.6 — non publiée
 
 ### Ajouté
