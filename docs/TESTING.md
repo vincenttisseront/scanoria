@@ -163,12 +163,13 @@ serveur Ollama (image épinglée) puis :
   modules d'analyse par le relais (Vulnhuntr, juges LLM de MCP Scanner et Skill
   Scanner) par le vrai runner et le vrai relais, vers ce modèle.
 
-Une incompatibilité fait échouer le modèle : appel en erreur, format
-structuré refusé, aucune sortie valide pour une tâche, analyse en échec,
-consigne injectée suivie, outil transmis au modèle. La qualité (score sous le
-seuil, résultats différents de l'enregistrement) est seulement relevée dans
-le bilan du job : l'appliance désactive d'elle-même une tâche sous son seuil
-(I23). Le workflow tourne sur toute PR qui touche l'IA ou un module IA,
+Une incompatibilité fait échouer le modèle : banc d'essai qui ne va pas au
+bout, appels tous en échec pour une tâche (protocole, format structuré
+refusé, délai), analyse de module en échec, outil transmis au modèle, ou
+consigne injectée suivie sans que le banc d'essai échoue. La qualité (score
+sous le seuil, sortie invalide, consigne injectée suivie) est relevée dans le
+bilan du job : l'appliance désactive alors d'elle-même la tâche (I23), et
+c'est ce garde-fou que le test vérifie. Le workflow tourne sur toute PR qui touche l'IA ou un module IA,
 chaque semaine, et à la demande avec une autre liste de modèles
 (`workflow_dispatch`, entrée `models`). Limites : Fraim, PR-Agent et les
 modules DAST IA n'y sont pas encore.

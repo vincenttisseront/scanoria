@@ -109,6 +109,8 @@ jobs:
           OLLAMA_LIVE_REPORT: ${{ runner.temp }}/console.json
         run: npm run test -- --project server tests/integration/ai-models-live.test.ts
       - name: Modules par le relais (b36-live, ce modèle)
+        # Lancé même si l'étape console échoue : les deux relevés sont indépendants.
+        if: success() || failure()
         env:
           OLLAMA_LIVE_REPORT: ${{ runner.temp }}/modules.jsonl
         run: |
