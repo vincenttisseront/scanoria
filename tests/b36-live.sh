@@ -273,9 +273,11 @@ for id in vulnhuntr mcp-scanner-llm skill-scanner-llm; do
 	fi
 	new=$(tail -n +"$((calls + 1))" "$LIVE/calls.jsonl" 2> /dev/null || true)
 	if [[ -n "$LIVE_MODEL" && "$(jq -r .status <<< "$M")" != ok ]]; then
-		# Appels interrompus par le délai : ceux qui sont journalisés le sont au bon nom.
+		# Appels interrompus par le délai : ceux qui sont journalisés le sont au bon nom. Une
+		# requête du module précédent, abandonnée à son délai, peut finir pendant celui-ci.
 		expect "$id : appels journalisés au nom du module et du projet" \
-			"$(jq -s -c --arg p "$PROJ" --arg m "$id" 'all(.module == $m and .project == $p)' <<< "$new")" true
+			"$(jq -s -c --arg p "$PROJ" 'all(.project == $p and (.module | IN("vulnhuntr", "mcp-scanner-llm", "skill-scanner-llm")))' <<< "$new")" true
+		jq -s -c 'group_by(.module) | map({module: .[0].module, outcome: (map(.outcome) | unique)})' <<< "$new" | sed 's/^/     appels : /'
 	else
 		expect "$id : appels journalisés au nom du module et du projet" \
 			"$(jq -s -c --arg p "$PROJ" --arg m "$id" '[length > 0, all(.module == $m and .project == $p and .outcome == "ok")]' <<< "$new")" '[true,true]'

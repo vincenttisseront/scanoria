@@ -38,6 +38,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 from urllib.parse import quote, unquote, urlparse
 
 VERSION = "1.0.0"
@@ -95,6 +96,7 @@ def run_skill(src, rel, tmp, llm=False):
                                  if not k.startswith(("OPENAI_", "ANTHROPIC_", "AZURE_", "VIRUSTOTAL_", "AI_DEFENSE_", "SKILL_SCANNER_LLM"))}
     # La cause d'un échec va au journal du module (G20), jamais le contenu du skill.
     tag = "skill-scanner-llm" if llm else "skill-scanner"
+    t0 = time.monotonic()
     try:
         p = subprocess.run(SCANNER + ["scan", target] + (LLM_FLAGS if llm else OFFLINE_FLAGS) + ["--output-sarif", out],
                            env=env, cwd=src, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
@@ -113,7 +115,8 @@ def run_skill(src, rel, tmp, llm=False):
         print("%s: skill %s : délai de %d s dépassé" % (tag, clean(rel, 200), SKILL_TIMEOUT), file=sys.stderr)
         return None
     except (OSError, ValueError, subprocess.SubprocessError) as e:
-        print("%s: skill %s : %s" % (tag, clean(rel, 200), type(e).__name__), file=sys.stderr)
+        print("%s: skill %s : %s après %d s (%s)" % (tag, clean(rel, 200), type(e).__name__, time.monotonic() - t0, clean(e, 200)),
+              file=sys.stderr)
         return None
 
 
