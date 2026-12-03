@@ -153,7 +153,7 @@ describe.skipIf(!DATABASE_URL)('entretien de la file IA (PostgreSQL réel)', () 
     it('purge par lots et entretien limité à un passage par quart d’heure', async () => {
       for (let i = 0; i < 5; i++) await task({ kind: 'diagnose-appliance', subject: `p${i}`, priority: 10, status: 'error', createdH: 2000, finishedH: 2000 })
       expect(await purgeAiTasks(db.pool, 2)).toBe(2)
-      expect(await maintainAiQueue(db.pool, { force: true })).toEqual({ expired: 0, purged: 3 })
+      expect(await maintainAiQueue(db.pool, { force: true })).toEqual({ expired: 0, trimmed: 0, purged: 3 })
       expect(await maintainAiQueue(db.pool)).toBeNull()
     })
   })

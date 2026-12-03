@@ -43,7 +43,7 @@ export async function vigilanceTick(pool: pg.Pool, cfg: ConsoleConfig, log: (m: 
   await step('canaries', () => applyCanaryResults(pool))
   await step('ai-queue', async () => {
     const r = await maintainAiQueue(pool)
-    if (r && (r.expired || r.purged)) console.log(`[vigilance] AI queue: ${r.expired} expired task(s), ${r.purged} purged`)
+    if (r && (r.expired || r.trimmed || r.purged)) console.log(`[vigilance] AI queue: ${r.expired} expired task(s), ${r.trimmed} over cap, ${r.purged} purged`)
   })
   await step('self-vulns', async () => {
     if (!vig.self_sbom) return

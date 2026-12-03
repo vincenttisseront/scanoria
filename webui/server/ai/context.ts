@@ -84,6 +84,25 @@ export function sanitizeReachContext(context: unknown): ReachContext | null {
   })
 }
 
+/**
+ * Clé de comparaison de deux contextes pour le dédoublonnage des précalculs.
+ * I11 : seules les preuves comptent (emplacements, symboles, index tronqué ou
+ * non, langages) ; le nombre de fichiers du dépôt change à chaque commit qui
+ * ajoute un fichier et ne doit pas refaire l'évaluation de toutes les
+ * vulnérabilités du projet à chaque analyse.
+ */
+export function contextDedupKey(kind: string, context: unknown): string {
+  if (kind === 'assess-reachability' && context && typeof context === 'object') {
+    const c = context as { index?: Record<string, unknown> }
+    if (c.index && typeof c.index === 'object') {
+      const index = { ...c.index }
+      delete index.files
+      return JSON.stringify({ ...c, index })
+    }
+  }
+  return JSON.stringify(context ?? null)
+}
+
 /** Contexte accepté par enqueueAiTask : revalidé, remasqué, borné ; null sinon. */
 export function sanitizeContext(kind: string, context: unknown): AiLogContext | ReachContext | ApplianceContext | NlContext | RulegenContext | FixContext | AssessContext | AssistantInput | null {
   if (context === undefined || context === null) return null

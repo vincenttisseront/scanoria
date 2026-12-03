@@ -1186,6 +1186,8 @@ export default {
       order: 'Ordre de passage : découverte des modèles, banc d’essai d’un nouveau modèle, demandes des personnes, précalculs, puis bancs d’essai nocturnes (au plus 3 par nuit, interrompus dès qu’une personne attend).',
       expired: '{n} tâches périmées retirées ces dernières 24 h.',
       expiredOne: '1 tâche périmée retirée ces dernières 24 h.',
+      trimmed: '{n} précalculs écartés ces dernières 24 h : la file dépassait ses plafonds. Ils restent disponibles à la demande, résultat par résultat.',
+      trimmedOne: '1 précalcul écarté ces dernières 24 h : la file dépassait ses plafonds. Il reste disponible à la demande.',
       probe: 'Découverte des modèles',
       testbedOf: 'Banc d’essai : {kind}',
       classes: {
@@ -1497,6 +1499,7 @@ export default {
       'connector-disabled': 'connecteur inactif',
       'expired': 'tâche périmée, retirée de la file : relancez la demande',
       'superseded': 'remplacée par une tâche plus prioritaire',
+      'over-cap': 'précalcul écarté, file pleine : disponible à la demande',
       'opt-out': 'projet exclu',
       'disabled-by-testbed': 'tâche désactivée par le banc d’essai',
       'no-model': 'aucun modèle',
