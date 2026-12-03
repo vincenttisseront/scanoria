@@ -34,6 +34,8 @@ const ROUTES: [string, string, string][] = [
   ['put', '/api/ai/models', 'models.put'],
   ['post', '/api/ai/explain', 'explain.post'],
   ['get', '/api/ai/output', 'output.get'],
+  ['post', '/api/ai/connection-test', 'connection-test.post'],
+  ['get', '/api/ai/connection-test', 'connection-test.get'],
 ]
 
 interface Client { cookie: string, csrf: string }
@@ -416,5 +418,42 @@ describe.skipIf(!DATABASE_URL)('API du connecteur IA (h3, PostgreSQL réel)', ()
     expect((await call('/api/ai/explain', { method: 'POST', client: viewer, json: { kind: 'explain-verdict', subject_id: findingId } })).status).toBe(404)
     expect((await call(`/api/ai/output?kind=explain-verdict&subject_id=${findingId}`, { client: viewer })).status).toBe(404)
     expect((await call('/api/ai/explain', { method: 'POST', client: viewer, json: { kind: 'probe', subject_id: findingId } })).status).toBe(400)
+  })
+
+  it('test de connexion : admin seul, refusé sans connecteur, une seule demande en cours, états lus', async () => {
+    await writeEndpoint({ version: 1, enabled: false })
+    expect((await call('/api/ai/connection-test', { method: 'POST', client: admin, json: {} })).status).toBe(409)
+    await writeEndpoint(active)
+    expect((await call('/api/ai/connection-test', { method: 'POST', client: operator, json: {} })).status).toBe(403)
+    expect((await call('/api/ai/connection-test', { client: viewer })).status).toBe(403)
+    await db.pool.query(`DELETE FROM ai_tasks WHERE kind = 'connection-test'`)
+    expect((await call('/api/ai/connection-test', { client: operator })).data).toMatchObject({ test: null })
+
+    const first = await call('/api/ai/connection-test', { method: 'POST', client: admin, json: {} })
+    expect(first.status).toBe(202)
+    const id = String(first.data.id)
+    // Demande déjà en attente : la même est renvoyée, rien n'est ajouté.
+    expect((await call('/api/ai/connection-test', { method: 'POST', client: admin, json: {} })).data).toEqual({ id })
+    const audit = await db.pool.query(`SELECT details FROM audit_log WHERE action = 'ai.connection.test' ORDER BY id DESC LIMIT 1`)
+    expect(audit.rows[0]?.details).toMatchObject({ task: id })
+
+    const read = async () => (await call('/api/ai/connection-test', { client: operator })).data as { test: { state: string, version_mismatch: boolean, steps: unknown[] } }
+    expect((await read()).test).toMatchObject({ state: 'pending', steps: [] })
+    await db.pool.query(`UPDATE ai_tasks SET created_at = now() - interval '2 minutes' WHERE id = $1`, [id])
+    expect((await read()).test.state).toBe('not-picked')
+    await db.pool.query(`UPDATE ai_tasks SET status = 'running' WHERE id = $1`, [id])
+    expect((await read()).test.state).toBe('running')
+    const set = (status: string, error: string | null, output: unknown) => db.pool.query(
+      `UPDATE ai_tasks SET status = $2, error = $3, output = $4, finished_at = now() WHERE id = $1`, [id, status, error, output === null ? null : JSON.stringify(output)])
+    await set('skipped', 'unknown-kind', null)
+    expect((await read()).test.state).toBe('old-service')
+    await set('skipped', 'connector-disabled', { service_version: '0.0.1' })
+    expect((await read()).test).toMatchObject({ state: 'disabled', version_mismatch: true })
+    await set('done', null, { ok: false, steps: [{ step: 'tcp', status: 'fail', ms: 5000, detail: { code: 'TIMEOUT' } }], model: 'qwen-test:14b' })
+    expect((await read()).test).toMatchObject({ state: 'failed', model: 'qwen-test:14b', steps: [{ step: 'tcp' }] })
+    await set('done', null, { ok: true, steps: [] })
+    expect((await read()).test.state).toBe('done')
+    await set('error', 'internal', null)
+    expect((await read()).test.state).toBe('error')
   })
 })

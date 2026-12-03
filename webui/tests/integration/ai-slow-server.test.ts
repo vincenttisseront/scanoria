@@ -8,7 +8,7 @@
 // fondée sur la durée réelle des appels.
 
 import { randomBytes, randomUUID } from 'node:crypto'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
@@ -388,5 +388,36 @@ describe.skipIf(!DATABASE_URL)('serveur Ollama lent (PostgreSQL réel, faux Olla
     await pool.query(`UPDATE ai_tasks SET created_at = now() - interval '10 minutes' WHERE kind = 'connection-test' AND id <> $1`, [stuck])
     await pool.query(`UPDATE ai_tasks SET created_at = now() - interval '1 minute' WHERE id = $1`, [stuck])
     expect((await latestConnectionTest(pool, '9.9.9')).test).toMatchObject({ state: 'not-picked' })
+  })
+
+  it('test de connexion : client construit par défaut, erreur interne, connecteur retiré', async () => {
+    const s = makeService()
+    const logs: string[] = []
+    const opts = { db: pool, runtimeDir: dir, version: '9.9.9', log: (m: string) => void logs.push(m) }
+    // Construction par défaut : adresses épinglées et port lus dans ai.json (faux serveur).
+    await requestConnectionTest(pool, null)
+    expect(await connectionTestTick(opts, s)).toBe(true)
+    const steps = (await latestConnectionTest(pool, '9.9.9')).test!.steps as { step: string, status: string }[]
+    expect(steps.find(x => x.step === 'version')?.status).toBe('ok')
+    expect(logs.at(-1)).toMatch(/^connection test: /)
+    // Erreur interne pendant la construction : tâche en erreur, consignée.
+    await requestConnectionTest(pool, null)
+    await connectionTestTick(opts, s, async () => {
+      throw new Error('boom')
+    })
+    expect((await latestConnectionTest(pool, '9.9.9')).test).toMatchObject({ state: 'error', error: 'internal', service_version: '9.9.9' })
+    expect(logs.at(-1)).toBe('connection test error: boom')
+    // Connecteur retiré entre la demande et la prise en charge.
+    await requestConnectionTest(pool, null)
+    const file = join(dir, 'ai.json')
+    const saved = readFileSync(file, 'utf8')
+    writeFileSync(file, JSON.stringify({ version: 1, enabled: false }))
+    try {
+      expect(await connectionTestTick(opts, s)).toBe(true)
+    }
+    finally {
+      writeFileSync(file, saved)
+    }
+    expect((await latestConnectionTest(pool, '9.9.9')).test).toMatchObject({ state: 'disabled' })
   })
 })

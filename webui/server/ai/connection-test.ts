@@ -128,7 +128,7 @@ export interface ConnectionTestDeps {
   /** Modèle de rédaction retenu par la dernière découverte, ou null. */
   model: string | null
   serviceVersion: string | null
-  timeouts?: Partial<typeof CONNECTION_TEST_TIMEOUTS>
+  timeouts?: Partial<Record<keyof typeof CONNECTION_TEST_TIMEOUTS, number>>
   now?: () => Date
 }
 
