@@ -1774,6 +1774,7 @@ export default {
         module_run: '{command}   ⟶ {mod}, image {image}, input {input}, network {network}, {memory_mb} MB, {cpus} CPU, timeout {timeout_s} s',
         module_end: '{mod}: {status} in {duration}{extra}',
         out_skipped: '{lines} output line(s) not kept (rate too high)',
+        journal_outputs_cut: 'Tool output no longer kept beyond {max_bytes} bytes: steps and errors are still recorded, full output is in the module logs',
         journal_truncated: 'Activity journal truncated at 4 MiB: the rest is in the module logs',
         console_queued: 'Scan queued',
         console_retry: 'Previous attempt {attempt} interrupted: {reason}. Next attempt planned at {retry_at}',

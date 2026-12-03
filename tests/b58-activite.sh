@@ -77,18 +77,26 @@ check("journal : clé de données hostile écartée", "Bad-Key" not in end.get("
 check("journal : ligne de sortie bornée", max(len(t) for t in outs) <= activity.MAX_TEXT + 10)
 # Taille bornée
 d2 = tempfile.mkdtemp()
-old = activity.MAX_BYTES
-activity.MAX_BYTES = 2000
+old = activity.MAX_BYTES, activity.RESERVE_BYTES
+activity.MAX_BYTES, activity.RESERVE_BYTES = 3000, 1000
 j2 = activity.Journal(d2)
 for i in range(200):
     j2.output("m", ["ligne %d" % i])
+j2.emit("module.end", mod="m", status="error", code="E_TOOL_EXIT")
 j2.emit("job.end")
+evs1 = [json.loads(l)["ev"] for l in open(os.path.join(d2, activity.FILE)).read().splitlines()]
+check("journal : sorties coupées avant la réserve, fin du module et de la tâche gardées",
+      evs1.count("journal.outputs_cut") == 1 and evs1[-2:] == ["module.end", "job.end"])
+for i in range(200):
+    j2.emit("module.end", level="error", mod="m", message="x" * 50)
 j2.close()
-activity.MAX_BYTES = old
+activity.MAX_BYTES, activity.RESERVE_BYTES = old
 data = open(os.path.join(d2, activity.FILE), "rb").read()
 evs = [json.loads(l)["ev"] for l in data.decode().splitlines()]
+seqs = [json.loads(l)["seq"] for l in data.decode().splitlines()]
 check("journal : taille bornée, une seule ligne « tronqué », plus rien ensuite",
-      len(data) <= 2200 and evs.count("journal.truncated") == 1 and evs[-1] == "journal.truncated")
+      len(data) <= 3300 and evs.count("journal.truncated") == 1 and evs[-1] == "journal.truncated")
+check("journal : numéros sans trou malgré les lignes coupées", seqs == list(range(1, len(seqs) + 1)))
 # Lien symbolique à la place du fichier : jamais suivi
 d3 = tempfile.mkdtemp()
 os.symlink("/etc/passwd", os.path.join(d3, activity.FILE))
@@ -112,6 +120,11 @@ s.feed(b"RET fin\n")
 check("découpe : ligne complétée publiée entière", got == ["ligne 1", "jeton TOPSECRET fin"])
 s.feed(b"derniere", final=True)
 check("découpe : dernière ligne rendue à la fin", got[-1] == "derniere")
+got.clear()
+s.feed(b"x" * 70000 + b"SECRET")
+check("découpe : ligne sans fin publiée par morceaux, sa fin gardée en réserve",
+      len(got) == 1 and "SECRET" not in got[0] and s.buf.endswith(b"SECRET"))
+check("masquage : le secret le plus long d'abord", fetch.redact("abcdef", ["abc", "abcdef"]) == "***")
 # run_logged sans podman (mode test) : aucun appel, retour normal
 rc, out, to = fetch.run_logged(["run"], os.path.join(tempfile.mkdtemp(), "x.log"), 5, on_output=lambda l: None)
 check("run_logged : sortie en direct optionnelle, sans podman en test", rc == 0 and to is False)

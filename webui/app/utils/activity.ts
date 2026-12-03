@@ -149,8 +149,9 @@ export function consoleLines(scan: ActivityScan, runnerLines: ActivityLine[]): A
 
 /** Toutes les lignes, dans l'ordre chronologique (stable pour un même instant). */
 export function mergeLines(runner: ActivityLine[], console: ActivityLine[]): ActivityLine[] {
-  const all = [...runner.map((l, i) => ({ l, i })), ...console.map((l, i) => ({ l, i: 1_000_000 + i }))]
-  all.sort((a, b) => (Date.parse(a.l.ts) - Date.parse(b.l.ts)) || (a.i - b.i))
+  // Horodatages calculés une fois (jusqu'à 20 000 lignes, relu chaque seconde).
+  const all = [...runner.map((l, i) => ({ l, i, t: Date.parse(l.ts) })), ...console.map((l, i) => ({ l, i: 1_000_000 + i, t: Date.parse(l.ts) }))]
+  all.sort((a, b) => (a.t - b.t) || (a.i - b.i))
   return all.map(x => x.l)
 }
 

@@ -99,13 +99,14 @@ async function pull(): Promise<void> {
   }
 }
 
+// Relecture chaque seconde pendant l'analyse seulement ; recul après une erreur.
 function schedule() {
   clearTimeout(timer)
-  if (stopped) return
+  if (stopped || !active.value) return
   timer = setTimeout(async () => {
-    if (active.value && !document.hidden) await pull()
+    if (!document.hidden) await pull()
     schedule()
-  }, POLL_MS)
+  }, error.value ? POLL_MS * 5 : POLL_MS)
 }
 onMounted(async () => {
   await pull()
@@ -118,6 +119,7 @@ onBeforeUnmount(() => {
 // Fin de l'analyse : une dernière lecture (copie gardée par le worker).
 watch(active, (now, before) => {
   if (before && !now) void pull()
+  if (now && !before) schedule()
 })
 
 // --- Lignes affichées ---

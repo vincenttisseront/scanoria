@@ -87,6 +87,8 @@ export function parseActivity(text: string, attempt: number, redact = makeRedact
       if (!withOutput) continue
       ev.text = redact(ev.text)
     }
+    // Adresse interne de la forge : réservée aux opérateurs, comme les sorties.
+    if (ev.data && !withOutput) delete ev.data.address
     if (ev.data) {
       for (const [k, v] of Object.entries(ev.data)) {
         if (typeof v === 'string') ev.data[k] = redact(v)

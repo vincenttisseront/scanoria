@@ -1774,6 +1774,7 @@ export default {
         module_run: '{command}   ⟶ {mod}, image {image}, entrée {input}, réseau {network}, {memory_mb} Mo, {cpus} CPU, délai {timeout_s} s',
         module_end: '{mod} : {status} en {duration}{extra}',
         out_skipped: '{lines} ligne(s) de sortie non reprises (débit trop élevé)',
+        journal_outputs_cut: 'Sorties des outils non reprises au-delà de {max_bytes} octets : les étapes et erreurs restent notées, les sorties complètes sont dans les journaux des modules',
         journal_truncated: 'Journal d’activité tronqué à 4 Mio : la suite reste dans les journaux des modules',
         console_queued: 'Analyse mise en file d’attente',
         console_retry: 'Tentative {attempt} précédente interrompue : {reason}. Nouvelle tentative prévue à {retry_at}',

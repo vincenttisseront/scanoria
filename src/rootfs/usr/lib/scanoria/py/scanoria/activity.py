@@ -32,6 +32,12 @@ from . import common
 
 FILE = "activity.jsonl"
 MAX_BYTES = 4 * 1024 * 1024
+# Réserve gardée pour les étapes importantes (fin d'un module, erreurs, fin de tâche)
+# quand les sorties des outils ont rempli le journal.
+RESERVE_BYTES = 256 * 1024
+# Fin de ligne gardée en réserve quand une ligne sans fin est publiée par morceaux :
+# un secret à cheval sur la coupure n'est jamais publié à moitié.
+KEEP_TAIL = 4096
 MAX_TEXT = 2000
 MAX_STR = 500
 MAX_LINES_PER_FLUSH = 400
@@ -73,6 +79,7 @@ class Journal:
         self.seq = 0
         self.size = 0
         self.full = False
+        self.outputs_cut = False
         self.fd = None
         if self.path:
             try:
@@ -80,8 +87,13 @@ class Journal:
                 if not common.TEST_ROOT:
                     os.fchown(self.fd, 0, common.scanoria_ids()[1])
                 self.size = os.fstat(self.fd).st_size
-            except OSError as e:
+            except Exception as e:  # noqa: BLE001 — compte absent, lien, disque : l'analyse continue
                 common.log("runner: activity journal unavailable: %r" % e)
+                if self.fd is not None:
+                    try:
+                        os.close(self.fd)
+                    except OSError:
+                        pass
                 self.fd = None
 
     def add_secrets(self, values):
@@ -105,9 +117,17 @@ class Journal:
     def _write(self, rec):
         if self.fd is None or self.full:
             return
+        important = rec.get("lvl") in ("warn", "error") or rec.get("ev") in ("module.end", "job.end", "source.done")
+        line = (json.dumps(dict(rec, seq=self.seq + 1), ensure_ascii=False, sort_keys=True,
+                           separators=(",", ":")) + "\n").encode("utf-8")
+        if not important and self.size + len(line) > MAX_BYTES - RESERVE_BYTES:
+            if not self.outputs_cut:
+                self.outputs_cut = True
+                self._write({"ts": rec["ts"], "lvl": "warn", "ev": "journal.outputs_cut",
+                             "data": {"max_bytes": MAX_BYTES - RESERVE_BYTES}})
+            return
         self.seq += 1
         rec["seq"] = self.seq
-        line = (json.dumps(rec, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
         if self.size + len(line) > MAX_BYTES:
             self.full = True
             line = (json.dumps({"seq": self.seq, "ts": rec["ts"], "lvl": "warn", "ev": "journal.truncated",
@@ -180,8 +200,9 @@ class LineSplitter:
         else:
             nl = self.buf.rfind(b"\n")
             if nl < 0:
-                if len(self.buf) > 64 * 1024:      # ligne sans fin : publiée par morceaux bornés
-                    lines, self.buf = [self.buf], b""
+                if len(self.buf) > 64 * 1024:
+                    # Ligne sans fin : publiée par morceaux bornés, la fin gardée en réserve.
+                    lines, self.buf = [self.buf[:-KEEP_TAIL]], self.buf[-KEEP_TAIL:]
                 else:
                     return
             else:

@@ -108,7 +108,8 @@ def secret_values(credential):
 
 
 def redact(text, values):
-    for v in values:
+    # Le plus long d'abord : un secret qui en contient un autre est masqué en entier.
+    for v in sorted((v for v in values or () if v), key=len, reverse=True):
         text = text.replace(v, "***")
     return text
 
