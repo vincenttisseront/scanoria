@@ -4028,6 +4028,7 @@ export default {
       feed_stale: 'Feed too old',
       appliance_alert: 'Appliance alert',
       remediation_opened: 'Remediation PR opened',
+      findings_weekly: 'Weekly consolidated view (CSV attached)',
       report_monthly: 'Monthly report',
       backup_failed: 'Backup failed',
       login_failed: 'Account locked (failed sign-ins)',

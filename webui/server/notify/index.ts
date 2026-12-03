@@ -29,6 +29,12 @@ export interface NotifyInput {
   data: NotifyData
   /** Instant de l'événement : un abonnement créé après lui ne le reçoit pas (pas d'arriéré). */
   occurredAt?: Date
+  /**
+   * Portée exacte : seuls les abonnements de ce projet (ou, sans projet, les
+   * abonnements à toute l'appliance) reçoivent l'envoi. Sert aux synthèses
+   * produites une fois par portée (vue consolidée de la semaine).
+   */
+  exactScope?: boolean
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -84,11 +90,11 @@ export async function notify(db: Queryable, input: NotifyInput): Promise<number>
          FROM notification_subscriptions s
          JOIN notification_channels c ON c.id = s.channel_id AND c.enabled
          LEFT JOIN users u ON u.id = s.user_id
-        WHERE s.event = $1 AND (s.project_id IS NULL OR s.project_id = $2)
+        WHERE s.event = $1 AND (CASE WHEN $4::boolean THEN s.project_id IS NOT DISTINCT FROM $2::uuid ELSE (s.project_id IS NULL OR s.project_id = $2) END)
           -- L'instant de l'événement vient de JavaScript (à la milliseconde) : un abonnement
           -- créé dans la même milliseconde, juste avant, ne doit pas être écarté.
           AND date_trunc('milliseconds', s.created_at) <= $3`,
-      [input.event, projectId, at])
+      [input.event, projectId, at, input.exactScope === true])
     const sha = payloadSha256(input.event, data)
     let n = 0
     for (const t of rows) {

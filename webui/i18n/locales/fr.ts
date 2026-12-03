@@ -4028,6 +4028,7 @@ export default {
       feed_stale: 'Base trop ancienne',
       appliance_alert: 'Alerte de l’appliance',
       remediation_opened: 'PR de remédiation ouverte',
+      findings_weekly: 'Vue consolidée de la semaine (CSV joint)',
       report_monthly: 'Rapport mensuel',
       backup_failed: 'Sauvegarde en échec',
       login_failed: 'Compte verrouillé (échecs de connexion)',
