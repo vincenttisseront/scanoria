@@ -339,9 +339,12 @@ describe.skipIf(!DATABASE_URL)('API du connecteur IA (h3, PostgreSQL réel)', ()
     expect((calls.data.calls as { project: string }[])[0]!.project).toBe('alpha')
 
     await pool.query(
-      `INSERT INTO ai_calls (kind, model, bytes_sent, outcome) VALUES ('probe', null, 0, 'error'), ('probe', null, 0, 'timeout'), ('probe', null, 0, 'error')`,
+      `INSERT INTO ai_calls (kind, model, bytes_sent, outcome) VALUES ('probe', null, 0, 'error'), ('probe', null, 0, 'error'), ('probe', null, 0, 'error')`,
     )
     expect((await call('/api/ai/status', { client: operator })).data.circuit).toMatchObject({ state: 'open' })
+    // délai dépassé d'un serveur qui répond encore = lent, pas injoignable.
+    await pool.query(`INSERT INTO ai_calls (kind, model, bytes_sent, outcome) VALUES ('probe', null, 0, 'ok'), ('explain-finding', null, 0, 'timeout')`)
+    expect((await call('/api/ai/status', { client: operator })).data.circuit).toMatchObject({ state: 'slow' })
   })
 
   it('choix d\'un modèle : enregistré, tracé, puis retour automatique ; nouvelle découverte déposée', async () => {

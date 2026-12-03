@@ -13,7 +13,7 @@ type QueueClass = 'probe' | 'model-testbed' | 'interactive' | 'precompute' | 'ni
 interface QueueItem { kind: string, subject: string | null, class: QueueClass, since: string, estimate_s: number }
 interface QueueOverview {
   enabled: boolean
-  circuit: 'open' | 'closed'
+  circuit: 'open' | 'slow' | 'closed'
   queued: number
   by_class: { class: QueueClass, n: number }[]
   running: (QueueItem & { elapsed_s: number }) | null
@@ -61,11 +61,11 @@ const classLabel = (c: QueueClass) => t(`ai.queue.classes.${c}`)
 const seconds = (s: number) => fmt.duration(s * 1000)
 
 const busy = computed(() => !!data.value && (data.value.queued > 0 || !!data.value.running))
-/** Plus de 30 min d'attente, ou serveur injoignable : avertissement. */
+/** Plus de 30 min d'attente, serveur lent ou injoignable : avertissement. */
 const color = computed(() => {
   const d = data.value
   if (!d || !busy.value) return 'success'
-  return d.circuit === 'open' || (d.estimate_s ?? 0) > 1800 ? 'warning' : 'info'
+  return d.circuit !== 'closed' || (d.estimate_s ?? 0) > 1800 ? 'warning' : 'info'
 })
 const finishAt = computed(() => (data.value?.estimate_s ? fmt.time(new Date(Date.now() + data.value.estimate_s * 1000).toISOString()) : ''))
 const title = computed(() => {
@@ -112,6 +112,13 @@ const title = computed(() => {
           class="font-medium"
         >
           {{ t('ai.queue.circuitOpen') }}
+        </p>
+        <p
+          v-else-if="data.circuit === 'slow'"
+          class="font-medium"
+          data-testid="ai-queue-slow"
+        >
+          {{ t('ai.queue.circuitSlow') }}
         </p>
         <p v-if="data.by_class.length">
           {{ t('ai.queue.byClass') }}

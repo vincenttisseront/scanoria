@@ -27,8 +27,8 @@ export const AI_QUEUE_EXPIRY = {
   nightlyTestbedHours: 20,
   /** Demande interactive (explication à la demande, assistant, recherche…). */
   interactiveHours: 6,
-  /** Précalcul (explications, résumés, embeddings…). */
-  precomputeHours: 30 * 24,
+  /** Précalcul (explications, résumés, embeddings…) : au-delà d'une semaine, il est fait à la demande. */
+  precomputeHours: 7 * 24,
 } as const
 
 /** Conservation des lignes terminées, en jours. */
@@ -68,6 +68,27 @@ export async function expireAiTasks(db: Queryable): Promise<number> {
   return r.rowCount ?? 0
 }
 
+/**
+ * Précalculs en file dont le résultat a été traité entre-temps (corrigé, faux
+ * positif, accepté ; pré-tri d'un résultat déjà trié) : « skipped », motif
+ * « subject-resolved ». scanoria-ai fait la même vérification au moment de
+ * servir la tâche ; cet entretien garde le compte de la file honnête.
+ */
+export async function skipResolvedPrecomputes(db: Queryable): Promise<number> {
+  const r = await db.query(
+    `WITH q AS MATERIALIZED (
+       SELECT id, kind, subject_id::uuid AS finding_id FROM ai_tasks
+        WHERE status = 'queued' AND subject_type = 'finding' AND priority < $1
+          AND subject_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
+     UPDATE ai_tasks t SET status = 'skipped', error = 'subject-resolved', finished_at = now()
+       FROM q JOIN findings f ON f.id = q.finding_id
+      WHERE t.id = q.id AND t.status = 'queued'
+        AND (f.status IN ('fixed', 'false-positive', 'accepted') OR (t.kind = 'triage-finding' AND f.status <> 'new'))`,
+    [AI_PRIORITY.interactive],
+  )
+  return r.rowCount ?? 0
+}
+
 /** Lignes terminées sans valeur durable, supprimées par lot. */
 export async function purgeAiTasks(db: Queryable, batch = AI_PURGE_BATCH): Promise<number> {
   const r = await db.query(
@@ -100,7 +121,7 @@ export async function maintainAiQueue(db: Queryable, opts: { force?: boolean, no
   const now = opts.now ?? Date.now()
   if (!opts.force && now - lastMaintenance < AI_MAINTENANCE_EVERY_MS) return null
   lastMaintenance = now
-  const expired = await expireAiTasks(db)
+  const expired = await expireAiTasks(db) + await skipResolvedPrecomputes(db)
   const purged = await purgeAiTasks(db)
   return { expired, purged }
 }
@@ -134,7 +155,8 @@ export interface AiQueueItem {
 
 export interface AiQueueOverview {
   enabled: boolean
-  circuit: 'open' | 'closed'
+  /** open : serveur injoignable ; slow : il répond, mais après le délai des tâches. */
+  circuit: AiServerState
   queued: number
   by_class: { class: AiQueueClass, n: number }[]
   running: (AiQueueItem & { elapsed_s: number }) | null
@@ -149,14 +171,34 @@ export interface AiQueueOverview {
 
 const durationKey = (kind: string, subject: string | null) => (kind === 'testbed' && subject ? `testbed:${subject}` : kind)
 
+/** État du serveur vu depuis le journal des appels : injoignable, lent ou normal. */
+export type AiServerState = 'open' | 'slow' | 'closed'
+
 /**
- * Disjoncteur vu depuis le journal des appels (le vrai vit dans scanoria-ai) :
- * ouvert si le dernier appel l'a ouvert, ou après trois échecs de suite.
- * Même règle pour la page Système › IA et pour la bannière de la file.
+ * Disjoncteur vu depuis le journal des appels (le vrai vit dans scanoria-ai).
+ * Un délai dépassé (« timeout ») est noté seulement quand le
+ * serveur répond encore à /api/version : il est lent, pas injoignable, et
+ * n'ouvre pas le disjoncteur. « error » est un serveur qui ne répond pas.
+ * - open : le dernier appel a ouvert le disjoncteur, ou trois erreurs de suite ;
+ * - slow : la série d'échecs en cours contient un délai dépassé ;
+ * - closed : sinon.
+ * Même règle pour la page Système › IA, la bannière de la file et /metrics.
  */
+export function serverStateFromCalls(calls: { outcome: string, at?: Date }[], now = Date.now()): AiServerState {
+  const end = calls.findIndex(c => c.outcome === 'ok' || c.outcome === 'invalid-output')
+  const run = end === -1 ? calls : calls.slice(0, end)
+  if (run[0]?.outcome === 'circuit-open') return 'open'
+  if (run.filter(c => c.outcome === 'error').length >= 3) return 'open'
+  // « Lent » se fonde sur un délai dépassé récent : sans appel depuis, l'état ne reste pas figé.
+  if (run.some(c => c.outcome === 'timeout' && (!c.at || now - c.at.getTime() < SLOW_STATE_MS))) return 'slow'
+  return 'closed'
+}
+
+/** Durée pendant laquelle un délai dépassé fait annoncer un serveur lent. */
+export const SLOW_STATE_MS = 60 * 60_000
+
 export function circuitOpenFromCalls(calls: { outcome: string }[]): boolean {
-  const failuresInRow = calls.findIndex(c => c.outcome === 'ok' || c.outcome === 'invalid-output')
-  return calls[0]?.outcome === 'circuit-open' || (failuresInRow === -1 ? calls.length >= 3 : failuresInRow >= 3)
+  return serverStateFromCalls(calls) === 'open'
 }
 
 /** Vue relue au plus toutes les 30 s, quel que soit le nombre d'onglets ouverts. */
@@ -182,7 +224,7 @@ export async function aiQueueOverview(db: Queryable, opts: { enabled: boolean, n
     db.query<{ kind: string, subject_id: string, priority: number, created_at: Date, started_at: Date | null, elapsed_s: number | null }>(
       `SELECT kind, subject_id, priority, created_at, started_at, extract(epoch FROM now() - started_at)::float8 AS elapsed_s
          FROM ai_tasks WHERE status = 'running' ORDER BY started_at LIMIT 1`),
-    db.query<{ outcome: string }>(`SELECT outcome FROM ai_calls ORDER BY at DESC, id DESC LIMIT 20`),
+    db.query<{ outcome: string, at: Date }>(`SELECT outcome, at FROM ai_calls ORDER BY at DESC, id DESC LIMIT 20`),
     db.query<{ n: number }>(
       `SELECT count(*)::int AS n FROM ai_tasks WHERE status = 'skipped' AND error = 'expired' AND finished_at > now() - interval '24 hours'`),
   ])
@@ -204,6 +246,23 @@ export async function aiQueueOverview(db: Queryable, opts: { enabled: boolean, n
               ORDER BY finished_at DESC LIMIT 20) t) d`,
       [list.map(k => k.kind), list.map(k => k.subject)])
     for (const d of durations.rows) if (d.avg_s !== null) avg.set(durationKey(d.kind, d.subject), d.avg_s)
+    // Durée réelle des appels au modèle (journal des appels), préférée à celle des tâches : une
+    // tâche servie par le cache finit en un instant et ferait croire à un modèle rapide, et un
+    // délai dépassé (noté avec sa durée) compte pour le temps qu'il a pris.
+    const plain = list.filter(k => k.kind !== 'testbed').map(k => k.kind)
+    if (plain.length) {
+      const measured = await db.query<{ kind: string, avg_s: number | null }>(
+        `SELECT k.kind, d.avg_s
+           FROM unnest($1::text[]) AS k(kind)
+           CROSS JOIN LATERAL (
+             SELECT avg(c.duration_ms)::float8 / 1000 AS avg_s FROM (
+               SELECT duration_ms FROM ai_calls
+                WHERE kind = k.kind AND via = 'console' AND duration_ms IS NOT NULL
+                  AND outcome IN ('ok', 'invalid-output', 'timeout') AND at > now() - interval '30 days'
+                ORDER BY at DESC LIMIT 20) c) d`,
+        [plain])
+      for (const d of measured.rows) if (d.avg_s !== null) avg.set(d.kind, d.avg_s)
+    }
   }
   let partial = false
   const estimate = (kind: string, subject: string | null) => {
@@ -229,14 +288,16 @@ export async function aiQueueOverview(db: Queryable, opts: { enabled: boolean, n
     queued += g.n
     total += g.n * estimate(g.kind, g.subject)
   }
+  const circuit = opts.enabled ? serverStateFromCalls(calls.rows, now) : 'closed'
   const value: AiQueueOverview = {
     enabled: opts.enabled,
-    circuit: opts.enabled && circuitOpenFromCalls(calls.rows) ? 'open' : 'closed',
+    circuit,
     queued,
     by_class: AI_QUEUE_CLASSES.filter(c => counts.has(c)).map(c => ({ class: c, n: counts.get(c)! })),
     running: runningItem,
     next: head.rows.map(item),
-    estimate_s: runningItem || queued ? Math.round(total) : null,
+    // Serveur injoignable : aucune heure de fin ne peut être annoncée.
+    estimate_s: circuit !== 'open' && (runningItem || queued) ? Math.round(total) : null,
     estimate_partial: partial,
     expired_24h: expired.rows[0]?.n ?? 0,
   }

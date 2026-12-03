@@ -33,6 +33,18 @@ export interface AiTaskRequest {
 /** Priorités : demande interactive avant précalcul (§ 3.5). */
 export const AI_PRIORITY = { interactive: 50, precompute: 10 } as const
 
+/**
+ * Plafond des précalculs par résultat ou par règle en file. Au-delà, un nouveau précalcul n'est
+ * pas déposé : il reste disponible à la demande (bouton de la console), et la
+ * file ne s'allonge plus sans fin quand le serveur est lent. Le plafond compte
+ * les précalculs de priorité égale ou supérieure : un précalcul urgent
+ * (critical, high) entre tant que les urgents ne remplissent pas la file, même
+ * si des précalculs moins urgents attendent. Les embeddings (I7), rapides et
+ * de priorité la plus basse, ont leur propre plafond.
+ */
+export const AI_PRECOMPUTE_QUEUE_MAX = 150
+export const AI_EMBED_QUEUE_MAX = 2000
+
 let endpointCache: { at: number, enabled: boolean } | undefined
 
 export async function connectorEnabled(maxAgeMs = 10_000): Promise<boolean> {
@@ -94,6 +106,19 @@ export async function enqueueAiTask(db: Queryable, req: AiTaskRequest): Promise<
         await db.query('UPDATE ai_tasks SET priority = GREATEST(priority, $2) WHERE id = $1', [found.id, priority])
       }
       return found.id
+    }
+    // Seuls les précalculs en nombre (par résultat, par règle) sont plafonnés : le résumé et le
+    // verdict expliqué d'une analyse, les notes de release ou le rapport mensuel entrent toujours.
+    if (priority < AI_PRIORITY.interactive && (req.subjectType === 'finding' || req.subjectType === 'rule')) {
+      const embedKinds = Object.values(TASKS).filter(d => d.embed).map(d => d.kind)
+      const full = await db.query<{ n: number }>(
+        def.embed
+          ? `SELECT count(*)::int AS n FROM ai_tasks WHERE status = 'queued' AND kind = ANY($1::text[])`
+          : `SELECT count(*)::int AS n FROM ai_tasks WHERE status = 'queued' AND kind NOT IN ('probe', 'testbed')
+               AND subject_type IN ('finding', 'rule') AND NOT (kind = ANY($1::text[])) AND priority >= $2 AND priority < $3`,
+        def.embed ? [embedKinds] : [embedKinds, priority, AI_PRIORITY.interactive],
+      )
+      if ((full.rows[0]?.n ?? 0) >= (def.embed ? AI_EMBED_QUEUE_MAX : AI_PRECOMPUTE_QUEUE_MAX)) return null
     }
     let context = given
     if (!context && req.context === undefined && (CONTEXT_KINDS as readonly string[]).includes(req.kind)) {

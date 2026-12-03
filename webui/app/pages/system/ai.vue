@@ -37,7 +37,7 @@ interface AiStatusResponse {
   embedding: { model: string, reason: string } | null
   defaults?: { generation: string | null, embedding: string | null }
   tasks: TaskState[]
-  circuit: { state: 'open' | 'closed', last_failure_at: string | null }
+  circuit: { state: 'open' | 'slow' | 'closed', last_failure_at: string | null }
   latency_ms: number | null
   queue: { queued: number, running: number }
 }
@@ -798,8 +798,8 @@ const resolution = computed(() => info.value?.check?.resolution ?? null)
           <dt class="text-muted">
             {{ t('ai.health.circuit') }}
           </dt>
-          <dd :class="info.circuit.state === 'open' ? 'text-error' : ''">
-            {{ info.circuit.state === 'open' ? t('ai.health.circuitOpen') : t('ai.health.circuitClosed') }}
+          <dd :class="info.circuit.state === 'open' ? 'text-error' : info.circuit.state === 'slow' ? 'text-warning' : ''">
+            {{ info.circuit.state === 'open' ? t('ai.health.circuitOpen') : info.circuit.state === 'slow' ? t('ai.health.circuitSlow') : t('ai.health.circuitClosed') }}
           </dd>
           <dt class="text-muted">
             {{ t('ai.health.queue') }}
