@@ -10,7 +10,7 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
-## 1.1.4 — non publiée
+## 1.1.5 — non publiée
 
 ### Tests
 

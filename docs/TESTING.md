@@ -149,7 +149,7 @@ secrets ne sont que des marqueurs `@@SECRET:<forme>@@`, remplacés à la
 matérialisation par une valeur pseudo-aléatoire de graine fixe (toujours la
 même, donc un résultat de gitleaks stable) : aucune exception gitleaks.
 
-### Compatibilité avec plusieurs modèles Ollama (1.1.4)
+### Compatibilité avec plusieurs modèles Ollama (1.1.5)
 
 L'appliance doit rester agnostique du modèle. Le workflow `ai-models.yml`
 lance, pour chaque modèle d'une liste (par défaut `qwen3:1.7b`,
