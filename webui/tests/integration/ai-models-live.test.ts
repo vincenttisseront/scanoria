@@ -22,7 +22,7 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type pg from 'pg'
 import { createTestDatabase, DATABASE_URL, type TestDatabase } from '../helpers/db'
-import { AiService, PRIORITY } from '../../server/ai/service'
+import { AiService, PRIORITY, type OllamaLike } from '../../server/ai/service'
 import { OllamaClient } from '../../server/ai/ollama'
 import { loadEndpoint } from '../../server/ai/config'
 import { clearConnectorCache } from '../../server/ai/enqueue'
@@ -32,6 +32,22 @@ const URL_ = process.env.OLLAMA_LIVE_URL ?? ''
 const MODEL = process.env.OLLAMA_LIVE_MODEL ?? ''
 const REPORT = process.env.OLLAMA_LIVE_REPORT ?? ''
 const HOURS = 3_600_000
+// Runner CI sur processeur seul, bien plus lent qu'un serveur Ollama d'entreprise :
+// les délais des tâches sont multipliés (OLLAMA_LIVE_SLOWDOWN, 4 par défaut) pour
+// tester la compatibilité du modèle, pas la vitesse de la machine de CI.
+const SLOW = Math.max(1, Number(process.env.OLLAMA_LIVE_SLOWDOWN ?? 4) || 4)
+
+/** Client réel dont les délais sont multipliés par SLOW. */
+function slowed(c: OllamaClient): OllamaLike {
+  return {
+    version: t => c.version(t && t * SLOW),
+    tags: t => c.tags(t && t * SLOW),
+    show: (m, t) => c.show(m, t && t * SLOW),
+    chat: (req, t, idle) => c.chat(req, t * SLOW, idle && { firstMs: idle.firstMs * SLOW, betweenMs: idle.betweenMs * SLOW }),
+    embed: (m, input, t) => c.embed(m, input, t * SLOW),
+    chatStream: (req, t, onText) => c.chatStream(req, t * SLOW, onText, 60_000 * SLOW),
+  }
+}
 
 describe.skipIf(!DATABASE_URL || !URL_)(`tâches IA sur un vrai modèle Ollama (${MODEL || 'aucun'})`, () => {
   let db: TestDatabase
@@ -79,7 +95,7 @@ describe.skipIf(!DATABASE_URL || !URL_)(`tâches IA sur un vrai modèle Ollama (
     service = new AiService({
       db: pool,
       loadEndpoint: () => loadEndpoint(join(dir, 'ai.json')),
-      clientFor: async ep => new OllamaClient({ scheme: ep.scheme, host: ep.host, port: ep.port, addresses: ep.addresses }),
+      clientFor: async ep => slowed(new OllamaClient({ scheme: ep.scheme, host: ep.host, port: ep.port, addresses: ep.addresses })),
     })
   })
 
