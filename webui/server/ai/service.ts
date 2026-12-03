@@ -55,6 +55,8 @@ export interface ServiceDeps {
  * génération elle-même (appel entier = premier morceau + délai de la tâche).
  * Indépendant du modèle : seul compte le signe de vie du serveur.
  */
+/** Attente maximale d'un précalcul refusé au guichet avant d'y prendre son tour. */
+export const GATE_PATIENCE_MS = 10 * 60_000
 export const TASK_IDLE: IdleTimeouts = { firstMs: 20 * 60_000, betweenMs: 120_000 }
 /** Vérification qu'un serveur en délai dépassé répond encore (/api/version). */
 export const ALIVE_CHECK_MS = 5000
@@ -182,6 +184,7 @@ export class AiService {
   readonly circuit = new CircuitBreaker()
   /** Guichet unique vers le serveur, partagé avec le relais des modules K (runtime.ts). */
   readonly gate: OllamaGate
+  private gateRefusedSince: number | null = null
   /**
    * Pause des précalculs quand le serveur est lent (délais dépassés alors
    * qu'il répond) : un serveur vivant mais muet ne retient plus la file des
@@ -347,9 +350,14 @@ export class AiService {
       `SELECT max(priority)::int AS top FROM ai_tasks WHERE status = 'queued'`)
     const top = rows[0]?.top ?? null
     if (top === null) return { state: 'idle' }
-    if (!this.gate.tryAcquire(top)) {
-      if (top <= GATE_PRIORITY_RELAY) return { state: 'waiting', ms: 1000 }
-      await this.gate.acquire(top, 'queue')
+    if (this.gate.tryAcquire(top)) this.gateRefusedSince = null
+    else {
+      // Précalcul refusé au guichet depuis GATE_PATIENCE_MS (lot long de modules) :
+      // il prend sa place dans la file du relais, à son rang d'arrivée (aucune famine, G17).
+      this.gateRefusedSince ??= this.now()
+      if (top <= GATE_PRIORITY_RELAY && this.now() - this.gateRefusedSince < GATE_PATIENCE_MS) return { state: 'waiting', ms: 1000 }
+      await this.gate.acquire(Math.max(top, GATE_PRIORITY_RELAY), 'queue')
+      this.gateRefusedSince = null
     }
     try {
       return await this.tickLocked()

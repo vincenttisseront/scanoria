@@ -60,9 +60,10 @@ export const RELAY_MAX_CHARS = 240_000
 export const RELAY_MAX_OUTPUT_TOKENS = 8192
 export const RELAY_MAX_EMBED_CHARS = 32_000
 /**
- * Durée de génération d'une réponse du modèle, après le premier morceau. Un
- * serveur Ollama lent (processeur seul, modèle à raisonnement) dépasse vite
- * cinq minutes : tant que le modèle écrit, l'appel continue jusqu'à cette borne.
+ * Part de la borne totale d'un appel réservée à la génération (s'ajoute à
+ * l'attente maximale du premier morceau, RELAY_CALL_MAX_MS). Un serveur Ollama
+ * lent (processeur seul, modèle à raisonnement) dépasse vite cinq minutes :
+ * tant que le modèle écrit, l'appel continue jusqu'à la borne totale.
  */
 export const RELAY_TIMEOUT_MS = 900_000
 /**
@@ -72,7 +73,8 @@ export const RELAY_TIMEOUT_MS = 900_000
  */
 export const RELAY_IDLE: IdleTimeouts = TASK_IDLE
 /**
- * Borne totale d'un appel du relais (attente du premier morceau comprise).
+ * Borne totale d'un appel du relais vers le serveur (35 min, attente du premier
+ * morceau comprise ; l'attente au guichet n'y est pas comptée).
  * Les enveloppes des modules la reçoivent (SCANORIA_AI_TIMEOUT_S, airelay.py)
  * pour ne jamais abandonner avant le relais.
  */
@@ -352,7 +354,6 @@ export class Relay {
     }
   }
 
-  /** Vérification préalable du runner : prêt, avec le modèle retenu. */
   /**
    * Contexte du modèle retenu pour le relais (tokens), annoncé par /v1/models
    * pour qu'un module dimensionne ses invites sur le modèle réel, quel qu'il
@@ -367,13 +368,14 @@ export class Relay {
     }
   }
 
+  /** Vérification préalable du runner : prêt, avec le modèle retenu. */
   async check(header: string | undefined): Promise<{ ready: true, model: string }> {
     await this.authorize(header)
     const model = await this.model(false)
     return { ready: true, model: modelLabel(model) }
   }
 
-  async chat(header: string | undefined, raw: unknown): Promise<{ content: string, model: ModelChoice, stream: boolean, promptChars: number }> {
+  async chat(header: string | undefined, raw: unknown, gone: () => boolean = () => false): Promise<{ content: string, model: ModelChoice, stream: boolean, promptChars: number }> {
     const auth = await this.authorize(header)
     const req = prepareChat(raw)
     const model = await this.model(false)
@@ -392,6 +394,9 @@ export class Relay {
     const numCtx = contextFor(req.chars, model.context, req.maxTokens ?? 2048)
     const result = await this.gate.run(async () => {
       if (!this.deps.circuit.canCall(this.now())) throw new RelayError(503, 'circuit_open')
+      // Outil parti pendant l'attente au guichet (délai de son client dépassé) : le
+      // serveur n'est pas occupé pour une réponse que personne ne lira.
+      if (gone()) throw new RelayError(503, 'client_gone')
       const started = this.now()
       try {
         return await client.chat({
@@ -430,7 +435,7 @@ export class Relay {
     const result = await this.gate.run(async () => {
       const started = this.now()
       try {
-        return await embed(model.model, input, this.deps.timeoutMs ?? RELAY_TIMEOUT_MS)
+        return await embed(model.model, input, this.deps.timeoutMs ?? RELAY_CALL_MAX_MS)
       }
       catch (err) {
         // Serveur lent mais qui répond : « timeout », disjoncteur inchangé (comme la file IA).
@@ -526,7 +531,7 @@ export function relayHandler(relay: Relay, log: (msg: string) => void = () => {}
         return
       }
       if (req.method === 'POST' && path === '/v1/chat/completions') {
-        const out = await relay.chat(auth, await readJson(req))
+        const out = await relay.chat(auth, await readJson(req), () => res.destroyed || req.socket.destroyed)
         const created = Math.floor(Date.now() / 1000)
         const id = completionId()
         const promptTokens = Math.ceil(out.promptChars / 4)

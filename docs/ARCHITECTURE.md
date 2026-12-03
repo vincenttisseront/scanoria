@@ -874,9 +874,11 @@ conteneur du module (--network=none, utilisateur 65534)
   Ollama ; sortie nettoyée. Une requête à la fois vers Ollama, **au même
   guichet que la file IA** (`server/ai/gate.ts`) : après les sondes, bancs
   d'essai et demandes des personnes, avant les précalculs ; au-delà de 8
-  requêtes du relais en attente, 503. Mêmes délais que la file (premier
-  morceau attendu jusqu'à 20 min, puis 2 min entre deux, 15 min de
-  génération), même disjoncteur que les tâches de la console, cache par projet et
+  requêtes du relais en attente, 503 ; un précalcul refusé depuis 10 min y
+  prend son tour (aucune famine) ; un appel dont l'outil est parti pendant
+  l'attente n'est pas envoyé. Mêmes délais que la file (premier morceau
+  attendu jusqu'à 20 min, puis 2 min entre deux, 35 min au total), même
+  disjoncteur que les tâches de la console, cache par projet et
   module (`ai_cache`, kind `relay`), journal `ai_calls` (`via = 'relay'`,
   `module_id`, modèle `nom@empreinte12`), sans le contenu. Routes :
   `GET /v1/models`, `POST /v1/chat/completions` (flux SSE en un morceau si

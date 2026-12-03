@@ -206,12 +206,16 @@ def ai_timeout():
 def relay_context(base, key):
     """Contexte (tokens) du modèle retenu par l'appliance, annoncé par le relais (/v1/models)."""
     default = os.environ.get("SCANORIA_AI_CONTEXT", "32768")
-    if not base or not key:
+    if not base.startswith("https://") or not key:
         return default
     try:
         ctx = ssl.create_default_context(cafile=os.environ.get("SSL_CERT_FILE") or None)
         req = urllib.request.Request(base.rstrip("/") + "/models", headers={"Authorization": "Bearer " + key})
-        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=ctx))
+        # HTTPS seul vers le relais : ni mandataire, ni redirection, ni autre schéma.
+        opener = urllib.request.OpenerDirector()
+        for h in (urllib.request.HTTPSHandler(context=ctx), urllib.request.HTTPDefaultErrorHandler(),
+                  urllib.request.HTTPErrorProcessor()):
+            opener.add_handler(h)
         with opener.open(req, timeout=30) as r:
             data = json.loads(r.read(65536).decode("utf-8"))
         n = (data.get("data") or [{}])[0].get("context_length")

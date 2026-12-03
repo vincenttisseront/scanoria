@@ -46,6 +46,7 @@ MAX_SKILLS = 200
 MAX_RESULTS = 10000
 MAX_SARIF = 32 << 20
 SKILL_TIMEOUT = 300
+LLM_SKILL_TIMEOUT = 1500
 SKIP_DIRS = {".git", "node_modules", "vendor", ".venv", "venv", "__pycache__", "dist", "build", "site-packages"}
 CTRL_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]")
 RULE_RE = re.compile(r"[^A-Za-z0-9_.-]+")
@@ -120,8 +121,10 @@ def run_skill(src, rel, tmp, llm=False):
                                  if not k.startswith(("OPENAI_", "ANTHROPIC_", "AZURE_", "VIRUSTOTAL_", "AI_DEFENSE_", "SKILL_SCANNER_LLM"))}
     # La cause d'un échec va au journal du module (G20), jamais le contenu du skill.
     tag = "skill-scanner-llm" if llm else "skill-scanner"
-    # Juge LLM : chaque skill attend le modèle aussi longtemps que l'appliance le permet.
-    limit = max(SKILL_TIMEOUT, ai_timeout()) if llm else SKILL_TIMEOUT
+    # Juge LLM : chaque skill attend le modèle aussi longtemps que l'appliance le permet,
+    # sans dépasser LLM_SKILL_TIMEOUT : un skill dont le juge ne répond pas est noté en
+    # délai dépassé sans emporter l'analyse entière (timeout_s du module : 1800 s).
+    limit = max(SKILL_TIMEOUT, min(ai_timeout(), LLM_SKILL_TIMEOUT)) if llm else SKILL_TIMEOUT
     t0 = time.monotonic()
     try:
         p = subprocess.run((LLM_SCANNER if llm else SCANNER) + ["scan", target] + (LLM_FLAGS if llm else OFFLINE_FLAGS) + ["--output-sarif", out],

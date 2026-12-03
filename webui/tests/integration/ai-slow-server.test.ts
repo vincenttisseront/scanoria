@@ -15,7 +15,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import type pg from 'pg'
 import { createTestDatabase, DATABASE_URL, type TestDatabase } from '../helpers/db'
 import { startFakeOllama, type FakeOllama } from '../helpers/fake-ollama'
-import { AiService, type TickResult } from '../../server/ai/service'
+import { AiService, GATE_PATIENCE_MS, type TickResult } from '../../server/ai/service'
 import { GATE_PRIORITY_RELAY } from '../../server/ai/gate'
 import { OllamaClient } from '../../server/ai/ollama'
 import { loadEndpoint, type AiEndpoint } from '../../server/ai/config'
@@ -162,6 +162,33 @@ describe.skipIf(!DATABASE_URL)('serveur Ollama lent (PostgreSQL réel, faux Olla
     await drain(s)
     expect((await task(pre!)).status).toBe('done')
     expect(s.gate.idle).toBe(true)
+  })
+
+  it('guichet : un précalcul refusé depuis 10 min prend son tour derrière le relais (aucune famine)', async () => {
+    let t = Date.now()
+    const s = new AiService({
+      db: pool,
+      loadEndpoint: () => loadEndpoint(join(dir, 'ai.json')),
+      clientFor: async ep => new OllamaClient({ scheme: ep.scheme, host: ep.host, port: ep.port, addresses: ep.addresses }),
+      idle: { firstMs: 400, betweenMs: 400 },
+      now: () => t,
+    })
+    await s.gate.acquire(GATE_PRIORITY_RELAY, 'relay')
+    const pre = await enqueueAiTask(pool, { kind: 'explain-finding', subjectType: 'finding', subjectId: await finding(), projectId })
+    expect((await s.tick()).state).toBe('waiting')
+    t += GATE_PATIENCE_MS + 1000
+    const served = s.tick()
+    await new Promise(r => setTimeout(r, 20))
+    // Un appel du relais arrivé après lui passe derrière.
+    const order: string[] = []
+    const later = s.gate.run(GATE_PRIORITY_RELAY, async () => {
+      order.push(`relay:${(await task(pre!)).status}`)
+    }, 'relay')
+    s.gate.release()
+    await served
+    await later
+    expect((await task(pre!)).status).toBe('done')
+    expect(order).toEqual(['relay:done'])
   })
 
   it('serveur muet : disjoncteur ouvert, aucune heure de fin annoncée', async () => {
