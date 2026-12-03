@@ -15,7 +15,7 @@ import type { TimelineRow } from '~/components/scans/Timeline.vue'
 
 const route = useRoute()
 const id = computed(() => String(route.params.id ?? ''))
-const { t } = useI18n()
+const { t, te } = useI18n()
 const session = useSession()
 const canAct = computed(() => session.can('operator'))
 const fmt = useFormat()
@@ -117,24 +117,39 @@ const moduleRow = (moduleId: string) => scan.value?.modules.find(m => m.module_i
 // Pendant l'analyse, l'état de chaque module vient du relevé du runner (live) ;
 // la base n'est mise à jour qu'à la fin, quand le worker ingère le résultat.
 const liveById = computed(() => new Map((active.value ? scan.value?.live?.modules ?? [] : []).map(m => [m.id, m])))
-interface ModuleView { status: string, started_at: string | null, duration_ms: number | null, results: number | null, error: string | null, running: boolean }
+interface ModuleView { status: string, started_at: string | null, duration_ms: number | null, results: number | null, error: string | null, running: boolean, reused?: boolean }
 function moduleView(id: string): ModuleView | null {
   const l = liveById.value.get(id)
   if (l) {
-    const running = l.status === 'running'
+    // 1.1.8 : un module prévu mais pas encore fini n'est jamais « Réussi » (relevé d'un runner antérieur).
+    const unfinished = l.status === 'ok' && !l.finished_at && !l.reused
+    const status = unfinished ? (l.started_at ? 'running' : 'pending') : l.status
+    const running = status === 'running'
     const started = l.started_at ? Date.parse(l.started_at) : Number.NaN
     return {
-      status: l.status,
+      status,
       started_at: l.started_at ?? null,
       duration_ms: running ? (Number.isFinite(started) ? Math.max(0, now.value - started) : null) : (l.duration_ms ?? null),
       results: l.results ?? null,
       error: l.error?.code ?? null,
       running,
+      reused: !!l.reused,
     }
   }
   const row = moduleRow(id)
   if (!row) return null
   return { status: row.status, started_at: row.started_at, duration_ms: row.duration_ms, results: row.results_count, error: row.error_class, running: row.status === 'running' }
+}
+// 1.1.8 : raison en clair de la fin d'un module (journal d'activité), et code d'erreur traduit.
+const reasons = ref(new Map<string, string>())
+const NEEDS_REASON = new Set(['skipped', 'error', 'timeout', 'oom', 'invalid-output', 'missing'])
+function moduleReason(id: string): string | null {
+  const v = moduleView(id)
+  if (!v || !NEEDS_REASON.has(v.status)) return null
+  const r = reasons.value.get(id)
+  if (r) return r
+  if (active.value && v.error) return te(`codes.${v.error}`) ? `${t(`codes.${v.error}`)} (${v.error})` : v.error
+  return null
 }
 const FINISHED = new Set(['ok', 'error', 'timeout', 'oom', 'invalid-output', 'missing', 'skipped', 'not-applicable'])
 const liveSummary = computed(() => {
@@ -399,6 +414,13 @@ const reasonText = (m: PlanModule) => (m.reason === 'included'
         />
       </UCard>
 
+      <!-- 1.1.8 : tout ce que font la console et le runner, en direct. -->
+      <ScansActivityLog
+        :scan="scan"
+        :now="now"
+        @reasons="r => reasons = r"
+      />
+
       <!-- IA (I5, I15) : rien sans connecteur ni pour un projet exclu. -->
       <AiScanSummary
         v-if="scan.status === 'done'"
@@ -486,7 +508,11 @@ const reasonText = (m: PlanModule) => (m.reason === 'included'
                     :label="label('moduleStatus', moduleView(m.id)!.status)"
                   />
                   <span
-                    v-if="!active && moduleRow(m.id)?.reused"
+                    v-if="active && moduleView(m.id)!.reused"
+                    class="text-muted"
+                  >{{ t('scans.reused') }}</span>
+                  <span
+                    v-else-if="!active && moduleRow(m.id)?.reused"
                     class="text-muted"
                   >
                     <ULink
@@ -507,10 +533,7 @@ const reasonText = (m: PlanModule) => (m.reason === 'included'
                     v-if="moduleView(m.id)!.results !== null"
                     class="text-muted"
                   >{{ t('scans.results', { count: moduleView(m.id)!.results }) }}</span>
-                  <span
-                    v-if="active && moduleView(m.id)!.error"
-                    class="font-mono text-xs text-error"
-                  >{{ moduleView(m.id)!.error }}</span>
+
                   <UButton
                     v-if="canShowLog(m.id)"
                     size="xs"
@@ -535,6 +558,14 @@ const reasonText = (m: PlanModule) => (m.reason === 'included'
                 </template>
               </span>
             </div>
+            <p
+              v-if="moduleReason(m.id)"
+              class="mt-1 text-xs"
+              :class="moduleView(m.id)?.status === 'skipped' ? 'text-warning' : 'text-error'"
+              :data-testid="`module-reason-${m.id}`"
+            >
+              {{ moduleReason(m.id) }}
+            </p>
             <ScansModuleLog
               v-if="openLogs.has(m.id) && canShowLog(m.id)"
               :scan-id="scan.id"

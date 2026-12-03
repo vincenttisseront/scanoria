@@ -10,6 +10,24 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.1.8 — non publiée
+
+### Ajouté
+
+- **Activité en direct d'une analyse** : la page d'une analyse ouvre une fenêtre façon terminal qui montre, dans l'ordre et horodaté à la milliseconde, tout ce que font la console et le runner : mise en file, relance prévue et sa raison, prise par le runner, bases épinglées, verrou du miroir Git, résolution de la forge, conteneur git-fetch et ses sorties, source prête (commit, fichiers, taille, miroir), contenu détecté, modules écartés et pourquoi, attente de place mémoire ou d'un autre module, préparation de chaque module, commande lancée (celle du manifeste, jamais l'argv de podman), image, entrée, réseau, limites et délai, sorties stdout et stderr des outils, fin avec état, durée, code de sortie, résultats et raison en clair, puis ingestion et verdict. Un bandeau dit en permanence ce que l'analyse attend et depuis quand (« En attente de : sonar-scanner (dernière sortie il y a 24 s) · depuis 6 min »). Filtres par module et par niveau, recherche, suivi automatique, pause, copie et téléchargement du journal. Relu chaque seconde par curseur pendant l'analyse ; ensuite, le worker garde le journal de chaque tentative avec les journaux des modules. Les sorties des outils sont réservées aux opérateurs. Secrets masqués par le runner (jeton de la forge et ses encodages, jetons du relais IA, des services et des forges de remédiation) puis par la console ; journal borné à 4 Mio. Nouvelle route `GET /api/scans/:id/activity`. Aucun changement de schéma de base. Captures dans `docs/captures/activite-1.1.8/`.
+
+### Corrigé
+
+- **Modules d'analyse par IA alignés sur la configuration IA de l'appliance** : adresse, jeton, vérification TLS, modèle, disjoncteur et masquage passaient déjà par le connecteur central et le relais de `scanoria-ai`, mais pas les délais ni la file. Le relais suit désormais les délais de la file IA (premier morceau attendu jusqu'à 20 min, au lieu de 5). La file et le relais passent par un guichet unique vers Ollama, un appel à la fois : demandes des personnes d'abord, puis modules, puis précalculs ; un précalcul n'attend jamais plus de 10 min, et un appel abandonné par son outil n'est pas envoyé. PR-Agent (120 s), Cisco MCP Scanner (30 s), skill-scanner (120 s), promptfoo (5 min), le juge de garak et Vulnhuntr (10 min) reçoivent le délai de l'appliance (`SCANORIA_AI_TIMEOUT_S`) au lieu de celui de leur outil, et Fraim aussi, explicitement. `GET /v1/models` du relais annonce le contexte du modèle retenu, que PR-Agent utilise à la place des 32 768 tokens supposés.
+
+- **Plan de l'analyse** : un module prévu n'apparaît plus « Réussi » avant d'avoir tourné (pendant la récupération du dépôt, tous les modules l'étaient). Un module repris d'une analyse identique est marqué « Résultat réutilisé » dès l'exécution. La raison d'un module ignoré ou en échec est écrite en clair sous sa ligne (par exemple `E_RELAY_UNAVAILABLE` : relais IA indisponible, avec le message du runner), et les codes d'erreur du runner sont traduits.
+
+## 1.1.7 — non publiée
+
+### Modifié
+
+- **Page Résultats refondue** : une synthèse des résultats ouverts par gravité (nombre et barre de proportion) ouvre la page, et chaque tuile filtre la liste d'un clic (un second clic retire le filtre). La barre de filtres tient sur une ligne : recherche, projet, gravité et statut ; catégorie, origine, outil, cases à cocher, EPSS, KEV et regroupement passent dans « Plus de filtres », ouvert d'office quand l'adresse en porte un. Chaque filtre actif s'affiche en puce et se retire seul. Le tableau aligne ses colonnes (gravité, résultat, outil, EPSS et KEV, statut) : le titre tient sur deux lignes, en entier dans l'info-bulle, avec projet et emplacement dessous ; « Confirmé par N outils » devient une pastille compacte dans la colonne Outil (libellé complet pour les lecteurs d'écran et en info-bulle). Texte plus grand et plus contrasté, lignes aérées, regroupement par fichier, module ou gravité dans l'en-tête de la liste, vue par projet repliable, rappel des secrets sur une ligne, état vide et chargement soignés, titre ouvrable au clavier, colonnes secondaires masquées sur petit écran. Aucun changement d'API ni de schéma. Captures avant et après dans `docs/captures/resultats-1.1.7/`.
+
 ## 1.1.6 — non publiée
 
 ### Ajouté

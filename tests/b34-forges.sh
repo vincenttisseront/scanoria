@@ -143,7 +143,7 @@ spec = {"history": False, "service": None}
 check("module incrémental d'une PR : jamais mis en cache",
       resultcache.key_for({"cache": True, "changed_files": ["a"]}, dict(inc, image="x@sha256:" + "0" * 64), spec, [], "t", None, False) is None)
 rdir = tempfile.mkdtemp()
-runner.write_progress(rdir, [{"id": "gitleaks", "status": "ok", "outputs": {"sarif": "gitleaks/result.sarif"}},
+runner.write_progress(rdir, [{"id": "gitleaks", "status": "ok", "finished_at": "2026-01-01T00:00:02Z", "outputs": {"sarif": "gitleaks/result.sarif"}},
                              {"id": "trivy", "status": "running"}, {"id": "semgrep", "status": None}])
 p = json.load(open(os.path.join(rdir, "progress.json")))
 mods = {m["id"]: m for m in p["modules"]}

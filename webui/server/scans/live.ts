@@ -26,6 +26,7 @@ const liveModule = z.object({
   finished_at: ISO.nullable().optional().catch(null),
   duration_ms: z.number().int().min(0).max(7 * 86_400_000).optional().catch(undefined),
   results: z.number().int().min(0).max(10_000_000).optional().catch(undefined),
+  reused: z.boolean().optional().catch(undefined),
   error: z.object({ code: z.string().max(64).regex(/^[A-Z0-9_]+$/), class: z.string().max(16).regex(/^[a-z]*$/) }).optional().catch(undefined),
 })
 

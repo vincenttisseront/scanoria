@@ -55,9 +55,9 @@ export interface ServiceDeps {
  * génération elle-même (appel entier = premier morceau + délai de la tâche).
  * Indépendant du modèle : seul compte le signe de vie du serveur.
  */
+export const TASK_IDLE: IdleTimeouts = { firstMs: 20 * 60_000, betweenMs: 120_000 }
 /** Attente maximale d'un précalcul refusé au guichet avant d'y prendre son tour. */
 export const GATE_PATIENCE_MS = 10 * 60_000
-export const TASK_IDLE: IdleTimeouts = { firstMs: 20 * 60_000, betweenMs: 120_000 }
 /** Vérification qu'un serveur en délai dépassé répond encore (/api/version). */
 export const ALIVE_CHECK_MS = 5000
 
