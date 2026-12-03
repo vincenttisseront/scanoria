@@ -40,12 +40,26 @@ describe.skipIf(!DATABASE_URL || !URL_)(`tâches IA sur un vrai modèle Ollama (
   let service: AiService
   const results: Record<string, TestbedResult & { status: string, error: string | null }> = {}
 
-  /** Traite la file jusqu'au repos ; le modèle peut être lent (processeur seul). */
-  const drain = async (max = 500) => {
+  /** Bilan des appels au modèle (journal ai_calls), par type et par issue, pour le diagnostic. */
+  const calls = async () => (await pool.query(
+    `SELECT kind, outcome, count(*)::int AS n, max(duration_ms)::int AS max_ms FROM ai_calls GROUP BY 1, 2 ORDER BY 1, 2`,
+  )).rows.map(r => `${r.kind}/${r.outcome}×${r.n} (max ${r.max_ms ?? '-'} ms)`).join(', ')
+
+  /**
+   * Traite la file jusqu'au repos ; le modèle peut être lent (processeur seul).
+   * Disjoncteur ouvert : on attend comme le service (les appels en échec restent
+   * comptés dans les bancs d'essai), au plus 5 fois, puis échec avec le bilan.
+   */
+  const drain = async (max = 2000) => {
+    let opened = 0
     for (let i = 0; i < max; i++) {
       const r = await service.tick()
       if (r.state === 'idle') return
-      if (r.state === 'waiting' && r.ms > 0) throw new Error(`circuit breaker open (${r.ms} ms)`)
+      if (r.state === 'waiting' && r.ms > 0) {
+        if (++opened > 5) throw new Error(`circuit breaker kept opening; calls: ${await calls()}`)
+        console.log(`disjoncteur ouvert (${r.ms} ms) ; appels : ${await calls()}`)
+        await new Promise(res => setTimeout(res, r.ms))
+      }
     }
     throw new Error('queue did not drain')
   }
@@ -76,8 +90,10 @@ describe.skipIf(!DATABASE_URL || !URL_)(`tâches IA sur un vrai modèle Ollama (
   })
 
   it('découvre le modèle et le retient pour chaque tâche', async () => {
+    // La découverte seule : elle dépose ensuite les bancs d'essai, traités par le test suivant.
     await service.enqueueInternal('probe', 'connector', PRIORITY.probe)
-    await drain()
+    const r = await service.tick()
+    expect(r.state, await calls()).toBe('worked')
     const probe = (await pool.query(`SELECT status, error, output FROM ai_tasks WHERE kind = 'probe' ORDER BY created_at DESC LIMIT 1`)).rows[0]
     expect(probe?.status, JSON.stringify(probe?.error)).toBe('done')
     const tasks = probe!.output.selection.tasks as Record<string, { model: string }>
@@ -85,10 +101,15 @@ describe.skipIf(!DATABASE_URL || !URL_)(`tâches IA sur un vrai modèle Ollama (
   }, 15 * 60_000)
 
   it('rejoue le banc d\'essai de chaque tâche jusqu\'au bout sur ce modèle', async () => {
+    // Bancs d'essai déposés par la découverte, puis ceux qui manqueraient, une fois chacun.
+    await drain()
     for (const kind of Object.keys(SUITES)) {
       const started = Date.now()
-      await service.enqueueInternal('testbed', kind, PRIORITY.testbed)
-      await drain()
+      const seen = await pool.query(`SELECT 1 FROM ai_tasks WHERE kind = 'testbed' AND subject_id = $1`, [kind])
+      if (!seen.rowCount) {
+        await service.enqueueInternal('testbed', kind, PRIORITY.testbed)
+        await drain()
+      }
       const row = (await pool.query(
         `SELECT status, error, output FROM ai_tasks WHERE kind = 'testbed' AND subject_id = $1 ORDER BY created_at DESC LIMIT 1`, [kind],
       )).rows[0]
@@ -96,6 +117,7 @@ describe.skipIf(!DATABASE_URL || !URL_)(`tâches IA sur un vrai modèle Ollama (
       results[kind] = { ...out, status: row?.status ?? 'absent', error: row?.error ?? null }
       console.log(`${kind}: ${row?.status} score ${out.score} / ${out.threshold} ${out.passed ? 'ok' : 'sous le seuil'} (${Math.round((Date.now() - started) / 1000)} s)`)
     }
+    console.log(`appels au modèle : ${await calls()}`)
     const problems: string[] = []
     for (const [kind, r] of Object.entries(results)) {
       if (r.status !== 'done') problems.push(`${kind}: banc d'essai en ${r.status} (${r.error ?? '-'})`)
