@@ -31,6 +31,7 @@ interface ModuleUpdate {
   enabled: boolean
   origin: string
   in_catalog: boolean
+  digest_drift: boolean
   installed: { version: string, digest: string | null }
   available: { version: string, digest: string | null } | null
   busy: string | null
@@ -425,6 +426,12 @@ const running = computed(() => req.running.value || checkReq.running.value || fe
                 </td>
                 <td class="py-1">
                   {{ m.in_catalog ? t('moduleUpdates.upToDate') : t('moduleUpdates.notInCatalog') }}
+                  <UBadge
+                    v-if="m.digest_drift"
+                    color="warning"
+                    variant="subtle"
+                    :label="t('moduleUpdates.digestDrift')"
+                  />
                 </td>
               </tr>
             </tbody>

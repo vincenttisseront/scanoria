@@ -55,6 +55,7 @@ const trivy = {
 }
 const osv = { ...base, id: 'osv-scanner', name: 'OSV-Scanner', type: 'scanner', installed: { version: '2.2.0', digest: D1 }, available: null, changes: [], risk: null }
 const old = { ...osv, id: 'ancien', name: 'ancien', in_catalog: false, installed: { version: '1.0.0', digest: null } }
+const drifted = { ...osv, id: 'shellcheck', name: 'ShellCheck', digest_drift: true }
 
 function view(patch: Record<string, unknown> = {}) {
   return {
@@ -62,7 +63,7 @@ function view(patch: Record<string, unknown> = {}) {
     state_available: true,
     count: 3,
     ready: ['gitleaks', 'sonarqube'],
-    modules: [gitleaks, sonar, trivy, osv, old],
+    modules: [gitleaks, sonar, trivy, osv, old, drifted],
     feeds: [
       { id: 'trivy-db', updated_at: new Date(Date.now() - 2 * 86_400_000).toISOString(), size_mb: 12, status: 'ok', error: null },
       { id: 'osv-db', updated_at: null, size_mb: null, status: 'missing', error: null },
@@ -105,6 +106,7 @@ describe('mises à jour des modules', () => {
     expect(txt).toContain('Besoin en mémoire (Mo) 512 → 1024')
     expect(txt).toContain('n’est pas dans un état stable')
     expect(txt).toContain('Absent du catalogue')
+    expect(txt).toContain('Empreinte différente du catalogue à version égale')
     expect(txt).toContain('jamais téléchargée')
     expect(txt).toContain('mise à jour il y a 2 j')
     expect(buttons('Mettre à jour')).toHaveLength(0)

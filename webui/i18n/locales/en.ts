@@ -746,6 +746,7 @@ export default {
     noneInstalled: 'No up-to-date installed module.',
     upToDate: 'Up to date',
     notInCatalog: 'Not in the catalogue',
+    digestDrift: 'Digest differs from the catalogue at the same version: reinstall the module to adopt it',
     update: 'Update',
     updateAll: 'Update all ({count})',
     busy: 'Operation in progress',
@@ -758,7 +759,7 @@ export default {
     confirmBody: 'The image is pulled by its digest and verified, then the testbed is replayed. On failure, the current version is kept.',
     confirmService: 'The module is backed up (database and volumes), then stopped during the update. If the new version does not become healthy, the backup is restored and the current version restarted.',
     batchTitle: 'Update {count} modules',
-    batchBody: 'Modules updated one after another, with the same checks as a single update, stopping at the first failure: {list}. Modules whose licence must be accepted are updated one by one.',
+    batchBody: 'Modules updated one after another, with the same checks as a single update, stopping at the first failure: {list}. Modules whose licence must still be accepted are not included: update them one by one.',
     batchProgress: 'Updating {done}/{total}: {name}',
     batchStopped: 'Update of {name} failed: the next ones are not started.',
     feeds: 'Vulnerability databases',
@@ -780,6 +781,7 @@ export default {
       resources: 'more resources',
       dependencies: 'new dependency',
       hostname: 'access name changed',
+      partial: 'partial comparison',
     },
     changes: {
       none: 'none',
@@ -795,6 +797,7 @@ export default {
       feeds: 'Required databases: added {added}, removed {removed}',
       hostname: 'Access name {from} → {to}',
       data: 'Database and volumes backed up first, then migrated by the new version',
+      partial: 'Installation footprint not published (installed before 1.1.15): partial comparison, image, licence and settings not compared',
     },
   },
   catalog: {

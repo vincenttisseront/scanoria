@@ -103,12 +103,15 @@ describe('changements calculés', () => {
     expect(reasons).toEqual(['major', 'license', 'resources', 'system', 'dependencies', 'hostname', 'data'])
   })
 
-  it('sans empreinte publiée (installation antérieure) : version et image seulement', () => {
+  it('sans empreinte publiée (installation antérieure) : comparaison partielle signalée, risque moyen', () => {
     const old = inst({ footprint: undefined, image_digest: undefined })
-    expect(moduleChanges(old, mod({ license: { spdx: 'GPL-3.0', restrictions: 'none' } }))).toEqual([
+    const changes = moduleChanges(old, mod({ license: { spdx: 'GPL-3.0', restrictions: 'none' } }))
+    expect(changes).toEqual([
       { kind: 'version', from: '1.2.3', to: '1.3.0', level: 'minor' },
-      { kind: 'image', from: null, to: D2 },
+      { kind: 'partial' },
     ])
+    expect(updateRisk(changes, mod())).toEqual({ risk: 'medium', reasons: ['partial'] })
+    expect(moduleChanges(inst({ type: 'service', footprint: undefined }), mod({ type: 'service' })).map(c => c.kind)).toEqual(['version', 'partial', 'data'])
     // Feed déclaratif : ni image installée ni image publiée.
     expect(moduleChanges(inst({ type: 'feed', image_digest: null }), mod({ type: 'feed', image: undefined }))).toEqual([
       { kind: 'version', from: '1.2.3', to: '1.3.0', level: 'minor' },
@@ -156,15 +159,26 @@ describe('contrôle et vue', () => {
     expect(v.modules.slice(0, 2).map(m => m.id).sort((a, b) => a.localeCompare(b))).toEqual(['gitleaks', 'trivy'])
     expect(byId.gitleaks!.available?.version).toBe('8.28.0')
     expect(byId.gitleaks!.changes[0]).toEqual({ kind: 'version', from: '8.27.0', to: '8.28.0', level: 'minor' })
-    expect(byId.gitleaks!.risk).toBe('low')
+    // Installation de la fixture antérieure à la 1.1.15 : comparaison partielle.
+    expect([byId.gitleaks!.risk, byId.gitleaks!.risk_reasons]).toEqual(['medium', ['partial']])
     expect(v.ready).toContain('gitleaks')
     // trivy est désactivé : mise à jour possible (le helper accepte healthy ou disabled).
     expect(byId.trivy!.blockers.filter(b => b.code === 'E_PRECONDITION')).toEqual([])
     expect(byId.ancien!.available).toBeNull()
     expect(byId.ancien!.in_catalog).toBe(false)
     expect(byId.ancien!.busy).toBe('update')
-    expect(v.feeds).toHaveLength(1)
-    expect(v.operations).toHaveLength(1)
+    expect(v.feeds).toEqual([{ id: 'trivy-db', updated_at: '2026-11-24T03:00:00Z', size_mb: 12, status: 'ok' }])
+    expect(byId.gitleaks!.digest_drift).toBe(false)
+  })
+
+  it('même version, autre empreinte publiée : signalée, jamais proposée', () => {
+    const osv = index.modules.find(m => m.id === 'osv-scanner')!
+    const pinned = { ...osv, image: `exemple.test/osv@${D2}` }
+    const mine = inst({ id: 'osv-scanner', version: osv.version, image_digest: D1 })
+    const v = buildModuleUpdates(ctx({ index: { ...index, modules: [...index.modules.filter(m => m.id !== 'osv-scanner'), pinned] }, installed: [mine] }))
+    expect(v.modules[0]).toMatchObject({ id: 'osv-scanner', available: null, digest_drift: true })
+    const same = buildModuleUpdates(ctx({ index: { ...index, modules: [...index.modules.filter(m => m.id !== 'osv-scanner'), { ...pinned, image: `exemple.test/osv@${D1}` }] }, installed: [mine] }))
+    expect(same.modules[0]!.digest_drift).toBe(false)
   })
 
   it('module dans un état instable : bloqué ; index absent', () => {
@@ -173,6 +187,8 @@ describe('contrôle et vue', () => {
     const gl = v.modules.find(m => m.id === 'gitleaks')!
     expect(gl.blockers).toContainEqual({ code: 'E_PRECONDITION', module: 'gitleaks', other: 'failed' })
     expect(v.ready).not.toContain('gitleaks')
+    expect(updatePlan(ctx({ installed: failing }), failing.find(m => m.id === 'gitleaks')!, index.modules.find(m => m.id === 'gitleaks')!, ['gitleaks']).blockers)
+      .toContainEqual({ code: 'E_PRECONDITION', module: 'gitleaks', other: 'failed' })
     const none = buildModuleUpdates(ctx({ index: null }))
     expect(none.index.available).toBe(false)
     expect(none.count).toBe(0)

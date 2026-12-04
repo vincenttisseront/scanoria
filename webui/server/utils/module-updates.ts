@@ -28,6 +28,7 @@ export type UpdateChange
     | { kind: 'feeds', added: string[], removed: string[] }
     | { kind: 'hostname', from: string | null, to: string | null }
     | { kind: 'data' }
+    | { kind: 'partial' }
 
 const RESOURCE_KEYS = ['min_ram_mb', 'min_cpu', 'disk_mb'] as const
 
@@ -72,8 +73,10 @@ export function moduleChanges(installed: InstalledModule, target: CatalogModule)
   }
   const toDigest = digestOf(target.image)
   const fromDigest = installed.image_digest ?? null
-  if ((fromDigest || toDigest) && fromDigest !== toDigest) out.push({ kind: 'image', from: fromDigest, to: toDigest })
   const fp = installed.footprint
+  // Installation antérieure à la 1.1 : empreinte inconnue (et non absente), comparaison partielle signalée.
+  if (!fp) out.push({ kind: 'partial' })
+  else if ((fromDigest || toDigest) && fromDigest !== toDigest) out.push({ kind: 'image', from: fromDigest, to: toDigest })
   if (fp) {
     if (fp.license !== target.license.spdx) out.push({ kind: 'license', from: fp.license, to: target.license.spdx })
     if (fp.restrictions !== target.license.restrictions) out.push({ kind: 'restrictions', from: fp.restrictions, to: target.license.restrictions })
@@ -98,7 +101,7 @@ export function moduleChanges(installed: InstalledModule, target: CatalogModule)
     if (target.type === 'service' && fp.hostname !== hostname) out.push({ kind: 'hostname', from: fp.hostname, to: hostname })
   }
   // Module à état : sa base et ses volumes sont sauvegardés, puis migrés par la nouvelle version.
-  if (installed.type === 'service' && out.some(c => c.kind === 'version' || c.kind === 'variant' || c.kind === 'image')) out.push({ kind: 'data' })
+  if (installed.type === 'service' && out.some(c => c.kind === 'version' || c.kind === 'variant' || c.kind === 'image' || c.kind === 'partial')) out.push({ kind: 'data' })
   return out
 }
 
@@ -126,6 +129,7 @@ export function updateRisk(changes: UpdateChange[], target: CatalogModule): { ri
     else if (c.kind === 'resources' && (c.from === null || c.to > c.from)) bump('medium', 'resources')
     else if ((c.kind === 'requires' || c.kind === 'feeds') && c.added.length) bump('medium', 'dependencies')
     else if (c.kind === 'hostname') bump('medium', 'hostname')
+    else if (c.kind === 'partial') bump('medium', 'partial')
   }
   return { risk, reasons }
 }
@@ -145,6 +149,10 @@ export function updatePlan(ctx: CatalogContext, installed: InstalledModule, targ
     ...plan.blockers,
     ...plan.items.filter(i => i.id !== installed.id).map(i => ({ code: 'E_DEPENDENCY' as const, module: installed.id, other: i.id })),
   ]
+  // Même règle que le helper (act_update_module) : seul un module sain ou désactivé se met à jour.
+  if (installed.status !== 'healthy' && installed.status !== 'disabled') {
+    blockers.push({ code: 'E_PRECONDITION', module: installed.id, other: installed.status })
+  }
   return { plan, blockers }
 }
 
@@ -173,17 +181,20 @@ export function buildModuleUpdates(ctx: CatalogContext) {
         last_backup: installed.backups?.[0] ?? null,
       }
       if (!target || !available) {
-        return { ...base, in_catalog: !!target, available: null, changes: [], risk: null, risk_reasons: [], notes: null, upstream: null, licenses_to_accept: [], blockers: [], warnings: [] }
+        // Même version, autre empreinte publiée : jamais appliquée (le helper l'interdit), mais signalée.
+        const published = digestOf(target?.image)
+        const drift = !!target && target.version === installed.version && !!published && !!installed.image_digest && published !== installed.image_digest
+        return { ...base, in_catalog: !!target, digest_drift: drift, available: null, changes: [], risk: null, risk_reasons: [], notes: null, upstream: null, licenses_to_accept: [], blockers: [], warnings: [] }
       }
       const changes = moduleChanges(installed, target)
       const { risk, reasons } = updateRisk(changes, target)
       // Licences réputées acceptées pour juger les autres blocages ; celles à
       // accepter sont rendues à part (acceptation dans la modale de mise à jour).
       const { plan, blockers } = updatePlan(ctx, installed, target, [installed.id])
-      const notStable = installed.status !== 'healthy' && installed.status !== 'disabled'
       return {
         ...base,
         in_catalog: true,
+        digest_drift: false,
         available: { version: target.version, digest: digestOf(target.image) },
         changes,
         risk,
@@ -191,7 +202,7 @@ export function buildModuleUpdates(ctx: CatalogContext) {
         notes: target.upgrade?.notes ?? null,
         upstream: target.upstream ?? null,
         licenses_to_accept: plan.licenses_to_accept,
-        blockers: notStable ? [...blockers, { code: 'E_PRECONDITION' as const, module: installed.id, other: installed.status }] : blockers,
+        blockers,
         warnings: plan.warnings,
       }
     })
@@ -205,7 +216,6 @@ export function buildModuleUpdates(ctx: CatalogContext) {
     count: pending.length,
     ready: pending.filter(m => !m.blockers.length && !m.busy).map(m => m.id),
     modules,
-    feeds: (ctx.feeds ?? []).map(f => ({ ...f })),
-    operations: (ctx.operations ?? []).filter(o => o.kind === 'update').slice(-10),
+    feeds: (ctx.feeds ?? []).map(f => ({ id: f.id, updated_at: f.updated_at ?? null, size_mb: f.size_mb, status: f.status })),
   }
 }

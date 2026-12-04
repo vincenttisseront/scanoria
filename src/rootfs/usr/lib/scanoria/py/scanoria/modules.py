@@ -115,9 +115,9 @@ def save_registry(reg):
 
 def image_digest(image):
     """« sha256:<hex> » d'une image épinglée, sinon None (feed déclaratif)."""
-    if isinstance(image, str) and "@sha256:" in image:
-        d = image.rsplit("@", 1)[1]
-        if len(d) == 71 and all(ch in "0123456789abcdef" for ch in d[7:]):
+    if isinstance(image, str):
+        d = image.rsplit("@", 1)[-1]
+        if len(d) == 71 and d.startswith("sha256:") and all(ch in "0123456789abcdef" for ch in d[7:]):
             return d
     return None
 

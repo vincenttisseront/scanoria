@@ -746,6 +746,7 @@ export default {
     noneInstalled: 'Aucun module installé à jour.',
     upToDate: 'À jour',
     notInCatalog: 'Absent du catalogue',
+    digestDrift: 'Empreinte différente du catalogue à version égale : réinstallez le module pour l’adopter',
     update: 'Mettre à jour',
     updateAll: 'Tout mettre à jour ({count})',
     busy: 'Opération en cours',
@@ -758,7 +759,7 @@ export default {
     confirmBody: 'L’image est tirée par son empreinte et vérifiée, puis le banc d’essai est rejoué. En cas d’échec, la version actuelle est gardée.',
     confirmService: 'Le module est sauvegardé (base et volumes), puis arrêté pendant la mise à jour. Si la nouvelle version ne redevient pas saine, la sauvegarde est restaurée et la version actuelle relancée.',
     batchTitle: 'Mettre à jour {count} modules',
-    batchBody: 'Modules mis à jour l’un après l’autre, avec les mêmes contrôles qu’une mise à jour seule, arrêt au premier échec : {list}. Les modules dont la licence est à accepter se mettent à jour un par un.',
+    batchBody: 'Modules mis à jour l’un après l’autre, avec les mêmes contrôles qu’une mise à jour seule, arrêt au premier échec : {list}. Les modules dont la licence reste à accepter ne sont pas inclus : mettez-les à jour un par un.',
     batchProgress: 'Mise à jour {done}/{total} : {name}',
     batchStopped: 'Mise à jour de {name} en échec : les suivantes ne sont pas lancées.',
     feeds: 'Bases de vulnérabilités',
@@ -780,6 +781,7 @@ export default {
       resources: 'ressources accrues',
       dependencies: 'nouvelle dépendance',
       hostname: 'nom d’accès modifié',
+      partial: 'comparaison partielle',
     },
     changes: {
       none: 'aucun',
@@ -795,6 +797,7 @@ export default {
       feeds: 'Bases requises : ajoutées {added}, retirées {removed}',
       hostname: 'Nom d’accès {from} → {to}',
       data: 'Base et volumes sauvegardés avant, puis migrés par la nouvelle version',
+      partial: 'Empreinte d’installation non publiée (installation antérieure à la 1.1.15) : comparaison partielle, image, licence et réglages non comparés',
     },
   },
   catalog: {
