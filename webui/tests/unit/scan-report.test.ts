@@ -152,6 +152,13 @@ describe('rapport complet : raisons, failles exploitées, trous, liste partielle
     expect(empty.length).toBeGreaterThan(500)
   })
 
+  it('1.1.12 : sortie rejetée, la raison précise est reprise', () => {
+    const g = { kind: 'output-error', module: 'grype', code: 'path-outside', reason: 'sarif output: 6 result(s) point outside the analysed repository (first: /requirements.txt)' }
+    expect(gapLine(g, 'fr')).toBe('Sortie de grype rejetée : sarif output: 6 result(s) point outside the analysed repository (first: /requirements.txt)')
+    expect(gapLine(g, 'en')).toMatch(/^Output of grype rejected: sarif output: 6 result/)
+    expect(gapLine({ kind: 'output-error', module: 'trivy' }, 'fr')).toBe('Sortie de trivy illisible')
+  })
+
   it('toutes les formes de trou, en français et en anglais', () => {
     const kinds = [
       { kind: 'skipped-files', count: 4 }, { kind: 'output-truncated', module: 'trivy' }, { kind: 'output-error', module: 'trivy' },

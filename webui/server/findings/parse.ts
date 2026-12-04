@@ -49,6 +49,11 @@ export interface ParsedFinding {
 export interface ParseIssue {
   code: 'invalid-document' | 'path-outside' | 'truncated' | 'invalid-result' | 'tool-error'
   detail?: string
+  /**
+   * 1.1.12 : premier élément en cause (chemin refusé, résultat sans règle…),
+   * nettoyé et masqué, pour dire précisément pourquoi la sortie est rejetée.
+   */
+  sample?: string
 }
 
 export interface ParseContext {
@@ -180,16 +185,33 @@ function finish(ctx: ParseContext, d: Draft): ParsedFinding {
  */
 const NOT_A_PROBLEM = new Set(['pass', 'notApplicable', 'informational'])
 const INDEX_MODULES = new Set(['reach-index', 'surface-index'])
+/**
+ * 1.1.12 : modules dont les chemins absolus sont relatifs à la racine analysée
+ * (Grype : « /requirements.txt » pour un paquet de /src/requirements.txt, en
+ * mode dir: comme en mode sbom:). Avant, chacun était refusé comme « hors du
+ * dépôt » et toute la sortie de Grype finissait en invalid-output.
+ */
+const ROOT_RELATIVE_MODULES = new Set(['grype'])
+
+/** Élément en cause d'une sortie rejetée : texte nettoyé, masqué et court. */
+function sampleOf(v: unknown): string {
+  const s = typeof v === 'string' ? v : v === undefined ? 'undefined' : JSON.stringify(v) ?? ''
+  return cleanText(redact(s.slice(0, 400), { aggressive: true }).replace(/\s+/g, ' '), 120)
+}
 
 /** SARIF 2.1.0 → résultats. */
 export function parseSarif(doc: unknown, ctx: ParseContext): ParseOutput {
   const issues: ParseIssue[] = []
   if (!isObj(doc) || !Array.isArray(doc.runs) || (doc.version !== undefined && doc.version !== '2.1.0')) {
-    return { findings: [], issues: [{ code: 'invalid-document', detail: 'sarif' }] }
+    const why = !isObj(doc) ? 'not a JSON object' : !Array.isArray(doc.runs) ? 'runs is not an array' : `version ${sampleOf(doc.version)} is not 2.1.0`
+    return { findings: [], issues: [{ code: 'invalid-document', detail: 'sarif', sample: why }] }
   }
+  const rootRelative = ROOT_RELATIVE_MODULES.has(ctx.moduleId) && !ctx.external
   const drafts: Draft[] = []
   let outside = 0
   let invalid = 0
+  let outsideSample: string | undefined
+  let invalidSample: string | undefined
   let total = 0
   let declaredTruncated = false
   let failedRuns = 0
@@ -218,12 +240,14 @@ export function parseSarif(doc: unknown, ctx: ParseContext): ParseOutput {
       if (drafts.length >= MAX_RESULTS) continue
       if (!isObj(res)) {
         invalid++
+        invalidSample ??= 'result is not an object'
         continue
       }
       const ruleIndex = typeof res.ruleIndex === 'number' ? res.ruleIndex : isObj(res.rule) && typeof res.rule.index === 'number' ? res.rule.index : -1
       const ruleId = str(res.ruleId) ?? (isObj(res.rule) ? str(res.rule.id) : undefined) ?? str(rules[ruleIndex]?.id)
       if (!ruleId) {
         invalid++
+        invalidSample ??= 'result without ruleId'
         continue
       }
       const rule = byId.get(ruleId) ?? (ruleIndex >= 0 ? rules[ruleIndex] : undefined) ?? {}
@@ -234,9 +258,10 @@ export function parseSarif(doc: unknown, ctx: ParseContext): ParseOutput {
       const art = isObj(phys.artifactLocation) ? phys.artifactLocation : {}
       const baseId = str(art.uriBaseId)
       const base = baseId && isObj(bases[baseId]) ? str((bases[baseId] as Obj).uri) : undefined
-      const path = str(art.uri) === undefined ? null : normalizePath(str(art.uri), base)
+      const path = str(art.uri) === undefined ? null : normalizePath(str(art.uri), base, { rootRelative })
       if (path === null && str(art.uri) !== undefined) {
         outside++
+        outsideSample ??= sampleOf(art.uri)
         continue
       }
       const region = isObj(phys.region) ? phys.region : {}
@@ -286,15 +311,17 @@ export function parseSarif(doc: unknown, ctx: ParseContext): ParseOutput {
   }
   if (total > MAX_RESULTS) issues.push({ code: 'truncated', detail: `${total}` })
   else if (declaredTruncated) issues.push({ code: 'truncated', detail: 'declared' })
-  if (outside) issues.push({ code: 'path-outside', detail: `${outside}` })
-  if (invalid) issues.push({ code: 'invalid-result', detail: `${invalid}` })
+  if (outside) issues.push({ code: 'path-outside', detail: `${outside}`, ...(outsideSample ? { sample: outsideSample } : {}) })
+  if (invalid) issues.push({ code: 'invalid-result', detail: `${invalid}`, ...(invalidSample ? { sample: invalidSample } : {}) })
   if (failedRuns) issues.push({ code: 'tool-error', detail: `${failedRuns}` })
   return { findings: dedupe(drafts.map(d => finish(ctx, d))), issues }
 }
 
 /** CycloneDX (1.4 à 1.6) : seules les vulnérabilités deviennent des résultats. */
 export function parseCycloneDx(doc: unknown, ctx: ParseContext): ParseOutput {
-  if (!isObj(doc) || doc.bomFormat !== 'CycloneDX') return { findings: [], issues: [{ code: 'invalid-document', detail: 'cyclonedx' }] }
+  if (!isObj(doc) || doc.bomFormat !== 'CycloneDX') {
+    return { findings: [], issues: [{ code: 'invalid-document', detail: 'cyclonedx', sample: isObj(doc) ? `bomFormat ${sampleOf(doc.bomFormat)} is not CycloneDX` : 'not a JSON object' }] }
+  }
   const issues: ParseIssue[] = []
   const components = new Map<string, Obj>()
   const visit = (list: unknown, depth: number) => {

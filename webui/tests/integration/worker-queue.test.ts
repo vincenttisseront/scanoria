@@ -52,7 +52,7 @@ describe.skipIf(!DATABASE_URL)('file d’analyses (PostgreSQL réel, faux runner
     ingestModuleOutputs: async (_db, args) => {
       seen.ingest.push(args)
       if (args.moduleId === 'broken-ingest') throw new Error('boom')
-      return { count: 3, newCount: 1, errors: args.moduleId === 'trivy' ? [{ code: 'truncated' }] : args.moduleId === 'bad-output' ? [{ code: 'invalid-document' }] : [] }
+      return { count: 3, newCount: 1, errors: args.moduleId === 'trivy' ? [{ code: 'truncated' }] : args.moduleId === 'bad-output' ? [{ code: 'path-outside', output: 'sarif', detail: '6', sample: '/requirements.txt' }] : [] }
     },
     finalizeScanFindings: async (_db, scanId, { complete }) => {
       seen.finalize.push([scanId, complete])
@@ -418,6 +418,11 @@ describe.skipIf(!DATABASE_URL)('file d’analyses (PostgreSQL réel, faux runner
         ['bad-output', 'invalid-output', 'tool'], ['broken-ingest', 'invalid-output', 'tool'], ['gitleaks', 'ok', null], ['trivy', 'invalid-output', 'tool'],
       ])
       expect(seen.finalize).toEqual([[scanId, false]])
+      // 1.1.12 : raison précise en fin du journal du module (G20, I15) ; rien pour un module sain.
+      expect(await readFile(join(cfg.scanLogsDir, scanId, 'bad-output.log'), 'utf8'))
+        .toBe('log bad-output\n[scanoria] output rejected: sarif output: 6 result(s) point outside the analysed repository (first: /requirements.txt)\n')
+      expect(await readFile(join(cfg.scanLogsDir, scanId, 'broken-ingest.log'), 'utf8')).toContain('[scanoria] output rejected: ingestion failed')
+      expect(await readFile(join(cfg.scanLogsDir, scanId, 'gitleaks.log'), 'utf8')).toBe('log gitleaks\n')
 
       const p2 = await newProject()
       const s2 = await enqueueScan(db.pool, { projectId: p2, ref: 'main', trigger: 'manual' })

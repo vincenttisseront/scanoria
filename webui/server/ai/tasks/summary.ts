@@ -81,7 +81,8 @@ function describeGap(g: Record<string, unknown>): { kind: string, detail: string
   if (!kind) return null
   const parts = ['language', 'module', 'category', 'manifest', 'reason', 'code', 'count']
     .filter(k => g[k] !== undefined && g[k] !== null)
-    .map(k => `${k}=${String(g[k]).slice(0, 120)}`)
+    // 1.1.12 : la raison d'une sortie rejetée (chemin, champ en cause) garde sa fin.
+    .map(k => `${k}=${String(g[k]).slice(0, k === 'reason' ? 300 : 120)}`)
   return { kind, detail: redactText(parts.join(' ')).text }
 }
 

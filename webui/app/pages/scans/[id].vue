@@ -212,7 +212,12 @@ function gapText(g: CoverageGap): string {
     return t(sample ? 'scans.gaps.skipped' : 'scans.gaps.skippedNoSample', { count: g.count, reasons: reasons || '—', sample })
   }
   if (g.kind === 'output-truncated' && g.module) return t('scans.gaps.outputTruncated', { module: g.module })
-  if (g.kind === 'output-error' && g.module) return t('scans.gaps.outputError', { module: g.module, code: g.code ?? '?' })
+  if (g.kind === 'output-error' && g.module) {
+    // 1.1.12 : raison précise de la sortie rejetée (champ, chemin en cause).
+    return g.reason
+      ? t('scans.gaps.outputErrorReason', { module: g.module, code: g.code ?? '?', reason: g.reason })
+      : t('scans.gaps.outputError', { module: g.module, code: g.code ?? '?' })
+  }
   // 0.10 (A, § 6.5) : catégorie dast sans cible autorisée rattachée au projet.
   if (g.kind === 'not-applicable' && g.category === 'dast') return t('scans.gaps.dastNotApplicable')
   // 0.6 (V6, V3) : module sans fichier concerné ; module qui a lu le dépôt faute de SBOM.

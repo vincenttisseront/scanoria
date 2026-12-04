@@ -110,6 +110,46 @@ describe('findings : Grype (paquet lu dans le message)', () => {
     expect(minimist.legacyFingerprint).not.toBe(minimist.fingerprint)
   })
 
+  it('1.1.12 : chemins absolus de Grype relatifs à la racine analysée (dir: et sbom:)', () => {
+    // Sortie réelle de grype 0.122.1 sur un dépôt Python (dir:/src) : « /requirements.txt ».
+    const doc = sarif([
+      { ...result('GHSA-2xpw-w6gg-jr37-urllib3', '/requirements.txt', ''), message: { text: 'A high vulnerability in python package: urllib3, version 1.26.5 was found at: /requirements.txt' } },
+      { ...result('CVE-2023-32681-requests', '/svc/api/requirements.txt', ''), message: { text: 'A medium vulnerability in python package: requests, version 2.25.0 was found at: /svc/api/requirements.txt' } },
+    ])
+    const out = parseSarif(doc, { moduleId: 'grype', moduleCategories: ['sca', 'sbom'] })
+    expect(out.issues).toEqual([])
+    expect(out.findings.map(f => f.path).sort()).toEqual(['requirements.txt', 'svc/api/requirements.txt'])
+    expect(out.findings.find(f => f.path === 'requirements.txt')!.package).toMatchObject({ ecosystem: 'PyPI', name: 'urllib3', version: '1.26.5' })
+    // Banc d'essai enregistré tel que Grype l'écrit (« /package-lock.json ») : aucun rejet.
+    const bench = parseSarif(recorded('grype'), { moduleId: 'grype', moduleCategories: ['sca', 'sbom'] })
+    expect(bench.issues).toEqual([])
+    expect(bench.findings.every(f => f.path === 'package-lock.json')).toBe(true)
+  })
+
+  it('1.1.12 : la racine relative ne lève aucune autre défense', () => {
+    const hostile = sarif([
+      result('r1', '/../etc/passwd', ''), result('r2', '/a/%2e%2e/%2e%2e/x', ''), result('r3', 'file:///../x', ''),
+      result('r4', 'https://exemple.test/a', ''), result('r5', '/a\u0001b', ''), result('r6', '/a/../../b', ''),
+    ])
+    const grype = parseSarif(hostile, { moduleId: 'grype', moduleCategories: ['sca'] })
+    expect(grype.findings).toEqual([])
+    expect(grype.issues).toContainEqual(expect.objectContaining({ code: 'path-outside', detail: '6' }))
+    // Un autre module, ou un SARIF externe (J6) au nom de grype : un absolu hors de /src reste refusé.
+    for (const ctx of [{ moduleId: 'semgrep', moduleCategories: ['sast'] }, { moduleId: 'grype', moduleCategories: ['sca'], external: true }]) {
+      const out = parseSarif(sarif([result('r', '/requirements.txt', '')]), ctx)
+      expect(out.findings).toEqual([])
+      expect(out.issues).toEqual([{ code: 'path-outside', detail: '1', sample: '/requirements.txt' }])
+    }
+  })
+
+  it('1.1.12 : document rejeté, la raison dit quel champ est en cause', () => {
+    expect(parseSarif({ version: '2.0.0', runs: [] }, { moduleId: 'grype', moduleCategories: [] }).issues)
+      .toEqual([{ code: 'invalid-document', detail: 'sarif', sample: 'version 2.0.0 is not 2.1.0' }])
+    expect(parseSarif({ version: '2.1.0' }, { moduleId: 'grype', moduleCategories: [] }).issues[0]!.sample).toBe('runs is not an array')
+    expect(parseSarif(sarif([{ message: { text: 'x' } }]), { moduleId: 'grype', moduleCategories: [] }).issues)
+      .toEqual([{ code: 'invalid-result', detail: '1', sample: 'result without ruleId' }])
+  })
+
   it('type de paquet inconnu ou hérité d\'Object : aucun écosystème', () => {
     expect(packageFromMessage('A high vulnerability in constructor package: x, version 1 was found at: ')?.ecosystem).toBeNull()
     expect(parsePurl('pkg:constructor/x@1')?.ecosystem).toBe('constructor')
@@ -142,7 +182,7 @@ describe('findings : documents hostiles', () => {
       result('r7', 'src/ok.ts', 'x'),
     ]), ctx)
     expect(out.findings.map(f => f.path)).toEqual(['src/ok.ts'])
-    expect(out.issues).toContainEqual({ code: 'path-outside', detail: '6' })
+    expect(out.issues).toContainEqual({ code: 'path-outside', detail: '6', sample: '../../etc/passwd' })
   })
 
   it('HTML et caractères de contrôle conservés comme texte, bornés', () => {
@@ -167,7 +207,7 @@ describe('findings : documents hostiles', () => {
     expect(parseSarif({ version: '1.0.0', runs: [] }, ctx).issues[0]!.code).toBe('invalid-document')
     const out = parseSarif(sarif([null, { message: { text: 'x' } }, result('ok', 'a', 'b')]), ctx)
     expect(out.findings).toHaveLength(1)
-    expect(out.issues).toContainEqual({ code: 'invalid-result', detail: '2' })
+    expect(out.issues).toContainEqual({ code: 'invalid-result', detail: '2', sample: 'result is not an object' })
   })
 
   it('un nom de fichier « MAL-… » cité dans un message ne marque pas un paquet malveillant', () => {
@@ -414,5 +454,17 @@ describe('exécution déclarée en échec (G13)', () => {
   it('exécution réussie ou non déclarée : aucun problème', () => {
     expect(parseSarif(doc(true), ctx).issues).toEqual([])
     expect(parseSarif(doc(undefined), ctx).issues).toEqual([])
+  })
+})
+
+describe('1.1.12 : raison d\'une sortie rejetée (journal, couverture)', () => {
+  it('une ligne précise par code', async () => {
+    const { outputErrorReason } = await import('../../server/findings/ingest')
+    expect(outputErrorReason({ code: 'path-outside', output: 'sarif', detail: '6', sample: '/requirements.txt' }))
+      .toBe('sarif output: 6 result(s) point outside the analysed repository (first: /requirements.txt)')
+    expect(outputErrorReason({ code: 'invalid-document', output: 'sarif', detail: 'sarif', sample: 'version 2.0.0 is not 2.1.0' }))
+      .toBe('sarif output: not a valid SARIF 2.1.0 document (version 2.0.0 is not 2.1.0)')
+    expect(outputErrorReason({ code: 'invalid-json', output: 'cyclonedx' })).toBe('cyclonedx output: not valid JSON')
+    expect(outputErrorReason({ code: 'output-too-large', detail: '99' })).toBe('output: file too large (99 bytes)')
   })
 })

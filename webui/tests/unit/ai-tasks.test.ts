@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest'
 import { triageFinding, type TriageInput } from '../../server/ai/tasks/triage'
 import { summarizeScan, type SummaryInput } from '../../server/ai/tasks/summary'
 import { classifySecret, isGenericSecret } from '../../server/ai/tasks/secret'
-import { diagnoseScan, proposeTimeout, MAX_PROPOSED_TIMEOUT_S, type DiagnoseInput } from '../../server/ai/tasks/diagnose'
+import { diagnoseScan, outputErrorsOf, proposeTimeout, MAX_PROPOSED_TIMEOUT_S, type DiagnoseInput } from '../../server/ai/tasks/diagnose'
 import { ruleKey, RULE_KEY_RE, translateRule } from '../../server/ai/tasks/translate'
 import { aiLogContext, MAX_CONTEXT_BYTES, sanitizeContext, tailBytes } from '../../server/ai/context'
 import { pathHints, quoteFound } from '../../server/ai/task-kit'
@@ -165,6 +165,37 @@ describe('I15 diagnostic : réglage proposé sans le modèle', () => {
     const out = diagnoseScan.finalize({ cause: 'memory', module: 'rm-rf', summary: 'S', fix: 'F', steps: [] }, base)
     expect(out.module).toBeNull()
     expect(out.proposal).toEqual({ kind: 'timeout', module: 'semgrep', current_s: 900, proposed_s: 1800 })
+  })
+
+  it('1.1.12 : sortie rejetée pour une raison connue, cause et module fixés, conseils génériques écartés', () => {
+    const reason = 'sarif output: 6 result(s) point outside the analysed repository (first: /requirements.txt)'
+    const input: DiagnoseInput = { ...base, modules: [{ module: 'grype', version: '0.122.1', status: 'invalid-output', error_class: 'tool', attempts: 1, duration_ms: 5300, timeout_s: 1200, peak_memory_mb: null, output_error: { code: 'path-outside', reason } }] }
+    const out = diagnoseScan.finalize({
+      cause: 'unknown', module: null, summary: 'Sortie invalide de grype', fix: 'Contactez le support technique.',
+      steps: ['Relancer l\'analyse', 'Contacter le support de l\'outil', 'Mettre à jour le module grype'],
+    }, input)
+    expect(out.cause).toBe('invalid-output')
+    expect(out.module).toBe('grype')
+    expect(out.fix).toBe(`path-outside: ${reason}`)
+    expect(out.steps).toEqual(['Relancer l\'analyse', 'Mettre à jour le module grype'])
+    // Correction précise du modèle : gardée.
+    expect(diagnoseScan.finalize({ cause: 'invalid-output', module: 'grype', summary: 'S', fix: 'Mettre à jour Scanoria (chemins de Grype).', steps: [] }, input).fix)
+      .toBe('Mettre à jour Scanoria (chemins de Grype).')
+  })
+
+  it('1.1.12 : raisons lues dans la couverture, masquées, une par module', () => {
+    const token = fakeToken()
+    const m = outputErrorsOf({ gaps: [
+      { kind: 'output-error', module: 'grype', code: 'path-outside', reason: `first: ${token}` },
+      { kind: 'output-error', module: 'grype', code: 'invalid-json' },
+      { kind: 'output-error', module: 'trivy', code: 'invalid-json' },
+      { kind: 'output-truncated', module: 'osv' }, null, 'x',
+    ] })
+    expect([...m.keys()]).toEqual(['grype', 'trivy'])
+    expect(m.get('grype')!.code).toBe('path-outside')
+    expect(m.get('grype')!.reason).not.toContain(token)
+    expect(m.get('trivy')).toEqual({ code: 'invalid-json', reason: 'invalid-json' })
+    expect(outputErrorsOf(null).size).toBe(0)
   })
 })
 

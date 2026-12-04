@@ -1714,6 +1714,7 @@ export default {
       skippedNoSample: '{count} fichier(s) non analysé(s) ({reasons}).',
       outputTruncated: 'Sortie du module {module} tronquée : une partie des résultats manque.',
       outputError: 'Sortie du module {module} illisible ({code}) : ses résultats manquent.',
+      outputErrorReason: 'Sortie du module {module} rejetée ({code}) : {reason}. Ses résultats manquent.',
     },
     skipReason: {
       size: 'trop gros',

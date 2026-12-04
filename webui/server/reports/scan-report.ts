@@ -274,7 +274,12 @@ export function gapLine(g: unknown, locale: 'fr' | 'en'): string | null {
     case 'lockfile-missing': return fr ? `Fichier de verrouillage absent pour ${s('manifest') ?? '?'}` : `Lockfile missing for ${s('manifest') ?? '?'}`
     case 'skipped-files': return fr ? `${Number(o.count) || 0} fichier(s) non analysé(s) (taille, binaires, exclusions)` : `${Number(o.count) || 0} file(s) not analysed (size, binaries, exclusions)`
     case 'output-truncated': return fr ? `Sortie de ${s('module') ?? '?'} tronquée` : `Output of ${s('module') ?? '?'} truncated`
-    case 'output-error': return fr ? `Sortie de ${s('module') ?? '?'} illisible` : `Output of ${s('module') ?? '?'} unreadable`
+    case 'output-error': {
+      // 1.1.12 : raison précise (outputErrorReason), sinon le libellé générique.
+      const why = s('reason')?.slice(0, 300)
+      if (why) return fr ? `Sortie de ${s('module') ?? '?'} rejetée : ${why}` : `Output of ${s('module') ?? '?'} rejected: ${why}`
+      return fr ? `Sortie de ${s('module') ?? '?'} illisible` : `Output of ${s('module') ?? '?'} unreadable`
+    }
     case 'ai-module-failed': return fr ? `Module d'analyse IA ${s('module') ?? '?'} en échec` : `AI analysis module ${s('module') ?? '?'} failed`
     case 'sbom-fallback': return fr ? `${s('module') ?? '?'} a relu le dépôt faute de SBOM` : `${s('module') ?? '?'} read the repository for lack of an SBOM`
   }

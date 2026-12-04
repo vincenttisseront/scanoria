@@ -41,7 +41,7 @@
             {
               "physicalLocation": {
                 "artifactLocation": {
-                  "uri": "package-lock.json"
+                  "uri": "/package-lock.json"
                 },
                 "region": {
                   "startLine": 1,

@@ -243,6 +243,8 @@ export async function readRunnerState(path: string, staleS: number, now = new Da
 export async function copyModuleLog(
   scansDir: string, jobId: string, rel: string, logsDir: string, scanId: string, moduleId: string,
   redact: (text: string) => string = t => t,
+  /** 1.1.12 : lignes de l'appliance ajoutées en fin de journal (raison d'une sortie rejetée). */
+  trailer: string[] = [],
 ): Promise<string | null> {
   const src = resultFile(scansDir, jobId, rel)
   if (!src) return null
@@ -260,7 +262,9 @@ export async function copyModuleLog(
   finally {
     await fh.close()
   }
-  const text = redact(data.toString('utf8'))
+  const body = data.toString('utf8')
+  const tail = trailer.length ? `${body && !body.endsWith('\n') ? '\n' : ''}${trailer.map(l => `[scanoria] ${l}`).join('\n')}\n` : ''
+  const text = redact(body + tail)
   const dir = join(logsDir, scanId)
   await mkdir(dir, { recursive: true, mode: 0o700 })
   const dest = join(dir, `${moduleId}.log`)
