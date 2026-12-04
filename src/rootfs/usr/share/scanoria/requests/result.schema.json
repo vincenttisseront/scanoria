@@ -80,7 +80,8 @@
             "run-backup",
             "restore-backup",
             "test-backup-destination",
-            "configure-service-sso"
+            "configure-service-sso",
+            "manage-dtrack"
           ]
         }
       ]

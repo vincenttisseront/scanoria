@@ -189,7 +189,7 @@ expect "clé d'analyse : portefeuille lisible" "$(curl -s -o /dev/null -w '%{htt
 expect "clé d'analyse : pas d'administration des utilisateurs" "$(curl -s -o /dev/null -w '%{http_code}' -H "$KEYH" "$API/api/v1/user/managed")" 403
 expect "équipe d'analyse : droits minimaux" \
 	"$(curl -s -H "Authorization: Bearer $JWT" "$API/api/v1/team" | jq -r '.[] | select(.name == "Scanoria (analyses)") | [.permissions[].name] | sort | join(",")')" \
-	"BOM_UPLOAD,PROJECT_CREATION_UPLOAD,VIEW_PORTFOLIO"
+	"BOM_UPLOAD,PROJECT_CREATION_UPLOAD,VIEW_POLICY_VIOLATION,VIEW_PORTFOLIO,VIEW_VULNERABILITY"
 expect "banc d'essai : projet scanoria-testbed dans Dependency-Track" \
 	"$(curl -s -H "$KEYH" "$API/api/v1/project/lookup?name=scanoria-testbed&version=testbed" | jq -r .name)" scanoria-testbed
 
@@ -235,6 +235,38 @@ expect "Dependency-Track : composants du SBOM rangés" \
 grep -rqF -- "$(cat "$SEC/scan-token")" "$RES" && ko "clé d'API dans les résultats" || ok "clé d'API absente des résultats et des journaux"
 expect "aucun conteneur ni secret laissé" "$(podman ps -a --format '{{.Names}}' | grep -c '^scanoria-scan-' || true)/$(podman secret ls --format '{{.Name}}' | grep -c '^scanoria-scan-' || true)" 0/0
 expect "espace de travail supprimé" "$(find "$SCANS/workspaces" -mindepth 1 | wc -l)" 0
+
+# --- 3 bis. Pilotage (manage-dtrack, 1.1.22) contre le vrai service ------------------------
+# Liste des projets Scanoria imposée (pas de base de console ici) ; le reste est réel.
+dta() { # action keep live… → « OK résumé » ou « code »
+	python3 - "$ROOT/src/rootfs/usr/lib/scanoria/py" "$PORT" "$SEC" "$@" <<-'PY' 2>> "$TMP/dta.err" || true
+		import json, sys, time
+		sys.path.insert(0, sys.argv[1])
+		from scanoria import dtadmin
+		from scanoria.common import Fail
+		port, sdir, action, keep = int(sys.argv[2]), sys.argv[3], sys.argv[4], int(sys.argv[5])
+		try:
+		    r = dtadmin.run(port, sdir, action, keep, live=set(sys.argv[6:]), deadline=time.monotonic() + 120)
+		    print("OK " + json.dumps(r, sort_keys=True))
+		except Fail as f:
+		    print(f.code)
+	PY
+}
+DST="$T/var/lib/scanoria/dtrack/status.json"
+R=$(dta sync 20 "$PKEY")
+expect "pilotage : synchronisation contre le vrai service" "${R%% *}/$(jq -c .tagged <<< "${R#OK }")" OK/1
+[[ "${R%% *}" == OK ]] || tail -n 20 "$TMP/dta.err"
+expect "pilotage : projet de l'analyse marqué « scanoria » (PATCH réel)" \
+	"$(curl -s -H "Authorization: Bearer $JWT" "$API/api/v1/project/$DUUID" | jq -r '[.tags[].name] | index("scanoria") != null')" true
+expect "pilotage : état publié (projet, version, banc d'essai compté à part)" \
+	"$(jq -c --arg k "$PKEY" '[.reachable, .dt_version != null, (.projects[] | select(.key == $k) | [.versions_total, .versions[0].version, .tagged]), (.other_projects >= 1), (.portfolio != null), (.scan_key.permissions | length)]' "$DST")" \
+	'[true,true,[1,"archive",true],true,true,5]'
+grep -qF -- "$(cat "$SEC/scan-token")" "$DST" && ko "pilotage : clé dans l'état publié" || ok "pilotage : aucune clé dans l'état publié"
+expect "pilotage : console sans projet → nettoyage refusé" "$(dta cleanup 20)" E_PRECONDITION
+R=$(dta cleanup 20 scanoria-000000000000)
+expect "pilotage : projet Scanoria disparu → projet marqué supprimé, banc d'essai gardé" \
+	"$(jq -c .cleanup.orphans <<< "${R#OK }")/$(curl -s -o /dev/null -w '%{http_code}' -H "$KEYH" "$API/api/v1/project/lookup?name=$PKEY&version=archive")/$(curl -s -o /dev/null -w '%{http_code}' -H "$KEYH" "$API/api/v1/project/lookup?name=scanoria-testbed&version=testbed")" \
+	"1/404/200"
 
 # --- 4. Ingestion par la console ------------------------------------------------------------
 runuser -u postgres -- psql -X -q -c "ALTER USER postgres PASSWORD 'b19-live-postgres'" > /dev/null

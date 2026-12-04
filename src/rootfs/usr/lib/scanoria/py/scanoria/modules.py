@@ -1145,6 +1145,9 @@ def act_uninstall_module(c):
             dtmirror_unregister(m)
         from . import sso
         sso.forget(mid)  # 1.0 (B) : connexion unique retirée, données gardées ou non
+        if mid == "dependency-track":
+            from . import dtadmin
+            dtadmin.forget()  # 1.1 : état de pilotage retiré
         if not keep:
             op.step("data", 50)
             remove_data(m)

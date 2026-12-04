@@ -3,7 +3,7 @@
   "$id": "urn:scanoria:schema:request:reset-service-admin:1",
   "$comment": "SPDX-License-Identifier: AGPL-3.0-or-later. Copyright (C) 2026 Vincent Tisseront. Contrat : docs/ARCHITECTURE.md.",
   "title": "Réinitialiser le mot de passe administrateur d'un service",
-  "description": "Nouveau mot de passe aléatoire pour le compte administrateur d'un module service géré par l'appliance (SonarQube) ; déposé une seule fois en mémoire vive (/run/scanoria/oneshot/<id>.json) pour la console, jamais en base ni dans le résultat.",
+  "description": "Nouveau mot de passe aléatoire pour le compte administrateur d'un module service géré par l'appliance (SonarQube, Dependency-Track, DefectDojo) ; déposé une seule fois en mémoire vive (/run/scanoria/oneshot/<id>.json) pour la console, jamais en base ni dans le résultat.",
   "type": "object",
   "additionalProperties": false,
   "required": [

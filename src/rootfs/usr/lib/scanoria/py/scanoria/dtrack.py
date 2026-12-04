@@ -10,7 +10,8 @@ mise à jour, restauration), sur le port local publié par le moteur :
     admin-password (jamais affichée, jamais en base) ;
   - crée l'équipe « Scanoria (analyses) », lui donne les seuls droits
     BOM_UPLOAD, PROJECT_CREATION_UPLOAD et VIEW_PORTFOLIO, et lui crée une clé
-    d'API, fichier root 0600 scan-token lu par le runner (contrat 12) pour le
+    d'API (et, depuis la 1.1, VIEW_VULNERABILITY et VIEW_POLICY_VIOLATION),
+    fichier root 0600 scan-token lu par le runner (contrat 12) pour le
     module dtrack-upload. La clé n'est renouvelée que si elle ne vaut plus.
 reset_admin : nouveau mot de passe admin (demande reset-service-admin).
 
@@ -35,7 +36,9 @@ from .common import Fail
 ADMIN = "admin"
 DEFAULT_ADMIN_PASSWORD = "admin"
 TEAM_NAME = "Scanoria (analyses)"
-PERMISSIONS = ("BOM_UPLOAD", "PROJECT_CREATION_UPLOAD", "VIEW_PORTFOLIO")
+# 1.1 : lecture des vulnérabilités et des violations de politique, rapportées dans l'analyse.
+PERMISSIONS = ("BOM_UPLOAD", "PROJECT_CREATION_UPLOAD", "VIEW_PORTFOLIO", "VIEW_VULNERABILITY",
+               "VIEW_POLICY_VIOLATION")
 ADMIN_FILE = "admin-password"
 SCAN_TOKEN_FILE = "scan-token"
 HTTP_TIMEOUT = 30
