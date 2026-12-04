@@ -37,6 +37,7 @@ export const RULE_DIRECTION: Record<keyof GateRules, Direction> = {
   epss_block_from: 'lower',
   quarantine_days: 'higher',
   feed_max_age_days: 'lower',
+  count_test_paths: 'true',
 }
 
 /** Rang de sévérité d'un seuil : plus petit = plus strict ; null (jamais bloquant) = le plus souple. */

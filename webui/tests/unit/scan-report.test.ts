@@ -47,7 +47,7 @@ describe('résumé « En bref » (sans IA)', () => {
     expect(b.facts.join(' ')).toContain('acceptés pour un temps')
     expect(b.facts.join(' ')).toContain('pas pu être vérifiées (1)')
     expect(b.actions[0]).toContain('paquets malveillants')
-    expect(b.actions[1]).toContain('Changer les secrets')
+    expect(b.actions[1]).toContain('Vérifier les secrets signalés')
   })
 
   it('non concluant ou en cours ; anglais', () => {
@@ -117,8 +117,9 @@ describe('rapport complet : raisons, failles exploitées, trous, liste partielle
 
   it('HTML : raisons, outils, identifiants hors titre, trous, durée, liste partielle', () => {
     const h = scanReportHtml(full('fr'))
-    expect(h).toContain('severity-threshold · × 2 · critical')
-    expect(h).toContain('module-error · trivy')
+    // 1.1.11 : raisons en clair (code inconnu gardé tel quel), gravité traduite.
+    expect(h).toContain('severity-threshold · × 2 · critique')
+    expect(h).toContain('Outil en échec · trivy')
     expect(h).toContain('minimist vulnérable (CVE-2021-44906, GHSA-xvch)')
     expect(h).toContain('Jeton CVE-1</td>')
     expect(h).toContain('osv-scanner, trivy')
@@ -128,7 +129,7 @@ describe('rapport complet : raisons, failles exploitées, trous, liste partielle
     expect(h).toContain('20 000 premiers')
     expect(h).toContain('faille déjà exploitée')
     const b = plainSummary(full('fr'))
-    expect(b.actions).toEqual([expect.stringContaining('Changer les secrets'), expect.stringContaining('Corriger d\'abord')])
+    expect(b.actions).toEqual([expect.stringContaining('Vérifier les secrets'), expect.stringContaining('Corriger d\'abord')])
   })
 
   it('anglais, sans verdict, en erreur', () => {

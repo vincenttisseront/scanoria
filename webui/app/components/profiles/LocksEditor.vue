@@ -51,7 +51,8 @@ function looser(key: string): boolean {
   switch (key) {
     case 'new_code_only': return v === true && locked === false
     case 'license_denied_blocks':
-    case 'kev_blocks': return v === false && locked === true
+    case 'kev_blocks':
+    case 'count_test_paths': return v === false && locked === true
     case 'quarantine_days': return (v as number) < (locked as number)
     case 'vuln_block_from':
     case 'sast_block_from':

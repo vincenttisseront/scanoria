@@ -645,6 +645,71 @@ def _copy_output(out_dir, declared, kind, version, dest):
     return n
 
 
+HISTORICAL_PROP = "scanoria/historical"
+
+
+def _tree_has(src, uri):
+    """Le chemin relatif uri existe-t-il dans l'arbre analysé (src) ? Aucun lien suivi :
+    un composant qui est un lien, ou un chemin illisible, compte comme présent (dans le
+    doute, un résultat n'est jamais déclaré « historique »)."""
+    if not isinstance(uri, str) or not uri:
+        return True
+    rel = urllib.parse.unquote(uri.split("?", 1)[0].split("#", 1)[0])
+    for prefix in ("file://", "/src/"):
+        if rel.startswith(prefix):
+            rel = rel[len(prefix):]
+    rel = rel.lstrip("/")
+    while rel.startswith("./"):
+        rel = rel[2:]
+    parts = [p for p in rel.split("/") if p]
+    if not parts or ".." in parts or "\0" in rel:
+        return True
+    cur = src
+    for part in parts:
+        cur = os.path.join(cur, part)
+        try:
+            st = os.lstat(cur)
+        except FileNotFoundError:
+            return False
+        except OSError:
+            return True
+        if stat.S_ISLNK(st.st_mode):
+            return True
+    return True
+
+
+def annotate_history(path, src):
+    """1.1.11 : dans la sortie SARIF d'un module qui lit l'historique Git (gitleaks),
+    marque « scanoria/historical » les résultats dont le fichier n'existe plus dans
+    l'arbre analysé. Le rapport les présente comme vus dans l'historique, avec leur
+    commit, au lieu d'un emplacement du code actuel. Rend le nombre de résultats marqués."""
+    if not os.path.isdir(src):
+        return 0
+    try:
+        with open(path, "rb") as f:
+            doc = common.loads_strict(f.read(testbed.MAX_OUTPUT + 1))
+    except (OSError, common.JsonError):
+        return 0
+    marked = 0
+    for run in doc.get("runs") or [] if isinstance(doc, dict) else []:
+        for res in (run.get("results") or []) if isinstance(run, dict) else []:
+            if not isinstance(res, dict):
+                continue
+            locs = res.get("locations")
+            loc = locs[0] if isinstance(locs, list) and locs and isinstance(locs[0], dict) else {}
+            phys = loc.get("physicalLocation") if isinstance(loc.get("physicalLocation"), dict) else {}
+            art = phys.get("artifactLocation") if isinstance(phys.get("artifactLocation"), dict) else {}
+            if _tree_has(src, art.get("uri")):
+                continue
+            props = res.get("properties") if isinstance(res.get("properties"), dict) else {}
+            props[HISTORICAL_PROP] = True
+            res["properties"] = props
+            marked += 1
+    if marked:
+        write_result_file(path, common.dumps(doc).encode("utf-8"))
+    return marked
+
+
 def _check_output(data, declared, kind, version):
     """Contrat de sortie (G2) : JSON strict, SARIF 2.1.0 ou CycloneDX ; lève Fail sinon.
     Rend le nombre de résultats SARIF (0 pour un SBOM), affiché en direct (1.0.8)."""
@@ -1060,6 +1125,8 @@ def run_module(job, entry, spec, ws, rdir, reg, secrets, ctx=None):
             fname = _out_name(kind, d.get("path") or "", used)
             found += _copy_output(out, d.get("path"), kind, d.get("version"), os.path.join(mdir, fname)) or 0
             outputs[kind] = "%s/%s" % (mid, fname)
+            if kind == "sarif" and spec.get("history") and not use_sbom:
+                annotate_history(os.path.join(mdir, fname), os.path.join(ws, "src"))
     except Fail as f:
         return finish("invalid-output", _err("E_INVALID_OUTPUT", "tool", f.message), rc)
     entry["outputs"] = outputs

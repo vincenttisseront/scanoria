@@ -83,10 +83,13 @@ describe('sast : Bandit converti', () => {
     expect(JSON.stringify(converted('bandit'))).not.toContain('valeur-de-test')
   })
 
-  it('verdict par défaut : bloquant (mot de passe en dur compté comme secret, SAST high)', () => {
-    const { v } = verdictOf('bandit')
+  it('verdict par défaut : bloquant par le SAST high ; mot de passe en dur = résultat SAST, plus un secret (1.1.11)', () => {
+    const { out, v } = verdictOf('bandit')
     expect(v.verdict).toBe('failed')
-    expect(v.reasons.filter(r => r.blocking).map(r => [r.code, r.severity])).toEqual([['secret', 'low'], ['sast', 'high']])
+    expect(v.reasons.filter(r => r.blocking).map(r => [r.code, r.severity])).toEqual([['sast', 'high']])
+    const b105 = out.findings.filter(f => /bandit\/B10[5-7]/.test(f.ruleId))
+    expect(b105.length).toBeGreaterThan(0)
+    expect(b105.every(f => f.category === 'sast' && f.secretType === null)).toBe(true)
   })
 })
 

@@ -60,6 +60,9 @@ interface FindingRow {
   // 0.7 (B) : responsables CODEOWNERS (F6) et règle de tri en masse (F4).
   owners?: string[]
   triage_rule_id?: string | null
+  // 1.1.11 : vu seulement dans l'historique Git, et commit où l'outil l'a vu.
+  historical?: boolean
+  origin_commit?: string | null
 }
 interface FindingDetail extends FindingRow {
   message: string | null
@@ -1249,6 +1252,13 @@ const setSecret = (state: 'to-revoke' | 'false-positive') => post('secret', { st
                 :color="detail.secret_state === 'to-revoke' ? 'warning' : 'neutral'"
                 variant="subtle"
                 :label="t(`findings.secretState.${detail.secret_state ?? 'to-revoke'}`)"
+              />
+              <UAlert
+                v-if="detail.historical"
+                color="info"
+                variant="subtle"
+                icon="i-lucide-history"
+                :title="detail.origin_commit ? t('findings.detail.secretHistoryAt', { commit: detail.origin_commit.slice(0, 12) }) : t('findings.detail.secretHistory')"
               />
               <UAlert
                 v-if="detail.revoke_pending_days !== null"

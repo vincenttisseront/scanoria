@@ -35,7 +35,9 @@ describe('catégorie explicite', () => {
   })
   it('jamais au-dessus des secrets', () => {
     expect(inferCategory({ ...base, moduleCategories: ['quality', 'sast'], tags: ['secret', `${EXPLICIT_CATEGORY_TAG}quality`] })).toBe('secrets')
-    expect(inferCategory({ ...base, moduleCategories: ['quality'], tags: [`${EXPLICIT_CATEGORY_TAG}quality`], cwe: ['CWE-798'] })).toBe('secrets')
+    // 1.1.11 : CWE-798 d'un analyseur de code = heuristique, pas un secret (seuls les modules de secrets en produisent).
+    expect(inferCategory({ ...base, moduleCategories: ['quality'], tags: [`${EXPLICIT_CATEGORY_TAG}quality`], cwe: ['CWE-798'] })).toBe('quality')
+    expect(inferCategory({ ...base, moduleCategories: ['quality', 'secrets'], tags: [`${EXPLICIT_CATEGORY_TAG}quality`], cwe: ['CWE-798'] })).toBe('secrets')
   })
 })
 

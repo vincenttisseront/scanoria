@@ -85,6 +85,7 @@ describe.skipIf(!DATABASE_URL)('résultats unifiés (PostgreSQL réel)', () => {
         { id: 'osv-scanner', version: '1.0.0', categories: ['sca'], scan: { severity_map: { 'security-severity:critical': 'high' } } },
         { id: 'trivy', version: '1.0.0', categories: ['sca', 'iac', 'container', 'sbom', 'secrets'] },
         { id: 'trivy', version: '0.9.0', categories: ['sca'] },
+        { id: 'opengrep', version: '1.0.0', categories: ['sast'] },
       ],
     }
     await writeFile(join(root, 'catalog-index.json'), JSON.stringify(index))
@@ -382,5 +383,40 @@ describe.skipIf(!DATABASE_URL)('résultats unifiés (PostgreSQL réel)', () => {
     const ds26 = (await listFindings(db.pool, { limit: 1, offset: 0, q: 'DS-0026' })).items[0]!
     expect(ds26.severity).toBe('medium')
     expect(await updateSeverityMap(db.pool, 'trivy', 'low', null, userId, null)).toEqual({ before: 'medium', after: 'low' })
+  })
+  it('1.1.11 : mot de passe en dur d\'un analyseur de code reclassé SAST ; secret de l\'historique Git marqué avec son commit', async () => {
+    const value = `Zq8!mP3rLx7#${randomBytes(4).toString('hex')}`
+    const sarif = (tool: string, results: unknown[]) => ({ version: '2.1.0', runs: [{ tool: { driver: { name: tool, rules: [{ id: 'hardcoded-password', properties: { tags: ['CWE-798'] } }] } }, results }] })
+    const loc = (uri: string, snippet: string) => [{ physicalLocation: { artifactLocation: { uri }, region: { startLine: 4, snippet: { text: snippet } } } }]
+    const s1 = await newScan({ modules: ['opengrep'] })
+    await ingest(s1, 'opengrep', sarif('opengrep', [{ ruleId: 'hardcoded-password', message: { text: 'mot de passe' }, locations: loc('app/conf.py', `pw = "${value}"`) }]))
+    // Classement d'avant la 1.1.11, simulé : la ligne était un secret à révoquer.
+    await db.pool.query(`UPDATE findings SET category = 'secrets', secret_type = 'hardcoded-password', secret_state = 'to-revoke' WHERE project_id = $1 AND tool = 'opengrep'`, [projectId])
+    await done(s1)
+    const s2 = await newScan({ modules: ['opengrep'] })
+    await ingest(s2, 'opengrep', sarif('opengrep', [{ ruleId: 'hardcoded-password', message: { text: 'mot de passe' }, locations: loc('app/conf.py', `pw = "${value}"`) }]))
+    const rows = (await db.pool.query<{ category: string, secret_type: string | null, secret_state: string | null, snippet: string | null, n: number }>(
+      `SELECT category, secret_type, secret_state, snippet, count(*) OVER ()::int AS n FROM findings WHERE project_id = $1 AND tool = 'opengrep'`, [projectId])).rows
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({ category: 'sast', secret_type: null, secret_state: null, n: 1 })
+    expect(rows[0]!.snippet).not.toContain(value)
+    await done(s2)
+
+    const s3 = await newScan({ modules: ['gitleaks'] })
+    const commit = randomBytes(20).toString('hex')
+    await ingest(s3, 'gitleaks', {
+      version: '2.1.0',
+      runs: [{ tool: { driver: { name: 'gitleaks', rules: [{ id: 'generic-api-key' }] } }, results: [
+        { ruleId: 'generic-api-key', message: { text: 'clé' }, locations: loc('ancien/auth.py', 'REDACTED'), partialFingerprints: { commitSha: commit }, properties: { 'scanoria/historical': true } },
+        { ruleId: 'generic-api-key', message: { text: 'clé' }, locations: loc('app/actuel.py', 'REDACTED'), partialFingerprints: { commitSha: 'pas-un-commit' } },
+      ] }],
+    })
+    const g = (await db.pool.query<{ path: string, historical: boolean, origin_commit: string | null, secret_state: string }>(
+      `SELECT path, historical, origin_commit, secret_state FROM findings WHERE project_id = $1 AND path IN ('ancien/auth.py', 'app/actuel.py') ORDER BY path`, [projectId])).rows
+    expect(g).toEqual([
+      { path: 'ancien/auth.py', historical: true, origin_commit: commit, secret_state: 'to-revoke' },
+      { path: 'app/actuel.py', historical: false, origin_commit: null, secret_state: 'to-revoke' },
+    ])
+    await done(s3)
   })
 })
