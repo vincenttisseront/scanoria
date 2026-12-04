@@ -101,6 +101,17 @@ repère descend à sa section. Les flèches de l'en-tête, ou les touches `J` et
 `K`, passent au résultat suivant ou précédent ; le bouton lien copie
 l'adresse de la fiche, que l'on peut partager.
 
+Pour une dépendance vulnérable, la fiche montre aussi le **chemin
+d'introduction** : un graphe, de l'application en haut jusqu'au composant
+vulnérable en bas, qui dit par quelles dépendances directes il arrive. Le
+chemin le plus court est mis en avant ; survoler un composant, ou choisir
+un chemin dans la liste en dessous, éclaire les chemins qui passent par lui.
+Le graphe vient du SBOM de la dernière analyse ; un SBOM relevé avant la
+1.1.10 n'en contient pas, et la fiche dit seulement si la dépendance est
+directe jusqu'à la prochaine analyse.
+
+![Chemin d'introduction d'une dépendance vulnérable](captures/graphe-dependances/apres.webp)
+
 Si l'IA est activée, un résultat peut porter une explication, une
 suggestion de tri ou un correctif vérifié, toujours marqués « proposé par
 IA ». Ce ne sont que des propositions : le statut ne change que par votre

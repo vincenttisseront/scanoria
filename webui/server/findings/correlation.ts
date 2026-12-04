@@ -33,7 +33,7 @@ export interface CorrelationInput {
 
 const SAST_IAC = new Set(['sast', 'iac'])
 /** Écosystème (findings.package.ecosystem) → type de purl. */
-const PURL_TYPE: Record<string, string> = {
+export const PURL_TYPE: Record<string, string> = {
   'npm': 'npm', 'pypi': 'pypi', 'go': 'golang', 'crates.io': 'cargo', 'maven': 'maven', 'rubygems': 'gem',
   'packagist': 'composer', 'nuget': 'nuget', 'debian': 'deb', 'alpine': 'apk', 'rpm': 'rpm', 'hex': 'hex', 'pub': 'pub',
 }

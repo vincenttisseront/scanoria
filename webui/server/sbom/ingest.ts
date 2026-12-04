@@ -25,6 +25,8 @@ import { withTransaction } from '../utils/db'
 import { readOutput } from '../findings/ingest'
 
 export const MAX_COMPONENTS = 50_000
+/** Liens du graphe de dépendances gardés au plus par analyse ; au-delà, le graphe est marqué tronqué. */
+export const MAX_EDGES = 200_000
 const MAX_DEPTH = 16
 const MAX_LICENSES = 20
 const MAX_PATHS = 20
@@ -55,7 +57,14 @@ export interface SbomCoverage {
   ignored_invalid_purl: number
   direct_known: boolean
   spec_version: string
+  /** Liens du graphe de dépendances gardés (dependencies[] du document). */
+  edges?: number
+  /** Présent quand le graphe dépasse MAX_EDGES. */
+  edges_truncated?: true
 }
+
+/** Lien du graphe de dépendances : `parent` dépend de `child` (purls normalisés). */
+export interface SbomEdge { parent: string, child: string }
 
 export interface ParsedPurl { type: string, namespace: string[], name: string, version: string | null, purl: string }
 
@@ -177,8 +186,39 @@ function directRefs(doc: Record<string, unknown>): Set<string> | null {
   return new Set(entry.dependsOn.filter((x): x is string => typeof x === 'string'))
 }
 
+/**
+ * Graphe de dépendances : liens entre composants connus (bom-ref → purl
+ * normalisé), sans la racine ni les boucles sur soi, dédoublonnés et triés.
+ */
+function edgesOf(doc: Record<string, unknown>, refToPurl: Map<string, string>): { edges: SbomEdge[], truncated: boolean } {
+  if (!Array.isArray(doc.dependencies)) return { edges: [], truncated: false }
+  const seen = new Set<string>()
+  const edges: SbomEdge[] = []
+  let truncated = false
+  for (const d of doc.dependencies as unknown[]) {
+    const entry = d as { ref?: unknown, dependsOn?: unknown } | null
+    const parent = typeof entry?.ref === 'string' ? refToPurl.get(entry.ref) : undefined
+    if (!parent || !Array.isArray(entry!.dependsOn)) continue
+    for (const r of entry!.dependsOn as unknown[]) {
+      const child = typeof r === 'string' ? refToPurl.get(r) : undefined
+      if (!child || child === parent) continue
+      const key = `${parent}\n${child}`
+      if (seen.has(key)) continue
+      if (edges.length >= MAX_EDGES) {
+        truncated = true
+        break
+      }
+      seen.add(key)
+      edges.push({ parent, child })
+    }
+    if (truncated) break
+  }
+  edges.sort((a, b) => (a.parent < b.parent ? -1 : a.parent > b.parent ? 1 : a.child < b.child ? -1 : a.child > b.child ? 1 : 0))
+  return { edges, truncated }
+}
+
 /** Lecture complète d'un document CycloneDX ; lève SbomError sans rien ranger. */
-export function parseSbom(doc: unknown): { components: SbomComponent[], coverage: SbomCoverage } {
+export function parseSbom(doc: unknown): { components: SbomComponent[], edges: SbomEdge[], coverage: SbomCoverage } {
   if (!doc || typeof doc !== 'object' || Array.isArray(doc)) throw new SbomError('not-cyclonedx', 'not a JSON object')
   const d = doc as Record<string, unknown>
   if (d.bomFormat !== 'CycloneDX') throw new SbomError('not-cyclonedx', 'bomFormat is not CycloneDX')
@@ -186,6 +226,7 @@ export function parseSbom(doc: unknown): { components: SbomComponent[], coverage
   if (d.components !== undefined && !Array.isArray(d.components)) throw new SbomError('malformed', 'components is not an array')
   const direct = directRefs(d)
   const byPurl = new Map<string, SbomComponent>()
+  const refToPurl = new Map<string, string>()
   let seen = 0
   let noPurl = 0
   let badPurl = 0
@@ -204,6 +245,7 @@ export function parseSbom(doc: unknown): { components: SbomComponent[], coverage
         if (!p) badPurl++
         else {
           const ref = typeof c['bom-ref'] === 'string' ? c['bom-ref'] : null
+          if (ref !== null) refToPurl.set(ref, p.purl)
           const isDirect = direct ? (ref !== null && direct.has(ref)) : null
           const name = displayName(p).slice(0, 512)
           const prev = byPurl.get(p.purl)
@@ -223,8 +265,9 @@ export function parseSbom(doc: unknown): { components: SbomComponent[], coverage
   }
   visit(d.components, 0)
   const components = [...byPurl.values()].sort((a, b) => (a.purl < b.purl ? -1 : a.purl > b.purl ? 1 : 0))
-  return { components, coverage: { components: components.length, ignored_no_purl: noPurl, ignored_invalid_purl: badPurl,
-    direct_known: direct !== null, spec_version: d.specVersion } }
+  const graph = edgesOf(d, refToPurl)
+  return { components, edges: graph.edges, coverage: { components: components.length, ignored_no_purl: noPurl, ignored_invalid_purl: badPurl,
+    direct_known: direct !== null, spec_version: d.specVersion, edges: graph.edges.length, ...(graph.truncated ? { edges_truncated: true } : {}) } }
 }
 
 /** Identifiant du projet Dependency-Track porté par la sortie de dtrack-upload, ou null. */
@@ -236,6 +279,7 @@ export function dtrackProjectOf(doc: unknown): string | null {
 }
 
 const BATCH = 2000
+const EDGE_BATCH = 10_000
 
 /**
  * Contrat 14 : remplit sbom_components pour l'analyse (remplace un relevé
@@ -243,9 +287,17 @@ const BATCH = 2000
  * transaction. Lève SbomError pour un document invalide ou trop grand.
  */
 export async function ingestSbom(db: pg.Pool, args: { scanId: string, projectId: string, doc: unknown, moduleId?: string }): Promise<SbomCoverage> {
-  const { components, coverage } = parseSbom(args.doc)
+  const { components, edges, coverage } = parseSbom(args.doc)
   await withTransaction(db, async (c) => {
     await c.query('DELETE FROM sbom_components WHERE scan_id = $1', [args.scanId])
+    await c.query('DELETE FROM sbom_edges WHERE scan_id = $1', [args.scanId])
+    for (let i = 0; i < edges.length; i += EDGE_BATCH) {
+      const part = edges.slice(i, i + EDGE_BATCH)
+      await c.query(
+        `INSERT INTO sbom_edges (scan_id, parent_purl, child_purl)
+         SELECT $1, p, c FROM unnest($2::text[], $3::text[]) AS x(p, c) ON CONFLICT DO NOTHING`,
+        [args.scanId, part.map(e => e.parent), part.map(e => e.child)])
+    }
     for (let i = 0; i < components.length; i += BATCH) {
       const part = components.slice(i, i + BATCH)
       await c.query(
@@ -257,7 +309,7 @@ export async function ingestSbom(db: pg.Pool, args: { scanId: string, projectId:
     }
     await c.query(
       `UPDATE scans SET coverage = COALESCE(coverage, '{}'::jsonb)
-              || jsonb_build_object('sbom', COALESCE(coverage -> 'sbom', '{}'::jsonb) || $2::jsonb) WHERE id = $1`,
+              || jsonb_build_object('sbom', (COALESCE(coverage -> 'sbom', '{}'::jsonb) - 'edges_truncated') || $2::jsonb) WHERE id = $1`,
       [args.scanId, JSON.stringify({ ...coverage, module: args.moduleId ?? null })])
   })
   return coverage

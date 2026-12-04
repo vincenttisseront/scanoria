@@ -211,6 +211,7 @@ const OPS: Record<string, Record<string, Op>> = {
   '/api/findings/{id}/ai': { get: { summary: 'Origin of an AI module finding (contract 32): confirmed or not (out of the verdict until confirmed), model and digest', role: 'viewer' } },
   '/api/findings/{id}/ai-confirm': { post: { summary: 'A person confirms an AI module finding; it then counts in the verdict (human accounts only, audited)', role: 'operator' } },
   '/api/findings/{id}/group': { get: { summary: 'Group of correlated findings (F16): tools, confirmations (distinct tools), member findings; null without correlation. /api/findings also accepts epss_min, kev and grouped (0.5)', role: 'viewer' } },
+  '/api/findings/{id}/paths': { get: { summary: 'Introduction paths of a dependency finding (1.1.x): from a direct dependency of the application down to the vulnerable component, read from the dependency graph of the latest SBOM (sbom_edges, migration 028); state ok, no-package, no-sbom, not-in-sbom or no-graph (SBOM without graph: direct flag only); at most 8 shortest paths, flagged truncated', role: 'viewer' } },
   '/api/findings/{id}/group-status': { post: { summary: 'Triage every finding of a correlated group (one audit line per finding; accepted files one exception request per finding, 202 { requested }; same refusals as single triage)', role: 'operator', body: 'FindingStatus' } },
   '/api/intel/status': { get: { summary: 'EPSS and KEV import state (H3): CVE count, import date, published database date', role: 'viewer' } },
   '/api/severity-maps': {
