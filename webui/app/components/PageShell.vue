@@ -9,7 +9,8 @@ Cadre commun d'une page : barre de titre et corps défilant.
 import type { GlossaryTermId } from '~/utils/glossary'
 
 // term : terme du glossaire expliqué par une info-bulle à côté du titre.
-defineProps<{ title: string, term?: GlossaryTermId }>()
+// wide : le corps prend toute la largeur (pages faites d'une grande table).
+defineProps<{ title: string, term?: GlossaryTermId, wide?: boolean }>()
 </script>
 
 <template>
@@ -39,7 +40,10 @@ defineProps<{ title: string, term?: GlossaryTermId }>()
       </UDashboardNavbar>
     </template>
     <template #body>
-      <div class="mx-auto w-full max-w-6xl space-y-6">
+      <div
+        class="mx-auto w-full space-y-6"
+        :class="wide ? 'max-w-none' : 'max-w-6xl'"
+      >
         <slot />
       </div>
     </template>
