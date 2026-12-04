@@ -283,14 +283,18 @@ expect "secrets sauvegardés avec la base (admin, clé)" "$(python3 -c 'import s
 grep -qF -- "$KEY" "$TMP/dt.log" "$TMP/err" && ko "provision : clé d'API dans un journal" || ok "provision : clé d'API absente des journaux"
 
 # --- 3 bis. Pilotage depuis la console (dtadmin.py, demande manage-dtrack, 1.1) ----------
-# Projets : trois versions du projet Scanoria vivant, un orphelin, un créé à la main.
+# Projets : trois versions du projet Scanoria vivant (et une sans date d'import), un
+# orphelin déjà marqué « scanoria », un créé à la main, un homonyme « scanoria-<clé> »
+# créé à la main (jamais marqué, donc jamais supprimé).
 LIVE=scanoria-aaaaaaaaaaaa
 ORPH=scanoria-bbbbbbbbbbbb
 jq --arg l "$LIVE" --arg o "$ORPH" '.projects = {
   ($l + "@main"): {uuid: "10000000-0000-4000-8000-000000000001", last: 1764835200000, metrics: {critical: 2, high: 1, policyViolationsTotal: 1}},
   ($l + "@v1.0.0"): {uuid: "10000000-0000-4000-8000-000000000002", last: 1764748800000},
   ($l + "@v0.9.0"): {uuid: "10000000-0000-4000-8000-000000000003", last: 1764662400000, active: false},
-  ($o + "@main"): {uuid: "10000000-0000-4000-8000-000000000004", last: 1764662400000},
+  ($l + "@sans-date"): {uuid: "10000000-0000-4000-8000-000000000008", last: 0},
+  ($o + "@main"): {uuid: "10000000-0000-4000-8000-000000000004", last: 1764662400000, tags: ["scanoria"]},
+  "scanoria-dddddddddddd@main": {uuid: "10000000-0000-4000-8000-000000000009", last: 1764662400000, tags: ["equipe"]},
   "Application maison@1.0": {uuid: "10000000-0000-4000-8000-000000000005", last: 1764662400000},
   "scanoria-testbed@main": {uuid: "10000000-0000-4000-8000-000000000006", last: 1}
 } | .policies = [{name: "Licences interdites", operator: "ANY", violationState: "FAIL", policyConditions: [{subject: "LICENSE"}, {subject: "LICENSE_GROUP"}], projects: [], tags: []}]' "$STATE" > "$STATE.n" && mv "$STATE.n" "$STATE"
@@ -304,7 +308,7 @@ dtadmin() { # action keep live… → « OK résumé » ou « code message »
 		from scanoria import dtadmin
 		from scanoria.common import Fail
 		port, sdir, action, keep = int(sys.argv[1]), sys.argv[2], sys.argv[3], int(sys.argv[4])
-		live = set(sys.argv[5:]) if action == "cleanup" else None
+		live = set(sys.argv[5:])
 		try:
 		    print("OK " + json.dumps(dtadmin.run(port, sdir, action, keep, live=live, deadline=time.monotonic() + 10), sort_keys=True))
 		except Fail as f:
@@ -313,15 +317,18 @@ dtadmin() { # action keep live… → « OK résumé » ou « code message »
 	)
 }
 DST="$TMP/root/var/lib/scanoria/dtrack/status.json"
-dtadmin sync 20
+dtadmin sync 20 "$LIVE"
 expect "pilotage : synchronisation" "${R%% *}" OK
 [[ "${R%% *}" == OK ]] || { echo "     $R"; tail -n 5 "$TMP/err"; }
 expect "pilotage : droit retiré remis à l'équipe d'analyse" "$(st '.teams[] | select(.name == "Scanoria (analyses)") | [.permissions[].name] | index("VIEW_VULNERABILITY") != null')" true
 expect "pilotage : état publié (0640)" "$(stat -c %a "$DST")" 640
-expect "pilotage : projets de Scanoria et autres" "$(jq -c '[.scanoria_projects, .other_projects, .reachable, .admin_known, .dt_version]' "$DST")" '[2,2,true,true,"4.14.7"]'
+expect "pilotage : projets de Scanoria et autres" "$(jq -c '[.scanoria_projects, .other_projects, .reachable, .admin_known, .dt_version, .truncated]' "$DST")" '[3,2,true,true,"4.14.7",false]'
 expect "pilotage : versions de la plus récente à la plus ancienne, mesures" \
-	"$(jq -c --arg l "$LIVE" '.projects[] | select(.key == $l) | [.versions_total, [.versions[].version], .versions[0].metrics.critical, .versions[0].last_bom_import, .versions[2].active]' "$DST")" \
-	'[3,["main","v1.0.0","v0.9.0"],2,"2025-12-04T08:00:00Z",false]'
+	"$(jq -c --arg l "$LIVE" '.projects[] | select(.key == $l) | [.versions_total, [.versions[].version], .versions[0].metrics.critical, .versions[0].last_bom_import, .versions[2].active, .tagged]' "$DST")" \
+	'[4,["main","v1.0.0","v0.9.0","sans-date"],2,"2025-12-04T08:00:00Z",false,true]'
+expect "pilotage : seuls les projets du projet Scanoria vivant sont marqués" "$(jq -c .tagged <<< "${R#OK }")/$(st '[.projects | to_entries[] | select(.value.tags // [] | index("scanoria")) | .key] | sort | join(",")')" \
+	"4/scanoria-aaaaaaaaaaaa@main,scanoria-aaaaaaaaaaaa@sans-date,scanoria-aaaaaaaaaaaa@v0.9.0,scanoria-aaaaaaaaaaaa@v1.0.0,scanoria-bbbbbbbbbbbb@main"
+expect "pilotage : tags existants gardés" "$(st '.projects["scanoria-dddddddddddd@main"].tags | join(",")')" equipe
 expect "pilotage : portefeuille et politiques" \
 	"$(jq -c '[.portfolio.critical, .portfolio.inheritedRiskScore, .policies[0].name, .policies[0].conditions, .policies[0].subjects, .policies[0].global]' "$DST")" \
 	'[1,3.5,"Licences interdites",2,["LICENSE","LICENSE_GROUP"],true]'
@@ -331,31 +338,35 @@ grep -qF -- "$(st .admin_password)" "$DST" "$TMP/err" && ko "pilotage : mot de p
 dtadmin cleanup 2 "$LIVE"
 expect "pilotage : nettoyage" "${R%% *}" OK
 [[ "${R%% *}" == OK ]] || { echo "     $R"; tail -n 5 "$TMP/err"; }
-expect "pilotage : orphelin et version la plus ancienne supprimés" "$(jq -c .cleanup <<< "${R#OK }")" '{"failed":0,"left":0,"orphans":1,"versions":1}'
-expect "pilotage : projets restants (main, v1.0.0, maison, banc d'essai)" "$(st '.projects | keys | sort | join(",")')" \
-	"Application maison@1.0,scanoria-aaaaaaaaaaaa@main,scanoria-aaaaaaaaaaaa@v1.0.0,scanoria-testbed@main"
+expect "pilotage : orphelin marqué et version la plus ancienne supprimés" "$(jq -c .cleanup <<< "${R#OK }")" '{"failed":0,"left":0,"orphans":1,"versions":1}'
+expect "pilotage : restants (version sans date gardée, homonyme et projets maison jamais touchés)" "$(st '.projects | keys | sort | join(",")')" \
+	"Application maison@1.0,scanoria-aaaaaaaaaaaa@main,scanoria-aaaaaaaaaaaa@sans-date,scanoria-aaaaaaaaaaaa@v1.0.0,scanoria-dddddddddddd@main,scanoria-testbed@main"
 expect "pilotage : dernier nettoyage publié" "$(jq -c '.last_cleanup | [.orphans, .versions, .keep_versions]' "$DST")" '[1,1,2]'
-dtadmin cleanup 1
-expect "pilotage : projet maison et banc d'essai jamais touchés" "$(st '.projects | keys | sort | join(",")')" "Application maison@1.0,scanoria-testbed@main"
-jq '.projects["scanoria-cccccccccccc@main"] = {uuid: "10000000-0000-4000-8000-000000000007", last: 5} | .delete_error = ["10000000-0000-4000-8000-000000000007"]' "$STATE" > "$STATE.n" && mv "$STATE.n" "$STATE"
 dtadmin cleanup 20
+expect "pilotage : console sans projet → nettoyage refusé, rien supprimé" "${R%% *}/$(jq -r .error.code "$DST")/$(st '.projects | length')" E_PRECONDITION/E_PRECONDITION/6
+dtadmin cleanup 1 scanoria-eeeeeeeeeeee
+expect "pilotage : projet Scanoria supprimé → ses versions marquées supprimées, rien d'autre" "$(st '.projects | keys | sort | join(",")')" \
+	"Application maison@1.0,scanoria-dddddddddddd@main,scanoria-testbed@main"
+jq '.projects["scanoria-cccccccccccc@main"] = {uuid: "10000000-0000-4000-8000-000000000007", last: 5, tags: ["scanoria"]} | .delete_error = ["10000000-0000-4000-8000-000000000007"]' "$STATE" > "$STATE.n" && mv "$STATE.n" "$STATE"
+dtadmin cleanup 20 scanoria-eeeeeeeeeeee
 expect "pilotage : échec de suppression compté et publié" "$(jq -c .cleanup.failed <<< "${R#OK }")/$(jq -c .last_cleanup.failed "$DST")" 1/1
 R=$(python3 - <<-'PY'
 	import sys
 	sys.path.insert(0, __import__("os").environ["PYLIB"])
 	from scanoria import dtadmin
-	P = lambda n, v, last: {"name": n, "version": v, "last": last, "uuid": n + v}
+	P = lambda n, v, last, tags=("scanoria",): {"name": n, "version": v, "last": last, "uuid": n + v, "tags": list(tags)}
 	o, old = dtadmin.plan_cleanup([P("scanoria-aaaaaaaaaaaa", "a", 3), P("scanoria-aaaaaaaaaaaa", "b", 1), P("scanoria-aaaaaaaaaaaa", "c", 2),
+	                               P("scanoria-aaaaaaaaaaaa", "d", 0), P("scanoria-bbbbbbbbbbbb", "x", 1, ()),
 	                               P("scanoria-AAAAAAAAAAAA", "x", 1), P("scanoria-aaaaaaaaaaaa-evil", "x", 1), P("x", "y", 1)],
 	                              {"scanoria-aaaaaaaaaaaa"}, 2)
 	print(len(o), [p["version"] for p in old])
 	PY
 )
-expect "pilotage : plan (versions les plus anciennes, clés exactes seulement)" "$R" "0 ['b']"
+expect "pilotage : plan (plus anciennes datées, marquées, clés exactes seulement)" "$R" "0 ['b']"
 # Mot de passe admin inconnu : synchronisation en lecture par la clé, nettoyage refusé.
 jq '.admin_password = "change-a-la-main-0123456789"' "$STATE" > "$STATE.n" && mv "$STATE.n" "$STATE"
 dtadmin sync 20
-expect "pilotage : admin inconnu → lecture par la clé d'analyse" "${R%% *}/$(jq -c '[.admin_known, .scan_key.valid, .scan_key.permissions, .scanoria_projects]' "$DST")" 'OK/[false,true,null,1]'
+expect "pilotage : admin inconnu → lecture par la clé d'analyse" "${R%% *}/$(jq -c '[.admin_known, .scan_key.valid, .scan_key.permissions, .scanoria_projects]' "$DST")" 'OK/[false,true,null,2]'
 dtadmin cleanup 20
 expect "pilotage : admin inconnu → nettoyage refusé" "${R%% *}/$(jq -r .error.code "$DST")" E_DTRACK_ADMIN/E_DTRACK_ADMIN
 jq --arg p "$(tr -d '\n' < "$SEC/admin-password")" '.admin_password = $p | .up = false' "$STATE" > "$STATE.n" && mv "$STATE.n" "$STATE"

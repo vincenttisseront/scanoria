@@ -8,8 +8,9 @@
 // /var/lib/scanoria/dtrack/status.json : version, mesures du portefeuille,
 // projets créés par Scanoria (clé scanoria-<12 hex de l'uuid du projet>) et
 // leurs versions, autres projets (comptés seulement), politiques, dernier
-// nettoyage. Tout est automatique (principe 8) : synchronisation toutes les
-// heures, nettoyage chaque jour ; un administrateur peut les lancer à la main.
+// nettoyage. La synchronisation est automatique, toutes les heures (principe
+// 8). Le nettoyage supprime des données : il n'est jamais automatique, un
+// administrateur le lance après confirmation dans une modale.
 
 import { readFile } from 'node:fs/promises'
 import { z } from 'zod'
@@ -26,7 +27,6 @@ export type DtrackAction = typeof DTRACK_ACTIONS[number]
 export const DEFAULT_KEEP_VERSIONS = 20
 /** Période des demandes automatiques. */
 export const SYNC_EVERY_MS = 60 * 60 * 1000
-export const CLEANUP_EVERY_MS = 24 * 60 * 60 * 1000
 
 export const dtrackActionSchema = z.strictObject({ action: z.enum(DTRACK_ACTIONS) })
 
@@ -51,6 +51,8 @@ const versionSchema = z.object({
 const projectSchema = z.object({
   key: z.string().regex(/^scanoria-[0-9a-f]{12}$/),
   versions_total: count,
+  /** Toutes les versions portent le tag « scanoria » (seules candidates au nettoyage). */
+  tagged: z.boolean().catch(false),
   versions: z.array(versionSchema).max(50),
 })
 const policySchema = z.object({
@@ -81,6 +83,7 @@ export const dtrackStatusSchema = z.object({
   projects: z.array(projectSchema.nullable().catch(null)).max(500).catch([]).optional(),
   scanoria_projects: count.optional(),
   other_projects: count.optional(),
+  truncated: z.boolean().catch(false).optional(),
   policies: z.array(policySchema.nullable().catch(null)).max(100).nullable().catch(null).optional(),
   keep_versions: count.optional(),
   last_cleanup: cleanupSchema.nullable().catch(null).optional(),
@@ -119,6 +122,7 @@ export function projectKey(projectId: string): string {
 export interface ProjectRef { id: string, slug: string, name: string }
 export interface DtrackProjectView {
   key: string
+  tagged: boolean
   project: ProjectRef | null
   versions_total: number
   versions: z.infer<typeof versionSchema>[]
@@ -153,6 +157,7 @@ export function healthOf(mod: { healthy: boolean, enabled: boolean }, st: Dtrack
     if (st.scan_key && !st.scan_key.valid) reasons.push('scan-key-invalid')
     if (missing.length) reasons.push('permissions')
     if (stale) reasons.push('stale')
+    if (st.truncated) reasons.push('truncated')
     if (st.last_cleanup && (st.last_cleanup.failed > 0 || st.last_cleanup.left > 0)) reasons.push('cleanup-incomplete')
   }
   const errors = ['disabled', 'unhealthy', 'unreachable', 'scan-key-invalid']
@@ -177,7 +182,7 @@ export function buildView(input: {
   const stale = st ? !Number.isFinite(at) || now - at > 3 * SYNC_EVERY_MS : false
   const projects: DtrackProjectView[] = (st?.projects ?? [])
     .filter((p): p is NonNullable<typeof p> => p !== null)
-    .map(p => ({ key: p.key, project: byKey.get(p.key) ?? null, versions_total: p.versions_total, versions: p.versions, latest: p.versions[0] ?? null }))
+    .map(p => ({ key: p.key, tagged: p.tagged, project: byKey.get(p.key) ?? null, versions_total: p.versions_total, versions: p.versions, latest: p.versions[0] ?? null }))
     // Projets rattachés par nom, puis orphelins par clé.
     .sort((a, b) => Number(!a.project) - Number(!b.project) || (a.project?.name ?? a.key).localeCompare(b.project?.name ?? b.key))
   const perms = st?.scan_key?.permissions
@@ -193,7 +198,8 @@ export function buildView(input: {
     stale,
     health: healthOf({ healthy, enabled }, st, stale, missing),
     projects,
-    orphans: projects.filter(p => !p.project).length,
+    // Seuls les projets marqués « scanoria » sont supprimés au nettoyage.
+    orphans: projects.filter(p => !p.project && p.tagged).length,
     missing_permissions: missing,
     pending: input.pending,
     last_request: input.lastRequest,
@@ -254,30 +260,26 @@ export async function requestDtrack(db: Queryable, cfg: ConsoleConfig, installed
   return { requestId: req.id }
 }
 
-/** Dernière demande déposée pour cette action (toutes origines), ou null. */
-async function lastAt(db: Queryable, action: DtrackAction): Promise<number | null> {
+/** Dernière demande déposée (toute action, toute origine : un nettoyage synchronise aussi), ou null. */
+async function lastAt(db: Queryable): Promise<number | null> {
   const { rows } = await db.query<{ created_at: Date }>(
-    `SELECT created_at FROM helper_requests WHERE type = 'manage-dtrack' AND params->>'action' = $1
-      ORDER BY created_at DESC LIMIT 1`,
-    [action],
+    `SELECT created_at FROM helper_requests WHERE type = 'manage-dtrack' ORDER BY created_at DESC LIMIT 1`,
   )
   return rows[0] ? rows[0].created_at.getTime() : null
 }
 
 /**
- * Passe périodique : nettoyage chaque jour, sinon synchronisation toutes les
- * heures, tant que Dependency-Track est installé, sain et actif. Rien sinon.
+ * Passe périodique : synchronisation toutes les heures tant que
+ * Dependency-Track est installé, sain et actif ; rien sinon. Jamais de
+ * nettoyage automatique (suppression : confirmation d'un administrateur).
  */
 export async function dtrackTick(db: Queryable, cfg: ConsoleConfig, now = Date.now()): Promise<DtrackAction | null> {
   const mods = await readModulesState(cfg.modulesStateFile)
   const installed = mods.modules.find(m => m.id === DTRACK_MODULE)
   if (!installed || installed.status !== 'healthy' || !installed.enabled) return null
   if (await pendingRequest(db)) return null
-  const [cleanupAt, syncAt] = await Promise.all([lastAt(db, 'cleanup'), lastAt(db, 'sync')])
-  let action: DtrackAction | null = null
-  if (cleanupAt === null || now - cleanupAt >= CLEANUP_EVERY_MS) action = 'cleanup'
-  else if (now - Math.max(syncAt ?? 0, cleanupAt) >= SYNC_EVERY_MS) action = 'sync'
-  if (!action) return null
-  await requestDtrack(db, cfg, installed, action, { actor: SYSTEM_ACTOR, requester: SYSTEM_REQUESTER })
-  return action
+  const last = await lastAt(db)
+  if (last !== null && now - last < SYNC_EVERY_MS) return null
+  await requestDtrack(db, cfg, installed, 'sync', { actor: SYSTEM_ACTOR, requester: SYSTEM_REQUESTER })
+  return 'sync'
 }

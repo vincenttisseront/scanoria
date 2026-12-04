@@ -454,12 +454,15 @@ revérifier la licence, remplir le gabarit commenté de
   nettoyage. La console ne joint jamais le service : elle dépose
   `manage-dtrack {action}` et lit `/var/lib/scanoria/dtrack/status.json`
   (`dtadmin.py`). `sync` (toutes les heures) remet l'équipe d'analyse à ses
-  droits et sa clé en état, puis publie l'état ; `cleanup` (chaque jour)
-  supprime les projets `scanoria-<12 hex>` dont le projet Scanoria n'existe
-  plus, liste relue en base par le helper, et ne garde que les 20 versions
-  les plus récentes de chaque projet. Un projet créé à la main n'est jamais
-  touché. Un administrateur peut lancer l'un ou l'autre ; le nettoyage passe
-  par une modale de confirmation. L'accès à l'interface reste celui du
+  droits et sa clé en état, marque du tag `scanoria` les projets
+  `scanoria-<12 hex>` dont la clé est celle d'un projet Scanoria existant
+  (liste relue en base par le helper), puis publie l'état. `cleanup`, jamais
+  automatique, supprime les projets marqués dont le projet Scanoria n'existe
+  plus et ne garde que les 20 versions datées les plus récentes de chaque
+  projet ; il est refusé si la console ne compte aucun projet. Un projet non
+  marqué n'est jamais
+  touché. Un administrateur peut synchroniser ou nettoyer ; le nettoyage
+  passe par une modale de confirmation. L'accès à l'interface reste celui du
   module : connexion unique si elle est active, sinon `admin` et
   « Réinitialiser le mot de passe admin » (affiché une seule fois).
 - **dtrack-upload** (`network: service:dependency-track`, contrat 12) envoie

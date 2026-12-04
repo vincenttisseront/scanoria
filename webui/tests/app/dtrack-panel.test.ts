@@ -43,9 +43,10 @@ const VIEW = {
     error: null,
   },
   projects: [
-    { key: 'scanoria-f653d0fef7b7', project: { id: 'f653d0fe-f7b7-49fa-a6eb-06080214fc7a', slug: 'boutique', name: 'Boutique' }, versions_total: 3,
+    { key: 'scanoria-f653d0fef7b7', tagged: true, project: { id: 'f653d0fe-f7b7-49fa-a6eb-06080214fc7a', slug: 'boutique', name: 'Boutique' }, versions_total: 3,
       versions: [], latest: { uuid: UUID, version: 'main', active: true, last_bom_import: '2026-12-04T09:00:00Z', metrics: { critical: 1, high: 2, policyViolationsTotal: 2 } } },
-    { key: 'scanoria-0123456789ab', project: null, versions_total: 1, versions: [], latest: { uuid: '66666666-7777-4888-9999-aaaaaaaaaaaa', version: 'main', active: true, last_bom_import: null, metrics: {} } },
+    { key: 'scanoria-fedcba987654', tagged: false, project: null, versions_total: 1, versions: [], latest: null },
+    { key: 'scanoria-0123456789ab', tagged: true, project: null, versions_total: 1, versions: [], latest: { uuid: '66666666-7777-4888-9999-aaaaaaaaaaaa', version: 'main', active: true, last_bom_import: null, metrics: {} } },
   ],
   orphans: 1, missing_permissions: [], pending: null, last_request: null, keep_versions: 20,
 }
@@ -73,12 +74,15 @@ describe('pilotage de Dependency-Track', () => {
     expect(w.text()).toContain('licence 1')
     expect(w.find('a[href="/projects/f653d0fe-f7b7-49fa-a6eb-06080214fc7a"]').text()).toBe('Boutique')
     expect(w.text()).toContain('(+2 versions)')
-    expect(w.find('[data-testid="dtrack-orphan"]').text()).toContain('scanoria-0123456789ab')
+    const orphans = w.findAll('[data-testid="dtrack-orphan"]').map(x => x.text())
+    expect(orphans[0]).toContain('non marqué « scanoria », jamais supprimé')
+    expect(orphans[1]).toContain('Projet supprimé dans Scanoria (scanoria-0123456789ab)')
     expect(w.find(`a[href="https://dtrack.analyse.exemple.test/projects/${UUID}"]`).exists()).toBe(true)
     expect(w.find('[data-testid="dtrack-policies"]').text()).toContain('Licences interdites')
     expect(w.find('[data-testid="dtrack-policies"]').text()).toContain('tous les projets')
     expect(w.find('[data-testid="dtrack-cleanup"]').text()).toContain('1 projet(s) orphelin(s) et 4 ancienne(s) version(s)')
     expect(w.text()).toContain('20 versions les plus récentes')
+    expect(w.text()).toContain('jamais automatique')
   })
 
   it('raisons d’un état dégradé, sans projets ni politiques', async () => {
@@ -95,7 +99,7 @@ describe('pilotage de Dependency-Track', () => {
     expect(reasons).toContain('n’est pas sain')
     expect(reasons).toContain('clé d’analyse ne vaut plus')
     expect(reasons).toContain('VIEW_VULNERABILITY')
-    expect(w.find('[data-testid="dtrack-error"]').text()).toContain('E_DTRACK_UNAVAILABLE')
+    expect(w.find('[data-testid="dtrack-error"]').text()).toBe('L’API de Dependency-Track n’a pas répondu.')
     expect(w.text()).toContain('Aucun projet pour l’instant')
     expect(w.text()).toContain('Aucune politique dans Dependency-Track')
     expect(w.text()).toContain('Invalide ou inconnue')
@@ -136,7 +140,7 @@ describe('pilotage de Dependency-Track', () => {
     fakeClock()
     await click(button('Nettoyer (1 orphelin(s))'))
     expect(bodyText()).toContain('Nettoyer Dependency-Track ?')
-    expect(bodyText()).toContain('Les projets créés à la main ne sont jamais touchés')
+    expect(bodyText()).toContain('marqués « scanoria »')
     expect(callsTo('POST', URL)).toHaveLength(0)
     buttons('Nettoyer').pop()!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     await drive()

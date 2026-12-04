@@ -24,7 +24,7 @@ ETAT.json (relu à chaque requête, réécrit après chaque changement) :
   policies          réponse de api/v1/policy (1.1, pilotage)
   portfolio         réponse de api/v1/metrics/portfolio/current (1.1)
   delete_error      [uuid] : DELETE api/v1/project/<uuid> répond 500 (1.1)
-  projects.*.last   lastBomImport (millisecondes) ; projects.*.active, metrics
+  projects.*.last   lastBomImport (millisecondes) ; projects.*.active, metrics, tags
 Les clés et jetons sont aléatoires (jamais un motif connu de secret).
 """
 
@@ -86,7 +86,7 @@ class H(BaseHTTPRequestHandler):
         st = load()
         u = urllib.parse.urlsplit(self.path)
         p, q = u.path.lstrip("/"), dict(urllib.parse.parse_qsl(u.query))
-        body = self.body() if method in ("POST", "PUT") else None
+        body = self.body() if method in ("POST", "PUT", "PATCH") else None
         kind, team = self.who(st)
         with open(LOG, "a") as f:
             f.write(json.dumps({"m": method, "p": p, "q": q, "auth": kind,
@@ -163,8 +163,19 @@ class H(BaseHTTPRequestHandler):
             size, page = int(q.get("pageSize", "100")), int(q.get("pageNumber", "1"))
             rows = [{"uuid": v["uuid"], "name": k.split("@")[0], "version": k.split("@", 1)[1] if "@" in k else "",
                      "active": v.get("active", True), "lastBomImport": v.get("last", 0),
+                     "tags": [{"name": t} for t in v.get("tags", [])],
                      "metrics": v.get("metrics", {"critical": 0, "high": 0})} for k, v in st["projects"].items()]
             return self.reply(200, rows[(page - 1) * size:page * size])
+        if p.startswith("api/v1/project/") and method == "PATCH" and p.count("/") == 3:
+            # 1.1 : marque « scanoria » (droit PORTFOLIO_MANAGEMENT : administrateur seulement).
+            if kind != "admin":
+                return self.reply(403 if kind else 401)
+            proj = next((v for v in st["projects"].values() if v["uuid"] == p.rsplit("/", 1)[1]), None)
+            if proj is None:
+                return self.reply(404)
+            proj["tags"] = sorted({t["name"] for t in body.get("tags", [])})
+            save(st)
+            return self.reply(200, {"uuid": proj["uuid"]})
         if p.startswith("api/v1/project/") and method == "DELETE" and p.count("/") == 3:
             # 1.1 : nettoyage (droit PORTFOLIO_MANAGEMENT : administrateur seulement).
             if kind != "admin":
@@ -293,6 +304,9 @@ class H(BaseHTTPRequestHandler):
 
     def do_PUT(self):
         self.handle_any("PUT")
+
+    def do_PATCH(self):
+        self.handle_any("PATCH")
 
     def do_DELETE(self):
         self.handle_any("DELETE")

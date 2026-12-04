@@ -6,8 +6,8 @@ Pilotage de Dependency-Track depuis la console (1.1), sans ouvrir son
 interface : santé et diagnostic, mesures du portefeuille, projets créés par
 Scanoria (un par projet analysé) avec leurs versions et leurs mesures, projets
 orphelins, politiques, clé d'analyse et ses droits, dernier nettoyage. Tout est
-automatique (synchronisation horaire, nettoyage quotidien) ; un administrateur
-peut synchroniser, ou nettoyer après confirmation dans une modale.
+automatique (synchronisation horaire) ; un administrateur peut synchroniser, ou
+nettoyer après confirmation dans une modale (jamais automatique).
 -->
 
 <script setup lang="ts">
@@ -27,7 +27,7 @@ interface Metrics {
   projects?: number
 }
 interface Version { uuid: string, version: string, active: boolean, last_bom_import: string | null, metrics: Metrics }
-interface ProjectRow { key: string, project: { id: string, slug: string, name: string } | null, versions_total: number, versions: Version[], latest: Version | null }
+interface ProjectRow { key: string, tagged: boolean, project: { id: string, slug: string, name: string } | null, versions_total: number, versions: Version[], latest: Version | null }
 interface Policy { name: string, operator: string | null, violation_state: string | null, conditions: number, subjects: string[], projects: number, global: boolean }
 interface DtrackView {
   installed: boolean
@@ -59,7 +59,7 @@ interface DtrackView {
 
 const props = defineProps<{ isAdmin: boolean }>()
 
-const { t } = useI18n()
+const { t, te } = useI18n()
 const fmt = useFormat()
 const { api } = useApi()
 const req = useHelperRequest()
@@ -177,7 +177,7 @@ const sevColor = { critical: 'error', high: 'warning', medium: 'info', low: 'neu
         class="text-error"
         data-testid="dtrack-error"
       >
-        {{ view.status.error.code }} : {{ view.status.error.message }}
+        {{ te(`dtrackPanel.err.${view.status.error.code}`) ? t(`dtrackPanel.err.${view.status.error.code}`) : view.status.error.code }}
       </p>
 
       <div
@@ -272,7 +272,7 @@ const sevColor = { critical: 'error', high: 'warning', medium: 'info', low: 'neu
                     v-else
                     class="text-muted"
                     data-testid="dtrack-orphan"
-                  >{{ t('dtrackPanel.orphan', { key: p.key }) }}</span>
+                  >{{ t(p.tagged ? 'dtrackPanel.orphan' : 'dtrackPanel.untagged', { key: p.key }) }}</span>
                 </td>
                 <td class="py-1 pe-3">
                   {{ p.latest?.version ?? '—' }}

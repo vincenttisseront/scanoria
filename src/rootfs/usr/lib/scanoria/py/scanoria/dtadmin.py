@@ -6,16 +6,22 @@ La console ne joint jamais Dependency-Track : elle dépose manage-dtrack et lit
 l'état publié ici (/var/lib/scanoria/dtrack/status.json, 0640 groupe scanoria).
 
   sync     remet l'équipe d'analyse à ses droits (lecture des vulnérabilités et
-           des violations comprise) et sa clé en état, puis publie l'état :
-           version, mesures du portefeuille, projets créés par Scanoria et leurs
-           versions avec leurs mesures, autres projets (comptés seulement),
-           politiques. Déposée régulièrement par la console, sans réglage.
-  cleanup  supprime dans Dependency-Track les projets « scanoria-<clé> » dont le
-           projet Scanoria n'existe plus (le helper relit lui-même la liste des
-           projets dans la base de la console, jamais dans la demande), et ne
-           garde que les keep_versions versions les plus récentes de chaque
-           projet. Un projet créé à la main dans Dependency-Track n'est jamais
-           touché. Puis sync.
+           des violations comprise) et sa clé en état, marque du tag
+           « scanoria » les projets « scanoria-<clé> » dont la clé est celle
+           d'un projet Scanoria existant, puis publie l'état : version, mesures
+           du portefeuille, projets créés par Scanoria et leurs versions avec
+           leurs mesures, autres projets (comptés seulement), politiques.
+           Déposée toutes les heures par la console, sans réglage.
+  cleanup  (seulement à la demande d'un administrateur, après confirmation)
+           supprime les projets marqués « scanoria » dont le projet Scanoria
+           n'existe plus, et ne garde que les keep_versions versions les plus
+           récentes de chaque projet (une version sans date d'import n'est
+           jamais supprimée). Un projet non marqué n'est jamais touché, même
+           s'il porte un nom de la forme « scanoria-<clé> ». La liste des
+           projets Scanoria est relue en base par le helper, après celle de
+           Dependency-Track, jamais reçue dans la demande. Refusé si la base
+           ne compte aucun projet alors que Dependency-Track en a de marqués
+           (base vide ou restaurée : rien n'est supprimé). Puis sync.
 
 Aucune valeur secrète dans l'état publié ni dans le résultat.
 """
@@ -38,6 +44,8 @@ MAX_PUBLISHED_VERSIONS = 20
 MAX_POLICIES = 100
 MAX_DELETIONS = 500
 DEFAULT_KEEP = 20
+TAG = "scanoria"
+MAX_TAGS = 200
 METRIC_KEYS = ("critical", "high", "medium", "low", "unassigned", "vulnerabilities", "components",
                "vulnerableComponents", "suppressed", "findingsTotal", "findingsAudited",
                "policyViolationsTotal", "policyViolationsFail", "policyViolationsWarn", "policyViolationsInfo",
@@ -77,11 +85,14 @@ def _iso_ms(v):
         return None
 
 
-def list_projects(http, auth):
-    """Tous les projets (bornés), actifs ou non : [{uuid, name, version, active, last, metrics}]."""
+def list_projects(http, auth, info=None):
+    """Tous les projets (bornés), actifs ou non : [{uuid, name, version, active, last, tags, metrics}].
+
+    Pages lues jusqu'à une page vide (Dependency-Track peut plafonner pageSize) ;
+    info["truncated"] signale une liste coupée à MAX_PROJECTS."""
     out = []
     page = 1
-    while len(out) < MAX_PROJECTS:
+    while True:
         code, rows, _ = http.call("GET", "api/v1/project", params={"pageSize": str(PAGE), "pageNumber": str(page),
                                                                   "excludeInactive": "false"}, **auth)
         if code != 200 or not isinstance(rows, list):
@@ -89,10 +100,15 @@ def list_projects(http, auth):
         for p in rows:
             if not isinstance(p, dict) or not isinstance(p.get("uuid"), str) or not UUID_RE.match(p["uuid"]):
                 continue
+            tags = [t.get("name") for t in p.get("tags") or [] if isinstance(t, dict) and isinstance(t.get("name"), str)]
             out.append({"uuid": p["uuid"], "name": _text(p.get("name")) or "", "version": _text(p.get("version")) or "",
                         "active": p.get("active") is not False, "last": _int(p.get("lastBomImport")),
-                        "metrics": _metrics(p.get("metrics"))})
-        if len(rows) < PAGE:
+                        "tags": tags[:50], "metrics": _metrics(p.get("metrics"))})
+        if not rows:
+            break
+        if len(out) >= MAX_PROJECTS:
+            if info is not None:
+                info["truncated"] = True
             break
         page += 1
     return out[:MAX_PROJECTS]
@@ -116,11 +132,18 @@ def list_policies(http, auth):
     return out
 
 
-def collect(http, auth):
+def _order(p):
+    """Plus récent d'abord ; date d'import inconnue en dernier, à nom égal."""
+    return (-p["last"], p["version"])
+
+
+def collect(http, auth, projects=None, info=None):
     """État publié : portefeuille, projets de Scanoria (par clé), autres projets, politiques."""
     code, pm, _ = http.call("GET", "api/v1/metrics/portfolio/current", **auth)
     portfolio = _metrics(pm, PORTFOLIO_KEYS) if code == 200 and isinstance(pm, dict) else None
-    projects = list_projects(http, auth)
+    info = info if info is not None else {}
+    if projects is None:
+        projects = list_projects(http, auth, info)
     keys, others = {}, 0
     for p in projects:
         m = KEY_RE.match(p["name"])
@@ -130,15 +153,16 @@ def collect(http, auth):
         keys.setdefault(p["name"], []).append(p)
     published = []
     for key in sorted(keys)[:MAX_PUBLISHED_KEYS]:
-        vers = sorted(keys[key], key=lambda p: (-p["last"], p["version"]))
+        vers = sorted(keys[key], key=_order)
         published.append({
-            "key": key, "versions_total": len(vers),
+            "key": key, "versions_total": len(vers), "tagged": all(TAG in v["tags"] for v in vers),
             "versions": [{"uuid": v["uuid"], "version": v["version"], "active": v["active"],
                           "last_bom_import": _iso_ms(v["last"]), "metrics": v["metrics"]}
                          for v in vers[:MAX_PUBLISHED_VERSIONS]],
         })
     return {"portfolio": portfolio, "projects": published, "scanoria_projects": len(keys),
-            "other_projects": others, "policies": list_policies(http, auth)}
+            "other_projects": others, "policies": list_policies(http, auth),
+            "truncated": bool(info.get("truncated"))}
 
 
 def live_keys(timeout=60):
@@ -158,19 +182,42 @@ def live_keys(timeout=60):
 
 
 def plan_cleanup(projects, live, keep):
-    """(orphelins, anciennes versions) à supprimer ; jamais un projet hors « scanoria-<clé> »."""
+    """(orphelins, anciennes versions) à supprimer.
+
+    Seuls les projets « scanoria-<clé> » marqués du tag « scanoria » sont
+    candidats ; au-delà des keep plus récentes, une version sans date
+    d'import n'est jamais supprimée."""
     orphans, old, groups = [], [], {}
     for p in projects:
-        if not KEY_RE.match(p["name"]):
+        if not KEY_RE.match(p["name"]) or TAG not in p.get("tags", []):
             continue
         if p["name"] not in live:
             orphans.append(p)
         else:
             groups.setdefault(p["name"], []).append(p)
     for vers in groups.values():
-        vers.sort(key=lambda p: (-p["last"], p["version"]))
-        old.extend(vers[keep:])
+        vers.sort(key=_order)
+        old.extend(v for v in vers[keep:] if v["last"] > 0)
     return orphans, old
+
+
+def tag_owned(http, jwt, projects, live):
+    """Marque « scanoria » les projets dont la clé est celle d'un projet Scanoria existant.
+
+    PATCH avec les tags existants plus « scanoria » ; un échec laisse le projet
+    non marqué, donc jamais supprimé. Renvoie le nombre de projets marqués."""
+    done = 0
+    for p in projects:
+        if done >= MAX_TAGS:
+            break
+        if not KEY_RE.match(p["name"]) or p["name"] not in live or TAG in p["tags"]:
+            continue
+        tags = [{"name": t} for t in p["tags"] + [TAG]]
+        code, _, _ = http.call("PATCH", "api/v1/project/" + p["uuid"], body={"tags": tags}, jwt=jwt)
+        if code in (200, 304):
+            p["tags"] = p["tags"] + [TAG]
+            done += 1
+    return done
 
 
 def delete_project(http, jwt, uuid):
@@ -178,14 +225,13 @@ def delete_project(http, jwt, uuid):
     return code in (200, 204, 404)
 
 
-def cleanup(http, jwt, live, keep):
-    projects = list_projects(http, {"jwt": jwt})
+def cleanup(http, jwt, projects, live, keep, deadline=None):
     orphans, old = plan_cleanup(projects, live, keep)
     done = {"orphans": 0, "versions": 0, "failed": 0, "left": 0}
     budget = MAX_DELETIONS
     for kind, items in (("orphans", orphans), ("versions", old)):
         for p in items:
-            if budget <= 0:
+            if budget <= 0 or (deadline is not None and time.monotonic() > deadline):
                 done["left"] += 1
                 continue
             budget -= 1
@@ -221,8 +267,12 @@ def team_permissions(http, jwt):
                   if isinstance(x, dict) and isinstance(x.get("name"), str))
 
 
-def run(port, sdir, action, keep=DEFAULT_KEEP, live=None, deadline=None):
-    """Exécute l'action et publie l'état ; renvoie le résumé (sans secret)."""
+def run(port, sdir, action, keep=DEFAULT_KEEP, live=None, deadline=None, live_reader=None):
+    """Exécute l'action et publie l'état ; renvoie le résumé (sans secret).
+
+    live : clés vivantes imposées (tests) ; sinon live_reader() ou live_keys(),
+    lu après la liste de Dependency-Track (un projet créé entre les deux
+    lectures n'est pas encore marqué, donc jamais supprimé)."""
     d = _dtrack()
     p = d._provision()
     http = d.Http(port)
@@ -253,20 +303,38 @@ def run(port, sdir, action, keep=DEFAULT_KEEP, live=None, deadline=None):
         result["key_renewed"] = renewed
     else:
         st["scan_key"] = {"valid": bool(key and d.key_valid(http, key)), "renewed": False, "permissions": None}
-    if action == "cleanup":
-        if not jwt:
-            st.update(error={"code": d.E_ADMIN, "message": "admin password unknown: reset it to clean up"})
-            publish(st)
-            raise Fail(d.E_ADMIN, "the Dependency-Track admin password is unknown to the appliance: reset it")
-        done = cleanup(http, jwt, live if live is not None else live_keys(), keep)
-        st["last_cleanup"] = dict(done, at=now, keep_versions=keep)
-        result["cleanup"] = done
+    if action == "cleanup" and not jwt:
+        st.update(error={"code": d.E_ADMIN, "message": "admin password unknown: reset it to clean up"})
+        publish(st)
+        raise Fail(d.E_ADMIN, "the Dependency-Track admin password is unknown to the appliance: reset it")
     auth = {"jwt": jwt} if jwt else {"key": key}
     if not jwt and not st["scan_key"]["valid"]:
         st.update(error={"code": d.E_ADMIN, "message": "no usable credential: reset the admin password"})
         publish(st)
         return dict(result, published=True)
-    st.update(collect(http, auth))
+    info = {}
+    projects = list_projects(http, auth, info)
+    if jwt:
+        if live is None:
+            try:
+                live = (live_reader or live_keys)()
+            except Fail as f:
+                if action == "cleanup":
+                    raise
+                common.log("manage-dtrack: console projects unreadable (%s), projects not tagged" % f.code)
+        result["tagged"] = tag_owned(http, jwt, projects, live) if live is not None else 0
+        if action == "cleanup":
+            owned = [p for p in projects if KEY_RE.match(p["name"]) and TAG in p["tags"]]
+            if owned and not live:
+                st.update(error={"code": "E_PRECONDITION",
+                                 "message": "the console has no project while Dependency-Track has Scanoria projects: nothing deleted"})
+                publish(st)
+                raise Fail("E_PRECONDITION", "the console has no project: cleanup refused, nothing deleted")
+            done = cleanup(http, jwt, projects, live, keep, deadline)
+            st["last_cleanup"] = dict(done, at=now, keep_versions=keep)
+            result["cleanup"] = done
+            projects = list_projects(http, auth, info)
+    st.update(collect(http, auth, projects, info))
     publish(st)
     result.update(projects=st["scanoria_projects"], other_projects=st["other_projects"])
     return result
@@ -285,7 +353,7 @@ def act_manage_dtrack(c):
     if not isinstance(e, dict) or e.get("status") != "healthy" or not e.get("enabled"):
         raise Fail("E_PRECONDITION", "Dependency-Track is not installed, healthy and enabled")
     p = _dtrack()._provision()
-    deadline = time.monotonic() + max(30, min(c.left() - 30, 120))
+    deadline = time.monotonic() + max(30, min(c.left() - 30, 240))
     return run(e.get("host_port"), p.secrets_dir(MODULE_ID), action, keep, deadline=deadline)
 
 

@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Vincent Tisseront
 //
-// 1.1 : pilotage automatique de Dependency-Track (principe 8). Toutes les
-// heures, synchronisation de l'état publié ; chaque jour, nettoyage des projets
-// orphelins et des anciennes versions. Rien tant que le module n'est pas
-// installé, sain et actif. Désactivable en test par NUXT_DTRACK_INTERVAL_MS=0.
+// 1.1 : pilotage automatique de Dependency-Track (principe 8) : toutes les
+// heures, synchronisation de l'état publié (jamais de nettoyage automatique).
+// Rien tant que le module n'est pas installé, sain et actif. Désactivable en
+// test par NUXT_DTRACK_INTERVAL_MS=0.
 
 import { getPool } from '../utils/db'
 import { getConfig } from '../utils/config'

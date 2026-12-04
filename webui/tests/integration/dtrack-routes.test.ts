@@ -5,7 +5,7 @@
 // droits, état publié relu et rattaché aux projets Scanoria (orphelins
 // signalés), santé et raisons, demande manage-dtrack déposée avec l'action
 // seule (jamais une liste de projets), une seule à la fois, audit, passe
-// automatique (nettoyage quotidien, synchronisation horaire), module absent ou
+// automatique (synchronisation horaire, jamais de nettoyage), module absent ou
 // en panne : rien de déposé ; aucune valeur secrète dans l'API.
 
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
@@ -19,7 +19,7 @@ import { loadConfig, setConfig, type ConsoleConfig } from '../../server/utils/co
 import { closePool } from '../../server/utils/db'
 import { createUser } from '../../server/utils/users'
 import type { Role } from '#shared/schemas'
-import { CLEANUP_EVERY_MS, SYNC_EVERY_MS, dtrackTick, projectKey, readDtrackStatus, type DtrackView } from '../../server/dtrack'
+import { SYNC_EVERY_MS, dtrackTick, projectKey, readDtrackStatus, type DtrackView } from '../../server/dtrack'
 import dtGet from '../../server/api/catalog/modules/[id]/dtrack/index.get'
 import dtPost from '../../server/api/catalog/modules/[id]/dtrack/index.post'
 
@@ -55,12 +55,15 @@ describe.skipIf(!DATABASE_URL)('pilotage de Dependency-Track (PostgreSQL réel)'
     scan_key: { valid: true, renewed: false, permissions: ['BOM_UPLOAD', 'PROJECT_CREATION_UPLOAD', 'VIEW_POLICY_VIOLATION', 'VIEW_PORTFOLIO', 'VIEW_VULNERABILITY'] },
     portfolio: { projects: 3, components: 120, vulnerabilities: 7, critical: 1, high: 2, medium: 3, low: 1, policyViolationsTotal: 2, inheritedRiskScore: 21.5 },
     projects: [
-      { key: projectKey(projectId), versions_total: 3, versions: [
+      { key: projectKey(projectId), versions_total: 3, tagged: true, versions: [
         { uuid: UUID_A, version: 'main', active: true, last_bom_import: '2026-12-04T09:00:00Z', metrics: { critical: 1, high: 2, policyViolationsTotal: 2 } },
         { uuid: UUID_V, version: 'v1.0.0', active: true, last_bom_import: '2026-12-01T09:00:00Z', metrics: {} },
       ] },
-      { key: 'scanoria-0123456789ab', versions_total: 1, versions: [
+      { key: 'scanoria-0123456789ab', versions_total: 1, tagged: true, versions: [
         { uuid: UUID_B, version: 'main', active: true, last_bom_import: null, metrics: {} },
+      ] },
+      { key: 'scanoria-fedcba987654', versions_total: 1, tagged: false, versions: [
+        { uuid: UUID_V, version: 'main', active: true, last_bom_import: null, metrics: {} },
       ] },
     ],
     scanoria_projects: 2, other_projects: 1,
@@ -141,7 +144,8 @@ describe.skipIf(!DATABASE_URL)('pilotage de Dependency-Track (PostgreSQL réel)'
     expect(v).toMatchObject({ installed: true, healthy: true, enabled: true, url: 'https://dtrack.analyse.exemple.test', orphans: 1, stale: false, missing_permissions: [] })
     expect(v.health).toEqual({ level: 'ok', reasons: [] })
     expect(v.projects[0]).toMatchObject({ key: projectKey(projectId), project: { id: projectId, slug: 'boutique', name: 'Boutique' }, versions_total: 3, latest: { uuid: UUID_A, version: 'main' } })
-    expect(v.projects[1]).toMatchObject({ key: 'scanoria-0123456789ab', project: null })
+    expect(v.projects[1]).toMatchObject({ key: 'scanoria-0123456789ab', project: null, tagged: true })
+    expect(v.projects[2]).toMatchObject({ key: 'scanoria-fedcba987654', project: null, tagged: false })
     expect(v.status?.portfolio).toMatchObject({ critical: 1, components: 120 })
     expect(JSON.stringify(v)).not.toMatch(/password|odt_|apiKey/i)
   })
@@ -149,12 +153,12 @@ describe.skipIf(!DATABASE_URL)('pilotage de Dependency-Track (PostgreSQL réel)'
   it('raisons : clé invalide, droits manquants, état ancien, admin inconnu, nettoyage incomplet', async () => {
     await writeStatus(status({
       at: '2026-01-01T00:00:00Z', admin_known: false,
-      scan_key: { valid: false, renewed: false, permissions: ['BOM_UPLOAD'] },
+      scan_key: { valid: false, renewed: false, permissions: ['BOM_UPLOAD'] }, truncated: true,
       last_cleanup: { at: '2026-01-01T00:00:00Z', orphans: 0, versions: 0, failed: 2, left: 0, keep_versions: 20 },
     }))
     const v = await json<DtrackView>(await call('GET', '/api/catalog/modules/dependency-track/dtrack', 'viewer'))
     expect(v.health.level).toBe('error')
-    expect(v.health.reasons).toEqual(['admin-unknown', 'scan-key-invalid', 'permissions', 'stale', 'cleanup-incomplete'])
+    expect(v.health.reasons).toEqual(['admin-unknown', 'scan-key-invalid', 'permissions', 'stale', 'truncated', 'cleanup-incomplete'])
     expect(v.missing_permissions).toEqual(['PROJECT_CREATION_UPLOAD', 'VIEW_PORTFOLIO', 'VIEW_VULNERABILITY', 'VIEW_POLICY_VIOLATION'])
     await writeStatus({ version: 1, at: new Date().toISOString(), reachable: false, error: { code: 'E_DTRACK_UNAVAILABLE', message: 'down' } })
     const down = await json<DtrackView>(await call('GET', '/api/catalog/modules/dependency-track/dtrack', 'viewer'))
@@ -205,25 +209,22 @@ describe.skipIf(!DATABASE_URL)('pilotage de Dependency-Track (PostgreSQL réel)'
     expect(await requests()).toHaveLength(0)
   })
 
-  it('passe automatique : nettoyage d’abord, puis synchronisation horaire, nettoyage quotidien', async () => {
-    const age = (action: string, ms: number) => db.pool.query(
-      `UPDATE helper_requests SET created_at = now() - make_interval(secs => $2::float8 / 1000) WHERE type = 'manage-dtrack' AND params->>'action' = $1`,
-      [action, ms],
-    )
-    expect(await dtrackTick(db.pool, cfg)).toBe('cleanup')
+  it('passe automatique : synchronisation horaire seulement, jamais de nettoyage', async () => {
+    const age = (ms: number) => db.pool.query(
+      `UPDATE helper_requests SET created_at = now() - make_interval(secs => $1::float8 / 1000) WHERE type = 'manage-dtrack'`, [ms])
+    expect(await dtrackTick(db.pool, cfg)).toBe('sync')
     expect(await dtrackTick(db.pool, cfg)).toBeNull() // demande en cours
     await finishAll()
     expect(await dtrackTick(db.pool, cfg)).toBeNull()
-    await age('cleanup', SYNC_EVERY_MS + 60_000)
+    await age(SYNC_EVERY_MS + 60_000)
     expect(await dtrackTick(db.pool, cfg)).toBe('sync')
     await finishAll()
-    expect(await dtrackTick(db.pool, cfg)).toBeNull()
-    await age('cleanup', CLEANUP_EVERY_MS + 60_000)
-    expect(await dtrackTick(db.pool, cfg)).toBe('cleanup')
+    await age(10 * SYNC_EVERY_MS)
+    expect(await dtrackTick(db.pool, cfg)).toBe('sync')
     const rows = await requests()
-    expect(rows.map(r => r.params.action).sort((a, b) => String(a).localeCompare(String(b)))).toEqual(['cleanup', 'cleanup', 'sync'])
+    expect(rows.map(r => r.params.action)).toEqual(['sync', 'sync', 'sync'])
     expect(rows.every(r => r.requested_by === null)).toBe(true)
-    const audit = await db.pool.query(`SELECT count(*)::int AS n FROM audit_log WHERE action LIKE 'dtrack.%' AND actor_type = 'system'`)
+    const audit = await db.pool.query(`SELECT count(*)::int AS n FROM audit_log WHERE action = 'dtrack.sync' AND actor_type = 'system'`)
     expect(audit.rows[0]!.n).toBe(3)
   })
 })

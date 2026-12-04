@@ -1028,9 +1028,12 @@ sync | cleanup, keep_versions?}` (délai 300 s) : `dtadmin.py` ouvre une
 session admin sur le port local du service (repli en lecture par la clé
 d'analyse si le mot de passe admin est inconnu), remet l'équipe d'analyse en
 état, puis publie `/var/lib/scanoria/dtrack/status.json` (0640, groupe
-`scanoria`, aucune valeur secrète). `cleanup` relit la liste des projets dans
-la base de la console par `psql` (jamais dans la demande) et ne supprime que
-des projets `scanoria-<12 hex>`. Relu par `GET /api/catalog/modules/:id/dtrack` ;
-le plugin `server/plugins/dtrack.ts` dépose `sync` toutes les heures et
-`cleanup` chaque jour tant que le module est sain et actif.
+`scanoria`, aucune valeur secrète). Les deux actions relisent la liste des
+projets dans la base de la console par `psql` (jamais dans la demande), après
+celle de Dependency-Track, et marquent du tag `scanoria` les projets
+`scanoria-<12 hex>` des projets existants ; `cleanup` ne supprime que des
+projets marqués, et refuse d'agir si la console ne compte aucun projet. Relu
+par `GET /api/catalog/modules/:id/dtrack` ; le plugin
+`server/plugins/dtrack.ts` dépose `sync` toutes les heures tant que le module
+est sain et actif ; `cleanup` n'est déposé que par un administrateur.
 
