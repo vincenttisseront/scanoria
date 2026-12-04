@@ -13,7 +13,7 @@ import { apiError, readValidated } from '../../../../utils/http'
 import { submitHelperAction } from '../../../../utils/helper-actions'
 import { installedModuleParam } from '../../../../utils/catalog-actions'
 import { compareVersions, findModule } from '../../../../utils/catalog'
-import { buildInstallPlan } from '../../../../utils/module-plan'
+import { updatePlan } from '../../../../utils/module-updates'
 import { variantPending } from '../../../../utils/catalog-view'
 import { moduleUpdateBodySchema } from '#shared/schemas'
 
@@ -23,15 +23,7 @@ export default defineEventHandler(async (event) => {
   const target = findModule(ctx.index, id, body.version)
   if (!target) throw apiError(404, 'E_NOT_FOUND')
   if (compareVersions(target.version, installed.version) <= 0 && !variantPending(installed, target)) throw apiError(409, 'E_NO_UPDATE')
-  const plan = buildInstallPlan(
-    [{ id, version: target.version, options: installed.options }],
-    { ...ctx, installed: ctx.installed.filter(m => m.id !== id), acceptLicenses: body.accept_licenses },
-  )
-  // Une dépendance absente n'est pas installée par une mise à jour : elle bloque.
-  const blockers = [
-    ...plan.blockers,
-    ...plan.items.filter(i => i.id !== id).map(i => ({ code: 'E_DEPENDENCY' as const, module: id, other: i.id })),
-  ]
+  const { plan, blockers } = updatePlan(ctx, installed, target, body.accept_licenses)
   if (blockers.length) throw apiError(409, 'E_PLAN', { blockers })
   return submitHelperAction(event, 'update-module', { id, version: target.version }, {
     auditDetails: { from_version: installed.version, licenses_accepted: plan.licenses_to_accept },

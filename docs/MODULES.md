@@ -101,7 +101,7 @@ convertisseur n'est nécessaire.
 | `service` | `service` | `{port, health_path, units, volumes, env, secrets, backup}` (§ 4.3) |
 | `feed` | `feed` | `{format, mount, max_age_days, source: {kind: oci\|https, ref}, schedule}` |
 | `health` | non | commande de santé dans l'image |
-| `upgrade` | non | `{policy: on-demand}` : mise à jour détectée, appliquée à la demande, sauvegarde préalable |
+| `upgrade` | non | `{policy: on-demand}` : mise à jour détectée, appliquée à la demande, sauvegarde préalable. `notes` facultatif : `{risk: low\|medium\|high, summary: {fr, en}, breaking?, url?}`, notes de la version publiée affichées par la page « Mises à jour des modules » (le risque affiché est le plus élevé entre celui-ci et celui déduit des changements du manifeste) |
 
 Tout champ inconnu est refusé, à tous les niveaux.
 

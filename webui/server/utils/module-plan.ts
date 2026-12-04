@@ -51,7 +51,7 @@ export interface PlanItem {
 export interface PlanIssue {
   code: 'E_NOT_FOUND' | 'E_DEPENDENCY' | 'E_CONFLICT' | 'E_APPLIANCE_VERSION' | 'E_LICENSE_REQUIRED'
     | 'E_RESOURCES' | 'E_OPTIONS' | 'E_DUPLICATE' | 'E_HOSTNAME' | 'W_RESOURCES_UNKNOWN' | 'W_DNS' | 'W_DNS_UNKNOWN'
-    | 'W_INSTALLED' | 'W_PACK_INSTALLED'
+    | 'W_INSTALLED' | 'W_PACK_INSTALLED' | 'E_PRECONDITION'
   module?: string
   other?: string
   options?: OptionIssue[]

@@ -82,6 +82,7 @@ const OPS: Record<string, Record<string, Op>> = {
   '/api/catalog': { get: { summary: 'Catalog modules, install state, compatibility, packs, dependency graph, recommended selection, operations', role: 'viewer' } },
   '/api/catalog/feeds/refresh': { post: { summary: 'Request refresh-feeds (download the vulnerability databases of installed feeds now)', role: 'admin', body: 'refresh-feeds', status: 202 } },
   '/api/catalog/refresh': { post: { summary: 'Request refresh-catalog (download and verify the signed index)', role: 'admin', body: 'refresh-catalog', status: 202 } },
+  '/api/catalog/updates': { get: { summary: 'Module updates: installed version and digest against the signed catalogue, computed changes, release notes, risk, blockers, database age', role: 'viewer' } },
   '/api/catalog/plan': { post: { summary: 'Install plan without side effect: added dependencies, licenses to accept, resource checks', role: 'viewer', body: 'CatalogPlan' } },
   '/api/catalog/install': { post: { summary: 'Request install-modules for modules or a pack (409 E_PLAN when blocked)', role: 'admin', body: 'CatalogInstall', status: 202 } },
   '/api/catalog/modules/{id}': { get: { summary: 'Module detail: versions, options schema, state, plan, dependents, operations', role: 'viewer' } },

@@ -398,6 +398,10 @@ expect "install gitleaks : banc d'essai passé" "$(jq -r '.modules[] | select(.i
 expect "install gitleaks : image tirée par empreinte" "$(called "\"pull\",\"--quiet\",\"$(img gitleaks)\"")" 1
 expect "state.json conforme à son schéma" "$(state_valid)" ok
 expect "state.json : droits 0640" "$(stat -c %a "$STATE")" 640
+# 1.1 (mises à jour des modules) : empreinte en service et ce que l'installation a posé.
+expect "state.json : empreinte de l'image en service" "$(jq -r '.modules[] | select(.id=="gitleaks") | .image_digest | test("^sha256:[0-9a-f]{64}$")' "$STATE")" true
+expect "state.json : empreinte d'installation (licence, sysctl, dépendances)" \
+	"$(jq -c '.modules[] | select(.id=="gitleaks") | .footprint | [.license != null, .sysctl, .postgres, .requires, (.resources | type)]' "$STATE")" '[true,{},false,[],"object"]'
 expect "state.json : opération terminée" "$(jq -r '.operations[-1] | .kind + "/" + .result + "/" + (.progress|tostring)' "$STATE")" install/ok/100
 expect "state.json : suivi par module" "$(jq -r '.operations[-1].items | map(.id + "/" + .state + "/" + (.finished_at != null | tostring)) | join(",")' "$STATE")" gitleaks/ok/true
 expect "state.json : journal des étapes" "$(jq -r '[.operations[-1].log[] | select(.module == "gitleaks") | .event] | join(",")' "$STATE")" pull,health,testbed,ok

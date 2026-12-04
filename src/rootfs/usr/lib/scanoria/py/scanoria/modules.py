@@ -113,6 +113,36 @@ def save_registry(reg):
     publish(reg)
 
 
+def image_digest(image):
+    """« sha256:<hex> » d'une image épinglée, sinon None (feed déclaratif)."""
+    if isinstance(image, str):
+        d = image.rsplit("@", 1)[-1]
+        if len(d) == 71 and d.startswith("sha256:") and all(ch in "0123456789abcdef" for ch in d[7:]):
+            return d
+    return None
+
+
+def footprint(m):
+    """Ce qu'une mise à jour peut changer de l'installation : licence, ressources,
+    réglages noyau, base PostgreSQL, dépendances et nom d'accès. Rien de secret."""
+    lic = m.get("license") or {}
+    res = m.get("resources") or {}
+    needs = m.get("needs") or {}
+    req = m.get("requires") or {}
+    return {
+        "license": lic.get("spdx") if isinstance(lic.get("spdx"), str) else None,
+        "restrictions": lic.get("restrictions") if isinstance(lic.get("restrictions"), str) else None,
+        "resources": {k: res[k] for k in ("min_ram_mb", "min_cpu", "disk_mb")
+                      if isinstance(res.get(k), (int, float)) and not isinstance(res.get(k), bool)},
+        "sysctl": {str(k): str(v) for k, v in sorted((needs.get("sysctl") or {}).items())},
+        "postgres": bool(needs.get("postgres")),
+        "requires": sorted(set(x for x in (req.get("modules") or []) if isinstance(x, str))),
+        "feeds": sorted(set(x for x in list(req.get("feeds") or []) + list(needs.get("feeds") or [])
+                            if isinstance(x, str))),
+        "hostname": m.get("hostname") if isinstance(m.get("hostname"), str) else None,
+    }
+
+
 def public_entry(mid, e):
     m = e["manifest"]
     out = {"id": mid, "version": m["version"], "type": m["type"], "status": e["status"],
@@ -120,6 +150,10 @@ def public_entry(mid, e):
            "testbed": e.get("testbed"), "route": e.get("route"), "last_error": e.get("last_error")}
     if isinstance(m.get("origin"), str):
         out["origin"] = m["origin"]   # 0.10 (F15) : « private:<nom> »
+    # 1.1 (mises à jour des modules) : empreinte de l'image en service et ce que
+    # l'installation a posé, comparés par la console à la version disponible.
+    out["image_digest"] = image_digest(m.get("image"))
+    out["footprint"] = footprint(m)
     if m["type"] in ("service", "runner"):
         out["backups"] = backup.list_backups(mid)
     if m["type"] == "service":

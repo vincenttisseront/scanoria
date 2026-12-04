@@ -203,6 +203,7 @@ describe('mise en page principale', () => {
       { Politiques: ['Quality gates', 'Profils', 'Jeux de règles', 'Licences'] },
       '# Modules',
       'Catalogue',
+      'Mises à jour des modules',
       { Applications: ['Dependency-Track', 'SonarQube'] },
       '# Administration',
       { Intégrations: ['Tickets', 'Notifications', 'Cibles DAST', 'Registres', 'DefectDojo', 'Émetteurs OIDC'] },
