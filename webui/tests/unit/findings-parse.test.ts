@@ -120,8 +120,11 @@ describe('findings : Grype (paquet lu dans le message)', () => {
     expect(out.issues).toEqual([])
     expect(out.findings.map(f => f.path).sort()).toEqual(['requirements.txt', 'svc/api/requirements.txt'])
     expect(out.findings.find(f => f.path === 'requirements.txt')!.package).toMatchObject({ ecosystem: 'PyPI', name: 'urllib3', version: '1.26.5' })
-    // Banc d'essai enregistré tel que Grype l'écrit (« /package-lock.json ») : aucun rejet.
-    const bench = parseSarif(recorded('grype'), { moduleId: 'grype', moduleCategories: ['sca', 'sbom'] })
+    // Banc d'essai sous la forme qu'écrit vraiment Grype (« /package-lock.json ») : aucun rejet.
+    // (L'enregistrement du module a ses chemins ramenés à la racine ; le changer ferait une version du catalogue.)
+    const real = recorded('grype') as { runs: { results: { locations: { physicalLocation: { artifactLocation: { uri: string } } }[] }[] }[] }
+    for (const r of real.runs[0]!.results) r.locations[0]!.physicalLocation.artifactLocation.uri = `/${r.locations[0]!.physicalLocation.artifactLocation.uri}`
+    const bench = parseSarif(real, { moduleId: 'grype', moduleCategories: ['sca', 'sbom'] })
     expect(bench.issues).toEqual([])
     expect(bench.findings.every(f => f.path === 'package-lock.json')).toBe(true)
   })
