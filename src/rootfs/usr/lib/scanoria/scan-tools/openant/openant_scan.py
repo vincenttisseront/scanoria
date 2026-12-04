@@ -77,6 +77,8 @@ NAME_RE = re.compile(r"[A-Za-z0-9._-]{1,100}")
 SEVERITIES = ("critical", "high", "medium", "low")
 LEVELS = {"critical": "error", "high": "error", "medium": "warning", "low": "note"}
 KEPT_VERDICTS = ("VULNERABLE", "BYPASSABLE")
+# Verdict de la seconde passe qui réfute la faille (core/reporter.py de l'amont) : écartée.
+REFUTED = ("rejected", "safe", "protected", "inconclusive")
 FOREIGN_KEYS = ("ANTHROPIC_API_KEY", "OPENROUTER_API_KEY", "GOOGLE_API_KEY", "GEMINI_API_KEY",
                 "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "AWS_PROFILE",
                 "OLLAMA_HOST", "GITHUB_TOKEN", "GH_TOKEN")
@@ -198,7 +200,7 @@ def finding(path, func, start, end, cwe, cwe_name, severity, confidence, descrip
     phys = {"artifactLocation": {"uri": path}}
     if start:
         phys["region"] = {"startLine": start, **({"endLine": end} if end and end >= start else {})}
-    fp = hashlib.sha256(("%s\0%s\0%s" % (rule, path, func)).encode("utf-8")).hexdigest()
+    fp = hashlib.sha256(("%s\0%s\0%s\0%s" % (rule, path, func, text(attack, 500))).encode("utf-8")).hexdigest()
     props = {"severity": severity, "tags": ["ai", "openant"], "verification": verification}
     if confidence:
         props["confidence"] = confidence
@@ -222,6 +224,8 @@ def from_pipeline(doc, by_func):
         func = text(loc.get("function"), 300)
         start, end = by_func.get((path, func), (None, None))
         verdict = text(f.get("stage2_verdict"), 40).lower() or "unverified"
+        if verdict in REFUTED:
+            continue
         out.append(finding(path, func, start, end, cwe_of(f.get("cwe_id")), f.get("cwe_name"),
                            severity_of(f.get("severity")), confidence_of(f.get("confidence")),
                            f.get("description"), f.get("impact"), verdict, f.get("verification_explanation")))
@@ -252,22 +256,34 @@ def from_checkpoints(out_dir, by_id):
     return out
 
 
+def judged(out_dir):
+    """Unités jugées par l'étape 1 (points de reprise de l'analyse)."""
+    try:
+        return sum(1 for n in os.listdir(os.path.join(out_dir, "analyze_checkpoints"))
+                   if n.endswith(".json") and not n.startswith("_"))
+    except OSError:
+        return 0
+
+
 def convert(out_dir, complete):
-    """Répertoire de sortie d'OpenAnt → (résultats, règles, unités analysées)."""
+    """Répertoire de sortie d'OpenAnt → (résultats, règles, unités jugées, tronqué)."""
     by_func, by_id = unit_index(out_dir)
     doc = read_json(os.path.join(out_dir, "pipeline_output.json")) if complete else None
     found = from_pipeline(doc, by_func) if isinstance(doc, dict) else from_checkpoints(out_dir, by_id)
-    results, rules, seen = [], {}, set()
+    results, rules, seen, truncated = [], {}, set(), False
     for rule, title, cwe, res in found:
         key = res["partialFingerprints"]["openant/v1"]
-        if key in seen or len(results) >= MAX_RESULTS:
+        if key in seen:
             continue
+        if len(results) >= MAX_RESULTS:
+            truncated = True
+            break
         seen.add(key)
         results.append(res)
         tags = ["security", "ai"] + (["CWE-%d" % cwe] if cwe else [])
         rules.setdefault(rule, {"id": rule, "name": title, "shortDescription": {"text": title + " (OpenAnt)"},
                                 "properties": {"tags": tags}})
-    return results, [rules[k] for k in sorted(rules)], len(by_id)
+    return results, [rules[k] for k in sorted(rules)], judged(out_dir), truncated
 
 
 def document(results, rules, props):
@@ -382,7 +398,7 @@ def units_arg(v):
 
 def main(argv):
     if len(argv) == 4 and argv[1] == "--convert":
-        results, rules, _ = convert(argv[2], True)
+        results, rules, _, _ = convert(argv[2], True)
         json.dump(document(results, rules, {"version": VERSION}), sys.stdout, ensure_ascii=False, separators=(",", ":"))
         return 0
     output = out_path(argv[2]) if len(argv) == 4 else None
@@ -405,22 +421,34 @@ def main(argv):
     patch_client()
     out_dir = os.path.join(work, "out")
     started = time.monotonic()
-    with open(os.path.join(work, "openant.json"), "w", encoding="utf-8") as log:
-        th, state = run_openant(scan_args(argv[1], out_dir, units, testbed), log)
-        th.join(deadline(testbed))
+    # Journal laissé ouvert jusqu'à la sortie : un fil encore actif après l'échéance y écrit.
+    log = open(os.path.join(work, "openant.json"), "w", encoding="utf-8")  # noqa: SIM115
+    th, state = run_openant(scan_args(argv[1], out_dir, units, testbed), log)
+    th.join(deadline(testbed))
     complete = not th.is_alive()
     if complete and "error" in state:
         sys.stderr.write("openant: run failed: %s\n" % state["error"])
     if not CALLS["ok"]:
-        sys.stderr.write("openant: %s\n" % ("every call to the AI relay failed" if CALLS["failed"]
-                                             else "no supported source code to analyse"))
-        return 3
-    results, rules, analysed = convert(out_dir, complete and state.get("rc") in (0, 1))
+        if CALLS["failed"]:
+            why = "every call to the AI relay failed"
+        elif "error" in state:
+            why = "OpenAnt failed before any call to the model (%s)" % state["error"]
+        elif not complete:
+            why = "no answer from the AI relay before the deadline"
+        else:
+            why = "no supported source code to analyse"
+        sys.stderr.write("openant: %s\n" % why)
+        sys.stderr.flush()
+        # Un fil d'OpenAnt encore actif (appel en attente) ne doit pas retenir le processus.
+        os._exit(3)
+    results, rules, analysed, truncated = convert(out_dir, complete and state.get("rc") in (0, 1))
     props = {"version": VERSION, "units": analysed, "max_units": units, "llm_calls": dict(CALLS),
              "duration_s": int(time.monotonic() - started),
              "partial": (not complete) or bool(CALLS["failed"]) or state.get("rc") not in (0, 1)}
     if not complete:
         props["stopped"] = "deadline"
+    if truncated:
+        props["truncated"] = True
     tmp = output + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(document(results, rules, props), f, ensure_ascii=False, separators=(",", ":"))

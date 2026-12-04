@@ -48,7 +48,7 @@
                         "text": "OS Command Injection (pingHandler)\n\nhost reaches sh -c\n\nAttaque : GET /ping?host=;id\n\nSeconde passe : confirmed"
                     },
                     "partialFingerprints": {
-                        "openant/v1": "9ddd780c313b70864d84c06600ecbfc876ca25efb00eaaa39215767cf2c2c885"
+                        "openant/v1": "5224b962be649117264bda9e693525ca60b6a8205a04497342fb57ed15377293"
                     },
                     "locations": [
                         {
@@ -81,7 +81,7 @@
                         "text": "SQL Injection (userHandler)\n\nname concatenated into SQL\n\nAttaque : GET /user?name=' OR 1=1--\n\nSeconde passe : confirmed"
                     },
                     "partialFingerprints": {
-                        "openant/v1": "2a5fb895882de256feb00b6c2efcdc05da25692a2ac4f60dffd1afb045dfa149"
+                        "openant/v1": "fcad90a1d3e3c62a28ba93129e67030dcdc1b9714ec7422c82f6873ab6e1afc2"
                     },
                     "locations": [
                         {

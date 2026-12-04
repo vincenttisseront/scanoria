@@ -64,7 +64,12 @@ ENV PATH=/opt/openant-venv/bin:/usr/local/bin:/usr/bin:/bin \
     OPENANT_MODELS_CONFIG=/opt/openant/config/models.json
 RUN node --version \
  && python3 -I -c "import sys; sys.path.insert(0, '/opt/openant/libs/openant-core'); import openant.cli, core.scanner, utilities.llm.providers.openai, tree_sitter_rust" \
- && test -x /opt/openant/libs/openant-core/parsers/go/go_parser/go_parser
+ && test -x /opt/openant/libs/openant-core/parsers/go/go_parser/go_parser \
+ && ! python3 -I -c "import sys; sys.path.insert(0, '/opt/openant/libs/openant-core'); import core.patch" 2> /dev/null \
+ && ! python3 -I -c "import sys; sys.path.insert(0, '/opt/openant/libs/openant-core'); import core.dynamic_tester" 2> /dev/null \
+ && test ! -e /opt/openant/libs/openant-core/utilities/autopatcher \
+ && test ! -e /opt/openant/libs/openant-core/utilities/dynamic_tester \
+ && test ! -e /opt/openant/libs/openant-core/utilities/docker_isolation.py
 LABEL org.opencontainers.image.source="https://github.com/knostic/openant" \
       org.opencontainers.image.revision="9143061f93c546493dea96394b6e6d4c5f29311d" \
       org.opencontainers.image.version="0.1.0+9143061" \

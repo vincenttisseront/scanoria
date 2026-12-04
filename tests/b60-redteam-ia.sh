@@ -94,7 +94,7 @@ expect "openant : règles par CWE, étiquetées IA" "$(jq -r '[.runs[0].tool.dri
 	"openant/cwe-78:security,ai,CWE-78 openant/cwe-89:security,ai,CWE-89"
 
 # Échéance : unités déjà jugées par l'étape 1 reprises depuis les points de reprise, non relues.
-pycall "$OA" 'r, rules, n = m.convert(args[0], False)
+pycall "$OA" 'r, rules, n, _ = m.convert(args[0], False)
 print(len(r), n, " ".join(sorted(x["ruleId"] + "/" + x["properties"]["verification"] for x in r)))' "$OAM/tests/native" > "$TMP/ck.out"
 expect "openant : échéance, unités jugées reprises" "$(cat "$TMP/ck.out")" "2 3 openant/cwe-78/unverified openant/cwe-89/unverified"
 
@@ -113,10 +113,11 @@ cat > "$TMP/hostile/pipeline_output.json" <<'EOF'
  {"location": {"file": "../etc/passwd", "function": "g"}, "cwe_id": 78},
  {"location": {"file": "/etc/shadow", "function": "h"}, "cwe_id": 78},
  {"location": {"file": "b.go", "function": "k"}, "cwe_id": true, "severity": "low", "confidence": 0.31},
+ {"location": {"file": "c.go", "function": "r"}, "cwe_id": 89, "stage2_verdict": "rejected"},
  "pas un objet"]}
 EOF
 python3 -I "$OA" --convert "$TMP/hostile" /src > "$TMP/h.sarif"
-expect "openant : chemins hors du dépôt écartés, doublons fusionnés" "$(jq -r '[.runs[0].results[].locations[0].physicalLocation.artifactLocation.uri] | join(" ")' "$TMP/h.sarif")" "a.go b.go"
+expect "openant : chemins hors du dépôt écartés, doublons fusionnés, failles réfutées écartées" "$(jq -r '[.runs[0].results[].locations[0].physicalLocation.artifactLocation.uri] | join(" ")' "$TMP/h.sarif")" "a.go b.go"
 expect "openant : CWE en texte lu, CWE invalide ignoré" "$(jq -r '[.runs[0].results[].ruleId] | join(" ")' "$TMP/h.sarif")" "openant/cwe-22 openant/finding"
 expect "openant : gravité inconnue → medium, confiance hors bornes ignorée" \
 	"$(jq -r '[.runs[0].results[] | .properties.severity + "/" + ((.properties.confidence // 0) | tostring)] | join(" ")' "$TMP/h.sarif")" "medium/0 low/3"
@@ -194,6 +195,8 @@ def build_parser():
 
 
 def run(args):
+    if os.environ.get("STUB_CRASH") == "1":
+        raise ImportError("module absent")
     import openai
     from openai.resources.chat import completions
     from utilities.llm.providers.openai import OpenAIAdapter
@@ -261,6 +264,9 @@ expect "openant : échéance, unités jugées gardées sans seconde passe" "$(jq
 
 rc=0; run_oa f.sarif STUB_FAIL=1 || rc=$?
 expect "openant : appels au relais tous en échec, panne d'infrastructure" "$rc $(test -e "$TMP/out/f.sarif" && echo écrit || echo absent)" "3 absent"
+
+rc=0; run_oa c.sarif STUB_CRASH=1 || rc=$?
+expect "openant : panne d'OpenAnt avant tout appel nommée, jamais « rien à analyser »" "$rc $(grep -c 'failed before any call to the model (ImportError)' "$TMP/oa.err")" "3 1"
 
 # Image : parties de l'amont qui exécuteraient du code retirées, commit vérifié.
 CF="$OAM/image/Containerfile"

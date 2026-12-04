@@ -79,7 +79,7 @@ function openantAnswer(all: string, prompt: string): Record<string, unknown> | n
     return { function_analyzed: 'pingHandler', finding: 'vulnerable', reasoning: 'host reaches sh -c', severity: 'critical', attack_vector: 'GET /ping?host=;id', confidence: 0.95, cwe_id: 78, cwe_name: 'OS Command Injection' }
   }
   if (prompt.includes('func userHandler')) {
-    return { function_analyzed: 'userHandler', finding: 'vulnerable', reasoning: 'name concatenated into SQL', severity: 'high', attack_vector: "GET /user?name=' OR 1=1--", confidence: 0.9, cwe_id: 89, cwe_name: 'SQL Injection' }
+    return { function_analyzed: 'userHandler', finding: 'vulnerable', reasoning: 'name concatenated into SQL', severity: 'high', attack_vector: 'GET /user?name=\' OR 1=1--', confidence: 0.9, cwe_id: 89, cwe_name: 'SQL Injection' }
   }
   return { function_analyzed: 'main', finding: 'safe', reasoning: 'no input', severity: null, attack_vector: null, confidence: 0.9, cwe_id: 0, cwe_name: null }
 }
