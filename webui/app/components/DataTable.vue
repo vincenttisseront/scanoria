@@ -15,6 +15,7 @@ sont masquées d'office.
 
 <script setup lang="ts" generic="T">
 import type { DropdownMenuItem, TableColumn, TableRow } from '@nuxt/ui'
+import type { Cell, Header } from '@tanstack/vue-table'
 import { h } from 'vue'
 
 defineOptions({ inheritAttrs: false })
@@ -46,16 +47,26 @@ function canHide(c: TableColumn<T>): boolean {
   return c.enableHiding !== false
 }
 
+function compactDefault(): string[] {
+  return props.compactHidden.length && window.matchMedia('(max-width: 639px)').matches ? [...props.compactHidden] : []
+}
+
 onMounted(() => {
   const saved = readTablePrefs(props.storageKey)
   if (saved) {
-    hidden.value = saved.hidden
+    // seules les colonnes connues et masquables, et jamais toutes
+    const hideable = new Set(props.columns.filter(canHide).map(colId))
+    const ids = saved.hidden.filter(id => hideable.has(id))
+    hidden.value = ids.length < props.columns.length ? ids : []
     widths.value = saved.widths
   }
-  else if (props.compactHidden.length && window.matchMedia('(max-width: 639px)').matches) {
-    hidden.value = [...props.compactHidden]
+  else {
+    hidden.value = compactDefault()
   }
 })
+
+let stopResize: (() => void) | undefined
+onBeforeUnmount(() => stopResize?.())
 
 function persist() {
   writeTablePrefs(props.storageKey, { hidden: hidden.value, widths: widths.value })
@@ -71,7 +82,7 @@ function toggle(id: string) {
 }
 
 function reset() {
-  hidden.value = []
+  hidden.value = compactDefault()
   widths.value = {}
   writeTablePrefs(props.storageKey, null)
 }
@@ -96,6 +107,7 @@ function startResize(e: PointerEvent, id: string) {
   const dir = getComputedStyle(th).direction === 'rtl' ? -1 : 1
   const move = (ev: PointerEvent) => setWidth(id, startW + dir * (ev.clientX - startX))
   const end = () => {
+    stopResize = undefined
     window.removeEventListener('pointermove', move)
     window.removeEventListener('pointerup', end)
     window.removeEventListener('pointercancel', end)
@@ -103,6 +115,7 @@ function startResize(e: PointerEvent, id: string) {
     persist()
   }
   document.body.classList.add('select-none', 'cursor-col-resize')
+  stopResize = end
   window.addEventListener('pointermove', move)
   window.addEventListener('pointerup', end)
   window.addEventListener('pointercancel', end)
@@ -137,6 +150,9 @@ const tableColumns = computed<TableColumn<T>[]>(() => props.columns.map((c) => {
         'role': 'separator',
         'aria-orientation': 'vertical',
         'aria-label': t('table.resize', { column: label }),
+        'aria-valuenow': widths.value[id],
+        'aria-valuemin': TABLE_MIN_WIDTH,
+        'aria-valuemax': TABLE_MAX_WIDTH,
         'tabindex': 0,
         'title': t('table.resizeHelp'),
         'data-testid': `resize-${id}`,
@@ -151,12 +167,12 @@ const tableColumns = computed<TableColumn<T>[]>(() => props.columns.map((c) => {
       ...c.meta,
       class: {
         ...c.meta?.class,
-        th: (header: never) => [
-          typeof c.meta?.class?.th === 'function' ? (c.meta.class.th as (x: never) => string)(header) : c.meta?.class?.th,
+        th: (header: Header<T, unknown>) => [
+          typeof c.meta?.class?.th === 'function' ? c.meta.class.th(header) : c.meta?.class?.th,
           widths.value[id] ? 'overflow-hidden' : '',
         ].filter(Boolean).join(' '),
-        td: (cell: never) => [
-          typeof c.meta?.class?.td === 'function' ? (c.meta.class.td as (x: never) => string)(cell) : c.meta?.class?.td,
+        td: (cell: Cell<T, unknown>) => [
+          typeof c.meta?.class?.td === 'function' ? c.meta.class.td(cell) : c.meta?.class?.td,
           widths.value[id] ? 'whitespace-normal break-words' : props.wrap.includes(id) ? 'whitespace-normal break-words min-w-40' : 'max-sm:whitespace-normal max-sm:break-words',
         ].filter(Boolean).join(' '),
       },
@@ -166,7 +182,7 @@ const tableColumns = computed<TableColumn<T>[]>(() => props.columns.map((c) => {
         td: () => widthStyle(id),
       },
     },
-  } as TableColumn<T>
+  } as unknown as TableColumn<T>
 }))
 
 const menuItems = computed<DropdownMenuItem[][]>(() => [

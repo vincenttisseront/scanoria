@@ -16,11 +16,11 @@ enableAutoUnmount(afterEach)
 
 interface Row { name: string, kind: string, size: number }
 const rows: Row[] = [{ name: 'alpha', kind: 'scanner', size: 3 }, { name: 'beta', kind: 'service', size: 5 }]
-const columns: TableColumn<Row>[] = [
+const columns = [
   { id: 'name', header: 'Nom', enableHiding: false, cell: ({ row }) => h('b', row.original.name) },
   { id: 'kind', header: 'Type', cell: ({ row }) => row.original.kind },
   { id: 'size', header: 'Taille', cell: ({ row }) => String(row.original.size) },
-]
+] as TableColumn<Row>[] as unknown as TableColumn<unknown>[]
 const KEY = 'scanoria.table.essai'
 
 beforeEach(async () => {
@@ -74,8 +74,17 @@ describe('DataTable', () => {
     const w = await mountIn(DataTable, { props: { data: rows, columns, storageKey: 'essai' } })
     await settle()
     expect(headers(w)).toEqual(['Nom', 'Type'])
+    expect(w.find('[data-testid="resize-size"]').exists()).toBe(false)
     const th = w.findAll('th')[1]!.element as HTMLElement
     expect(th.style.width).toBe('240px')
+  })
+
+  it('ne restaure jamais une colonne non masquable ni toutes les colonnes masquées', async () => {
+    localStorage.setItem(KEY, JSON.stringify({ hidden: ['name', 'inconnue', 'kind'], widths: { size: 5, kind: 99999 } }))
+    const w = await mountIn(DataTable, { props: { data: rows, columns, storageKey: 'essai' } })
+    await settle()
+    expect(headers(w)).toEqual(['Nom', 'Taille'])
+    expect((w.findAll('th')[1]!.element as HTMLElement).style.width).toBe('72px')
   })
 
   it('redimensionne au clavier, revient à la largeur automatique au double-clic', async () => {
@@ -105,7 +114,7 @@ describe('DataTable', () => {
   })
 
   it('ne laisse pas masquer la dernière colonne visible', async () => {
-    const two: TableColumn<Row>[] = [columns[1]!, columns[2]!]
+    const two = [columns[1]!, columns[2]!]
     localStorage.setItem(KEY, JSON.stringify({ hidden: ['kind'], widths: {} }))
     const w = await mountIn(DataTable, { props: { data: rows, columns: two, storageKey: 'essai' } })
     await settle()
