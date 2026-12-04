@@ -11,6 +11,7 @@
 // un problème par ligne, avec les outils qui le confirment. Jamais la valeur
 // d'un secret (elle n'est pas en base), jamais d'extrait de code.
 
+import { outputErrorReason } from '#shared/output-error'
 import { PDFDocument, StandardFonts } from 'pdf-lib'
 import type { Queryable } from '../utils/db'
 import { collectExport, toolsOf } from '../findings/export'
@@ -276,7 +277,9 @@ export function gapLine(g: unknown, locale: 'fr' | 'en'): string | null {
     case 'output-truncated': return fr ? `Sortie de ${s('module') ?? '?'} tronquée` : `Output of ${s('module') ?? '?'} truncated`
     case 'output-error': {
       // 1.1.12 : raison précise (outputErrorReason), sinon le libellé générique.
-      const why = s('reason')?.slice(0, 300)
+      const why = s('code') && (s('reason') || s('sample') || s('detail'))
+        ? outputErrorReason({ code: s('code')!, output: s('output'), detail: s('detail'), sample: s('sample') }, locale).slice(0, 300)
+        : null
       if (why) return fr ? `Sortie de ${s('module') ?? '?'} rejetée : ${why}` : `Output of ${s('module') ?? '?'} rejected: ${why}`
       return fr ? `Sortie de ${s('module') ?? '?'} illisible` : `Output of ${s('module') ?? '?'} unreadable`
     }

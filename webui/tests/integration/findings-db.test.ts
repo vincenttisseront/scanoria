@@ -234,7 +234,7 @@ describe.skipIf(!DATABASE_URL)('résultats unifiés (PostgreSQL réel)', () => {
     expect(res.errors).toEqual([{ code: 'invalid-json', output: 'sarif' }])
     expect((await finalizeScanFindings(db.pool, b, { complete: true })).fixedCount).toBe(0)
     const cov = (await db.pool.query('SELECT coverage FROM scans WHERE id = $1', [b])).rows[0].coverage
-    expect(cov.gaps).toContainEqual({ kind: 'output-error', module: 'semgrep', code: 'invalid-json', reason: 'sarif output: not valid JSON' })
+    expect(cov.gaps).toContainEqual({ kind: 'output-error', module: 'semgrep', code: 'invalid-json', output: 'sarif', reason: 'SARIF output: not valid JSON' })
     await done(b)
   })
 

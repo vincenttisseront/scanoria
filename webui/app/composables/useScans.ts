@@ -82,7 +82,10 @@ export interface CoverageGap {
   /** skipped-files. */
   count?: number
   reasons?: Record<string, number>
-  sample?: string[]
+  /** skipped-files : liste ; output-error (1.1.12) : premier élément en cause. */
+  sample?: string[] | string
+  /** output-error (1.1.12) : sortie en cause (sarif, cyclonedx). */
+  output?: string | null
 }
 
 /** 1.0.8 : avancement relevé par le runner pendant l'analyse. */

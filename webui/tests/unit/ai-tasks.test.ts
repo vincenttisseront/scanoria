@@ -168,19 +168,30 @@ describe('I15 diagnostic : réglage proposé sans le modèle', () => {
   })
 
   it('1.1.12 : sortie rejetée pour une raison connue, cause et module fixés, conseils génériques écartés', () => {
-    const reason = 'sarif output: 6 result(s) point outside the analysed repository (first: /requirements.txt)'
+    const reason = 'SARIF output: 6 result(s) point outside the analysed repository (first: /requirements.txt)'
     const input: DiagnoseInput = { ...base, modules: [{ module: 'grype', version: '0.122.1', status: 'invalid-output', error_class: 'tool', attempts: 1, duration_ms: 5300, timeout_s: 1200, peak_memory_mb: null, output_error: { code: 'path-outside', reason } }] }
     const out = diagnoseScan.finalize({
       cause: 'unknown', module: null, summary: 'Sortie invalide de grype', fix: 'Contactez le support technique.',
-      steps: ['Relancer l\'analyse', 'Contacter le support de l\'outil', 'Mettre à jour le module grype'],
+      steps: ['Relancer l\'analyse', 'Contacter le support de l\'outil', 'Vérifier le format supporté par le fournisseur de la base', 'Mettre à jour le module grype'],
     }, input)
     expect(out.cause).toBe('invalid-output')
     expect(out.module).toBe('grype')
     expect(out.fix).toBe(`path-outside: ${reason}`)
-    expect(out.steps).toEqual(['Relancer l\'analyse', 'Mettre à jour le module grype'])
+    expect(out.steps).toEqual(['Relancer l\'analyse', 'Vérifier le format supporté par le fournisseur de la base', 'Mettre à jour le module grype'])
     // Correction précise du modèle : gardée.
     expect(diagnoseScan.finalize({ cause: 'invalid-output', module: 'grype', summary: 'S', fix: 'Mettre à jour Scanoria (chemins de Grype).', steps: [] }, input).fix)
       .toBe('Mettre à jour Scanoria (chemins de Grype).')
+  })
+
+  it('1.1.12 : un autre module réellement en cause garde le diagnostic du modèle', () => {
+    const input: DiagnoseInput = { ...base, modules: [
+      { module: 'grype', version: '0.122.1', status: 'invalid-output', error_class: 'tool', attempts: 1, duration_ms: 5300, timeout_s: 1200, peak_memory_mb: null, output_error: { code: 'path-outside', reason: 'r' } },
+      { module: 'trivy', version: '0.76.2', status: 'oom', error_class: 'infra', attempts: 3, duration_ms: 9000, timeout_s: 900, peak_memory_mb: 4096 },
+    ] }
+    const trivy = diagnoseScan.finalize({ cause: 'memory', module: 'trivy', summary: 'S', fix: 'Augmenter la mémoire', steps: [] }, input)
+    expect([trivy.cause, trivy.module, trivy.fix]).toEqual(['memory', 'trivy', 'Augmenter la mémoire'])
+    const none = diagnoseScan.finalize({ cause: 'unknown', module: null, summary: 'S', fix: 'F', steps: [] }, input)
+    expect([none.cause, none.module]).toEqual(['invalid-output', 'grype'])
   })
 
   it('1.1.12 : raisons lues dans la couverture, masquées, une par module', () => {

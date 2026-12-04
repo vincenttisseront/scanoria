@@ -714,6 +714,8 @@ export class ScanWorker {
       }
       if (status !== 'ok' && status !== 'skipped' && status !== 'not-applicable') complete = false
       let logPath: string | null = null
+      // Sans journal du module, la raison reste au moins dans le journal du service.
+      if (rejected.length && !m.log) this.log(`scan ${scan.id} module ${m.id}: ${rejected.join('; ')}`)
       if (m.log) {
         try {
           logPath = await copyModuleLog(this.cfg.scansDir, scan.job_id, m.log, this.cfg.scanLogsDir, scan.id, m.id, redact, rejected)

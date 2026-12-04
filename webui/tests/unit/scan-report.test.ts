@@ -153,9 +153,9 @@ describe('rapport complet : raisons, failles exploitées, trous, liste partielle
   })
 
   it('1.1.12 : sortie rejetée, la raison précise est reprise', () => {
-    const g = { kind: 'output-error', module: 'grype', code: 'path-outside', reason: 'sarif output: 6 result(s) point outside the analysed repository (first: /requirements.txt)' }
-    expect(gapLine(g, 'fr')).toBe('Sortie de grype rejetée : sarif output: 6 result(s) point outside the analysed repository (first: /requirements.txt)')
-    expect(gapLine(g, 'en')).toMatch(/^Output of grype rejected: sarif output: 6 result/)
+    const g = { kind: 'output-error', module: 'grype', code: 'path-outside', output: 'sarif', detail: '6', sample: '/requirements.txt', reason: 'SARIF output: 6 result(s) point outside the analysed repository (first: /requirements.txt)' }
+    expect(gapLine(g, 'fr')).toBe('Sortie de grype rejetée : sortie SARIF : 6 résultat(s) désignent un fichier hors du dépôt analysé (premier : /requirements.txt)')
+    expect(gapLine(g, 'en')).toBe('Output of grype rejected: SARIF output: 6 result(s) point outside the analysed repository (first: /requirements.txt)')
     expect(gapLine({ kind: 'output-error', module: 'trivy' }, 'fr')).toBe('Sortie de trivy illisible')
   })
 

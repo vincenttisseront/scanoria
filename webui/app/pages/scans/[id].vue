@@ -12,10 +12,11 @@ passent par une modale de la console, avec indicateur d'attente.
 
 <script setup lang="ts">
 import type { TimelineRow } from '~/components/scans/Timeline.vue'
+import { outputErrorReason } from '#shared/output-error'
 
 const route = useRoute()
 const id = computed(() => String(route.params.id ?? ''))
-const { t, te } = useI18n()
+const { t, te, locale } = useI18n()
 const session = useSession()
 const canAct = computed(() => session.can('operator'))
 const fmt = useFormat()
@@ -208,14 +209,14 @@ function gapText(g: CoverageGap): string {
   }
   if (g.kind === 'skipped-files' && typeof g.count === 'number') {
     const reasons = Object.entries(g.reasons ?? {}).map(([r, n]) => `${label('skipReason', r)} : ${n}`).join(', ')
-    const sample = (g.sample ?? []).slice(0, 5).join(', ')
+    const sample = (Array.isArray(g.sample) ? g.sample : []).slice(0, 5).join(', ')
     return t(sample ? 'scans.gaps.skipped' : 'scans.gaps.skippedNoSample', { count: g.count, reasons: reasons || '—', sample })
   }
   if (g.kind === 'output-truncated' && g.module) return t('scans.gaps.outputTruncated', { module: g.module })
   if (g.kind === 'output-error' && g.module) {
     // 1.1.12 : raison précise de la sortie rejetée (champ, chemin en cause).
-    return g.reason
-      ? t('scans.gaps.outputErrorReason', { module: g.module, code: g.code ?? '?', reason: g.reason })
+    return g.reason && g.code
+      ? t('scans.gaps.outputErrorReason', { module: g.module, code: g.code, reason: outputErrorReason({ code: g.code, output: g.output, detail: g.detail, sample: typeof g.sample === 'string' ? g.sample : null }, locale.value === 'fr' ? 'fr' : 'en') })
       : t('scans.gaps.outputError', { module: g.module, code: g.code ?? '?' })
   }
   // 0.10 (A, § 6.5) : catégorie dast sans cible autorisée rattachée au projet.

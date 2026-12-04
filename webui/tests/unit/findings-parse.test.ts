@@ -461,10 +461,19 @@ describe('1.1.12 : raison d\'une sortie rejetée (journal, couverture)', () => {
   it('une ligne précise par code', async () => {
     const { outputErrorReason } = await import('../../server/findings/ingest')
     expect(outputErrorReason({ code: 'path-outside', output: 'sarif', detail: '6', sample: '/requirements.txt' }))
-      .toBe('sarif output: 6 result(s) point outside the analysed repository (first: /requirements.txt)')
+      .toBe('SARIF output: 6 result(s) point outside the analysed repository (first: /requirements.txt)')
     expect(outputErrorReason({ code: 'invalid-document', output: 'sarif', detail: 'sarif', sample: 'version 2.0.0 is not 2.1.0' }))
-      .toBe('sarif output: not a valid SARIF 2.1.0 document (version 2.0.0 is not 2.1.0)')
-    expect(outputErrorReason({ code: 'invalid-json', output: 'cyclonedx' })).toBe('cyclonedx output: not valid JSON')
+      .toBe('SARIF output: not a valid SARIF 2.1.0 document (version 2.0.0 is not 2.1.0)')
+    expect(outputErrorReason({ code: 'invalid-json', output: 'cyclonedx' })).toBe('CycloneDX output: not valid JSON')
     expect(outputErrorReason({ code: 'output-too-large', detail: '99' })).toBe('output: file too large (99 bytes)')
+  })
+})
+
+describe('1.1.12 : raison traduite au rendu', () => {
+  it('français et anglais, code inconnu borné', async () => {
+    const { outputErrorReason } = await import('#shared/output-error')
+    expect(outputErrorReason({ code: 'invalid-result', output: 'sarif', detail: '2', sample: 'result without ruleId' }, 'fr'))
+      .toBe('sortie SARIF : 2 résultat(s) mal formé(s) (premier : result without ruleId)')
+    expect(outputErrorReason({ code: 'x'.repeat(200) }, 'en')).toBe(`output: ${'x'.repeat(64)}`)
   })
 })

@@ -19,6 +19,7 @@ import { readModuleHints } from './manifest'
 import { normalizePath } from './normalize'
 import { parseCycloneDx, parseSarif, type ParsedFinding, type ParseIssue } from './parse'
 import { resolveSeverities } from './severity'
+import { outputErrorReason as sharedReason } from '#shared/output-error'
 import { computeCoverage, mergeCoverageGaps, type CoverageGap } from './coverage'
 import { assignCorrelationKeys } from './correlation'
 import { assignOwners, readCodeowners } from './owners'
@@ -54,26 +55,9 @@ export interface IngestError {
   sample?: string
 }
 
-/**
- * 1.1.12 : raison précise d'une sortie rejetée, en une ligne (journal du
- * module, diagnostic I15). Le texte vient de l'appliance ; l'échantillon, tiré
- * de la sortie de l'outil, est déjà nettoyé et masqué par parse.ts.
- */
+/** 1.1.12 : raison précise d'une sortie rejetée (#shared/output-error), en anglais pour les journaux. */
 export function outputErrorReason(e: Pick<IngestError, 'code' | 'output' | 'detail' | 'sample'>): string {
-  const out = e.output ? `${e.output} output` : 'output'
-  const n = e.detail && /^\d+$/.test(e.detail) ? Number(e.detail) : null
-  const sample = e.sample ? ` (first: ${e.sample})` : ''
-  switch (e.code) {
-    case 'path-outside': return `${out}: ${n ?? '?'} result(s) point outside the analysed repository${sample}`
-    case 'invalid-result': return `${out}: ${n ?? '?'} malformed result(s)${sample}`
-    case 'invalid-document': return `${out}: not a valid ${e.detail === 'cyclonedx' ? 'CycloneDX' : 'SARIF 2.1.0'} document${e.sample ? ` (${e.sample})` : ''}`
-    case 'invalid-json': return `${out}: not valid JSON`
-    case 'output-too-large': return `${out}: file too large${e.detail ? ` (${e.detail} bytes)` : ''}`
-    case 'output-path': return `${out}: path refused (link or outside the result directory)`
-    case 'output-unreadable': return `${out}: file missing or unreadable`
-    case 'tool-error': return `${out}: the tool declared ${n ?? '?'} failed run(s) (executionSuccessful = false)`
-    case 'truncated': return `${out}: truncated${e.detail ? ` (${e.detail})` : ''}`
-  }
+  return sharedReason(e)
 }
 
 export interface IngestOutcome {
@@ -359,7 +343,15 @@ export async function ingestModuleOutputs(db: Db, input: IngestInput): Promise<I
     // 1.1.12 : toute erreur qui rend le module non concluant (worker.ts) est
     // consignée avec sa raison, plus seulement les sorties illisibles.
     const unreadable = errors.find(e => UNREADABLE.has(e.code)) ?? errors.find(e => e.code !== 'truncated')
-    if (unreadable) gaps.push({ kind: 'output-error', module: input.moduleId, code: unreadable.code, reason: outputErrorReason(unreadable) })
+    if (unreadable) {
+      gaps.push({
+        kind: 'output-error', module: input.moduleId, code: unreadable.code, reason: outputErrorReason(unreadable),
+        // Faits de la raison, traduits au rendu (page, rapport).
+        ...(unreadable.output ? { output: unreadable.output } : {}),
+        ...(unreadable.detail ? { detail: unreadable.detail.slice(0, 64) } : {}),
+        ...(unreadable.sample ? { sample: unreadable.sample } : {}),
+      })
+    }
     await mergeCoverageGaps(q, scan.id, gaps, ['output-truncated', 'output-error'], input.moduleId)
     return res
   })

@@ -128,7 +128,7 @@ export function outputErrorsOf(coverage: unknown): Map<string, { code: string, r
  * Conseils sans contenu (« contactez le support », « vérifiez la configuration »)
  * écartés quand la cause est connue de l'appliance : ils n'aident personne.
  */
-const GENERIC_STEP_RE = /\b(?:contact\w*|support|assistance|vendor|fournisseur)\b/i
+const GENERIC_STEP_RE = /\b(?:contact(?:er|ez|ing)?\b.{0,40}\b(?:support|assistance|vendor|fournisseur|maintainers?|mainteneurs?|administrat\w*)|(?:reach out|get in touch)\b)/i
 
 function scanError(e: unknown): DiagnoseInput['scan_error'] {
   if (!e || typeof e !== 'object') return null
@@ -173,9 +173,14 @@ export const diagnoseScan: TaskDefinition<DiagnoseInput, DiagnoseOutput> = {
   output: DiagnoseOutput,
   finalize(out, input) {
     // 1.1.12 : une sortie rejetée pour une raison connue fixe la cause et le module
-    // (faits de l'appliance, jamais du modèle) ; les conseils génériques sont écartés.
-    const established = input.modules.find(m => m.status === 'invalid-output' && m.output_error)
-    const known = established ?? input.modules.find(m => m.module === out.module)
+    // (faits de l'appliance, jamais du modèle) quand c'est le seul module en échec,
+    // ou celui que le modèle désigne, ou que le modèle n'en désigne aucun de réel ;
+    // un autre module réellement en cause (mémoire, délai) garde le diagnostic du modèle.
+    const named = input.modules.find(m => m.module === out.module)
+    const candidates = input.modules.filter(m => m.status === 'invalid-output' && m.output_error)
+    const established = candidates.find(m => m.module === out.module)
+      ?? (candidates.length && (!named || input.modules.length === 1) ? candidates[0] : undefined)
+    const known = established ?? named
     // Réglage proposé : depuis les faits seulement (un module réellement arrivé à son délai).
     const proposal = input.modules.map(proposeTimeout).find(p => p !== null) ?? null
     const steps = out.steps.map(s => sanitizeText(s, 300))
