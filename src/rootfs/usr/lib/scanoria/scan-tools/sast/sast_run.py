@@ -594,9 +594,20 @@ def run_scorecard(args):
     binary = os.environ.get("SCANORIA_SCORECARD_BIN") or "scorecard"
     rc = run([binary, "--local", SRC, "--checks", ",".join(SCORECARD_LOCAL_CHECKS),
               "--format", "json", "--show-details", "--output", native])
-    if rc != 0 or not os.path.isfile(native):
+    # 1.1.10 : code 1 = un ou plusieurs contrôles en erreur interne (fichier illisible…),
+    # rapport écrit quand même avec un score -1 pour ces contrôles, déjà traités comme
+    # non concluants en mode local. Le rapport est gardé ; tout autre code reste une erreur.
+    if rc not in (0, 1) or not os.path.isfile(native):
         raise ToolError(RC_TOOL, "scorecard exited with code %d" % rc)
-    doc = convert_scorecard(read_json(native), min_score)
+    report = read_json(native)
+    if not isinstance(report, dict) or not isinstance(report.get("checks"), list):
+        raise ToolError(RC_TOOL, "scorecard report is malformed")
+    if rc == 1:
+        failed = [clean(c.get("name"), 60) for c in report["checks"][:64]
+                  if isinstance(c, dict) and c.get("score") == -1]
+        print("sast_run: scorecard: %d check(s) not concluded (internal error), kept as -1: %s"
+              % (len(failed), ", ".join(failed) or "-"), file=sys.stderr)
+    doc = convert_scorecard(report, min_score)
     os.unlink(native)
     write_json(os.path.join(OUT, "scorecard.sarif"), doc)
 

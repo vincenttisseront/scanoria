@@ -179,4 +179,10 @@ def mask_mounts(ws, masks):
     if not os.path.isfile(empty_file):
         fd = os.open(empty_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o444)
         os.close(fd)
+    # 1.1.10 : modes posés explicitement, l'umask du runner (027) les rendait
+    # illisibles pour l'utilisateur du conteneur : un outil qui ouvre les fichiers
+    # masqués (scorecard, polices et images) s'arrêtait sur « permission denied ».
+    for path, mode in ((empty_dir, 0o555), (empty_file, 0o444)):
+        if not os.path.islink(path):
+            os.chmod(path, mode)
     return [(empty_dir if kind == "dir" else empty_file, "/src/" + rel, "ro") for rel, kind in masks]

@@ -229,6 +229,9 @@ if os.path.exists("$TMP/c/scanner-fail"):
 work = [a.split("=", 1)[1] for a in args if a.startswith("-Dsonar.working.directory=")][0]
 os.makedirs(work, exist_ok=True)
 open(work + "/report-task.txt", "w").write("projectKey=x\nceTaskId=AZtask_01\n")
+print("08:47:26.632 WARN  Failed to parse file [templates/base.html] at line 9: Unexpected token (9:33)")
+print("08:47:26.633 WARN  Failed to parse file [templates/base.html] at line 2: Unknown word {{ css_vars }}")
+print("08:47:33.296 WARN  Failed to parse file [static/app.css] at line 187: Unknown word truncate")
 EOF
 chmod 0755 "$TMP/c/fake-scanner"
 PKEY="scanoria-$(printf '%012d' 42)"
@@ -242,7 +245,13 @@ scan() { # code attendu, libellé, [env supplémentaires…]
 		python3 -I "$TOOL/sonar_scan.py" "$TMP/c/out/result.sarif" > "$TMP/c/stdout" 2> "$TMP/c/stderr" || rc=$?
 	expect "sonar_scan : $label (code $want)" "$rc" "$want"
 }
+mkdir -p "$TMP/c/src/templates" "$TMP/c/src/static"
+printf '<style>{{ css_vars }}</style>\n{%% if x %%}<p>x</p>{%% endif %%}\n' > "$TMP/c/src/templates/base.html"
+printf '.a { @apply truncate }\n' > "$TMP/c/src/static/app.css"
 scan 0 "analyse complète"
+expect "sonar_scan : fichiers non lus résumés en une ligne (gabarit Jinja, autre fichier)" \
+	"$(grep -c 'not fully analysed by SonarQube.*1 template file(s).*templates/base.html.*1 other file(s).*static/app.css' "$TMP/c/stderr")" 1
+grep -q 'Failed to parse file \[static/app.css\]' "$TMP/c/stdout" && ok "sonar_scan : sortie de sonar-scanner recopiée telle quelle" || ko "sonar_scan : sortie de sonar-scanner perdue"
 expect "sonar_scan : 1 100 issues paginées + 2 hotspots" "$(jq '.runs[0].results | length' "$TMP/c/out/result.sarif")" 1102
 expect "sonar_scan : 3 pages d'issues demandées (500 par page)" "$(grep -c '"p": "api/issues/search"' "$TMP/sonar.log")" 3
 jq -e --arg t "$SCANTOK" '.args | map(contains($t)) | any | not' "$TMP/c/scanner-args.json" > /dev/null \

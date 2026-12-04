@@ -235,6 +235,20 @@ expect "scorecard : seuil égal au score → pas de résultat de seuil" "$(sed -
 expect "scorecard : seuil hors bornes refusé, défaut 4" "$(sed -n 4p <<< "$R")" "2 2 4.0"
 expect "rapports natifs malformés refusés (code 2)" "$(sed -n 5p <<< "$R")" "2 2"
 
+# 1.1.10 : code 1 de scorecard (contrôle en erreur interne) avec rapport écrit → rapport gardé.
+cat > "$TMP/fake-scorecard" <<-EOF
+	#!/bin/sh
+	out=""; while [ \$# -gt 0 ]; do [ "\$1" = --output ] && out=\$2; shift; done
+	cp "$ROOT/modules/scorecard/tests/native.json" "\$out"; exit "\${FAKE_RC:-1}"
+	EOF
+chmod +x "$TMP/fake-scorecard"
+R=$(SCANORIA_SCORECARD_BIN="$TMP/fake-scorecard" st '
+print(rc(s.run_scorecard, ["--min-score=4"]), os.path.isfile(s.OUT + "/scorecard.sarif"))' 2>/dev/null)
+expect "scorecard : code 1 avec rapport écrit → rapport converti" "$R" "0 True"
+R=$(FAKE_RC=2 SCANORIA_SCORECARD_BIN="$TMP/fake-scorecard" st '
+print(rc(s.run_scorecard, ["--min-score=4"]))' 2>/dev/null)
+expect "scorecard : autre code → erreur de l'outil (code 2)" "$R" 2
+
 # Lint : fichiers retenus, liens et dossiers de dépendances écartés, bruit Forgejo filtré.
 R=$(st '
 import os

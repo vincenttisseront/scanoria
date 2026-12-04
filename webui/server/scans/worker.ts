@@ -37,6 +37,7 @@ import { loadPins } from '../vigilance/pins'
 import { readVigilanceState } from '../vigilance/state'
 import { TRIAL_TRIGGER, concludeTrial, isTrialScan, recordTrialModule } from '../vigilance/trials'
 import { needsPrefetch, requestPrefetch } from './execution'
+import { infraErrorOf } from './infra'
 import { loadDurations, orderModules } from './order'
 import { recordOrchestration } from './orchestration'
 import { planProfile, RepoConfigPending } from '../profiles/plan-profile'
@@ -572,13 +573,14 @@ export class ScanWorker {
     // Rien de ce que renvoie le runner n'est stocké ni affiché avant masquage du secret de la source.
     const redact = await this.redactorFor(scan.project_id)
     const result = redactResult(read.result, redact)
-    const infra = result.error?.class === 'infra' ? result.error : result.modules.find(m => m.error?.class === 'infra')?.error
+    const infra = infraErrorOf(result)
+    // V1 : image absente → préchargement demandé au helper, avant une relance, et même
+    // sans relance (1.1.10 : module d'IA « skipped », qui ne relance plus l'analyse).
+    if (needsPrefetch(result) && scan.status !== 'ingesting') {
+      await requestPrefetch(this.pool, this.cfg.requestsDir)
+        .catch((e: unknown) => this.log(`prefetch-images not requested: ${(e as Error).message}`))
+    }
     if (infra && scan.status !== 'ingesting' && scan.attempt <= this.cfg.maxInfraRetries) {
-      // V1 : image absente → préchargement demandé au helper avant la relance.
-      if (needsPrefetch(result)) {
-        await requestPrefetch(this.pool, this.cfg.requestsDir)
-          .catch((e: unknown) => this.log(`prefetch-images not requested: ${(e as Error).message}`))
-      }
       await this.retry(scan, infra)
       return
     }

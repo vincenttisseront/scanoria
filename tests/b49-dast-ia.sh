@@ -294,6 +294,12 @@ from scanoria import airelay
 p = airelay._hosts_file(sys.argv[1], "ai-relay.analyse.exemple.test", [("assistant.exemple.test", "192.0.2.20")])
 print(open(p).read().replace("\t", " ").replace("\n", "|"))' "$TMP")" \
 	"127.0.0.1 localhost ai-relay.analyse.exemple.test|::1 localhost ip6-localhost|192.0.2.20 assistant.exemple.test|"
+expect "hosts du relais : un fichier par module, deux modules d'IA de la même analyse sans conflit" "$(py 'import os
+from scanoria import airelay
+d = os.path.join(sys.argv[1], "deux-modules"); os.mkdir(d)
+a = airelay._hosts_file(d, "ai-relay.analyse.exemple.test", module_id="vulnhuntr")
+b = airelay._hosts_file(d, "ai-relay.analyse.exemple.test", module_id="mcp-scanner-llm")
+print(a != b, os.path.basename(a), os.path.basename(b))' "$TMP")" "True relay-hosts-vulnhuntr relay-hosts-mcp-scanner-llm"
 expect "hosts du relais : nom ou adresse piégés refusés" "$(py 'from scanoria import airelay
 out = []
 for name, addr in (("a b", "192.0.2.20"), ("localhost", "192.0.2.20"), ("ai-relay.analyse.exemple.test", "192.0.2.20"), ("x.exemple.test", "::1"), ("x.exemple.test", "pas une adresse")):

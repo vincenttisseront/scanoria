@@ -351,7 +351,7 @@ expect "jeton : lié au projet, à l'analyse et au module" "$(jq -c '.tokens[0] 
 expect "jeton : expire après le délai du module" "$(jq -r '.tokens[0].expires_at - now | floor | . > 60 and . < 1000' "$TMP/run-state")" true
 expect "jeton : retiré après le module" "$(find "$TOK_DIR" -type f | wc -l)" 0
 grep -qxF "$(cat "$TMP/secrets")" "$TMP/secrets-rm" && ok "secret Podman : retiré après le module" || ko "secret Podman : laissé"
-[[ -z "$(find "$SCANS/workspaces" -name 'relay-hosts' -o -name 'relay-command.json')" ]] && ok "fichiers hosts et commande retirés" || ko "fichier hosts ou commande laissé"
+[[ -z "$(find "$SCANS/workspaces" -name 'relay-hosts*' -o -name 'relay-command*')" ]] && ok "fichiers hosts et commande retirés" || ko "fichier hosts ou commande laissé"
 expect "relais : vérifié une fois avec le jeton du module" "$(jq -c 'select(.token.module_id == "ia-faux") | .line' "$TMP/relay.log" | tail -n 1)" '"GET /v1/relay/check HTTP/1.1"'
 expect "aucune réutilisation de résultat (V4)" "$(jq -r '.cache_key // "aucune" | tostring' <<< "$M") $(jq -r '.reused // false' <<< "$M")" "aucune false"
 expect "result.json conforme au schéma" "$(py 'import json

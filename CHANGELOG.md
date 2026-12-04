@@ -10,6 +10,18 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.1.10 — non publiée
+
+### Corrigé
+
+- **Analyse relancée de zéro après sa fin** : un module d'analyse par IA « ignoré » (hors verdict, § 3.5) avec une erreur de classe infra relançait toute l'analyse une minute après la publication des résultats (4 à 5 min de travail refaites). Seule une erreur d'infrastructure du runner ou d'un module qui compte dans le verdict relance désormais l'analyse (G12), et l'erreur retenue nomme le module en cause. Le module d'IA en panne reste signalé dans la couverture.
+- **Modules d'IA lancés en parallèle** (vulnhuntr, mcp-scanner-llm…) : ils partageaient les fichiers `relay-hosts` et `relay-command.json` du répertoire de l'analyse, et le second échouait sur « File exists ». Un fichier par module. Une préparation locale du relais en échec porte un code à elle (`E_RELAY_SETUP`, « erreur de l'appliance, pas du serveur Ollama ») au lieu de « serveur Ollama injoignable ».
+- **Scorecard en erreur (« permission denied » sur les polices)** : les fichiers et répertoires vides qui masquent images, polices et `node_modules` (V9) étaient créés sous l'umask du runner (027), donc illisibles par l'utilisateur du conteneur ; tout outil qui ouvrait un fichier masqué s'arrêtait. Leurs modes sont posés explicitement (0444, 0555). Scorecard garde en outre son rapport quand il sort en code 1 (contrôle en erreur interne, noté -1, non concluant), avec la liste des contrôles concernés.
+- **Bruit dans le journal** :
+  - SonarQube : les fichiers qu'il ne sait pas lire (gabarits Jinja/Django des `.html`, CSS non standard) sont résumés en une ligne claire à la fin de son étape, gabarits et autres fichiers séparés ; rien n'est exclu de l'analyse ;
+  - agentic-radar : un fichier Python enregistré avec une marque d'ordre UTF-8 (U+FEFF) est analysé au lieu d'être refusé ;
+  - mcp-scanner : `LITELLM_LOCAL_MODEL_COST_MAP` posé avant le chargement de litellm, y compris en mode YARA ; plus de tentative de téléchargement depuis un conteneur sans réseau.
+
 ## 1.1.9 — non publiée
 
 ### Ajouté
