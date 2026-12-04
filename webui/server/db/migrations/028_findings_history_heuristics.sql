@@ -10,8 +10,12 @@
 --    analyseur de code (Bandit B105–B107, Opengrep, SonarQube…) n'est plus un
 --    secret à révoquer (F7) mais un résultat SAST ; seuls les modules de
 --    secrets (gitleaks, Trivy) produisent des secrets. Les résultats déjà en
---    base sont reclassés ici, comme les prochaines ingestions le font. Le
---    statut de tri est conservé ; l'empreinte (G19) ne change pas.
+--    base sont reclassés ici, comme les prochaines ingestions le font, pour les
+--    analyseurs de code connus seulement (liste positive : un module inconnu
+--    garde son classement) et seulement si aucun suivi F7 n'a avancé (état
+--    vide ou « à révoquer ») : un secret déjà marqué révoqué ou faux positif
+--    garde son historique. Le statut de tri est conservé ; l'empreinte (G19)
+--    ne change pas.
 
 ALTER TABLE findings
     ADD COLUMN historical boolean NOT NULL DEFAULT false,
@@ -24,5 +28,6 @@ UPDATE findings
        updated_at = now()
  WHERE category = 'secrets'
    AND origin = 'module'
-   AND tool NOT IN ('gitleaks', 'trivy')
+   AND tool IN ('bandit', 'opengrep', 'semgrep', 'sonar-scanner', 'sonarqube', 'checkov', 'kics')
+   AND (secret_state IS NULL OR secret_state = 'to-revoke')
    AND cwe && ARRAY['CWE-259', 'CWE-321', 'CWE-798']::text[];

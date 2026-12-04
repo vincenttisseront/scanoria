@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Vincent Tisseront
 //
 // 1.1.11 : chemins de tests. Les résultats d'analyse de code (SAST, IaC,
-// qualité) trouvés dans les tests sont déclassés par défaut : ils restent
+// qualité) de gravité moyenne ou moins trouvés dans les tests sont déclassés par défaut : ils restent
 // visibles dans la console et le rapport (« N résultats déclassés car dans les
 // tests »), mais ne comptent pas dans le verdict. La règle du gate
 // count_test_paths les y remet (réglage par projet, réversible).
@@ -29,7 +29,14 @@ export function isTestPath(path: string | null | undefined): boolean {
 /** Catégories de résultats que le déclassement des tests peut écarter du verdict. */
 const DECLASSABLE = new Set(['sast', 'ci', 'iac', 'quality', 'lint'])
 
-/** Résultat déclassable : analyse de code dans un test, jamais un secret, une dépendance ou un paquet malveillant. */
-export function declassableInTests(f: { category: string, path: string | null, malicious?: boolean, secret_type?: string | null }): boolean {
-  return !f.malicious && !f.secret_type && DECLASSABLE.has(f.category) && isTestPath(f.path)
+/**
+ * Gravités déclassables : un résultat critique ou élevé compte toujours, même
+ * dans un test (le chemin est choisi par l'auteur d'une PR : il ne suffit jamais
+ * à faire passer un problème grave).
+ */
+const DECLASSABLE_SEVERITIES = new Set(['medium', 'low', 'info'])
+
+/** Résultat déclassable : analyse de code de gravité moyenne ou moins dans un test, jamais un secret, une dépendance ou un paquet malveillant. */
+export function declassableInTests(f: { category: string, severity: string, path: string | null, malicious?: boolean, secret_type?: string | null }): boolean {
+  return !f.malicious && !f.secret_type && DECLASSABLE.has(f.category) && DECLASSABLE_SEVERITIES.has(f.severity) && isTestPath(f.path)
 }

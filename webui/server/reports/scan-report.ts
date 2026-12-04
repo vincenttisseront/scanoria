@@ -159,7 +159,7 @@ const L = {
   historicalAt: ['historique Git, commit {c}', 'Git history, commit {c}'],
   inTests: ['Dans les tests', 'In tests'],
   testsTitle: ['Déclassés car dans les tests', 'Downgraded because in tests'],
-  testsNote: ['{n} résultat(s) d\'analyse de code (SAST, IaC, qualité) trouvé(s) dans les tests : affichés ici, hors verdict. Les secrets et les dépendances des tests comptent toujours. Pour les compter, activer « Compter les résultats des tests » dans le quality gate du projet.', '{n} code analysis finding(s) (SAST, IaC, quality) found in tests: shown here, left out of the verdict. Secrets and dependencies in tests always count. To count them, turn on "Count findings in tests" in the project\'s quality gate.'],
+  testsNote: ['{n} résultat(s) d\'analyse de code (SAST, IaC, qualité) de gravité moyenne ou moins trouvé(s) dans les tests : affichés ici, hors verdict. Les résultats critiques ou élevés, les secrets et les dépendances des tests comptent toujours. Pour les compter, activer « Compter les résultats des tests » dans le quality gate du projet.', '{n} code analysis finding(s) (SAST, IaC, quality) of medium or lower severity found in tests: shown here, left out of the verdict. Critical and high findings, secrets and dependencies in tests always count. To count them, turn on "Count findings in tests" in the project\'s quality gate.'],
   occurrences: ['Occurrences', 'Occurrences'],
   isNew: ['nouveau', 'new'],
   truncated: ['Analyse très volumineuse : seuls les 20 000 premiers résultats sont comptés ici ; la console donne la liste complète.', 'Very large scan: only the first 20,000 results are counted here; the console has the full list.'],
@@ -297,7 +297,8 @@ function reportFinding(r: FindingRow): ReportFinding {
   }
 }
 
-const groupKey = (r: { severity: string, title: string }, tools: string[]) => `${r.severity}\u001f${tools.join(',')}\u001f${r.title}`
+const groupKey = (r: { severity: string, title: string, secret_type?: string | null, historical?: boolean }, tools: string[]) =>
+  `${r.severity}\u001f${tools.join(',')}\u001f${r.title}\u001f${r.secret_type ? 's' : ''}${r.historical ? 'h' : ''}`
 
 /**
  * 1.1.11 : lignes du rapport, dans l'ordre de la liste triée (plus graves d'abord).

@@ -33,13 +33,18 @@ describe('chemins de tests', () => {
   })
 
   it('seule l\'analyse de code est déclassable', () => {
-    expect(declassableInTests({ category: 'sast', path: 'tests/a.py' })).toBe(true)
-    expect(declassableInTests({ category: 'iac', path: 'tests/main.tf' })).toBe(true)
-    expect(declassableInTests({ category: 'quality', path: 'tests/a.py' })).toBe(true)
-    expect(declassableInTests({ category: 'secrets', path: 'tests/a.py', secret_type: 'generic-api-key' })).toBe(false)
-    expect(declassableInTests({ category: 'sca', path: 'tests/requirements.txt' })).toBe(false)
-    expect(declassableInTests({ category: 'sast', path: 'tests/a.py', malicious: true })).toBe(false)
-    expect(declassableInTests({ category: 'sast', path: 'app/a.py' })).toBe(false)
+    expect(declassableInTests({ category: 'sast', severity: 'medium', path: 'tests/a.py' })).toBe(true)
+    expect(declassableInTests({ category: 'iac', severity: 'low', path: 'tests/main.tf' })).toBe(true)
+    expect(declassableInTests({ category: 'quality', severity: 'info', path: 'tests/a.py' })).toBe(true)
+    expect(declassableInTests({ category: 'secrets', severity: 'low', path: 'tests/a.py', secret_type: 'generic-api-key' })).toBe(false)
+    expect(declassableInTests({ category: 'sca', severity: 'low', path: 'tests/requirements.txt' })).toBe(false)
+    expect(declassableInTests({ category: 'sast', severity: 'low', path: 'tests/a.py', malicious: true })).toBe(false)
+    expect(declassableInTests({ category: 'sast', severity: 'low', path: 'app/a.py' })).toBe(false)
+  })
+
+  it('un résultat critique ou élevé compte toujours, même dans un test', () => {
+    expect(declassableInTests({ category: 'sast', severity: 'high', path: 'tests/a.py' })).toBe(false)
+    expect(declassableInTests({ category: 'iac', severity: 'critical', path: 'tests/main.tf' })).toBe(false)
   })
 })
 
@@ -61,16 +66,22 @@ function run(p: Partial<GateInput> = {}, rules: Partial<GateRules> = {}) {
 }
 
 describe('gate : tests déclassés', () => {
-  it('SAST high dans les tests : hors verdict, raison informative comptée', () => {
-    const fs = [finding(), finding({ severity: 'low', rule_id: 'bandit/B101' }), finding({ severity: 'low', rule_id: 'bandit/B101' })]
-    const v = run({ findings: fs })
+  it('SAST moyen ou faible dans les tests : hors verdict, raison informative comptée', () => {
+    const fs = [finding({ severity: 'medium' }), finding({ severity: 'low', rule_id: 'bandit/B101' }), finding({ severity: 'low', rule_id: 'bandit/B101' })]
+    const v = run({ findings: fs }, { sast_block_from: 'medium' })
     expect(v.verdict).toBe('passed')
     expect(v.counts).toEqual({ critical: 0, high: 0, medium: 0, low: 0, info: 0 })
-    expect(v.reasons).toEqual([{ code: 'test-paths', blocking: false, count: 3, severity: 'high', module: null, finding_ids: [fs[0]!.id, fs[1]!.id, fs[2]!.id], actions: [] }])
+    expect(v.reasons).toEqual([{ code: 'test-paths', blocking: false, count: 3, severity: 'medium', module: null, finding_ids: [fs[0]!.id, fs[1]!.id, fs[2]!.id], actions: [] }])
+  })
+
+  it('SAST élevé dans les tests : toujours compté et bloquant', () => {
+    const v = run({ findings: [finding()] })
+    expect(v.verdict).toBe('failed')
+    expect(v.reasons[0]).toMatchObject({ code: 'sast', blocking: true, count: 1 })
   })
 
   it('réversible : count_test_paths les remet dans le verdict', () => {
-    const v = run({ findings: [finding()] }, { count_test_paths: true })
+    const v = run({ findings: [finding({ severity: 'medium' })] }, { count_test_paths: true, sast_block_from: 'medium' })
     expect(v.verdict).toBe('failed')
     expect(v.reasons[0]).toMatchObject({ code: 'sast', blocking: true, count: 1 })
   })
@@ -82,7 +93,7 @@ describe('gate : tests déclassés', () => {
     expect(run({ findings: [finding({ path: 'app/views.py' })] }).verdict).toBe('failed')
   })
 
-  it('plan d\'avant la 1.1.11 : les tests comptaient, rejoué à l\'identique (G11) ; défaut actuel : déclassés', () => {
+  it('plan d\'avant la 1.1.11 : les tests comptaient, règle rejouée comme avant (G11) ; défaut actuel : déclassés', () => {
     const { count_test_paths: _, ...before } = GateRules.parse({})
     expect(rulesFromPlan({ gate: { rules: before } })?.count_test_paths).toBe(true)
     const legacy = JSON.parse(JSON.stringify({ gate: { rules: { new_code_only: true, max_secrets: 0, feed_max_age_days: 7, quarantine_days: 7 } } })) as unknown
@@ -180,6 +191,7 @@ describe('résumé IA ancré sur les chiffres', () => {
     expect(numbersAnchored('Analyse 1 : 1 critique et 21 élevées (22 graves), 9 661 faibles, 9650 déclassés car dans les tests.', input)).toBe(true)
     expect(numbersAnchored('Mettre à jour certifi 2026.11.20 (CVE-2026-144304, B105) sur la ligne :42 de v1.2.3.', input)).toBe(true)
     expect(numbersAnchored('Trois priorités. Total : 9780.', input)).toBe(true)
+    expect(numbersAnchored('Analyse du 4 décembre 2026 : 9.661 faibles, 9,780 au total ; base du 2026-12-01.', input)).toBe(true)
   })
 
   it('rejette un résumé dont les chiffres divergent des tableaux', () => {

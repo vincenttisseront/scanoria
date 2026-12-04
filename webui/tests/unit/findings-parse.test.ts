@@ -342,6 +342,9 @@ describe('findings : masquage des secrets (F7)', () => {
     // Module de secrets : CWE-798 reste un secret.
     const trivy = parseSarif(sarif([result('aws-key', 'a.py', `k = "${value}"`, 1, { properties: { tags: ['CWE-798'] } })]), { moduleId: 'trivy', moduleCategories: ['sca', 'iac', 'container', 'secrets'] })
     expect(trivy.findings[0]).toMatchObject({ category: 'secrets' })
+    // Document externe (J6) : échec fermé, CWE-798 reste un secret.
+    const ext = parseSarif(sarif([result('hardcoded', 'a.py', `pw = "${value}"`, 1, { properties: { tags: ['CWE-798'] } })]), { moduleId: 'external', moduleCategories: ['sast'], external: true })
+    expect(ext.findings[0]).toMatchObject({ category: 'secrets' })
   })
 
   it('aucun retour arrière quadratique ; texte borné', () => {

@@ -2547,7 +2547,7 @@ export default {
       quarantine_days: 'New version quarantine (days)',
       quarantine_days_help: 'A dependency published more recently blocks a release. 0: no quarantine.',
       count_test_paths: 'Count findings in tests',
-      count_test_paths_help: 'Off by default: SAST, IaC and quality findings in tests (tests/, test_*.py, *.spec.ts…) are downgraded, shown apart and left out of the verdict. Secrets and dependencies always count.',
+      count_test_paths_help: 'Off by default: medium or lower SAST, IaC and quality findings in tests (tests/, test_*.py, *.spec.ts…) are downgraded, shown apart and left out of the verdict. Critical and high findings, secrets and dependencies always count.',
     },
     severities: {
       critical: 'critical',

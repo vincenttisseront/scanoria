@@ -228,8 +228,8 @@ function inputNumbers(input: SummaryInput): Set<number> {
   const out = new Set<number>([0, 1, 2, 3])
   const visit = (v: unknown, depth: number) => {
     if (depth > 6) return
+    // Champs numériques seulement : un chiffre d'un titre ou d'un identifiant n'est pas un compte.
     if (typeof v === 'number' && Number.isInteger(v)) out.add(v)
-    else if (typeof v === 'string') for (const m of v.matchAll(/\d+/g)) out.add(Number(m[0]))
     else if (Array.isArray(v)) for (const x of v) visit(x, depth + 1)
     else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) if (!k.startsWith('_')) visit(x, depth + 1)
   }
@@ -250,9 +250,13 @@ function inputNumbers(input: SummaryInput): Set<number> {
  */
 export function numbersAnchored(text: string, input: SummaryInput): boolean {
   const allowed = inputNumbers(input)
-  const re = /(?<![\w.\-/:#@])\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?![\w.\-/:]?\d)|(?<![\w.\-/:#@])\d+(?![\w\-/:]|[.,]\d)/g
-  for (const m of text.matchAll(re)) {
-    const n = Number(m[0].replace(/[ \u00a0\u202f]/g, ''))
+  // Dates (« 4 décembre 2026 », 2026-12-04) et années : pas des comptes.
+  const plain = text
+    .replace(/\b\d{1,2}(?:er)?\s+(?:janv\w*|f[ée]v\w*|mars|avr\w*|mai|juin|juil\w*|ao[uû]t|sept\w*|oct\w*|nov\w*|d[ée]c\w*|jan\w*|feb\w*|march|apr\w*|may|june|july|aug\w*|sep\w*|oct\w*|nov\w*|dec\w*)\.?(?:\s+\d{4})?/gi, ' ')
+    .replace(/\b(?:19|20)\d{2}\b(?![.,]\d)/g, ' ')
+  const re = /(?<![\w.\-/:#@])\d{1,3}(?:[ \u00a0\u202f.,]\d{3})+(?![\w.\-/:]?\d)|(?<![\w.\-/:#@])\d+(?![\w\-/:]|[.,]\d)/g
+  for (const m of plain.matchAll(re)) {
+    const n = Number(m[0].replace(/[ \u00a0\u202f.,]/g, ''))
     if (!allowed.has(n)) return false
   }
   return true

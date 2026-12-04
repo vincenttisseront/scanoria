@@ -904,7 +904,10 @@ export class ScanWorker {
       })
       // I5 : résumé de l'analyse, même branchement (contrat 13).
       // 1.1.11 : avec les comptes exacts du rapport, seuls chiffres que le résumé peut citer.
-      const counts = await summaryCountsOf(this.pool, scanId).catch(() => null)
+      const counts = await summaryCountsOf(this.pool, scanId).catch((e: unknown) => {
+        this.log(`scan ${scanId}: report counts for the AI summary failed: ${(e as Error).message}`)
+        return null
+      })
       await this.integrations.enqueueAiTask(this.pool, {
         kind: 'summarize-scan', subjectType: 'scan', subjectId: scanId, projectId: r.rows[0].project_id, priority: 10,
         ...(counts ? { context: counts } : {}),

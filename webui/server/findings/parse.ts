@@ -129,7 +129,8 @@ function finish(ctx: ParseContext, d: Draft): ParsedFinding {
     hasPackage: !!d.pkg,
     cwe,
   })
-  const category = ctx.external && !d.pkg && SECRET_HINT_RE.test(`${d.ruleId} ${d.title}`) ? 'secrets' : inferred
+  // Document externe (J6) : échec fermé, un identifiant codé en dur (CWE) ou une règle qui évoque un secret reste un secret.
+  const category = ctx.external && !d.pkg && (SECRET_HINT_RE.test(`${d.ruleId} ${d.title}`) || cwe.some(c => SECRET_CWES.has(c))) ? 'secrets' : inferred
   const secret = category === 'secrets'
   // 1.1.11 : un identifiant codé en dur vu par un analyseur de code n'est plus un
   // secret (normalize.ts), mais il est masqué comme tel : son extrait peut citer
