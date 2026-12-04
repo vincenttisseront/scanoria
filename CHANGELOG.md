@@ -10,6 +10,12 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.1.15 — non publiée
+
+### Ajouté
+
+- **Mises à jour des modules** : nouvelle page Modules › Mises à jour des modules, avec le nombre de mises à jour disponibles en pastille dans le menu. Pour chaque module installé : version et empreinte d'image en service face à la dernière version du catalogue signé, et ce qui change, calculé depuis le manifeste (niveau de version, image, licence, ressources, réglages noyau, base PostgreSQL, modules et bases requis, nom d'accès, données sauvegardées puis migrées pour un module à état). Un risque est estimé (faible, moyen, élevé) et expliqué ; le catalogue peut y joindre des notes de version traduites, une rupture annoncée et un lien vers les notes amont (`upgrade.notes` du manifeste). Mise à jour d'un module en un clic (licence à accepter dans la modale si besoin), ou de tous les modules prêts l'un après l'autre, arrêt au premier échec ; chaque mise à jour garde les contrôles existants (sauvegarde d'un module à état, santé, banc d'essai, retour arrière). La page montre aussi les blocages (dépendance absente, ressources, module dans un état instable), la dernière sauvegarde d'un service, les modules à jour avec leur empreinte, l'âge des bases de vulnérabilités, et permet de vérifier le catalogue ou de mettre à jour les bases sur-le-champ. L'état des modules publié par le service root porte désormais l'empreinte de l'image en service et ce que l'installation a posé.
+
 ## 1.1.14 — non publiée
 
 ### Ajouté

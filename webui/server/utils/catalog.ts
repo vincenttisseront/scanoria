@@ -15,6 +15,7 @@ import { mergeModules, readPrivateView } from '../catalog-private/view'
 
 export const MODULE_TYPES = ['scanner', 'service', 'feed', 'runner'] as const
 export const RESTRICTIONS = ['none', 'private-code-forbidden', 'no-redistribution', 'other'] as const
+export const UPDATE_RISKS = ['low', 'medium', 'high'] as const
 export const MODULE_STATUSES = ['installing', 'testing', 'healthy', 'failed', 'disabled', 'removing'] as const
 
 const id = z.string().regex(MODULE_ID_RE)
@@ -74,6 +75,15 @@ const moduleSchema = z.object({
   origin: z.string().regex(/^private:[a-z0-9][a-z0-9-]{0,39}$/).optional(),
   // 0.9 (D, § 8) : forge desservie par un module runner.
   runner: z.object({ forge: z.enum(['forgejo', 'github']) }).passthrough().nullable().optional(),
+  // 1.1 (mises à jour des modules) : notes de la version publiée ; illisibles = ignorées.
+  upgrade: z.object({
+    notes: z.object({
+      risk: z.enum(UPDATE_RISKS),
+      summary: localizedText,
+      breaking: z.boolean().default(false),
+      url: httpsUrl.optional(),
+    }).optional().catch(undefined),
+  }).partial().optional().catch(undefined),
 })
 export type CatalogModule = z.infer<typeof moduleSchema>
 
@@ -123,6 +133,18 @@ const installedSchema = z.object({
     code: z.enum(['disabled', 'incompatible', 'unavailable']).nullable().optional(),
     reason: text(500).nullable(),
   })).optional(),
+  // 1.1 (mises à jour des modules) : image en service et ce que l'installation a posé.
+  image_digest: z.string().regex(/^sha256:[0-9a-f]{64}$/).nullable().optional(),
+  footprint: z.object({
+    license: text(128).nullable(),
+    restrictions: text(64).nullable(),
+    resources: z.object({ min_ram_mb: z.number().min(0), min_cpu: z.number().min(0), disk_mb: z.number().min(0) }).partial(),
+    sysctl: z.record(z.string().max(128), z.string().max(64)),
+    postgres: z.boolean(),
+    requires: ids,
+    feeds: ids,
+    hostname: text(64).nullable(),
+  }).optional().catch(undefined),
   // Modules permanents (0.4) : sauvegardes complètes, la plus récente en premier.
   backups: z.array(z.object({
     id: z.string().regex(BACKUP_ID_RE),

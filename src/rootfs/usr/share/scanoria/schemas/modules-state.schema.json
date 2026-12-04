@@ -287,6 +287,92 @@
             "type": "string",
             "pattern": "^private:[a-z0-9][a-z0-9-]{0,39}$",
             "description": "0.10 (F15) : module venu d'un catalogue privé ; absent pour le catalogue officiel."
+          },
+          "image_digest": {
+            "description": "Empreinte « sha256:<hex> » de l'image en service (null : feed déclaratif).",
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^sha256:[0-9a-f]{64}$"
+          },
+          "footprint": {
+            "description": "Ce que l'installation a posé (licence, ressources, sysctl, PostgreSQL, dépendances, nom), comparé à la version disponible par la page des mises à jour des modules.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "license",
+              "restrictions",
+              "resources",
+              "sysctl",
+              "postgres",
+              "requires",
+              "feeds",
+              "hostname"
+            ],
+            "properties": {
+              "license": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 128
+              },
+              "restrictions": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 64
+              },
+              "resources": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "min_ram_mb": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "min_cpu": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "disk_mb": {
+                    "type": "number",
+                    "minimum": 0
+                  }
+                }
+              },
+              "sysctl": {
+                "type": "object"
+              },
+              "postgres": {
+                "type": "boolean"
+              },
+              "requires": {
+                "type": "array",
+                "maxItems": 64,
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9-]{1,40}$"
+                }
+              },
+              "feeds": {
+                "type": "array",
+                "maxItems": 64,
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9-]{1,40}$"
+                }
+              },
+              "hostname": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 64
+              }
+            }
           }
         }
       }
