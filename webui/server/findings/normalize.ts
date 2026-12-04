@@ -204,7 +204,7 @@ export function fixedFromHelp(markdown: string, name: string): string[] {
 }
 
 /** Identifiants codés en dur : mot de passe (259), identifiants (798), clé (321). */
-const SECRET_CWES = new Set(['CWE-259', 'CWE-321', 'CWE-798'])
+export const SECRET_CWES = new Set(['CWE-259', 'CWE-321', 'CWE-798'])
 
 /** Préfixe d'étiquette SARIF qui fixe la catégorie d'un résultat (chantier B de la 0.4). */
 export const EXPLICIT_CATEGORY_TAG = 'scanoria-category:'
@@ -222,7 +222,11 @@ export function inferCategory(opts: {
 }): Category | 'quality' {
   const tags = opts.tags.map(t => t.toLowerCase())
   const mod = opts.moduleCategories
-  if (opts.cwe?.some(c => SECRET_CWES.has(c))) return 'secrets'
+  // 1.1.11 : un identifiant codé en dur (CWE-259/321/798) n'est un secret que
+  // pour un module de secrets (gitleaks, Trivy…). Pour un analyseur de code
+  // (Bandit B105–B107, Opengrep, SonarQube), c'est une heuristique sur des mots
+  // comme « password » ou « token » : un résultat SAST, jamais un secret à révoquer.
+  if (opts.cwe?.some(c => SECRET_CWES.has(c)) && mod.includes('secrets')) return 'secrets'
   if (tags.some(t => t === 'secret' || t === 'secrets') || (mod.length && mod.every(c => c === 'secrets'))) return 'secrets'
   // Catégorie explicite posée par un convertisseur (« scanoria-category:quality », SonarQube) :
   // retenue seulement si le module la déclare, jamais au-dessus des secrets.

@@ -2133,6 +2133,8 @@ export default {
       secretHelp: 'La valeur du secret n’est jamais stockée : seuls son type, son emplacement et son empreinte le sont.',
       secretPending: 'À révoquer depuis {days} jour(s) : révoquez-le auprès de son émetteur, puis indiquez-le ici.',
       secretBy: '{state} par {user}, {date}',
+      secretHistory: 'Vu seulement dans l’historique Git : le fichier n’existe plus dans la version analysée. Vérifiez si la valeur était réelle avant de la révoquer.',
+      secretHistoryAt: 'Vu seulement dans l’historique Git (commit {commit}) : le fichier n’existe plus dans la version analysée. Vérifiez si la valeur était réelle avant de la révoquer.',
       ai: 'Explication',
     },
     actions: {
@@ -2544,6 +2546,8 @@ export default {
       epss_block_from_help: 'Probabilité d’exploitation (0 à 1) au-delà de laquelle une CVE bloque, même sous le seuil de gravité. Vide : ignoré.',
       quarantine_days: 'Quarantaine des nouvelles versions (jours)',
       quarantine_days_help: 'Une dépendance publiée depuis moins longtemps bloque en release. 0 : pas de quarantaine.',
+      count_test_paths: 'Compter les résultats des tests',
+      count_test_paths_help: 'Désactivé par défaut : les résultats SAST, IaC et qualité trouvés dans les tests (tests/, test_*.py, *.spec.ts…) sont déclassés, affichés à part et hors verdict. Les secrets et les dépendances comptent toujours.',
     },
     severities: {
       critical: 'critique',
@@ -2574,6 +2578,7 @@ export default {
       'kev': 'Vulnérabilités exploitées activement (KEV) ×{count}',
       'epss': 'Vulnérabilités à forte probabilité d’exploitation (EPSS) ×{count}',
       'quarantine': 'Dépendances trop récentes (quarantaine) ×{count}',
+      'test-paths': 'Déclassés car dans les tests ×{count}',
     },
     actions: {
       'fix': 'Corriger',

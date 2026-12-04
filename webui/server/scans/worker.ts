@@ -16,6 +16,7 @@ import { UUID_V4_RE } from '#shared/schemas'
 import { readModulesState } from '../utils/catalog'
 import { logExcerpt, MAX_AI_EXCERPT } from '../health/log'
 import { DIAGNOSE_FAILED_STATES } from '../ai/tasks/diagnose'
+import { summaryCountsOf } from '../reports/scan-report'
 import { gitRef, scanJobSchema, type JobCredential, type RunnerError, type ScanJob, type ScanResult } from './contract'
 import { checkEarlyFailure } from './early'
 import { isPullRequestScan } from '../gates/pr-baseline'
@@ -902,8 +903,11 @@ export class ScanWorker {
         kind: 'explain-verdict', subjectType: 'scan', subjectId: scanId, projectId: r.rows[0].project_id, priority: 10,
       })
       // I5 : résumé de l'analyse, même branchement (contrat 13).
+      // 1.1.11 : avec les comptes exacts du rapport, seuls chiffres que le résumé peut citer.
+      const counts = await summaryCountsOf(this.pool, scanId).catch(() => null)
       await this.integrations.enqueueAiTask(this.pool, {
         kind: 'summarize-scan', subjectType: 'scan', subjectId: scanId, projectId: r.rows[0].project_id, priority: 10,
+        ...(counts ? { context: counts } : {}),
       })
       // 0.5 : I11 (atteignabilité, index reach-index lu dans le dossier de résultats) et I18 (licences), même branchement.
       await this.integrations.enqueueAfterVerdict?.(this.pool, { scanId, projectId: r.rows[0].project_id, scansDir: this.cfg.scansDir })

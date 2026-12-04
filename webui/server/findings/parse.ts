@@ -10,7 +10,7 @@ import { maskToken, redact } from './redact'
 import { redactForFingerprint } from './redact-v1'
 import {
   cleanText, ecosystemFromPath, extractCwe, extractVulnIds, fingerprintOf, fixedFromHelp,
-  fixedFromGrypeHelp, inferCategory, isVulnId, normalizePath, packageFromMessage, parsePurl, primaryVulnId, splitVersions,
+  fixedFromGrypeHelp, inferCategory, isVulnId, normalizePath, packageFromMessage, parsePurl, primaryVulnId, SECRET_CWES, splitVersions,
   type PackageRef,
 } from './normalize'
 import { nativeKey } from './severity'
@@ -35,6 +35,13 @@ export interface ParsedFinding {
   package: PackageRef | null
   malicious: boolean
   secretType: string | null
+  /**
+   * 1.1.11 : résultat trouvé dans l'historique Git seulement (le fichier n'existe
+   * plus dans l'arbre analysé), marqué par le runner (« scanoria/historical »).
+   */
+  historical: boolean
+  /** Commit où l'outil a vu le résultat (gitleaks en mode historique), s'il le donne. */
+  originCommit: string | null
   /** Empreinte d'avant un changement de lecture (G19), pour reprendre le tri. */
   legacyFingerprint?: string
 }
@@ -106,7 +113,11 @@ interface Draft {
   native: string
   partial: Record<string, unknown> | null
   secretHint: string | null
+  historical: boolean
+  originCommit: string | null
 }
+
+const COMMIT_RE = /^[0-9a-f]{7,40}$/i
 
 function finish(ctx: ParseContext, d: Draft): ParsedFinding {
   const vulnId = primaryVulnId(d.vulnIds) ?? (d.pkg ? d.ruleId : null)
@@ -120,16 +131,20 @@ function finish(ctx: ParseContext, d: Draft): ParsedFinding {
   })
   const category = ctx.external && !d.pkg && SECRET_HINT_RE.test(`${d.ruleId} ${d.title}`) ? 'secrets' : inferred
   const secret = category === 'secrets'
+  // 1.1.11 : un identifiant codé en dur vu par un analyseur de code n'est plus un
+  // secret (normalize.ts), mais il est masqué comme tel : son extrait peut citer
+  // une vraie valeur, et son empreinte (G19) reste celle d'avant le reclassement.
+  const secretLike = secret || cwe.some(c => SECRET_CWES.has(c))
   // Secrets : masquage agressif (toute chaîne aléatoire), jamais la valeur ;
   // l'extrait d'un secret n'est jamais gardé, seulement sa forme. Document externe : agressif partout.
-  const mask = (s: string) => redact(s, { aggressive: secret || !!ctx.external })
-  const snippet = !d.snippet ? '' : secret ? maskToken('snippet', d.snippet.length) : mask(d.snippet)
+  const mask = (s: string) => redact(s, { aggressive: secretLike || !!ctx.external })
+  const snippet = !d.snippet ? '' : secretLike ? maskToken('snippet', d.snippet.length) : mask(d.snippet)
   const title = mask(d.title || d.ruleId)
   const message = mask(d.message)
   const ruleId = cleanText(d.ruleId, 255) || 'unknown'
   // G19 : l'empreinte garde le masquage de la 0.3 (figé), jamais le masquage
   // élargi de l'affichage : un résultat déjà trié garde son identité.
-  const fpContext = !d.snippet ? '' : secret ? snippet : redactForFingerprint(d.snippet)
+  const fpContext = !d.snippet ? '' : secretLike ? snippet : redactForFingerprint(d.snippet)
   return {
     fingerprint: fingerprintOf({ tool: ctx.moduleId, ruleId, path: d.path, context: fpContext, pkg: d.pkg, vulnId, partial: d.partial }),
     // 1.1.5 : avant la lecture du paquet de Grype, son empreinte était celle d'un résultat sans paquet ;
@@ -152,6 +167,8 @@ function finish(ctx: ParseContext, d: Draft): ParsedFinding {
     package: d.pkg,
     malicious: d.vulnIds.some(i => i.startsWith('MAL-')),
     secretType: secret ? cleanText(redact(d.secretHint ?? ruleId, { aggressive: true }), 64) : null,
+    historical: d.historical,
+    originCommit: d.originCommit,
   }
 }
 
@@ -261,6 +278,8 @@ export function parseSarif(doc: unknown, ctx: ParseContext): ParseOutput {
         native: nativeKey({ label, score: props['security-severity'] ?? rprops['security-severity'], level }),
         partial: pf,
         secretHint: str(props.secretType) ?? str(rprops.secretType) ?? null,
+        historical: props['scanoria/historical'] === true,
+        originCommit: pf && COMMIT_RE.test(str(pf.commitSha) ?? '') ? (pf.commitSha as string).toLowerCase() : null,
       })
     }
   }
@@ -322,6 +341,8 @@ export function parseCycloneDx(doc: unknown, ctx: ParseContext): ParseOutput {
         native: nativeKey({ label, score }),
         partial: null,
         secretHint: null,
+        historical: false,
+        originCommit: null,
       })
     }
   }

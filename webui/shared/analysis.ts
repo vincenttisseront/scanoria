@@ -75,6 +75,9 @@ export const GateRules = z.object({
   quarantine_days: z.number().int().min(0).max(90).default(7), // H5 : 0 = pas de quarantaine
   // 0.6 (contrat 20, figé par l'intégrateur)
   feed_max_age_days: z.number().int().min(1).max(365).nullable().default(7), // G16 : base plus vieille = non concluant ; null = seulement signalé
+  // 1.1.11 : résultats SAST, IaC et qualité des chemins de tests comptés dans le verdict
+  // (faux par défaut : déclassés, visibles et comptés à part ; shared/test-paths.ts).
+  count_test_paths: z.boolean().default(false),
 }).strict()
 export type GateRules = z.infer<typeof GateRules>
 
@@ -102,7 +105,7 @@ export const VerdictReason = z.object({
   code: z.enum([
     'malicious-package', 'secret', 'vuln', 'sast', 'iac', 'other',
     'module-error', 'module-missing', 'output-invalid', 'coverage-gap', 'feed-stale',
-    'license-denied', 'license-review', 'kev', 'epss', 'quarantine',
+    'license-denied', 'license-review', 'kev', 'epss', 'quarantine', 'test-paths',
   ]),
   blocking: z.boolean(),
   count: z.number().int().min(0),

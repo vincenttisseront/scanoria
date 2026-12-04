@@ -206,19 +206,22 @@ async function upsert(db: Queryable, scan: ScanRow, findings: (ParsedFinding & {
       package: f.package,
       malicious: f.malicious,
       secret_type: f.secretType,
+      historical: f.historical ?? false,
+      origin_commit: f.originCommit ?? null,
     }))
     // Réapparition : « corrigé » ou acceptation échue redevient « nouveau » (§ 12.6) ;
     // faux positif et acceptation en cours sont conservés.
     const res = await db.query<UpsertRow>(
       `INSERT INTO findings AS f (project_id, fingerprint, tool, rule_id, category, severity, native_severity,
               title, message, path, start_line, end_line, snippet, cwe, vuln_ids, package, malicious,
-              secret_type, secret_state, first_scan_id, first_commit, last_scan_id, last_commit, origin)
+              secret_type, secret_state, first_scan_id, first_commit, last_scan_id, last_commit, origin, historical, origin_commit)
        SELECT $1, x.fingerprint, x.tool, x.rule_id, x.category, x.severity, x.native_severity,
               x.title, x.message, x.path, x.start_line, x.end_line, x.snippet, x.cwe, x.vuln_ids, x.package, x.malicious,
-              x.secret_type, CASE WHEN x.secret_type IS NOT NULL THEN 'to-revoke' END, $2, $3, $2, $3, $5
+              x.secret_type, CASE WHEN x.secret_type IS NOT NULL THEN 'to-revoke' END, $2, $3, $2, $3, $5, x.historical, x.origin_commit
          FROM jsonb_to_recordset($4::jsonb) AS x(fingerprint text, tool text, rule_id text, category text, severity text,
               native_severity text, title text, message text, path text, start_line integer, end_line integer, snippet text,
-              cwe text[], vuln_ids text[], package jsonb, malicious boolean, secret_type text)
+              cwe text[], vuln_ids text[], package jsonb, malicious boolean, secret_type text,
+              historical boolean, origin_commit text)
        ON CONFLICT (project_id, fingerprint) DO UPDATE SET
               tool = EXCLUDED.tool, rule_id = EXCLUDED.rule_id, category = EXCLUDED.category,
               severity = EXCLUDED.severity, native_severity = EXCLUDED.native_severity,
@@ -226,8 +229,11 @@ async function upsert(db: Queryable, scan: ScanRow, findings: (ParsedFinding & {
               start_line = EXCLUDED.start_line, end_line = EXCLUDED.end_line, snippet = EXCLUDED.snippet,
               cwe = EXCLUDED.cwe, vuln_ids = EXCLUDED.vuln_ids, package = EXCLUDED.package,
               malicious = f.malicious OR EXCLUDED.malicious,
-              secret_type = COALESCE(f.secret_type, EXCLUDED.secret_type),
-              secret_state = COALESCE(f.secret_state, EXCLUDED.secret_state),
+              -- 1.1.11 : un résultat reclassé hors des secrets (heuristique d'un analyseur
+              -- de code) perd son type et son suivi F7 ; un secret garde les siens.
+              secret_type = CASE WHEN EXCLUDED.category = 'secrets' THEN COALESCE(f.secret_type, EXCLUDED.secret_type) END,
+              secret_state = CASE WHEN EXCLUDED.category = 'secrets' THEN COALESCE(f.secret_state, EXCLUDED.secret_state) END,
+              historical = EXCLUDED.historical, origin_commit = COALESCE(EXCLUDED.origin_commit, f.origin_commit),
               status = CASE WHEN f.status = 'fixed' OR (f.status = 'accepted' AND f.status_until < current_date)
                             THEN 'new' ELSE f.status END,
               status_until = CASE WHEN f.status = 'fixed' OR (f.status = 'accepted' AND f.status_until < current_date)

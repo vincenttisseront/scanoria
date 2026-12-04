@@ -22,6 +22,8 @@ const SQL_009 = readFileSync(root('webui/server/db/migrations/009_sbom.sql'), 'u
 const GATE_RULES_05 = {
   ...JSON.parse(/'(\{[^']*"quarantine_days"[^']*\})'::jsonb/.exec(SQL_009)![1]!),
   ...JSON.parse(/'(\{[^']*"feed_max_age_days"[^']*\})'::jsonb/.exec(readFileSync(root('webui/server/db/migrations/012_offline.sql'), 'utf8'))![1]!),
+  // 1.1.11 : tests déclassés par défaut (défaut du schéma, aucune migration des gates).
+  count_test_paths: false,
 }
 const schema = (name: string) => JSON.parse(readFileSync(root(`src/rootfs/usr/share/scanoria/schemas/${name}.schema.json`), 'utf8'))
 const quoted = (values: readonly string[]) => values.map(v => `'${v}'`).join(', ')

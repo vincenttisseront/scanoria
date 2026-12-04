@@ -18,9 +18,21 @@ import type { FindingRow } from '../findings/triage'
 import { SEVERITIES, type SeverityCounts } from './monthly'
 import { admissibleRows } from './consolidated'
 import { winAnsi, Writer } from './pdf'
+import { declassableInTests } from '#shared/test-paths'
+import type { SummaryCounts } from '../ai/summary-context'
 
-/** Résultats détaillés dans le rapport (les plus graves d'abord) ; le reste est compté. */
+/** Lignes détaillées dans le rapport (les plus graves d'abord) ; le reste est compté. */
 export const REPORT_MAX_FINDINGS = 300
+/**
+ * 1.1.11 : à partir de ce nombre, les occurrences d'un même problème (gravité,
+ * outils, titre) tiennent sur une ligne « × N » avec quelques emplacements :
+ * 9 000 « assert_used » ne noient plus les problèmes graves.
+ */
+export const REPORT_GROUP_FROM = 4
+/** Emplacements cités sur une ligne regroupée. */
+const GROUP_SAMPLE = 3
+/** Règles citées pour les résultats déclassés des tests. */
+const TEST_GROUPS_MAX = 10
 const OPEN_STATUSES = ['new', 'confirmed']
 const SEV_RANK: Record<string, number> = { critical: 0, high: 1, medium: 2, low: 3, info: 4 }
 
@@ -33,6 +45,20 @@ export interface ReportFinding {
   status: string
   is_new: boolean
   secret: boolean
+  /** 1.1.11 : occurrences regroupées sur cette ligne (1 = un seul résultat). */
+  count?: number
+  /** Autres emplacements cités d'une ligne regroupée. */
+  more_locations?: string[]
+  /** Vu seulement dans l'historique Git (fichier absent de la version analysée), avec son commit. */
+  historical?: { commit: string | null } | null
+}
+
+/** 1.1.11 : résultats déclassés car dans les tests, regroupés par règle. */
+export interface ReportTestGroup {
+  severity: string
+  title: string
+  tools: string[]
+  count: number
 }
 
 export interface ReportModule {
@@ -69,12 +95,19 @@ export interface ScanReportData {
     false_positive: number
     fixed: number
     secrets: number
+    /** 1.1.11 : secrets vus seulement dans l'historique Git. */
+    secrets_historical?: number
     malicious: number
     kev: number
+    /** 1.1.11 : ouverts mais déclassés car dans les tests (hors « open », hors verdict). */
+    tests?: SeverityCounts
   }
+  /** 1.1.11 : résultats déclassés des tests, par règle (les plus nombreux d'abord). */
+  test_groups?: ReportTestGroup[]
   modules: ReportModule[]
   gaps: string[]
   findings: ReportFinding[]
+  /** Problèmes ouverts comptés (hors tests déclassés), regroupés ou non. */
   findings_total: number
   /** Plus de résultats que le plafond de l'export (MAX_EXPORT_ROWS) : comptes partiels. */
   truncated: boolean
@@ -120,6 +153,14 @@ const L = {
   tools: ['Outils', 'Tools'],
   none: ['Aucun problème ouvert.', 'No open problem.'],
   more: ['{n} autres problèmes moins graves : voir la console.', '{n} more, less severe problems: see the console.'],
+  times: ['× {n}', '× {n}'],
+  andMore: ['et {n} autre(s) emplacement(s)', 'and {n} more location(s)'],
+  historical: ['historique Git', 'Git history'],
+  historicalAt: ['historique Git, commit {c}', 'Git history, commit {c}'],
+  inTests: ['Dans les tests', 'In tests'],
+  testsTitle: ['Déclassés car dans les tests', 'Downgraded because in tests'],
+  testsNote: ['{n} résultat(s) d\'analyse de code (SAST, IaC, qualité) trouvé(s) dans les tests : affichés ici, hors verdict. Les secrets et les dépendances des tests comptent toujours. Pour les compter, activer « Compter les résultats des tests » dans le quality gate du projet.', '{n} code analysis finding(s) (SAST, IaC, quality) found in tests: shown here, left out of the verdict. Secrets and dependencies in tests always count. To count them, turn on "Count findings in tests" in the project\'s quality gate.'],
+  occurrences: ['Occurrences', 'Occurrences'],
   isNew: ['nouveau', 'new'],
   truncated: ['Analyse très volumineuse : seuls les 20 000 premiers résultats sont comptés ici ; la console donne la liste complète.', 'Very large scan: only the first 20,000 results are counted here; the console has the full list.'],
   ai: ['Résumé proposé par IA', 'Summary proposed by AI'],
@@ -132,6 +173,22 @@ const L = {
     medium: ['moyenne', 'medium'],
     low: ['faible', 'low'],
     info: ['info', 'info'],
+  },
+  reasonNames: {
+    'malicious-package': ['Paquets malveillants', 'Malicious packages'],
+    'secret': ['Secrets', 'Secrets'],
+    'vuln': ['Dépendances vulnérables', 'Vulnerable dependencies'],
+    'sast': ['Analyse du code (SAST)', 'Code analysis (SAST)'],
+    'iac': ['Infrastructure en code (IaC)', 'Infrastructure as code (IaC)'],
+    'other': ['Autres résultats', 'Other findings'],
+    'module-error': ['Outil en échec', 'Tool failed'],
+    'module-missing': ['Outil absent', 'Tool missing'],
+    'output-invalid': ['Sortie d\'outil invalide', 'Invalid tool output'],
+    'feed-stale': ['Base de vulnérabilités trop ancienne', 'Vulnerability database too old'],
+    'license-denied': ['Licences interdites', 'Denied licenses'],
+    'kev': ['Vulnérabilités exploitées activement (KEV)', 'Actively exploited vulnerabilities (KEV)'],
+    'epss': ['Forte probabilité d\'exploitation (EPSS)', 'High exploit probability (EPSS)'],
+    'quarantine': ['Dépendances trop récentes', 'Dependencies too recent'],
   },
   verdicts: {
     passed: ['favorable', 'passed'],
@@ -154,14 +211,16 @@ const L = {
   bOpen0: ['Aucun problème de sécurité à traiter n\'a été trouvé.', 'No security problem to handle was found.'],
   bOpen: ['{n} problème(s) à traiter, dont {g} grave(s) (gravité critique ou élevée).', '{n} problem(s) to handle, {g} of them serious (critical or high severity).'],
   bNew: ['{n} sont apparus depuis l\'analyse précédente.', '{n} appeared since the previous scan.'],
-  bSecrets: ['{n} secret(s) (mot de passe, clé ou jeton) trouvé(s) dans le code : il faut les changer, les retirer du code ne suffit pas.', '{n} secret(s) (password, key or token) found in the code: they must be changed, removing them from the code is not enough.'],
+  bSecrets: ['{n} secret(s) possible(s) (mot de passe, clé ou jeton) signalé(s) par les outils de secrets : à vérifier un par un. Un secret réel doit être changé, le retirer du code ne suffit pas.', '{n} possible secret(s) (password, key or token) reported by the secret scanners: check them one by one. A real secret must be changed, removing it from the code is not enough.'],
+  bSecretsHistory: ['Dont {n} vu(s) seulement dans l\'historique Git (fichier absent de la version analysée) : le commit est indiqué dans la liste.', '{n} of them only seen in the Git history (file absent from the analysed version): the commit is shown in the list.'],
+  bTests: ['{n} résultat(s) d\'analyse de code trouvé(s) dans les tests sont déclassés : hors verdict, listés à part.', '{n} code analysis finding(s) found in tests are downgraded: left out of the verdict, listed apart.'],
   bMalicious: ['{n} dépendance(s) sont des paquets malveillants connus : à retirer immédiatement.', '{n} dependency(ies) are known malicious packages: remove them now.'],
   bKev: ['{n} problème(s) touchent une faille déjà exploitée par des attaquants.', '{n} problem(s) involve a flaw already exploited by attackers.'],
   bAccepted: ['{n} problème(s) ont été acceptés pour un temps, avec un motif et une date de fin.', '{n} problem(s) were accepted for a time, with a reason and an end date.'],
   bGaps: ['Certaines parties n\'ont pas pu être vérifiées ({n}) : voir la section « Ce qui n\'a pas été analysé ».', 'Some parts could not be checked ({n}): see the section "What was not analysed".'],
   bTodo: ['À faire', 'To do'],
   aFix: ['Corriger d\'abord les problèmes critiques et élevés listés plus bas.', 'Fix the critical and high problems listed below first.'],
-  aSecrets: ['Changer les secrets trouvés (et vérifier qu\'ils n\'ont pas été utilisés).', 'Change the secrets found (and check they were not used).'],
+  aSecrets: ['Vérifier les secrets signalés ; changer ceux qui sont réels (et vérifier qu\'ils n\'ont pas été utilisés), classer les autres en faux positif.', 'Check the reported secrets; change the real ones (and check they were not used), mark the others as false positives.'],
   aMalicious: ['Retirer les paquets malveillants.', 'Remove the malicious packages.'],
   aRetry: ['Relancer l\'analyse une fois l\'incident réglé ; contacter l\'administrateur de l\'appliance s\'il persiste.', 'Run the scan again once the incident is solved; contact the appliance administrator if it persists.'],
   aNothing: ['Rien à faire : la version peut suivre son cours.', 'Nothing to do: the version can proceed.'],
@@ -194,7 +253,7 @@ interface ScanRow {
   profile: string
   status: string
   verdict: string | null
-  verdict_details: { reasons?: { code?: unknown, blocking?: unknown, count?: unknown, severity?: unknown, module?: unknown }[] } | null
+  verdict_details: { rules?: { count_test_paths?: unknown }, reasons?: { code?: unknown, blocking?: unknown, count?: unknown, severity?: unknown, module?: unknown }[] } | null
   coverage: { gaps?: unknown[] } | null
   started_at: Date | null
   finished_at: Date | null
@@ -230,6 +289,61 @@ function location(r: FindingRow): string | null {
   return null
 }
 
+function reportFinding(r: FindingRow): ReportFinding {
+  return {
+    severity: r.severity, title: r.title.slice(0, 300), tools: toolsOf(r), location: location(r)?.slice(0, 300) ?? null,
+    vulns: r.vuln_ids.slice(0, 5), status: r.status, is_new: r.is_new, secret: !!r.secret_type, count: 1,
+    historical: r.historical ? { commit: r.origin_commit ? r.origin_commit.slice(0, 12) : null } : null,
+  }
+}
+
+const groupKey = (r: { severity: string, title: string }, tools: string[]) => `${r.severity}\u001f${tools.join(',')}\u001f${r.title}`
+
+/**
+ * 1.1.11 : lignes du rapport, dans l'ordre de la liste triée (plus graves d'abord).
+ * Un même problème (gravité, outils, titre) vu au moins REPORT_GROUP_FROM fois tient
+ * sur une ligne « × N » à la place de sa première occurrence ; les autres sont rangées
+ * à part. Le total d'occurrences est inchangé.
+ */
+export function groupFindings(open: FindingRow[]): ReportFinding[] {
+  const groups = new Map<string, FindingRow[]>()
+  for (const r of open) {
+    const k = groupKey(r, toolsOf(r))
+    const g = groups.get(k)
+    if (g) g.push(r)
+    else groups.set(k, [r])
+  }
+  const out: ReportFinding[] = []
+  for (const g of groups.values()) {
+    if (g.length < REPORT_GROUP_FROM) {
+      out.push(...g.map(reportFinding))
+      continue
+    }
+    const first = reportFinding(g[0]!)
+    const locs = g.slice(1, GROUP_SAMPLE).map(location).filter((x): x is string => !!x).map(x => x.slice(0, 300))
+    out.push({ ...first, count: g.length, more_locations: locs, is_new: g.some(r => r.is_new), vulns: first.vulns })
+  }
+  return out.sort((a, b) => (SEV_RANK[a.severity] ?? 9) - (SEV_RANK[b.severity] ?? 9))
+}
+
+/** Résultats déclassés des tests, par règle (gravité, outils, titre), les plus nombreux d'abord. */
+export function testGroups(rows: FindingRow[]): ReportTestGroup[] {
+  const groups = new Map<string, ReportTestGroup>()
+  for (const r of rows) {
+    const tools = toolsOf(r)
+    const k = groupKey(r, tools)
+    const g = groups.get(k)
+    if (g) g.count += 1
+    else groups.set(k, { severity: r.severity, title: r.title.slice(0, 300), tools, count: 1 })
+  }
+  return [...groups.values()]
+    .sort((a, b) => b.count - a.count || (SEV_RANK[a.severity] ?? 9) - (SEV_RANK[b.severity] ?? 9) || a.title.localeCompare(b.title))
+    .slice(0, TEST_GROUPS_MAX)
+}
+
+/** Nombre de résultats ouverts que représentent des lignes du rapport. */
+const occurrences = (list: ReportFinding[]) => list.reduce((n, f) => n + (f.count ?? 1), 0)
+
 /** Données du rapport ; null si l'analyse n'existe pas. */
 export async function buildScanReport(db: Queryable, scanId: string, locale: 'fr' | 'en', now = new Date()): Promise<ScanReportData | null> {
   const s = (await db.query<ScanRow>(
@@ -239,15 +353,27 @@ export async function buildScanReport(db: Queryable, scanId: string, locale: 'fr
   if (!s) return null
   const exp = await collectExport(db, { scan_id: scanId, grouped: true })
   const rows = await admissibleRows(db, exp.items)
-  const counts: ScanReportData['counts'] = { open: zero(), new_open: zero(), accepted: 0, false_positive: 0, fixed: 0, secrets: 0, malicious: 0, kev: 0 }
+  // 1.1.11 : même déclassement des tests que le verdict de l'analyse (règle figée
+  // count_test_paths) ; un verdict d'avant la 1.1.11 n'a pas la règle : rien n'est déclassé.
+  const declassTests = s.verdict_details?.rules?.count_test_paths === false
+  const counts: ScanReportData['counts'] = { open: zero(), new_open: zero(), accepted: 0, false_positive: 0, fixed: 0, secrets: 0, secrets_historical: 0, malicious: 0, kev: 0, tests: zero() }
   const open: FindingRow[] = []
+  const inTests: FindingRow[] = []
   for (const r of rows) {
     const sev = (SEVERITIES as readonly string[]).includes(r.severity) ? r.severity as keyof SeverityCounts : 'info'
     if (OPEN_STATUSES.includes(r.status)) {
+      if (declassTests && declassableInTests(r)) {
+        inTests.push(r)
+        counts.tests![sev] += 1
+        continue
+      }
       open.push(r)
       counts.open[sev] += 1
       if (r.is_new) counts.new_open[sev] += 1
-      if (r.secret_type) counts.secrets += 1
+      if (r.secret_type) {
+        counts.secrets += 1
+        if (r.historical) counts.secrets_historical! += 1
+      }
       if (r.malicious) counts.malicious += 1
       if (r.kev) counts.kev += 1
     }
@@ -293,11 +419,9 @@ export async function buildScanReport(db: Queryable, scanId: string, locale: 'fr
       duration_s: m.duration_ms === null ? null : Math.round(m.duration_ms / 1000),
     })),
     gaps: (Array.isArray(s.coverage?.gaps) ? s.coverage.gaps : []).map(g => gapLine(g, locale)).filter((x): x is string => !!x).slice(0, 50),
-    findings: open.slice(0, REPORT_MAX_FINDINGS).map(r => ({
-      severity: r.severity, title: r.title.slice(0, 300), tools: toolsOf(r), location: location(r)?.slice(0, 300) ?? null,
-      vulns: r.vuln_ids.slice(0, 5), status: r.status, is_new: r.is_new, secret: !!r.secret_type,
-    })),
+    findings: groupFindings(open).slice(0, REPORT_MAX_FINDINGS),
     findings_total: open.length,
+    test_groups: testGroups(inTests),
     truncated: exp.truncated,
     ai,
   }
@@ -330,6 +454,9 @@ export function plainSummary(d: ScanReportData): PlainSummary {
   const fresh = sum(d.counts.new_open)
   if (open && fresh) facts.push(fill(t.bNew, { n: fresh }))
   if (d.counts.secrets) facts.push(fill(t.bSecrets, { n: d.counts.secrets }))
+  if (d.counts.secrets && d.counts.secrets_historical) facts.push(fill(t.bSecretsHistory, { n: d.counts.secrets_historical }))
+  const tests = d.counts.tests ? sum(d.counts.tests) : 0
+  if (tests) facts.push(fill(t.bTests, { n: tests }))
   if (d.counts.malicious) facts.push(fill(t.bMalicious, { n: d.counts.malicious }))
   if (d.counts.kev) facts.push(fill(t.bKev, { n: d.counts.kev }))
   if (d.counts.accepted) facts.push(fill(t.bAccepted, { n: d.counts.accepted }))
@@ -342,6 +469,32 @@ export function plainSummary(d: ScanReportData): PlainSummary {
   if (d.scan.status === 'error' || d.scan.verdict === 'inconclusive') actions.push(t.aRetry)
   if (!actions.length && d.scan.verdict === 'passed') actions.push(t.aNothing)
   return { headline, facts, actions }
+}
+
+/** Raison bloquante en clair : « Analyse du code (SAST) · 13 · élevée ». */
+function reasonLine(r: ScanReportData['reasons'][number], t: Words, times: string): string {
+  return [t.reasonNames[r.code] ?? r.code, r.count !== null && r.count > 0 && !r.module ? `${times} ${r.count}` : '',
+    r.severity ? t.sevNames[r.severity] ?? r.severity : '', r.module ?? ''].filter(Boolean).join(' · ')
+}
+
+/** Emplacement d'une ligne : historique Git signalé, autres emplacements d'une ligne regroupée. */
+function locationText(f: ReportFinding, t: Words): string {
+  let loc = f.location ?? '—'
+  if (f.historical) loc += ` (${f.historical.commit ? fill(t.historicalAt, { c: f.historical.commit }) : t.historical})`
+  const n = f.count ?? 1
+  if (n > 1) {
+    const more = f.more_locations ?? []
+    loc = [loc, ...more].join(', ')
+    const rest = n - 1 - more.length
+    if (rest > 0) loc += ` ${fill(t.andMore, { n: rest })}`
+  }
+  return loc
+}
+
+/** Titre d'une ligne, avec « × N » pour une ligne regroupée. */
+function titleText(f: ReportFinding, t: Words): string {
+  const n = f.count ?? 1
+  return `${f.title}${vulnSuffix(f)}${n > 1 ? ` ${fill(t.times, { n })}` : ''}`
 }
 
 /** Identifiants de vulnérabilité absents du titre, entre parenthèses. */
@@ -410,21 +563,30 @@ th{background:var(--soft);font-weight:600}td.loc{font-family:ui-monospace,Menlo,
   }
   out.push(`<h2>${esc(t.details)}</h2><dl>${meta.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>`)
   if (d.reasons.length) {
-    out.push(`<h2>${esc(t.reasons)}</h2><ul>${d.reasons.map(r => `<li>${esc([r.code, r.count !== null ? `× ${r.count}` : '', r.severity ?? '', r.module ?? ''].filter(Boolean).join(' · '))}</li>`).join('')}</ul>`)
+    out.push(`<h2>${esc(t.reasons)}</h2><ul>${d.reasons.map(r => `<li>${esc(reasonLine(r, t, '×'))}</li>`).join('')}</ul>`)
   }
-  out.push(`<h2>${esc(t.counts)}</h2><div class="wrap"><table><thead><tr><th>${esc(t.sev)}</th><th>${esc(t.open)}</th><th>${esc(t.newOpen)}</th></tr></thead><tbody>`)
-  for (const s of SEVERITIES) out.push(`<tr><td class="sev" style="color:${SEV_CSS[s]}">${esc(t.sevNames[s])}</td><td>${d.counts.open[s]}</td><td>${d.counts.new_open[s]}</td></tr>`)
+  const tests = d.counts.tests && sum(d.counts.tests) ? d.counts.tests : null
+  out.push(`<h2>${esc(t.counts)}</h2><div class="wrap"><table><thead><tr><th>${esc(t.sev)}</th><th>${esc(t.open)}</th><th>${esc(t.newOpen)}</th>${tests ? `<th>${esc(t.inTests)}</th>` : ''}</tr></thead><tbody>`)
+  for (const s of SEVERITIES) out.push(`<tr><td class="sev" style="color:${SEV_CSS[s]}">${esc(t.sevNames[s])}</td><td>${d.counts.open[s]}</td><td>${d.counts.new_open[s]}</td>${tests ? `<td>${tests[s]}</td>` : ''}</tr>`)
   out.push('</tbody></table></div>')
   out.push(`<h2>${esc(t.findings)}</h2>`)
   if (!d.findings.length) out.push(`<p>${esc(t.none)}</p>`)
   else {
     out.push(`<div class="wrap"><table><thead><tr><th>${esc(t.sev)}</th><th>${esc(t.findings)}</th><th>${esc(t.location)}</th><th>${esc(t.tools)}</th></tr></thead><tbody>`)
     for (const f of d.findings) {
-      const vulns = vulnSuffix(f)
-      out.push(`<tr><td class="sev" style="color:${SEV_CSS[f.severity] ?? '#4b5563'}">${esc(t.sevNames[f.severity] ?? f.severity)}</td><td>${esc(f.title + vulns)}${f.is_new ? `<span class="new">${esc(t.isNew)}</span>` : ''}</td><td class="loc">${esc(f.location ?? '—')}</td><td>${esc(f.tools.join(', '))}</td></tr>`)
+      out.push(`<tr><td class="sev" style="color:${SEV_CSS[f.severity] ?? '#4b5563'}">${esc(t.sevNames[f.severity] ?? f.severity)}</td><td>${esc(titleText(f, t))}${f.is_new ? `<span class="new">${esc(t.isNew)}</span>` : ''}</td><td class="loc">${esc(locationText(f, t))}</td><td>${esc(f.tools.join(', '))}</td></tr>`)
     }
     out.push('</tbody></table></div>')
-    if (d.findings_total > d.findings.length) out.push(`<p>${esc(fill(t.more, { n: d.findings_total - d.findings.length }))}</p>`)
+    const rest = d.findings_total - occurrences(d.findings)
+    if (rest > 0) out.push(`<p>${esc(fill(t.more, { n: rest }))}</p>`)
+  }
+  if (tests) {
+    out.push(`<h2>${esc(t.testsTitle)}</h2><p>${esc(fill(t.testsNote, { n: sum(tests) }))}</p>`)
+    if (d.test_groups?.length) {
+      out.push(`<div class="wrap"><table><thead><tr><th>${esc(t.sev)}</th><th>${esc(t.findings)}</th><th>${esc(t.occurrences)}</th><th>${esc(t.tools)}</th></tr></thead><tbody>`)
+      for (const g of d.test_groups) out.push(`<tr><td class="sev" style="color:${SEV_CSS[g.severity] ?? '#4b5563'}">${esc(t.sevNames[g.severity] ?? g.severity)}</td><td>${esc(g.title)}</td><td>${g.count}</td><td>${esc(g.tools.join(', '))}</td></tr>`)
+      out.push('</tbody></table></div>')
+    }
   }
   out.push(`<h2>${esc(t.coverage)}</h2>`)
   out.push(d.gaps.length ? `<ul>${d.gaps.map(g => `<li>${esc(g)}</li>`).join('')}</ul>` : `<p>${esc(t.noGap)}</p>`)
@@ -482,20 +644,29 @@ export async function scanReportPdf(d: ScanReportData): Promise<Uint8Array> {
   w.text(`${t.started}${sep}${when(d.scan.started_at)} · ${t.finished}${sep}${when(d.scan.finished_at)} · ${t.duration}${sep}${durationText(d.scan.duration_s)}`)
   if (d.reasons.length) {
     w.text(t.reasons, { bold: true })
-    for (const r of d.reasons) w.text(`• ${[r.code, r.count !== null ? `x ${r.count}` : '', r.severity ?? '', r.module ?? ''].filter(Boolean).join(' · ')}`, { indent: 8 })
+    for (const r of d.reasons) w.text(`• ${reasonLine(r, t, 'x')}`, { indent: 8 })
   }
 
   w.heading(t.counts)
-  w.severityTable([{ label: t.open, values: d.counts.open }, { label: t.newOpen, values: d.counts.new_open }], t.sev)
+  const pdfTests = d.counts.tests && sum(d.counts.tests) ? d.counts.tests : null
+  w.severityTable([
+    { label: t.open, values: d.counts.open }, { label: t.newOpen, values: d.counts.new_open },
+    ...(pdfTests ? [{ label: t.inTests, values: pdfTests }] : []),
+  ], t.sev)
 
   w.heading(t.findings)
   if (!d.findings.length) w.text(t.none)
   for (const f of d.findings) {
-    const vulns = vulnSuffix(f)
-    w.text(`[${t.sevNames[f.severity] ?? f.severity}] ${f.title}${vulns}${f.is_new ? ` · ${t.isNew}` : ''}`, { bold: f.severity === 'critical' || f.severity === 'high' })
-    w.text(`${f.location ?? '—'} · ${f.tools.join(', ')}`, { size: 8, indent: 12, color: [0.4, 0.4, 0.45] })
+    w.text(`[${t.sevNames[f.severity] ?? f.severity}] ${titleText(f, t).replace('×', 'x')}${f.is_new ? ` · ${t.isNew}` : ''}`, { bold: f.severity === 'critical' || f.severity === 'high' })
+    w.text(`${locationText(f, t)} · ${f.tools.join(', ')}`, { size: 8, indent: 12, color: [0.4, 0.4, 0.45] })
   }
-  if (d.findings_total > d.findings.length) w.text(fill(t.more, { n: d.findings_total - d.findings.length }))
+  const pdfRest = d.findings_total - occurrences(d.findings)
+  if (pdfRest > 0) w.text(fill(t.more, { n: pdfRest }))
+  if (pdfTests) {
+    w.heading(t.testsTitle)
+    w.text(fill(t.testsNote, { n: sum(pdfTests) }))
+    for (const g of d.test_groups ?? []) w.text(`• [${t.sevNames[g.severity] ?? g.severity}] ${g.title} x ${g.count} · ${g.tools.join(', ')}`, { indent: 8, size: 9 })
+  }
 
   w.heading(t.coverage)
   if (!d.gaps.length) w.text(t.noGap)
@@ -506,4 +677,17 @@ export async function scanReportPdf(d: ScanReportData): Promise<Uint8Array> {
     w.text(`• ${m.id} ${m.version} · ${m.status} · ${t.results.toLowerCase()}${sep}${m.results ?? '—'} · ${durationText(m.duration_s)}`, { indent: 8, size: 9 })
   }
   return await doc.save({ useObjectStreams: false })
+}
+
+/** Comptes du rapport (console, droits complets) à joindre au résumé ; null si l'analyse est introuvable. */
+export async function summaryCountsOf(db: Queryable, scanId: string): Promise<SummaryCounts | null> {
+  const report = await buildScanReport(db, scanId, 'en')
+  if (!report) return null
+  const tests = report.counts.tests ?? { critical: 0, high: 0, medium: 0, low: 0, info: 0 }
+  return {
+    open: { ...report.counts.open },
+    new_open: { ...report.counts.new_open },
+    tests: SEVERITIES.reduce((n, sev) => n + tests[sev], 0),
+    secrets: report.counts.secrets,
+  }
 }

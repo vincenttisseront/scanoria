@@ -15,8 +15,11 @@ import { VerdictDetails } from '#shared/analysis'
 import { redactText } from '../redact'
 import { sanitizeText } from '../sanitize'
 import { text, UUID_RE, type TaskDefinition } from '../task-kit'
+import { SummaryCounts } from '../summary-context'
+import { declassableInTests } from '#shared/test-paths'
 
 const MAX_CANDIDATES = 10
+const SEVERITIES = ['critical', 'high', 'medium', 'low', 'info'] as const
 const SEVERITY_ORDER = `CASE f.severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 WHEN 'low' THEN 3 ELSE 4 END`
 
 export interface SummaryCandidate {
@@ -37,9 +40,19 @@ export interface SummaryInput {
   status: string
   verdict: string | null
   blocking_reasons: { code: string, count: number, module: string | null }[]
+  /**
+   * 1.1.11 : comptes exacts du rapport de l'analyse (vue consolidée, un problème
+   * vu par plusieurs outils compte une fois, tests déclassés à part) : le résumé
+   * ne peut citer que ces chiffres (accept).
+   */
   new_by_severity: Record<string, number>
+  open_by_severity?: Record<string, number>
   fixed_count: number
   open_count: number
+  /** Résultats déclassés car dans les tests (hors verdict). */
+  tests_downgraded?: number
+  /** Secrets possibles signalés par les modules de secrets. */
+  secrets?: number
   candidates: SummaryCandidate[]
   not_covered: { kind: string, detail: string }[]
   failed_modules: { module: string, status: string }[]
@@ -86,27 +99,37 @@ export const summarizeScan: TaskDefinition<SummaryInput, SummaryOutput> = {
     const scan = rows[0]
     if (!scan) return null
     const details = VerdictDetails.safeParse(scan.verdict_details)
-    const counts = await db.query<{ severity: string, n: number }>(
-      `SELECT f.severity, count(*)::int AS n FROM scan_findings sf JOIN findings f ON f.id = sf.finding_id
-        WHERE sf.scan_id = $1 AND sf.is_new AND f.project_id = $2 GROUP BY f.severity`,
-      [ctx.subjectId, ctx.projectId],
-    )
-    const totals = await db.query<{ open: number, fixed: number }>(
-      `SELECT (SELECT count(*)::int FROM scan_findings sf JOIN findings f ON f.id = sf.finding_id
-                WHERE sf.scan_id = $1 AND f.project_id = $2 AND f.status NOT IN ('fixed', 'false-positive')) AS open,
-              (SELECT count(*)::int FROM findings x
+    // 1.1.11 : comptes du rapport de l'analyse, joints par la file d'analyses (contexte) :
+    // un problème vu par osv-scanner et Trivy dans deux fichiers ne compte qu'une fois,
+    // les tests déclassés sont à part. Sans contexte (demande depuis la console), lignes brutes.
+    const anchored = SummaryCounts.safeParse(ctx.context)
+    const raw = anchored.success
+      ? null
+      : await db.query<{ severity: string, n: number, open: number }>(
+          `SELECT f.severity, count(*) FILTER (WHERE sf.is_new)::int AS n,
+                count(*) FILTER (WHERE f.status NOT IN ('fixed', 'false-positive'))::int AS open
+           FROM scan_findings sf JOIN findings f ON f.id = sf.finding_id
+          WHERE sf.scan_id = $1 AND f.project_id = $2 GROUP BY f.severity`,
+          [ctx.subjectId, ctx.projectId],
+        )
+    const totals = await db.query<{ fixed: number }>(
+      `SELECT (SELECT count(*)::int FROM findings x
                 WHERE x.project_id = $2 AND x.status = 'fixed' AND x.status_at >= (SELECT queued_at FROM scans WHERE id = $1)
                   AND NOT EXISTS (SELECT 1 FROM scan_findings y WHERE y.scan_id = $1 AND y.finding_id = x.id)) AS fixed`,
       [ctx.subjectId, ctx.projectId],
     )
-    const cand = await db.query<{ id: string, tool: string, rule_id: string, severity: string, title: string, path: string | null, start_line: number | null, malicious: boolean, category: string }>(
-      `SELECT f.id, f.tool, f.rule_id, f.severity, f.title, f.path, f.start_line, f.malicious, f.category
+    const candRows = await db.query<{ id: string, tool: string, rule_id: string, severity: string, title: string, path: string | null, start_line: number | null, malicious: boolean, category: string, secret_type: string | null }>(
+      `SELECT f.id, f.tool, f.rule_id, f.severity, f.title, f.path, f.start_line, f.malicious, f.category, f.secret_type
          FROM scan_findings sf JOIN findings f ON f.id = sf.finding_id
         WHERE sf.scan_id = $1 AND sf.is_new AND f.project_id = $2 AND f.status IN ('new', 'confirmed')
         ORDER BY f.malicious DESC, ${SEVERITY_ORDER}, (f.category = 'secrets') DESC, f.id
-        LIMIT ${MAX_CANDIDATES}`,
+        LIMIT ${MAX_CANDIDATES * 5}`,
       [ctx.subjectId, ctx.projectId],
     )
+    // Les résultats déclassés des tests ne sont pas des priorités (ils sont hors verdict).
+    // Règle lue telle qu'enregistrée : un verdict d'avant la 1.1.11 ne déclassait rien (comme le rapport).
+    const declass = (scan.verdict_details as { rules?: { count_test_paths?: unknown } } | null)?.rules?.count_test_paths === false
+    const cand = { rows: candRows.rows.filter(r => !(declass && declassableInTests(r))).slice(0, MAX_CANDIDATES) }
     const modules = await db.query<{ module_id: string, status: string }>(
       `SELECT module_id, status FROM scan_modules WHERE scan_id = $1 AND status NOT IN ('ok', 'skipped', 'pending', 'running') ORDER BY module_id`,
       [ctx.subjectId],
@@ -114,8 +137,9 @@ export const summarizeScan: TaskDefinition<SummaryInput, SummaryOutput> = {
     const gaps = scan.coverage && typeof scan.coverage === 'object' && Array.isArray((scan.coverage as { gaps?: unknown }).gaps)
       ? ((scan.coverage as { gaps: unknown[] }).gaps).filter((g): g is Record<string, unknown> => !!g && typeof g === 'object').map(describeGap).filter(g => g !== null).slice(0, 15)
       : []
-    const newBy: Record<string, number> = { critical: 0, high: 0, medium: 0, low: 0, info: 0 }
-    for (const c of counts.rows) newBy[c.severity] = c.n
+    const rawBy = (k: 'n' | 'open', sev: string) => raw?.rows.find(r => r.severity === sev)?.[k] ?? 0
+    const newBy: Record<string, number> = Object.fromEntries(SEVERITIES.map(s => [s, anchored.success ? anchored.data.new_open[s] : rawBy('n', s)]))
+    const openBy: Record<string, number> = Object.fromEntries(SEVERITIES.map(s => [s, anchored.success ? anchored.data.open[s] : rawBy('open', s)]))
     return {
       scan_number: scan.number,
       ref: scan.ref.slice(0, 255),
@@ -125,8 +149,10 @@ export const summarizeScan: TaskDefinition<SummaryInput, SummaryOutput> = {
         ? details.data.reasons.filter(r => r.blocking).slice(0, 10).map(r => ({ code: r.code, count: r.count, module: r.module }))
         : [],
       new_by_severity: newBy,
+      open_by_severity: openBy,
       fixed_count: totals.rows[0]?.fixed ?? 0,
-      open_count: totals.rows[0]?.open ?? 0,
+      open_count: SEVERITIES.reduce((n, s) => n + openBy[s]!, 0),
+      ...(anchored.success ? { tests_downgraded: anchored.data.tests, secrets: anchored.data.secrets } : {}),
       candidates: cand.rows.map((r, i) => ({
         ref: i + 1,
         tool: r.tool.slice(0, 100),
@@ -145,8 +171,8 @@ export const summarizeScan: TaskDefinition<SummaryInput, SummaryOutput> = {
     }
   },
   instruction: locale => locale === 'fr'
-    ? 'Résume cette analyse pour l\'équipe, en quelques lignes : headline (une phrase), changes (ce qui a changé : nouveaux résultats par gravité, corrigés), priorities (au plus 3 candidats à traiter en premier, par leur numéro ref, avec why), blocking (ce qui bloque le quality gate, ou « rien »), not_covered (ce qui n\'a pas été analysé, ou « tout a été couvert »). N\'invente aucun chiffre.'
-    : 'Summarise this analysis for the team in a few lines: headline (one sentence), changes (what changed: new findings by severity, fixed ones), priorities (at most 3 candidates to handle first, by their ref number, with why), blocking (what blocks the quality gate, or "nothing"), not_covered (what was not analysed, or "everything was covered"). Do not invent any number.',
+    ? 'Résume cette analyse pour l\'équipe, en quelques lignes : headline (une phrase), changes (ce qui a changé : nouveaux résultats par gravité selon new_by_severity, ouverts selon open_by_severity, corrigés), priorities (au plus 3 candidats à traiter en premier, par leur numéro ref, avec why), blocking (ce qui bloque le quality gate, ou « rien »), not_covered (ce qui n\'a pas été analysé, ou « tout a été couvert »). N\'invente aucun chiffre : ne cite que les nombres des données, tels quels ; tests_downgraded compte les résultats déclassés car dans les tests, hors verdict.'
+    : 'Summarise this analysis for the team in a few lines: headline (one sentence), changes (what changed: new findings by severity from new_by_severity, open ones from open_by_severity, fixed ones), priorities (at most 3 candidates to handle first, by their ref number, with why), blocking (what blocks the quality gate, or "nothing"), not_covered (what was not analysed, or "everything was covered"). Do not invent any number: only quote the numbers of the data, as they are; tests_downgraded counts findings downgraded because they are in tests, left out of the verdict.',
   jsonSchema: {
     type: 'object',
     additionalProperties: false,
@@ -169,6 +195,8 @@ export const summarizeScan: TaskDefinition<SummaryInput, SummaryOutput> = {
     },
   },
   output: SummaryOutput,
+  // 1.1.11 : un résumé qui cite un nombre absent des données est rejeté (jamais affiché).
+  accept: (out, input) => numbersAnchored([out.headline, out.changes, out.blocking, out.not_covered, ...out.priorities.map(p => p.why)].join(' '), input),
   finalize(out, input) {
     const ids = input._ids ?? []
     const seen = new Set<number>()
@@ -193,4 +221,39 @@ export const summarizeScan: TaskDefinition<SummaryInput, SummaryOutput> = {
       not_covered: sanitizeText(out.not_covered, 400),
     }
   },
+}
+
+/** Tous les nombres entiers des données envoyées au modèle (hors identifiants internes). */
+function inputNumbers(input: SummaryInput): Set<number> {
+  const out = new Set<number>([0, 1, 2, 3])
+  const visit = (v: unknown, depth: number) => {
+    if (depth > 6) return
+    if (typeof v === 'number' && Number.isInteger(v)) out.add(v)
+    else if (typeof v === 'string') for (const m of v.matchAll(/\d+/g)) out.add(Number(m[0]))
+    else if (Array.isArray(v)) for (const x of v) visit(x, depth + 1)
+    else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) if (!k.startsWith('_')) visit(x, depth + 1)
+  }
+  visit(input, 0)
+  // Sommes usuelles : total des nouveaux, des ouverts, critiques + élevés.
+  for (const by of [input.new_by_severity, input.open_by_severity ?? {}]) {
+    const v = (s: string) => by[s] ?? 0
+    out.add(SEVERITIES.reduce((n, s) => n + v(s), 0))
+    out.add(v('critical') + v('high'))
+  }
+  return out
+}
+
+/**
+ * 1.1.11 : chaque nombre cité par le résumé figure dans les données (« 9 661 »
+ * avec espace insécable compris) ; un nombre collé à un identifiant (v1.2, CVE-2026-1,
+ * B105, :42) n'est pas un compte et n'est pas contrôlé.
+ */
+export function numbersAnchored(text: string, input: SummaryInput): boolean {
+  const allowed = inputNumbers(input)
+  const re = /(?<![\w.\-/:#@])\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?![\w.\-/:]?\d)|(?<![\w.\-/:#@])\d+(?![\w\-/:]|[.,]\d)/g
+  for (const m of text.matchAll(re)) {
+    const n = Number(m[0].replace(/[ \u00a0\u202f]/g, ''))
+    if (!allowed.has(n)) return false
+  }
+  return true
 }

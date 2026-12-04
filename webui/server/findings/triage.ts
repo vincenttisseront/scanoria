@@ -62,6 +62,9 @@ export interface FindingRow {
   malicious: boolean
   secret_type: string | null
   secret_state: string | null
+  /** 1.1.11 : vu seulement dans l'historique Git ; commit où l'outil l'a vu. */
+  historical?: boolean
+  origin_commit?: string | null
   status: string
   status_until: string | null
   is_new: boolean
@@ -119,7 +122,7 @@ export function findingsWhere(f: Omit<FindingFilter, 'limit' | 'offset'>, params
 
 const LIST_COLUMNS = `f.id, f.project_id, p.slug AS project_slug, p.name AS project_name, f.fingerprint, f.tool, f.rule_id,
   f.category, f.severity, f.native_severity, f.title, f.path, f.start_line, f.vuln_ids, f.package, f.malicious,
-  f.secret_type, f.secret_state, ${EFFECTIVE_STATUS} AS status, to_char(f.status_until, 'YYYY-MM-DD') AS status_until,
+  f.secret_type, f.secret_state, f.historical, f.origin_commit, ${EFFECTIVE_STATUS} AS status, to_char(f.status_until, 'YYYY-MM-DD') AS status_until,
   (${IS_NEW}) AS is_new,
   ${TS('f.created_at')} AS first_seen_at, ${TS('f.updated_at')} AS updated_at,
   ${INTEL_COLUMNS}, f.correlation_key,

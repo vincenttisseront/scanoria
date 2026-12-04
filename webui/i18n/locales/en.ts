@@ -2133,6 +2133,8 @@ export default {
       secretHelp: 'The secret value is never stored: only its type, location and fingerprint are.',
       secretPending: 'To revoke for {days} day(s): revoke it with its issuer, then record it here.',
       secretBy: '{state} by {user}, {date}',
+      secretHistory: 'Only seen in the Git history: the file no longer exists in the analysed version. Check whether the value was real before revoking it.',
+      secretHistoryAt: 'Only seen in the Git history (commit {commit}): the file no longer exists in the analysed version. Check whether the value was real before revoking it.',
       ai: 'Explanation',
     },
     actions: {
@@ -2544,6 +2546,8 @@ export default {
       epss_block_from_help: 'Exploitation probability (0 to 1) above which a CVE blocks, even below the severity threshold. Empty: ignored.',
       quarantine_days: 'New version quarantine (days)',
       quarantine_days_help: 'A dependency published more recently blocks a release. 0: no quarantine.',
+      count_test_paths: 'Count findings in tests',
+      count_test_paths_help: 'Off by default: SAST, IaC and quality findings in tests (tests/, test_*.py, *.spec.ts…) are downgraded, shown apart and left out of the verdict. Secrets and dependencies always count.',
     },
     severities: {
       critical: 'critical',
@@ -2574,6 +2578,7 @@ export default {
       'kev': 'Known exploited vulnerabilities (KEV) ×{count}',
       'epss': 'Vulnerabilities likely to be exploited (EPSS) ×{count}',
       'quarantine': 'Dependencies too recent (quarantine) ×{count}',
+      'test-paths': 'Downgraded because in tests ×{count}',
     },
     actions: {
       'fix': 'Fix',

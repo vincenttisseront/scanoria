@@ -30,6 +30,7 @@ import { intelJoin } from '../intel/lookup'
 import { applyGateFloor, planGateFloor } from '../profiles/locks'
 import { decideComponent, loadPolicy } from '../licenses/policy'
 import { pullRequestBaseline } from './pr-baseline'
+import { declassableInTests } from '#shared/test-paths'
 
 type Reason = z.infer<typeof VerdictDetails>['reasons'][number]
 type Action = Reason['actions'][number]
@@ -258,6 +259,8 @@ export function computeVerdict(input: GateInput): VerdictDetails {
   //    nouveaux si new_code_only (sauf malveillants, toujours retenus : H4).
   //    0.7 (contrat 32) : les résultats IA non confirmés n'entrent jamais dans le verdict.
   const counted: GateFinding[] = []
+  // 1.1.11 : analyse de code dans les tests, déclassée sauf count_test_paths ; comptée à part.
+  const inTests: GateFinding[] = []
   for (const f of excludeUnconfirmedAi(input.findings).kept) {
     if (f.malicious) {
       counted.push(f)
@@ -268,6 +271,10 @@ export function computeVerdict(input: GateInput): VerdictDetails {
     const ex = exceptions.find(e => e.matchFinding(f))
     if (ex) {
       applied.set(ex.source.id, ex.source)
+      continue
+    }
+    if (!rules.count_test_paths && declassableInTests(f)) {
+      inTests.push(f)
       continue
     }
     counted.push(f)
@@ -367,6 +374,9 @@ export function computeVerdict(input: GateInput): VerdictDetails {
   }
   moduleReasons.push(...fresh.blocking)
   infoReasons.push(...fresh.info)
+
+  // 5 ter. 1.1.11 : résultats déclassés car dans les tests, signalés sans bloquer (réversible : count_test_paths).
+  if (inTests.length) infoReasons.push(reason('test-paths', false, sortBySeverity(inTests), maxSeverity(inTests), []))
 
   // 6. G15 : trous de couverture, signalés sans bloquer.
   const gaps = coverageGaps(input.coverage)
@@ -548,13 +558,16 @@ export function planIsPre05(plan: unknown): boolean {
 
 /** G11 : règle de la 0.6 absente d'un plan plus ancien = désactivée au rejeu (G16 seulement signalé). */
 const PRE_06_RULES = { feed_max_age_days: null } as const
+/** G11 : plan d'avant la 1.1.11 = les tests comptaient dans le verdict ; rejoué, il le garde. */
+const PRE_1111_RULES = { count_test_paths: true } as const
 
 export function rulesFromPlan(plan: unknown): GateRules | null {
   const rules = (plan as { gate?: { rules?: unknown } } | null)?.gate?.rules
   if (rules === undefined) return null
   if (typeof rules !== 'object' || rules === null || Array.isArray(rules)) return null
   const pre06 = 'feed_max_age_days' in rules ? {} : PRE_06_RULES
-  const parsed = GateRules.safeParse(isPre05(rules) ? { ...PRE_05_RULES, ...pre06, ...rules } : { ...pre06, ...rules })
+  const pre1111 = 'count_test_paths' in rules ? {} : PRE_1111_RULES
+  const parsed = GateRules.safeParse(isPre05(rules) ? { ...PRE_05_RULES, ...pre06, ...pre1111, ...rules } : { ...pre06, ...pre1111, ...rules })
   return parsed.success ? parsed.data : null
 }
 

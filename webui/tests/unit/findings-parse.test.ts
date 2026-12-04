@@ -325,14 +325,23 @@ describe('findings : masquage des secrets (F7)', () => {
     expect(redact('Package: minimist author: someone token in file')).toBe('Package: minimist author: someone token in file')
   })
 
-  it('secret sans mot-clé : l\'extrait d\'un résultat de secret n\'est jamais gardé ; CWE-798 = secret', () => {
+  it('secret sans mot-clé : l\'extrait d\'un résultat de secret n\'est jamais gardé ; CWE-798 = SAST masqué hors module de secrets (1.1.11)', () => {
     const value = `Xq7!mZ9pLr2#${alnum(8)}&kLm`
     const out = parseSarif(sarif([result('generic-api-key', 'a.cfg', `value ${value} end`)]), { moduleId: 'gitleaks', moduleCategories: ['secrets'] })
     expect(JSON.stringify(out)).not.toContain(value)
     expect(out.findings[0]!.snippet).toMatch(/^\[secret masqué : snippet, longueur \d+\]$/)
     const sast = parseSarif(sarif([result('hardcoded', 'a.py', `pw = "${value}"`, 1, { properties: { tags: ['CWE-798'] } })]), { moduleId: 'semgrep', moduleCategories: ['sast'] })
-    expect(sast.findings[0]).toMatchObject({ category: 'secrets', secretType: 'hardcoded' })
+    // 1.1.11 : heuristique d'un analyseur de code, pas un secret à révoquer ; extrait masqué quand même.
+    expect(sast.findings[0]).toMatchObject({ category: 'sast', secretType: null })
+    expect(sast.findings[0]!.snippet).toMatch(/^\[secret masqué : snippet, longueur \d+\]$/)
     expect(JSON.stringify(sast)).not.toContain(value)
+    // Empreinte inchangée par le reclassement (G19) : même contexte masqué qu'un secret.
+    const asSecret = parseSarif(sarif([result('hardcoded', 'a.py', `pw = "${value}"`, 1, { properties: { tags: ['CWE-798'] } })]), { moduleId: 'semgrep', moduleCategories: ['sast', 'secrets'] })
+    expect(asSecret.findings[0]).toMatchObject({ category: 'secrets', secretType: 'hardcoded' })
+    expect(asSecret.findings[0]!.fingerprint).toBe(sast.findings[0]!.fingerprint)
+    // Module de secrets : CWE-798 reste un secret.
+    const trivy = parseSarif(sarif([result('aws-key', 'a.py', `k = "${value}"`, 1, { properties: { tags: ['CWE-798'] } })]), { moduleId: 'trivy', moduleCategories: ['sca', 'iac', 'container', 'secrets'] })
+    expect(trivy.findings[0]).toMatchObject({ category: 'secrets' })
   })
 
   it('aucun retour arrière quadratique ; texte borné', () => {

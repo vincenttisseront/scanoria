@@ -10,6 +10,16 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.1.11 — non publiée
+
+### Corrigé
+
+- **Faux secrets** : un identifiant codé en dur (CWE-259, CWE-321, CWE-798) relevé par un analyseur de code (Bandit B105 à B107, Opengrep, SonarQube) n'est plus classé « secret à révoquer » : c'est une heuristique sur des mots comme « password » ou « token », rangée en SAST, avec son extrait toujours masqué et son empreinte inchangée. Seuls les modules de secrets (gitleaks, Trivy) produisent des secrets. Les résultats déjà en base sont reclassés (migration 028) ; leur statut de tri est conservé. Sur un dépôt Python de test, 579 des 583 « secrets » venaient de là.
+- **Tests déclassés par défaut** : les résultats SAST, IaC et qualité trouvés dans les tests (`tests/`, `test/`, `__tests__/`, `testdata/`, `test_*.py`, `*_test.py|go`, `*.test.ts`, `*.spec.ts`, `*Test.java`…) ne comptent plus dans le verdict. Ils restent visibles : raison informative « Déclassés car dans les tests ×N » dans le verdict, colonne « Dans les tests » et section dédiée, regroupée par règle, dans le rapport. Les secrets, les dépendances et les paquets malveillants des tests comptent toujours. Réversible par projet avec la nouvelle règle du quality gate « Compter les résultats des tests » (`count_test_paths`, verrouillable par un profil, G8). Une analyse d'avant cette version, rejouée, garde ses tests comptés (G11).
+- **Secrets de l'historique Git** : quand gitleaks parcourt l'historique, le runner marque les résultats dont le fichier n'existe plus dans la version analysée (`scanoria/historical`) ; le commit où l'outil les a vus est gardé (`findings.historical`, `findings.origin_commit`). Le rapport et la fiche du résultat le disent (« historique Git, commit … ») au lieu de présenter l'emplacement comme du code actuel, et le rapport ne dit plus « il faut les changer » d'un secret non vérifié : « à vérifier un par un ; un secret réel doit être changé ».
+- **Rapport lisible** : les occurrences d'un même problème (gravité, outils, titre) vues au moins 4 fois tiennent sur une ligne « × N » avec trois emplacements, au lieu de 300 lignes de `assert_used` ; « N autres problèmes » compte les occurrences restantes. « Ce qui bloque » est écrit en clair (« Analyse du code (SAST) · × 13 · élevée », « Sortie d'outil invalide · grype »).
+- **Résumé IA contredit par les tableaux** (« 5 critiques, 37 élevées » pour 1 et 21) : le résumé recevait le nombre de lignes brutes, où un problème vu par deux outils dans deux fichiers comptait quatre fois. La file d'analyses lui joint désormais les comptes exacts du rapport (vue consolidée, tests à part), et un résumé qui cite un nombre absent de ses données est rejeté, jamais affiché.
+
 ## 1.1.10 — non publiée
 
 ### Ajouté
