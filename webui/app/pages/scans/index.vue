@@ -91,6 +91,7 @@ const columns = computed<TableColumn<ScanSummary>[]>(() => [
   {
     id: 'project',
     header: t('scans.project'),
+    enableHiding: false,
     cell: ({ row }) => h('span', {}, [h('span', { class: 'font-medium' }, row.original.project_name), h('span', { class: 'text-muted' }, ` #${row.original.number}`)]),
   },
   { id: 'ref', header: t('scans.ref'), cell: ({ row }) => h('span', { class: 'font-mono text-xs' }, row.original.commit_sha ? `${row.original.ref} @ ${row.original.commit_sha.slice(0, 10)}` : row.original.ref) },
@@ -129,7 +130,10 @@ const tabs = computed(() => [
 </script>
 
 <template>
-  <PageShell :title="t('scans.title')">
+  <PageShell
+    :title="t('scans.title')"
+    wide
+  >
     <ErrorAlert
       v-if="loadError"
       :error="loadErr"
@@ -206,17 +210,23 @@ const tabs = computed(() => [
     </div>
 
     <UCard>
-      <p class="mb-2 text-xs text-muted">
-        {{ t('scans.total', { total }) }}
-      </p>
-      <UTable
+      <DataTable
         :data="items"
         :columns="columns"
+        storage-key="scans"
+        :compact-hidden="['ref', 'trigger', 'profile', 'priority', 'queued']"
+        :wrap="['trigger']"
         :loading="loading"
         :empty="tab === 'queue' ? t('scans.emptyQueue') : t('scans.empty')"
         class="cursor-pointer"
         @select="onSelect"
-      />
+      >
+        <template #toolbar>
+          <p class="text-xs text-muted">
+            {{ t('scans.total', { total }) }}
+          </p>
+        </template>
+      </DataTable>
       <div
         v-if="tab === 'history' && total > PAGE"
         class="mt-4 flex justify-end"

@@ -5015,6 +5015,13 @@ export default {
       E_IDP_LOCKED: 'Account locked.',
     },
   },
+  table: {
+    columns: 'Columns',
+    showColumns: 'Visible columns',
+    reset: 'Restore default layout',
+    resize: 'Resize column {column}',
+    resizeHelp: 'Drag to change the width, double-click for automatic width',
+  },
   display: {
     title: 'Display',
     theme: 'Theme',

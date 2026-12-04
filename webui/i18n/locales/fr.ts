@@ -5015,6 +5015,13 @@ export default {
       E_IDP_LOCKED: 'Compte verrouillé.',
     },
   },
+  table: {
+    columns: 'Colonnes',
+    showColumns: 'Colonnes affichées',
+    reset: 'Rétablir l’affichage par défaut',
+    resize: 'Redimensionner la colonne {column}',
+    resizeHelp: 'Glisser pour changer la largeur, double-clic pour la largeur automatique',
+  },
   display: {
     title: 'Affichage',
     theme: 'Thème',
