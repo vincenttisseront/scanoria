@@ -24,6 +24,8 @@ ETAT.json (relu à chaque requête, réécrit après chaque changement) :
   policies          réponse de api/v1/policy (1.1, pilotage)
   portfolio         réponse de api/v1/metrics/portfolio/current (1.1)
   delete_error      [uuid] : DELETE api/v1/project/<uuid> répond 500 (1.1)
+  findings          réponse de api/v1/finding/project/<uuid> (1.1.23)
+  violations        violations de politique, paginées (1.1.23)
   projects.*.last   lastBomImport (millisecondes) ; projects.*.active, metrics, tags
 Les clés et jetons sont aléatoires (jamais un motif connu de secret).
 """
@@ -231,6 +233,24 @@ class H(BaseHTTPRequestHandler):
                 return None
             proj = st["projects"].get("%s@%s" % (q.get("name"), q.get("version")))
             return self.reply(200, {"uuid": proj["uuid"], "name": q["name"]}) if proj else self.reply(404)
+        if p.startswith("api/v1/finding/project/"):
+            # 1.1.23 : vulnérabilités d'un projet (droit VIEW_VULNERABILITY).
+            if need("VIEW_VULNERABILITY"):
+                return None
+            proj = next((v for v in st["projects"].values() if v["uuid"] == p.rsplit("/", 1)[1]), None)
+            if proj is None:
+                return self.reply(404)
+            rows = st.get("findings", [])
+            if q.get("suppressed") != "true":
+                rows = [f for f in rows if not (f.get("analysis") or {}).get("isSuppressed")]
+            return self.reply(200, rows)
+        if p.startswith("api/v1/violation/project/"):
+            # 1.1.23 : violations de politique, paginées (droit VIEW_POLICY_VIOLATION).
+            if need("VIEW_POLICY_VIOLATION"):
+                return None
+            size, page = int(q.get("pageSize", "100")), int(q.get("pageNumber", "1"))
+            rows = st.get("violations", [])
+            return self.reply(200, rows[(page - 1) * size:page * size])
         if p.startswith("api/v1/bom/cyclonedx/project/"):
             if need("VIEW_PORTFOLIO"):
                 return None

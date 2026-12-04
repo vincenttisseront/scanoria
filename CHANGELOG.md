@@ -10,6 +10,16 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.1.23 — non publiée
+
+### Ajouté
+
+- **Résultats de Dependency-Track dans les analyses** : après l'envoi du SBOM, le module `dtrack-upload` relit les vulnérabilités et les violations de politique que Dependency-Track a trouvées pour ce projet et cette version, et les rend en SARIF (module 1.1.0, catalogue 46). Elles arrivent dans Résultats, le quality gate, le rapport et les exports comme celles des autres outils. Une vulnérabilité déjà vue par Grype, Trivy ou OSV-Scanner porte les mêmes alias CVE et GHSA et le même paquet : elle est fusionnée avec elles (« confirmé par N outils ») et le quality gate ne la compte qu'une fois. Une violation de politique devient un résultat `dtrack-policy-<politique>` (échec `high`, avertissement `medium`, information `low`). Une suppression faite dans Dependency-Track est notée sur le résultat mais ne vaut pas approbation : le blocage ne se lève que par une exception approuvée dans la console.
+
+### Corrigé
+
+- **Une analyse ne dépend jamais de Dependency-Track** : service désinstallé, arrêté, injoignable, clé d'analyse invalide ou droits manquants, erreur ou délai dépassé du module : `dtrack-upload` est sauté avec sa raison, le verdict ne devient plus non concluant et l'analyse n'est pas relancée pour autant. Ses résultats restent couverts par Grype, Trivy et OSV-Scanner. Avant, seul un service absent était sauté ; les autres cas rendaient l'analyse non concluante.
+
 ## 1.1.22 — non publiée
 
 ### Ajouté

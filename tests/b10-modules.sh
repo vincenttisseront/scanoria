@@ -71,10 +71,12 @@ EOF
 	type=$(jq -r .type "$TMP/m.json")
 	if [[ "$type" == scanner ]]; then
 		# Sortie SBOM (CycloneDX, 0.5) : recorded.cdx.json ; sinon recorded.sarif.
-		rec="$ROOT/modules/$id/tests/recorded.sarif"
-		[[ "$(jq -r '.outputs.sarif == null' "$TMP/m.json")" == true ]] && rec="$ROOT/modules/$id/tests/recorded.cdx.json"
+		# 1.1.23 : un module qui rend les deux (dtrack-upload) est vérifié sur les deux additionnés.
+		rec=()
+		[[ "$(jq -r '.outputs.cyclonedx != null' "$TMP/m.json")" == true ]] && rec+=("$ROOT/modules/$id/tests/recorded.cdx.json")
+		[[ "$(jq -r '.outputs.sarif != null' "$TMP/m.json")" == true || ${#rec[@]} -eq 0 ]] && rec+=("$ROOT/modules/$id/tests/recorded.sarif")
 		check "$id : sortie native enregistrée conforme aux attentes du banc d'essai" \
-			python3 "$MC" expect "$f" "$rec"
+			python3 "$MC" expect "$f" "${rec[@]}"
 		# Seule exception hors DAST : le réseau interne d'un service (contrat 12 de la 0.4, b17).
 		# 0.9 (H8) : seul renovate joint la forge et les registres déclarés (network: forge,
 		# scanoria/forgenet.py) ; son réseau est couvert par tests/b43-remediation.sh et b43-live.sh.

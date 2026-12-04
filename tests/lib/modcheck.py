@@ -317,12 +317,15 @@ def cyclonedx_names(doc):
     return [c.get("name") for c in doc.get("components", []) if isinstance(c, dict)]
 
 
-def expect_report(manifest, sarif):
-    """[(attente, nombre, réussite)] pour testbed.expect."""
-    if isinstance(sarif, dict) and sarif.get("bomFormat") == "CycloneDX":
-        keys = cyclonedx_names(sarif)
-    else:
-        keys = [r.get("ruleId") for r in sarif_results(sarif)]
+def expect_report(manifest, *docs):
+    """[(attente, nombre, réussite)] pour testbed.expect ; comme testbed.py, les
+    sorties d'un module qui en a plusieurs (SARIF et CycloneDX, 1.1.23) s'additionnent."""
+    keys = []
+    for doc in docs:
+        if isinstance(doc, dict) and doc.get("bomFormat") == "CycloneDX":
+            keys += cyclonedx_names(doc)
+        else:
+            keys += [r.get("ruleId") for r in sarif_results(doc)]
     report = []
     for exp in manifest["testbed"]["expect"]:
         n = sum(1 for k in keys if "rule" not in exp or k == exp["rule"])
@@ -401,10 +404,12 @@ def main(argv):
         return 1 if errs else 0
     if cmd == "expect":
         m = load_yaml(rest[0])
-        with open(rest[1], encoding="utf-8") as f:
-            sarif = json.load(f)
+        docs = []
+        for path in rest[1:]:
+            with open(path, encoding="utf-8") as f:
+                docs.append(json.load(f))
         ok = True
-        for exp, n, good in expect_report(m, sarif):
+        for exp, n, good in expect_report(m, *docs):
             print(f"{'ok  ' if good else 'FAIL'} {exp.get('rule', '*')} ({exp.get('category', '-')}) : {n} ≥ {exp['min']}")
             ok &= good
         return 0 if ok else 1

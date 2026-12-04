@@ -41,7 +41,7 @@ qui est risqué ou irréversible (licence restrictive, désinstallation).
 | `grype` | scanner | sca, sbom | 0.122.1 | Apache-2.0 | `grype-db` |
 | `grype-db` | feed | sca | schéma 6 | Apache-2.0 (données : conditions des sources) | — |
 | `dependency-track` | service | sbom, sca, licenses | 4.14.7 | Apache-2.0 | — |
-| `dtrack-upload` | scanner | sbom | 1.0.0 | PSF-2.0 (image Python ; script de l'appliance AGPL) | module `dependency-track` |
+| `dtrack-upload` | scanner | sbom, sca | 1.1.0 | PSF-2.0 (image Python ; script de l'appliance AGPL) | module `dependency-track` |
 | `opengrep` | scanner (image construite, § 8) | sast | 2.0.0 | LGPL-2.1-only (règles maison de l'appliance : AGPL-3.0-or-later) | — |
 | `semgrep` | scanner | sast | 1.187.0 | LGPL-2.1-only (règles officielles : Semgrep Rules License, jamais livrées) | jeu de règles G4 |
 | `checkov` | scanner | iac | 3.4.11 | Apache-2.0 | — |
@@ -470,7 +470,20 @@ revérifier la licence, remplir le gabarit commenté de
   Scanoria (`scanoria-<12 hex>`), version = référence analysée. Il relit
   l'inventaire et le rend en CycloneDX avec la propriété
   `scanoria:dtrack:project` : la console relie l'analyse au projet et affiche
-  le lien. Sans Dependency-Track, il est sauté (`E_SERVICE_MISSING`).
+  le lien. Depuis la 1.1.23, il relit aussi les vulnérabilités
+  (`/api/v1/finding/project/<uuid>`, suppressions comprises) et les violations
+  de politique (`/api/v1/violation/project/<uuid>`) et les rend en SARIF 2.1.0
+  (`/out/dtrack.sarif`) : identifiant de l'avis en `ruleId`, alias CVE et GHSA,
+  `purl` et gravité de Dependency-Track en propriétés. La clé de recoupement F16
+  est donc la même que celle de Grype, Trivy ou OSV-Scanner pour la même
+  vulnérabilité du même paquet : le quality gate la compte une fois. Une
+  violation devient `dtrack-policy-<politique>` (FAIL `high`, WARN `medium`,
+  INFO `low`). Une suppression faite dans Dependency-Track est importée avec
+  `dtrackSuppressed`, mais n'est pas une approbation (J15) : le résultat
+  compte comme les autres tant qu'une exception n'est pas approuvée dans la
+  console. Module `service_optional` : service absent, injoignable, clé
+  invalide ou erreur de l'outil → module sauté avec sa raison, jamais une
+  analyse non concluante (G13).
 
 ### 4.6 SAST, IaC, CI et jeux de règles G4 (0.7, chantier A, contrat 34)
 

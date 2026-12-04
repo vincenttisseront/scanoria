@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "Dependency-Track",
+          "version": "4.14.7",
+          "informationUri": "https://dependencytrack.org",
+          "rules": [
+            {
+              "id": "GHSA-xvch-5gv4-984h",
+              "name": "GHSA-xvch-5gv4-984h",
+              "shortDescription": {
+                "text": "Prototype Pollution in minimist"
+              },
+              "properties": {
+                "tags": [
+                  "security",
+                  "sca"
+                ]
+              }
+            },
+            {
+              "id": "dtrack-policy-licences-revoir",
+              "name": "Licences à revoir",
+              "shortDescription": {
+                "text": "Dependency-Track policy: Licences à revoir"
+              },
+              "properties": {
+                "tags": [
+                  "policy",
+                  "license"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "properties": {
+        "scanoria:dtrack:project": "3d7c8f2a-5b1e-4c9d-a6f0-2e8b7d4c1a90"
+      },
+      "results": [
+        {
+          "ruleId": "GHSA-xvch-5gv4-984h",
+          "level": "error",
+          "message": {
+            "text": "minimist 1.2.5: GHSA-xvch-5gv4-984h (Prototype Pollution in minimist)"
+          },
+          "properties": {
+            "severity": "critical",
+            "aliases": [
+              "CVE-2021-44906",
+              "GHSA-xvch-5gv4-984h"
+            ],
+            "vulnerabilityId": "GHSA-xvch-5gv4-984h",
+            "dtrackSource": "GITHUB",
+            "purl": "pkg:npm/minimist@1.2.5",
+            "cwe": [
+              "CWE-1321"
+            ]
+          }
+        },
+        {
+          "ruleId": "dtrack-policy-licences-revoir",
+          "level": "warning",
+          "message": {
+            "text": "minimist 1.2.5 violates the Dependency-Track policy « Licences à revoir » (LICENSE: LICENSE IS MIT)"
+          },
+          "properties": {
+            "severity": "medium",
+            "dtrackPolicy": "Licences à revoir",
+            "dtrackViolationType": "LICENSE",
+            "purl": "pkg:npm/minimist@1.2.5"
+          }
+        }
+      ]
+    }
+  ]
+}
