@@ -349,7 +349,11 @@ describe.skipIf(!DATABASE_URL)('file d’analyses (PostgreSQL réel, faux runner
       // I9 verdict expliqué puis I5 résumé de l'analyse (0.4).
       expect(seen.ai).toEqual([
         { kind: 'explain-verdict', subjectType: 'scan', subjectId: scanId, projectId: p, priority: 10 },
-        { kind: 'summarize-scan', subjectType: 'scan', subjectId: scanId, projectId: p, priority: 10 },
+        // 1.1.11 : comptes exacts du rapport joints au résumé (ingestion simulée : aucun résultat).
+        {
+          kind: 'summarize-scan', subjectType: 'scan', subjectId: scanId, projectId: p, priority: 10,
+          context: { open: { critical: 0, high: 0, medium: 0, low: 0, info: 0 }, new_open: { critical: 0, high: 0, medium: 0, low: 0, info: 0 }, tests: 0, secrets: 0 },
+        },
       ])
       // Une seconde passe ne retraite rien.
       await w.tick()
