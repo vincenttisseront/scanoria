@@ -109,6 +109,12 @@ rules:
           metavariable: $CP
           regex: ^(child_process|childProcess|cp|proc)$
       - pattern-not: $CP.$EXEC("...", ...)
+  # 1.1.13 : une interpolation ou un opérande qui n'est qu'un fragment SQL interne
+  # n'est plus signalé : constante en capitales (COLS, SILENCED_SQL, GW_OF('a')),
+  # longueur, conversion numérique (Number, parseInt, Math.*), assemblage par
+  # join d'un séparateur littéral, ternaire entre littéraux, variable déclarée
+  # avec un littéral ou une conversion numérique. Toute autre valeur reste signalée,
+  # même mêlée à des fragments sûrs dans la même requête.
   - id: scanoria-js-sql-concat
     languages: [javascript, typescript]
     severity: ERROR
@@ -117,14 +123,30 @@ rules:
     patterns:
       - pattern-either:
           - pattern: $DB.query("..." + $X, ...)
-          - pattern: $DB.query("..." + $X + $Y, ...)
+          - pattern: $DB.query($X + "...", ...)
           - pattern: $DB.query(`...${$X}...`, ...)
           - pattern: $DB.execute("..." + $X, ...)
-          - pattern: $DB.execute("..." + $X + $Y, ...)
+          - pattern: $DB.execute($X + "...", ...)
           - pattern: $DB.execute(`...${$X}...`, ...)
       - metavariable-regex:
           metavariable: $DB
           regex: (?i).*(db|pool|client|conn|connection|knex|sequelize|mysql|pg).*
+      - metavariable-regex:
+          metavariable: $X
+          regex: >-
+            (?s)^(?!\s*(?:[A-Z][A-Z0-9_]*(?:\.[A-Z][A-Z0-9_]*)*(?:\([^()]*\))?|[\w$.]+\.length|(?:Number|parseInt|parseFloat|Math\.\w+)\(.*\)|[\w$.]+(?:\.map\(.*\))?\.join\(\s*(?:'[^']*'|"[^"]*")\s*\)|\(?[^?]+\?\s*(?:'[^']*'|"[^"]*")(?:\s*\+\s*(?:Math\.\w+\([^()]*\)|[\w$.]+\.join\(\s*(?:'[^']*'|"[^"]*")\s*\)))?\s*:\s*(?:'[^']*'|"[^"]*")\s*\)?|(?:'[^']*'|"[^"]*")(?:\s*\+\s*(?:'[^']*'|"[^"]*"|\([^()?]+\?\s*(?:'[^']*'|"[^"]*")\s*:\s*(?:'[^']*'|"[^"]*")\s*\)))*)\s*$)
+      - pattern-not-inside: |
+          const $X = "...";
+          ...
+      - pattern-not-inside: |
+          const $X = Math.$F(...);
+          ...
+      - pattern-not-inside: |
+          const $X = Number(...);
+          ...
+      - pattern-not-inside: |
+          const $X = parseInt(...);
+          ...
   - id: scanoria-js-inner-html
     languages: [javascript, typescript]
     severity: WARNING

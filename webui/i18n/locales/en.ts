@@ -1872,6 +1872,7 @@ export default {
         source_wait_resources: 'Repository fetch waiting for memory: {memory_mb} MB requested, {used_mb} / {total_mb} MB already reserved by other containers',
         source_mirror_lock: 'Lock of the project Git mirror requested (another scan of the same repository may hold it)',
         source_mirror_ready: 'Git mirror ready: {mirror}',
+        source_mirror_released: 'Git mirror lock released: history linked to this scan, another scan of the same repository can start',
         source_workdir: 'Working directory {where}',
         source_resolved: 'Forge {host}:{port} resolved to {address}: egress opened to that address only',
         source_fetch_container: 'git-fetch container started ({image}, history {history}, {memory_mb} MB, timeout {timeout_s} s)',

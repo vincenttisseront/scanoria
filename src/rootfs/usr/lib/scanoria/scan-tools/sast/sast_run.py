@@ -52,12 +52,24 @@ SECRET_RULE_RE = re.compile(r"(?i)(secret|password|passw|pwd|token|api[-_]?key|c
 SECRET_CWES = {"CWE-259", "CWE-321", "CWE-798", "CWE-547"}
 
 RC_OK, RC_TOOL, RC_RULESET, RC_NO_RULES = 0, 2, 3, 4
+# 1.1.13 : outil tué par le noyau (SIGKILL, limite mémoire du conteneur atteinte) ;
+# même code qu'un conteneur tué pour mémoire, lu par le runner (E_MODULE_OOM).
+RC_KILLED = 137
 
 
 class ToolError(Exception):
     def __init__(self, code, message):
         Exception.__init__(self, message)
         self.code = code
+
+
+def killed_error(name, rc, what=""):
+    """Erreur lisible d'un outil arrêté par un signal (code de retour négatif de subprocess)."""
+    sig = -rc
+    if sig == 9:
+        return ToolError(RC_KILLED, "%s was killed by the kernel (SIGKILL)%s: the memory limit of the module's "
+                                    "container was most likely reached" % (name, what))
+    return ToolError(RC_TOOL, "%s was stopped by signal %d%s" % (name, sig, what))
 
 
 def log(msg):
@@ -111,9 +123,13 @@ def ruleset_files(name, root=None):
 
 def run(argv, timeout=None, stdout=None, cwd=None):
     try:
-        return subprocess.run(argv, stdout=stdout, stderr=None, timeout=timeout, cwd=cwd, check=False).returncode
+        rc = subprocess.run(argv, stdout=stdout, stderr=None, timeout=timeout, cwd=cwd, check=False).returncode
     except FileNotFoundError:
         raise ToolError(RC_TOOL, "%s not found in the image" % argv[0])
+    if rc < 0:
+        # Tué par un signal : jamais confondu avec un code de sortie de l'outil.
+        raise killed_error(os.path.basename(argv[0]), rc)
+    return rc
 
 
 # --------------------------------------------------------------------------
@@ -624,6 +640,9 @@ LINT_SKIP_DIRS = {".git", "node_modules", "vendor", ".venv", "venv", "__pycache_
 LINT_MAX_FILES = 5000
 LINT_MAX_BYTES = 1 << 20
 LINT_BATCH = 200
+# 1.1.13 : ShellCheck garde en mémoire tous les fichiers d'un appel et leurs
+# analyses ; par petits lots, sa mémoire reste bornée sur un dépôt riche en scripts.
+SHELLCHECK_BATCH = 20
 SHELL_EXTS = (".sh", ".bash", ".ksh", ".dash", ".bats")
 SHEBANG_RE = re.compile(rb"^#![ \t]*\S*/(?:env[ \t]+(?:-\S+[ \t]+)*)?(?:ba|da|k|)sh(?:\s|$)")
 DOCKERFILE_RE = re.compile(r"^(?:(?:Docker|Container)file(?:\..+)?|.+\.(?:[Dd]ockerfile|[Cc]ontainerfile))$")
@@ -677,9 +696,9 @@ def lint_targets(kind, root=None):
     return out
 
 
-def lint_batches(files):
-    for i in range(0, len(files), LINT_BATCH):
-        yield files[i:i + LINT_BATCH]
+def lint_batches(files, size=LINT_BATCH):
+    for i in range(0, len(files), size):
+        yield files[i:i + size]
 
 
 def run_capture(argv, ok_codes, kind, allow_null=False):
@@ -852,14 +871,30 @@ def lint_write(engine, doc, files, total):
     write_json(os.path.join(OUT, engine + ".sarif"), doc)
 
 
+def shellcheck_batch(argv, batch, reports):
+    """Un lot de fichiers ; lot tué faute de mémoire : coupé en deux et relancé, jusqu'au
+    fichier seul, nommé dans l'erreur (une analyse partielle n'est jamais rendue)."""
+    try:
+        reports.append(run_capture(argv + batch, (0, 1), dict))
+    except ToolError as e:
+        if e.code != RC_KILLED:
+            raise
+        if len(batch) == 1:
+            raise ToolError(RC_KILLED, "%s (file %s)" % (e, clean(batch[0], 300)))
+        half = len(batch) // 2
+        log("shellcheck: batch of %d file(s) killed, retried in two halves" % len(batch))
+        shellcheck_batch(argv, batch[:half], reports)
+        shellcheck_batch(argv, batch[half:], reports)
+
+
 def run_shellcheck(args):
     binary = os.environ.get("SCANORIA_SHELLCHECK_BIN") or "shellcheck"
     found = lint_targets("shellcheck")
     files = found[:LINT_MAX_FILES]
     reports = []
     # 0 : rien ; 1 : remarques ; 2 : un fichier illisible ; 3 et 4 : options refusées.
-    for batch in lint_batches(files):
-        reports.append(run_capture([binary, "--format=json1", "--severity=style", "--color=never", "--"] + batch, (0, 1), dict))
+    for batch in lint_batches(files, SHELLCHECK_BATCH):
+        shellcheck_batch([binary, "--format=json1", "--severity=style", "--color=never", "--"], batch, reports)
     version = tool_version([binary, "--version"], r"version:\s*([0-9][0-9A-Za-z.+-]*)")
     lint_write("shellcheck", convert_shellcheck(reports, version), files, len(found))
 

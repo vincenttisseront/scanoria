@@ -111,7 +111,12 @@ open("$TMP/last-cmd", "w").write(json.dumps([ep[0]] + rest))
 if os.path.isfile(vols.get("/src", "") + "/sbom.cdx.json"):
     open("$TMP/last-sbom", "w").write(open(vols["/src"] + "/sbom.cdx.json").read())
 if scen == "scan-exit3":
+    sys.stderr.write("sast_run: shellcheck exited with code 3\nsuite sans préfixe\n")
     sys.exit(3)
+if scen == "scan-oom-events":
+    # 1.1.13 : un processus enfant tué par le noyau, le processus principal survit.
+    open("$T/sys/fs/cgroup/fake.scope/container/memory.events", "w").write("low 0\nhigh 0\nmax 3\noom 1\noom_kill 1\n")
+    sys.exit(2)
 if scen == "scan-oom":
     sys.exit(137)
 if scen == "scan-oom-flag":
@@ -314,11 +319,17 @@ err_case() { # scénario libellé module statut code classe
 	run_runner
 	expect "erreur : $2" "$(res "$id" | jq -r '.modules[0] | .status + "/" + .error.code + "/" + .error.class')" "$4/$5/$6"
 	valid "$id" > /dev/null && ok "erreur : $2 : résultat conforme" || ko "erreur : $2 : résultat non conforme"
+	[[ -z "${7:-}" ]] || expect "erreur : $2 : message" "$(res "$id" | jq -r '.modules[0].error.message')" "$7"
 	echo ok > "$SCEN"
 }
 err_case scan-exit3 "code de sortie inattendu" faux error E_TOOL_EXIT tool
 err_case scan-oom "mémoire (137)" faux oom E_MODULE_OOM infra
 err_case scan-oom-flag "mémoire (OOMKilled)" faux oom E_MODULE_OOM infra
+err_case scan-exit3 "code de sortie inattendu, raison de l'enveloppe" faux error E_TOOL_EXIT tool \
+	"module faux exited with code 3: shellcheck exited with code 3"
+err_case scan-oom-events "mémoire (oom_kill du cgroup, enfant tué)" faux oom E_MODULE_OOM infra \
+	"module faux ran out of memory (limit 256 MB)"
+rm -f "$T/sys/fs/cgroup/fake.scope/container/memory.events"
 err_case scan-invalid "sortie invalide" faux invalid-output E_INVALID_OUTPUT tool
 err_case scan-nooutput "sortie absente" faux invalid-output E_INVALID_OUTPUT tool
 err_case scan-symlink "sortie en lien symbolique" faux invalid-output E_INVALID_OUTPUT tool

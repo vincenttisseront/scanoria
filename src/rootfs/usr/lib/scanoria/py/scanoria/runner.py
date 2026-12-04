@@ -583,6 +583,9 @@ class Sampler(threading.Thread):
         super().__init__(daemon=True)
         self.name, self.stop_ev = name, threading.Event()
         self.peak, self.cpu_us, self.path = 0, 0, None
+        # 1.1.13 : processus du conteneur tués par le noyau faute de mémoire (memory.events),
+        # même quand le processus principal survit et rend un autre code.
+        self.oom_kills = 0
 
     def _find(self):
         r = common.run("podman", ["inspect", "--format", "{{.State.CgroupPath}}", self.name], timeout=30)
@@ -606,6 +609,10 @@ class Sampler(threading.Thread):
         mm = re.search(r"^usage_usec (\d+)$", txt, re.M)
         if mm:
             self.cpu_us = max(self.cpu_us, int(mm.group(1)))
+        ev = common.read_text(os.path.join(self.path, "memory.events"), 4096) or ""
+        mm = re.search(r"^oom_kill (\d+)$", ev, re.M)
+        if mm:
+            self.oom_kills = max(self.oom_kills, int(mm.group(1)))
 
     def run(self):
         delay = 0.2
@@ -615,6 +622,33 @@ class Sampler(threading.Thread):
             self.sample()
             self.stop_ev.wait(delay)
             delay = min(1.0, delay * 1.5)
+
+
+# Dernière ligne d'explication écrite par l'enveloppe Scanoria d'un module
+# (« sast_run: … », « sonar-scan: … »…), reprise dans l'erreur affichée par la console.
+REASON_RE = re.compile(r"^([a-z][a-z0-9_-]{1,30}): (.{3,400})$")
+REASON_TAIL = 64 << 10
+
+
+def tool_reason(log_path):
+    """Raison donnée par l'enveloppe du module à la fin de son journal, ou None.
+    Le journal est déjà masqué (secrets de l'analyse) ; caractères de contrôle retirés."""
+    try:
+        with open(log_path, "rb") as f:
+            f.seek(0, os.SEEK_END)
+            f.seek(max(0, f.tell() - REASON_TAIL))
+            lines = f.read().decode("utf-8", "replace").splitlines()
+    except OSError:
+        return None
+    for line in reversed(lines[-40:]):
+        line = re.sub(r"[\x00-\x1f\x7f]", "", line).strip()
+        m = REASON_RE.match(line)
+        if m and m.group(1) in REASON_SOURCES:
+            return m.group(2)
+    return None
+
+
+REASON_SOURCES = {"sast_run", "sonar-scan", "dtrack-upload", "pr-agent"}
 
 
 def _out_name(kind, declared, used):
@@ -1104,8 +1138,10 @@ def run_module(job, entry, spec, ws, rdir, reg, secrets, ctx=None):
         stats["cpu_ms"] = int(sampler.cpu_us // 1000)
     if timed_out:
         return finish("timeout", _err("E_MODULE_TIMEOUT", "infra", "module %s exceeded %d s" % (mid, timeout)))
-    if oom or rc == OOM_RC:
-        return finish("oom", _err("E_MODULE_OOM", "infra", "module %s ran out of memory" % mid), rc)
+    if oom or rc == OOM_RC or (sampler.oom_kills and rc not in (scan.get("exit_codes_ok") or testbed.SCANNER_OK_RC)):
+        detail = tool_reason(log_tmp)
+        return finish("oom", _err("E_MODULE_OOM", "infra", "module %s ran out of memory (limit %d MB)%s"
+                                  % (mid, mem_mb, (": " + detail) if detail else "")), rc)
     if rc in (125, 126, 127):
         return finish("error", _err("E_PODMAN", "infra", "container of module %s could not start (exit %d)"
                                     % (mid, rc)), rc)
@@ -1113,7 +1149,9 @@ def run_module(job, entry, spec, ws, rdir, reg, secrets, ctx=None):
         # Contrat 34 : jeu de règles refusé par le moteur, jamais un résultat vide silencieux.
         return finish("error", _err(rulesets_mod.E_INVALID, "input", "module %s rejected its rulesets (exit 3)" % mid), rc)
     if rc not in (scan.get("exit_codes_ok") or testbed.SCANNER_OK_RC):
-        return finish("error", _err("E_TOOL_EXIT", "tool", "module %s exited with code %d" % (mid, rc)), rc)
+        detail = tool_reason(log_tmp)
+        return finish("error", _err("E_TOOL_EXIT", "tool", "module %s exited with code %d%s"
+                                    % (mid, rc, (": " + detail) if detail else "")), rc)
     outputs, used, found = {}, set(), 0
     try:
         decl = m.get("outputs")
@@ -1512,9 +1550,13 @@ def execute(job):
                         "source.wait_resources", memory_mb=fetch.FETCH_MEMORY_MB, used_mb=used, total_mb=total)):
                     session, source["commit"] = _fetch_source(job, ws, reg, runnable, history, secrets, source, journal)
                 files, size, skipped = fetch.bound_tree(os.path.join(ws, "src"))
-                if session.project_id and history != "full":
+                # 1.1.13 : historique complet rendu indépendant du miroir (liens en dur) :
+                # le verrou est rendu dès la source prête, et une autre analyse du même
+                # dépôt n'attend plus la fin de tous les modules de celle-ci.
+                if session.project_id and (history != "full" or gitmirror.detach(session.path, os.path.join(ws, "git"))):
                     session.__exit__(None, None, None)    # le miroir n'est plus lu : verrou rendu
                     session = None
+                    journal.emit("source.mirror_released")
             elif src["kind"] == "sbom":
                 files, size, skipped = write_sbom(src["components"], ws)
             elif src["kind"] == "image":

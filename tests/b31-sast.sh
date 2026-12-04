@@ -291,6 +291,9 @@ cat > "$TMP/fakelint" <<-'EOF'
 	if mode == "dict":
 	    print(json.dumps({"x": 1})); sys.exit(0)
 	files = sys.argv[sys.argv.index("--") + 1:]
+	# 1.1.13 : tué comme par le noyau (limite mémoire) au-delà de 2 fichiers, ou sur s1.sh.
+	if (mode == "killbig" and len(files) > 2) or (mode == "killone" and "s1.sh" in files):
+	    os.kill(os.getpid(), 9)
 	print(json.dumps({"comments": [{"file": f, "line": 1, "level": "warning", "code": 2086, "message": "m"} for f in files]}))
 	EOF
 chmod 0755 "$TMP/fakelint"
@@ -312,6 +315,26 @@ out.append(rc(s.run_actionlint, []))
 print(json.dumps(out, separators=(",", ":")))
 ')
 expect "lint : sortie vide ou d'un autre type → code 2, plafond noté en couverture" "$R" '[2,2,0,2,2,1,true,2]'
+R=$(SCANORIA_SHELLCHECK_BIN="$TMP/fakelint" st '
+import os
+for i in range(5):
+    open(os.path.join(s.SRC, "s%d.sh" % i), "w").write("echo")
+s.SHELLCHECK_BATCH = 5
+out = []
+os.environ["FAKE_MODE"] = "killbig"
+out.append(rc(s.run_shellcheck, []))
+out.append(len(json.load(open(os.path.join(s.OUT, "shellcheck.sarif")))["runs"][0]["results"]))
+os.environ["FAKE_MODE"] = "killone"
+try:
+    s.run_shellcheck([])
+    out.append("no error")
+except s.ToolError as e:
+    out += [e.code, str(e)]
+print(json.dumps(out, separators=(",", ":")))
+')
+expect "shellcheck : lot tué (SIGKILL) relancé par moitiés, résultats complets" "$(jq -c '.[:2]' <<< "$R")" '[0,5]'
+expect "shellcheck : fichier seul tué → code 137 (mémoire), fichier nommé" "$(jq -c '.[2:]' <<< "$R")" \
+	'[137,"fakelint was killed by the kernel (SIGKILL): the memory limit of the module'"'"'s container was most likely reached (file s1.sh)"]'
 grep -q '^COPY --from=shellcheck /bin/shellcheck /usr/local/bin/shellcheck$' "$ROOT/modules/actionlint/image/Containerfile" \
 	&& ok "actionlint : ShellCheck livré dans l'image (scripts run:)" || ko "actionlint : ShellCheck absent de l'image"
 

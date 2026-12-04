@@ -173,6 +173,22 @@ expect "historique complet : réussi" "$(jq -r .rc <<< "$R")" 0
 expect "historique complet : alternates vers le miroir" "$(cat "$G/g/objects/info/alternates")" "$M/objects"
 expect "historique complet : trois commits lisibles depuis /git" "$(git --git-dir="$G/g" log --oneline | wc -l | tr -d ' ')" 3
 expect "historique complet : /git ne copie aucun objet" "$(find "$G/g/objects" -type f ! -path '*/info/*' | wc -l | tr -d ' ')" 0
+# 1.1.13 : /git détaché du miroir par liens en dur, verrou du projet rendu dès la source prête.
+detach() { py "$1" "$2" <<'PYEOF'
+import sys; sys.path.insert(0, sys.argv[1])
+from scanoria import gitmirror
+print(gitmirror.detach(sys.argv[2], sys.argv[3]))
+PYEOF
+}
+expect "détachement : réussi" "$(detach "$M" "$G/g")" True
+[[ ! -e "$G/g/objects/info/alternates" ]] && ok "détachement : alternates retiré" || ko "détachement : alternates laissé"
+p1=$(find "$M/objects" -type f ! -path '*/info/*' -print -quit)
+p2="$G/g/objects/${p1#"$M/objects/"}"
+[[ -n "$p1" && "$(stat -c %i "$p1")" == "$(stat -c %i "$p2" 2> /dev/null)" ]] && ok "détachement : objets liés en dur, aucun octet copié" || ko "détachement : objet absent ou copié"
+mv "$M" "$M.ailleurs"
+expect "détachement : historique lisible sans le miroir" "$(git --git-dir="$G/g" log --oneline 2> /dev/null | wc -l | tr -d ' ')" 3
+mv "$M.ailleurs" "$M"
+expect "détachement : sans alternates (déjà détaché) → refusé, rien retiré" "$(detach "$M" "$G/g")" False
 # Superficiel sur un miroir complet : aucune profondeur (le miroir reste complet).
 (cd "$G/forge/depot" && echo quatre > quatre.txt && git add quatre.txt && git commit -qm quatre)
 R=$(fetchrun "$M" "$G/s" "$G/g" "$URL" main "" shallow)
