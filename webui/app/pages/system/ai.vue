@@ -40,16 +40,20 @@ interface AiStatusResponse {
   tasks: TaskState[]
   circuit: { state: 'open' | 'slow' | 'closed', last_failure_at: string | null }
   latency_ms: number | null
+  throughput?: Throughput | null
   queue: { queued: number, running: number }
 }
+/** Où part la durée des appels réussis récents (server/ai/throughput.ts). */
+interface Throughput { calls: number, first_ms: number, wait_ms: number, outside_ms: number, prompt_ms: number, eval_ms: number, prompt_tps: number | null, eval_tps: number | null, cause: 'ok' | 'server-wait' | 'outside' | 'prompt' | 'generation' }
+interface CallTimings { first_ms?: number, load_ms?: number, prompt_ms?: number, prompt_tokens?: number, eval_ms?: number, eval_tokens?: number, server_ms?: number }
 interface AgreementRow { kind: string, model: string | null, votes: number, up: number, rate: number | null, triaged: number | null, matched: number | null, triage_rate: number | null }
-interface CallRow { id: number, kind: string, model: string | null, bytes_sent: number, duration_ms: number | null, outcome: string, detail?: string | null, at: string, project: string | null }
+interface CallRow { id: number, kind: string, model: string | null, bytes_sent: number, duration_ms: number | null, outcome: string, detail?: string | null, timings?: CallTimings | null, at: string, project: string | null }
 
 const URL_RE = /^https?:\/\/(\[[0-9a-f:.]{2,45}\]|[a-z0-9.-]{1,253})(:[0-9]{1,5})?\/?$/
 
 definePageMeta({ role: 'operator' })
 
-const { t, te } = useI18n()
+const { t, te, locale } = useI18n()
 useHead({ title: computed(() => t('ai.title')) })
 
 const session = useSession()
@@ -286,6 +290,16 @@ const removeLabel = computed(() => removeReq.label.value)
 const formatDate = (iso: string | null | undefined) => fmt.date(iso)
 /** Durée d'un appel : en ms sous 10 s, sinon en minutes et secondes (délais de 20 min). */
 const callDuration = (ms: number | null) => ms === null ? '—' : ms < 10_000 ? `${ms} ms` : fmt.duration(ms)
+/** Secondes à une décimale (temps détaillés d'un appel). */
+const secs = (ms: number | null | undefined) => typeof ms === 'number' ? `${(ms / 1000).toLocaleString(locale.value === 'en' ? 'en-GB' : 'fr-FR', { maximumFractionDigits: 1 })} s` : '—'
+/** Conseil affiché sous le diagnostic du débit. */
+const throughputHint = (cause: Throughput['cause']) => t(`ai.health.throughputHint.${cause === 'server-wait' ? 'serverWait' : cause}`)
+/** Temps d'un appel réussi, tels qu'Ollama les rend (null : aucun). */
+function callSplit(c: CallRow): string | null {
+  const tm = c.timings
+  if (!tm || tm.eval_ms === undefined || tm.load_ms === undefined || tm.prompt_ms === undefined) return null
+  return t('ai.calls.split', { first: secs(tm.first_ms ?? tm.load_ms + tm.prompt_ms), wait: secs(tm.load_ms), prompt: secs(tm.prompt_ms), eval: secs(tm.eval_ms) })
+}
 /** Détail d'un échec (étape atteinte, code réseau, puis vérification /api/version). */
 function failureLabel(detail: string): string {
   return detail.split(' ').map((part) => {
@@ -809,6 +823,22 @@ const resolution = computed(() => info.value?.check?.resolution ?? null)
             {{ t('ai.health.latency') }}
           </dt>
           <dd>{{ info.latency_ms === null ? '—' : `${info.latency_ms} ms` }}</dd>
+          <template v-if="info.throughput">
+            <dt class="text-muted">
+              {{ t('ai.health.throughput') }}
+            </dt>
+            <dd>
+              {{ t('ai.health.throughputValue', { n: info.throughput.calls, first: secs(info.throughput.first_ms), wait: secs(info.throughput.wait_ms), outside: secs(info.throughput.outside_ms), prompt: secs(info.throughput.prompt_ms), eval: secs(info.throughput.eval_ms) }) }}
+              <span
+                v-if="info.throughput.prompt_tps !== null && info.throughput.eval_tps !== null"
+                class="block text-xs text-muted"
+              >{{ t('ai.health.throughputSpeed', { prompt: Math.round(info.throughput.prompt_tps), eval: Math.round(info.throughput.eval_tps) }) }}</span>
+              <span
+                class="block text-xs"
+                :class="info.throughput.cause === 'ok' ? 'text-muted' : 'text-warning'"
+              >{{ throughputHint(info.throughput.cause) }}</span>
+            </dd>
+          </template>
           <dt class="text-muted">
             {{ t('ai.health.circuit') }}
           </dt>
@@ -902,6 +932,10 @@ const resolution = computed(() => info.value?.check?.resolution ?? null)
                 </td>
                 <td class="py-1 pr-4 text-right">
                   {{ callDuration(c.duration_ms) }}
+                  <span
+                    v-if="callSplit(c)"
+                    class="block text-xs text-muted whitespace-nowrap"
+                  >{{ callSplit(c) }}</span>
                 </td>
                 <td class="py-1">
                   {{ c.outcome === 'ok' ? 'ok' : outcomeLabel(c.outcome) }}

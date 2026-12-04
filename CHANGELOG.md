@@ -10,6 +10,12 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.1.14 — non publiée
+
+### Ajouté
+
+- **Où part le temps des appels IA** : chaque appel réussi garde les temps que rend Ollama (prise en charge par le serveur et chargement du modèle, lecture de l'invite, génération, nombres de jetons) et l'attente du premier morceau mesurée par l'appliance. Jamais de contenu. Système › IA affiche ces temps sous la durée de chaque appel, puis, dans « Santé », la médiane des derniers appels et la cause probable d'une lenteur, avec ce qu'il faut regarder sur le serveur : une autre demande en cours ou un rechargement du modèle (autre client du même serveur, `OLLAMA_NUM_PARALLEL`, `OLLAMA_MAX_LOADED_MODELS`, autre taille de contexte demandée), un proxy qui retient les demandes, une lecture d'invite ou une génération trop lentes pour le matériel. La file IA envoie toujours une seule demande à la fois et enchaîne sans pause : son débit dépend de la durée de chaque appel, que ce diagnostic explique (migration 030).
+
 ## 1.1.13 — non publiée
 
 ### Corrigé

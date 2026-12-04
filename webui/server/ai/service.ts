@@ -16,7 +16,7 @@ import { loadAiSettings } from './config'
 import { GATE_PRIORITY_RELAY, OllamaGate } from './gate'
 import { UUID_RE } from './task-kit'
 import { contextFor, modelInfo, RELAY_KEY, selectModels, thinkOff, type ModelInfo, type Selection } from './models'
-import { EMBED_MAX_INPUTS, OllamaError, type ChatRequest, type ChatResult, type EmbedResult, type IdleTimeouts } from './ollama'
+import { EMBED_MAX_INPUTS, OllamaError, type CallTimings, type ChatRequest, type ChatResult, type EmbedResult, type IdleTimeouts } from './ollama'
 import { buildMessages, promptChars, type Locale } from './prompt'
 import { COMPLETION_KINDS, EMBED_KINDS, PROMPT_VERSION, TASKS, TASK_KINDS, type TaskDefinition } from './tasks'
 import { EMBED_SUITE, SUITES, scoreCase, summarize, type CaseResult } from './testbed'
@@ -283,11 +283,11 @@ export class AiService {
     if (this.circuit.failure(this.now())) await this.callLog(task, kind, model, 0, null, 'circuit-open')
   }
 
-  private async callLog(task: AiTaskRow | null, kind: string, model: string | null, bytes: number, durationMs: number | null, outcome: string, detail: string | null = null): Promise<void> {
+  private async callLog(task: AiTaskRow | null, kind: string, model: string | null, bytes: number, durationMs: number | null, outcome: string, detail: string | null = null, timings: CallTimings | null = null): Promise<void> {
     await this.deps.db.query(
-      `INSERT INTO ai_calls (task_id, kind, project_id, model, bytes_sent, duration_ms, outcome, detail)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-      [task?.id ?? null, kind, task?.project_id ?? null, model, bytes, durationMs, outcome, detail],
+      `INSERT INTO ai_calls (task_id, kind, project_id, model, bytes_sent, duration_ms, outcome, detail, timings)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+      [task?.id ?? null, kind, task?.project_id ?? null, model, bytes, durationMs, outcome, detail, timings ? JSON.stringify(timings) : null],
     )
   }
 
@@ -482,7 +482,7 @@ export class AiService {
       parsed = undefined
     }
     const valid = def.output.safeParse(parsed)
-    await this.callLog(task, def.kind, model.model, result.bytesSent, result.durationMs, valid.success ? 'ok' : 'invalid-output')
+    await this.callLog(task, def.kind, model.model, result.bytesSent, result.durationMs, valid.success ? 'ok' : 'invalid-output', null, result.timings ?? null)
     if (!valid.success) throw new InvalidOutput('invalid output')
     const out = def.finalize(valid.data, input)
     if (def.accept && !def.accept(out, input)) throw new InvalidOutput('rejected output')
@@ -664,7 +664,7 @@ export class AiService {
     this.slowCircuit.success()
     const out = spec.finalize(result.content, input)
     const valid = out === null ? null : def.output.safeParse(out)
-    await this.callLog(task, def.kind, model.model, result.bytesSent, result.durationMs, valid?.success ? 'ok' : 'invalid-output')
+    await this.callLog(task, def.kind, model.model, result.bytesSent, result.durationMs, valid?.success ? 'ok' : 'invalid-output', null, result.timings ?? null)
     if (!valid?.success) throw new InvalidOutput('invalid output')
     return valid.data
   }
@@ -702,7 +702,7 @@ export class AiService {
     }
     this.circuit.success()
     this.slowCircuit.success()
-    await this.callLog(task, kind, model, r.bytesSent, r.durationMs, 'ok')
+    await this.callLog(task, kind, model, r.bytesSent, r.durationMs, 'ok', null, r.timings ?? null)
     return r.embeddings
   }
 

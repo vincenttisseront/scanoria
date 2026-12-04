@@ -336,9 +336,23 @@ describe.skipIf(!DATABASE_URL)('API du connecteur IA (h3, PostgreSQL réel)', ()
     expect(tasks.find(t => t.kind === 'explain-finding')).toMatchObject({ state: 'active', model: { reason: 'only-model' } })
     expect(tasks.find(t => t.kind === 'explain-verdict')!.state).toBe('disabled')
 
+    // Trop peu d'appels mesurés : aucun diagnostic du débit.
+    expect(st.data.throughput).toBeNull()
     const calls = await call('/api/ai/calls?limit=5', { client: operator })
     expect(calls.data.calls).toHaveLength(2)
     expect((calls.data.calls as { project: string }[])[0]!.project).toBe('alpha')
+
+    // Temps rendus par Ollama : la prise en charge par le serveur domine (autre client, rechargement).
+    const slow = (load: number) => JSON.stringify({ first_ms: load + 800, load_ms: load, prompt_ms: 500, prompt_tokens: 600, eval_ms: 4700, eval_tokens: 223 })
+    await pool.query(
+      `INSERT INTO ai_calls (kind, model, bytes_sent, duration_ms, outcome, timings)
+       VALUES ('explain-finding', 'qwen-test:14b', 1, 21000, 'ok', $1), ('explain-finding', 'qwen-test:14b', 1, 23000, 'ok', $2), ('explain-finding', 'qwen-test:14b', 1, 9600, 'ok', $3)`,
+      [slow(15_800), slow(18_100), slow(4000)],
+    )
+    const st2 = await call('/api/ai/status', { client: operator })
+    expect(st2.data.throughput).toMatchObject({ calls: 3, cause: 'server-wait', wait_ms: 15_800, outside_ms: 300, eval_tps: 47 })
+    const calls2 = await call('/api/ai/calls?limit=1', { client: operator })
+    expect((calls2.data.calls as { timings: unknown }[])[0]!.timings).toMatchObject({ load_ms: 4000 })
 
     await pool.query(
       `INSERT INTO ai_calls (kind, model, bytes_sent, outcome) VALUES ('probe', null, 0, 'error'), ('probe', null, 0, 'error'), ('probe', null, 0, 'error')`,

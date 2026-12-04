@@ -70,7 +70,7 @@ function activeStatus(patch: Record<string, unknown> = {}) {
 }
 
 const CALLS = [
-  { id: 2, kind: 'explain-finding', model: 'qwen-test:14b', bytes_sent: 1834, duration_ms: 950, outcome: 'ok', at: '2026-11-24T09:10:00Z', project: 'alpha' },
+  { id: 2, kind: 'explain-finding', model: 'qwen-test:14b', bytes_sent: 1834, duration_ms: 23_700, outcome: 'ok', at: '2026-11-24T09:10:00Z', project: 'alpha', timings: { first_ms: 18_900, load_ms: 18_100, prompt_ms: 500, eval_ms: 4700 } },
   { id: 1, kind: 'probe', model: null, bytes_sent: 0, duration_ms: null, outcome: 'timeout', at: '2026-11-24T09:00:00Z', project: null },
   { id: 3, kind: 'triage-finding', model: 'qwen-test:14b', bytes_sent: 900, duration_ms: 1_200_000, outcome: 'timeout', at: '2026-11-24T08:50:00Z', project: 'alpha', detail: 'first-chunk:timeout version:connect:ETIMEDOUT' },
 ]
@@ -178,7 +178,10 @@ describe('page Système › IA', () => {
 
   it('connecteur actif : modèles et pourquoi, banc d’essai, santé, journal, choix d’un modèle', async () => {
     setUser('admin')
-    route('GET', '/api/ai/status', () => activeStatus({ circuit: { state: 'open', last_failure_at: '2026-11-24T09:00:00Z' } }))
+    route('GET', '/api/ai/status', () => activeStatus({
+      circuit: { state: 'open', last_failure_at: '2026-11-24T09:00:00Z' },
+      throughput: { calls: 3, first_ms: 16_600, wait_ms: 15_800, outside_ms: 300, prompt_ms: 500, eval_ms: 4700, prompt_tps: 1150, eval_tps: 47, cause: 'server-wait' },
+    }))
     route('GET', '/api/ai/calls', () => ({ calls: CALLS }))
     route('GET', '/api/ai/connection-test', () => ({ test: null, console_version: '1.1.9' }))
     route('GET', '/api/ai/agreement', () => ({ days: 90, items: [
@@ -192,6 +195,11 @@ describe('page Système › IA', () => {
     const text = w.text()
     expect(text).toContain('Actif')
     expect(text).toContain('jeton porteur, AC personnalisée')
+    // Diagnostic du débit et temps détaillés d'un appel.
+    expect(text).toContain('1er jeton 16,6 s, dont prise en charge par Ollama 15,8 s')
+    expect(text).toContain('lecture 1150 jetons/s, génération 47 jetons/s')
+    expect(text).toContain('Ollama tarde à prendre les demandes en charge')
+    expect(text).toContain('1er jeton 18,9 s · prise en charge 18,1 s · invite 0,5 s · génération 4,7 s')
     const finding = w.find('[data-testid="ai-task-explain-finding"]').text()
     expect(finding).toContain('Explication d’un résultat')
     expect(finding).toContain('qwen-test:14b')

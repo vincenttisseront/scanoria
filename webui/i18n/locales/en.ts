@@ -1249,6 +1249,16 @@ export default {
       serviceMismatch: 'the console runs {console}: the AI service was not restarted after the update',
       probe: 'Last discovery',
       never: 'never',
+      throughput: 'Where the time goes',
+      throughputValue: 'median of the last {n} calls: first token {first}, of which Ollama pick-up {wait}, wait before Ollama {outside}, prompt reading {prompt}; generation {eval}',
+      throughputSpeed: 'reading {prompt} tokens/s, generation {eval} tokens/s',
+      throughputHint: {
+        ok: 'Nothing to report: the server answers quickly. The queue sends one request at a time, back to back.',
+        serverWait: 'Ollama is slow to pick requests up. Either another request already holds the model (another client of the same server, OLLAMA_NUM_PARALLEL), or the model is reloaded between requests (another client asking for another context size, another model pushing it out of memory, OLLAMA_MAX_LOADED_MODELS, short keep_alive). Check “ollama ps” on the server during a scan.',
+        outside: 'The wait happens before Ollama: the proxy or network between the appliance and the server holds requests back (proxy queue or connection limit).',
+        prompt: 'Prompt reading is slow: the server probably computes on the CPU, or the GPU lacks memory for this model and context.',
+        generation: 'Generation is slow: the model is probably too large for the server hardware.',
+      },
     },
     calls: {
       title: 'Call log',
@@ -1261,6 +1271,7 @@ export default {
       duration: 'Duration',
       outcome: 'Outcome',
       empty: 'No call yet.',
+      split: 'first token {first} · pick-up {wait} · prompt {prompt} · generation {eval}',
     },
     explain: {
       title: 'Explanation',

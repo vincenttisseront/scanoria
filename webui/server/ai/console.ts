@@ -20,6 +20,8 @@ import { failedModules, proposeTimeout, type TimeoutProposal } from './tasks/dia
 import { ruleKey } from './tasks/translate'
 import { ADMIN_ONLY_KINDS, myFeedback } from './feedback'
 import { loadTimeoutOverrides, TimeoutOverrides } from './overrides'
+import { diagnoseThroughput } from './throughput'
+import type { CallTimings } from './ollama'
 
 export { loadTimeoutOverrides } from './overrides'
 
@@ -262,7 +264,7 @@ export async function setModelOverrides(db: Queryable, models: Partial<Record<st
 
 export async function recentCalls(db: Queryable, limit = 100) {
   const { rows } = await db.query(
-    `SELECT c.id, c.kind, c.model, c.bytes_sent, c.duration_ms, c.outcome, c.detail, c.at, p.slug AS project
+    `SELECT c.id, c.kind, c.model, c.bytes_sent, c.duration_ms, c.outcome, c.detail, c.timings, c.at, p.slug AS project
        FROM ai_calls c LEFT JOIN projects p ON p.id = c.project_id
       ORDER BY c.at DESC, c.id DESC LIMIT $1`,
     [Math.max(1, Math.min(500, limit))],
@@ -287,6 +289,11 @@ export async function aiStatus(db: Queryable, paths: AiPaths = aiPaths()) {
   const calls = (await db.query<{ outcome: string, duration_ms: number | null, at: Date }>(
     `SELECT outcome, duration_ms, at FROM ai_calls ORDER BY at DESC, id DESC LIMIT 20`,
   )).rows
+  // Débit : temps rendus par Ollama sur les derniers appels réussis (migration 030).
+  const timed = (await db.query<{ duration_ms: number | null, timings: CallTimings | null }>(
+    `SELECT duration_ms, timings FROM ai_calls WHERE outcome = 'ok' AND timings ? 'eval_ms' ORDER BY at DESC, id DESC LIMIT 20`,
+  )).rows
+  const throughput = diagnoseThroughput(timed)
   const queue = (await db.query<{ status: string, n: number }>(
     `SELECT status, count(*)::int AS n FROM ai_tasks WHERE status IN ('queued', 'running') GROUP BY status`,
   )).rows
@@ -349,6 +356,8 @@ export async function aiStatus(db: Queryable, paths: AiPaths = aiPaths()) {
     tasks,
     circuit: { state: endpoint.enabled ? serverState : 'closed', last_failure_at: lastFailure?.at.toISOString() ?? null },
     latency_ms: latencies.length ? Math.round(latencies.reduce((a, b) => a + b, 0) / latencies.length) : null,
+    /** Où part la durée des appels réussis récents (null : trop peu d'appels mesurés). */
+    throughput,
     queue: { queued: queue.find(q => q.status === 'queued')?.n ?? 0, running: queue.find(q => q.status === 'running')?.n ?? 0 },
   }
 }
