@@ -1,0 +1,74 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Vincent Tisseront
+#
+# Image du module openant (K12) : OpenAnt de Knostic (Apache-2.0), commit
+# 9143061f93c546493dea96394b6e6d4c5f29311d du 2026-10-26 (le plus récent ayant
+# passé la quarantaine de sept jours, H5 ; l'amont ne publie ni étiquette, ni
+# paquet PyPI, ni image).
+#
+# 1. src : les sources sont récupérées par git au commit épinglé, et le
+#    commit obtenu est comparé à l'empreinte attendue (son SHA-1 couvre tout
+#    l'arbre). L'analyseur Go (bibliothèque standard seule, go/ast : il lit le
+#    code sans le compiler) est construit statiquement ; ses sources sont
+#    ensuite retirées. Sont retirés aussi, pour qu'aucun chemin ne puisse
+#    exécuter de code : les tests dynamiques dans Docker (core/dynamic_tester.py,
+#    utilities/dynamic_tester, utilities/docker_isolation.py) et le correcteur
+#    automatique, qui lance les tests du dépôt (core/patch.py,
+#    utilities/autopatcher). Rien d'autre de l'amont n'est modifié.
+# 2. js : dépendances de l'analyseur JavaScript/TypeScript (ts-morph,
+#    typescript) par « npm ci » sur le package-lock.json de l'amont
+#    (empreintes d'intégrité), sans script d'installation.
+# 3. image finale : python 3.13-slim, dépendances Python par empreintes
+#    (requirements.lock), Node (binaire de l'image node épinglée) pour
+#    l'analyseur JavaScript. Ni npm, ni go, ni git, ni docker, ni codeql.
+#
+# Aucun réseau à l'exécution : le seul échange est le relais IA de
+# l'appliance, à travers le pont (contrat 31).
+ARG SOURCE_DATE_EPOCH=0
+FROM docker.io/library/golang@sha256:3b4a11519ad929d1e1d261a12cff056f0c85b735253d7d861346b9c6f8b36437 AS src
+ARG OPENANT_COMMIT=9143061f93c546493dea96394b6e6d4c5f29311d
+RUN git init -q /opt/openant \
+ && cd /opt/openant \
+ && git fetch -q --depth 1 https://github.com/knostic/openant.git "$OPENANT_COMMIT" \
+ && git checkout -q FETCH_HEAD \
+ && test "$(git rev-parse HEAD)" = "$OPENANT_COMMIT" \
+ && rm -rf .git apps assets docs scripts libs/openant-core/tests \
+ && cd libs/openant-core \
+ && rm -rf core/dynamic_tester.py core/patch.py utilities/dynamic_tester utilities/docker_isolation.py utilities/autopatcher \
+ && cd parsers/go/go_parser \
+ && CGO_ENABLED=0 GOFLAGS=-trimpath GOTOOLCHAIN=local go build -ldflags=-buildid= -o go_parser . \
+ && find . -name '*.go' -delete \
+ && test -x ./go_parser
+
+FROM docker.io/library/node@sha256:d9f850096136edbc402debdd8729579a288aac64574ada0ff4db26b6ae58b0b2 AS js
+COPY --from=src /opt/openant/libs/openant-core/parsers/javascript/package.json /opt/openant/libs/openant-core/parsers/javascript/package-lock.json /opt/js/
+RUN cd /opt/js \
+ && npm ci --omit=dev --ignore-scripts --no-audit --no-fund --no-update-notifier \
+ && npm cache clean --force
+
+FROM docker.io/library/python@sha256:7249d5587b78209a006dc4a3b5340678f84ea729239193aa559962cd8c1fce50
+ARG SOURCE_DATE_EPOCH
+COPY requirements.lock /tmp/requirements.lock
+RUN python3 -m venv /opt/openant-venv \
+ && /opt/openant-venv/bin/pip install --no-cache-dir --no-compile --require-hashes --no-deps --only-binary :all: \
+      -r /tmp/requirements.lock \
+ && rm -f /tmp/requirements.lock
+COPY --from=src /opt/openant /opt/openant
+COPY --from=js /opt/js/node_modules /opt/openant/libs/openant-core/parsers/javascript/node_modules
+COPY --from=js /usr/local/bin/node /usr/local/bin/node
+ENV PATH=/opt/openant-venv/bin:/usr/local/bin:/usr/bin:/bin \
+    HOME=/tmp \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONPATH=/opt/openant/libs/openant-core \
+    OPENANT_LANGUAGES_CONFIG=/opt/openant/config/languages.json \
+    OPENANT_MODELS_CONFIG=/opt/openant/config/models.json
+RUN node --version \
+ && python3 -I -c "import sys; sys.path.insert(0, '/opt/openant/libs/openant-core'); import openant.cli, core.scanner, utilities.llm.providers.openai, tree_sitter_rust" \
+ && test -x /opt/openant/libs/openant-core/parsers/go/go_parser/go_parser
+LABEL org.opencontainers.image.source="https://github.com/knostic/openant" \
+      org.opencontainers.image.revision="9143061f93c546493dea96394b6e6d4c5f29311d" \
+      org.opencontainers.image.version="0.1.0+9143061" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.description="OpenAnt for Scanoria (AI relay only, no dynamic test, no auto-patch)" \
+      io.scanoria.module="openant"
+USER 65534:65534

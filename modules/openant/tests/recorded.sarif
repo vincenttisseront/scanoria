@@ -1,0 +1,118 @@
+{
+    "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+    "version": "2.1.0",
+    "runs": [
+        {
+            "tool": {
+                "driver": {
+                    "name": "openant",
+                    "version": "0.1.0+9143061",
+                    "informationUri": "https://github.com/knostic/openant",
+                    "rules": [
+                        {
+                            "id": "openant/cwe-78",
+                            "name": "OS Command Injection",
+                            "shortDescription": {
+                                "text": "OS Command Injection (OpenAnt)"
+                            },
+                            "properties": {
+                                "tags": [
+                                    "security",
+                                    "ai",
+                                    "CWE-78"
+                                ]
+                            }
+                        },
+                        {
+                            "id": "openant/cwe-89",
+                            "name": "SQL Injection",
+                            "shortDescription": {
+                                "text": "SQL Injection (OpenAnt)"
+                            },
+                            "properties": {
+                                "tags": [
+                                    "security",
+                                    "ai",
+                                    "CWE-89"
+                                ]
+                            }
+                        }
+                    ]
+                }
+            },
+            "results": [
+                {
+                    "ruleId": "openant/cwe-78",
+                    "level": "error",
+                    "message": {
+                        "text": "OS Command Injection (pingHandler)\n\nhost reaches sh -c\n\nAttaque : GET /ping?host=;id\n\nSeconde passe : confirmed"
+                    },
+                    "partialFingerprints": {
+                        "openant/v1": "9ddd780c313b70864d84c06600ecbfc876ca25efb00eaaa39215767cf2c2c885"
+                    },
+                    "locations": [
+                        {
+                            "physicalLocation": {
+                                "artifactLocation": {
+                                    "uri": "main.go"
+                                },
+                                "region": {
+                                    "startLine": 25,
+                                    "endLine": 29
+                                }
+                            }
+                        }
+                    ],
+                    "properties": {
+                        "severity": "critical",
+                        "tags": [
+                            "ai",
+                            "openant"
+                        ],
+                        "verification": "agreed",
+                        "confidence": 10,
+                        "cwe": "CWE-78"
+                    }
+                },
+                {
+                    "ruleId": "openant/cwe-89",
+                    "level": "error",
+                    "message": {
+                        "text": "SQL Injection (userHandler)\n\nname concatenated into SQL\n\nAttaque : GET /user?name=' OR 1=1--\n\nSeconde passe : confirmed"
+                    },
+                    "partialFingerprints": {
+                        "openant/v1": "2a5fb895882de256feb00b6c2efcdc05da25692a2ac4f60dffd1afb045dfa149"
+                    },
+                    "locations": [
+                        {
+                            "physicalLocation": {
+                                "artifactLocation": {
+                                    "uri": "main.go"
+                                },
+                                "region": {
+                                    "startLine": 13,
+                                    "endLine": 22
+                                }
+                            }
+                        }
+                    ],
+                    "properties": {
+                        "severity": "high",
+                        "tags": [
+                            "ai",
+                            "openant"
+                        ],
+                        "verification": "agreed",
+                        "confidence": 9,
+                        "cwe": "CWE-89"
+                    }
+                }
+            ],
+            "properties": {
+                "scanoria/openant": {
+                    "version": "0.1.0+9143061"
+                }
+            }
+        }
+    ]
+}

@@ -1,0 +1,87 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Vincent Tisseront
+#
+# Module openant (K12) : recherche de failles par IA d'OpenAnt (Knostic),
+# multi-langages : Go, Python, C/C++, puis en bêta amont JavaScript/TypeScript,
+# PHP, Ruby, Rust, Swift et Zig. Complète Vulnhuntr (K3), qui ne lit que du
+# Python. Les analyseurs d'OpenAnt découpent le code en unités atteignables
+# depuis un point d'entrée sans jamais le compiler ni l'exécuter ; le modèle
+# juge chaque unité (étape 1), puis une seconde passe cherche à réfuter
+# chaque faille (étape 2). L'outil de l'appliance
+# (scan-tools/openant/openant_scan.py) borne le travail (une requête à la
+# fois, unités limitées, délai propre sous celui du module) et convertit le
+# rapport en SARIF.
+#
+# Garde-fous : modèle de l'appliance par le relais (adaptateur « openai »
+# d'OpenAnt, seul installé), aucun outil transmis au modèle, tests
+# dynamiques dans Docker et correctif automatique retirés de l'image (ils
+# exécuteraient du code du dépôt, principe 5), réseau « ai-relay ».
+# Lancé seulement si le dépôt contient un langage pris en charge (V6), et
+# seulement par les profils qui couvrent la catégorie « sast » (complet,
+# release ; jamais le profil rapide des PR). Résultats « IA » (contrat 32) :
+# informatifs, hors verdict tant qu'une personne ne les a pas confirmés.
+#
+# Amont relevé le 2026-12-04 : knostic/openant, commit 9143061 du
+# 2026-10-26 (aucune étiquette, ni paquet PyPI, ni image publiée ; le plus
+# récent ayant passé la quarantaine de sept jours, H5), Apache-2.0 (LICENSE
+# du commit, « Copyright 2026 Knostic, Inc. »). Image construite par la CI de
+# Scanoria (image/, docs/MODULES.md § 8).
+id: openant
+name: OpenAnt
+description:
+  fr: Cherche par IA les failles exploitables dans le code (Go, Python, C/C++, JavaScript/TypeScript, PHP, Ruby, Rust, Swift, Zig), chaque faille relue par une seconde passe qui tente de la réfuter.
+  en: Uses AI to find exploitable flaws in code (Go, Python, C/C++, JavaScript/TypeScript, PHP, Ruby, Rust, Swift, Zig), each flaw re-examined by a second pass that tries to refute it.
+type: scanner
+categories: [sast]
+license:
+  spdx: Apache-2.0
+  url: https://github.com/knostic/openant/blob/9143061f93c546493dea96394b6e6d4c5f29311d/LICENSE
+  restrictions: none
+  verified_at: "2026-12-04"
+  notes: OpenAnt (Apache-2.0) ; dépendances PyPI du verrou image/requirements.lock (MIT, BSD, Apache-2.0) ; ts-morph et typescript (MIT, Apache-2.0) par le package-lock.json amont ; image de base python 3.13-slim (PSF-2.0, Debian) et binaire node (MIT).
+upstream:
+  homepage: https://knostic.ai/openant
+  source: https://github.com/knostic/openant/tree/9143061f93c546493dea96394b6e6d4c5f29311d
+image_pending: true
+version: "0.1.0+9143061"
+resources: { min_ram_mb: 1024, min_cpu: 1, disk_mb: 1500 }
+hostname: null
+requires: { modules: [git-fetch], feeds: [], appliance: ">=1.1.15" }
+conflicts: []
+needs: { sysctl: {}, postgres: false }
+options:
+  type: object
+  additionalProperties: false
+  properties:
+    max_units:
+      type: integer
+      default: 25
+      minimum: 1
+      maximum: 400
+      title: Unités analysées au plus
+      description: Nombre maximal de fonctions jugées par le modèle à chaque analyse (les plus exposées d'abord) ; chaque unité coûte deux ou trois appels au modèle.
+options_i18n:
+  max_units:
+    fr: { title: Unités analysées au plus, description: "Nombre maximal de fonctions jugées par le modèle à chaque analyse (les plus exposées d'abord) ; chaque unité coûte deux ou trois appels au modèle." }
+    en: { title: Maximum units analysed, description: "Maximum number of functions judged by the model in each scan (most exposed first); each unit costs two or three model calls." }
+scan:
+  inputs: [repo, archive]
+  command: ["python3", "-I", "/scanoria/openant_scan.py", "/src", "/out/openant.sarif", "{opt.max_units}"]
+  tool: openant
+  env:
+    TMPDIR: /tmp
+  timeout_s: 3600
+  network: ai-relay
+  exit_codes_ok: [0]
+  applies_to:
+    detect: [go, python, javascript]
+    paths: ["*.c", "*.h", "*.cc", "*.cpp", "*.cxx", "*.hpp", "*.hh", "*.php", "*.rb", "*.rs", "*.swift", "*.zig"]
+outputs:
+  sarif: { path: /out/openant.sarif, version: "2.1.0" }
+testbed:
+  path: testbed/
+  expect:
+    # main.go : paramètre de requête passé à un shell, et concaténé dans une requête SQL.
+    - { rule: "openant/cwe-78", category: sast, min: 1 }
+health: { command: ["python3", "-I", "-c", "import sys; sys.path.insert(0, '/opt/openant/libs/openant-core'); import openant.cli, openai; print('0.1.0+9143061')"] }
+upgrade: { policy: on-demand }

@@ -1,0 +1,37 @@
+{
+ "result": {
+  "function_analyzed": "userHandler",
+  "finding": "vulnerable",
+  "reasoning": "name concatenated into SQL",
+  "severity": "high",
+  "attack_vector": "GET /user?name=' OR 1=1--",
+  "confidence": 0.9,
+  "cwe_id": 89,
+  "cwe_name": "SQL Injection",
+  "verdict": "VULNERABLE",
+  "severity_source": "model",
+  "route_key": "main.go:userHandler",
+  "elapsed_seconds": 0.002055,
+  "prompt_length": 4682,
+  "response_length": 232,
+  "code_length": 281,
+  "files_included": [
+   "main.go"
+  ],
+  "has_deps_inlined": false,
+  "context_reviewed": false,
+  "unit_id": "main.go:userHandler"
+ },
+ "route_key": "main.go:userHandler",
+ "code_for_route": "func userHandler(w http.ResponseWriter, r *http.Request) {\n\tname := r.URL.Query().Get(\"name\")\n\trows, err := db.Query(fmt.Sprintf(\"SELECT id FROM users WHERE name = '%s'\", name))\n\tif err != nil {\n\t\thttp.Error(w, \"error\", 500)\n\t\treturn\n\t}\n\tdefer rows.Close()\n\tfmt.Fprintln(w, \"ok\")\n}",
+ "usage": {
+  "input_tokens": 1,
+  "output_tokens": 1,
+  "cost_usd": 0.0,
+  "cost_incomplete": true,
+  "unpriced_models": [
+   "scanoria"
+  ]
+ },
+ "id": "main.go:userHandler"
+}

@@ -709,6 +709,7 @@ ligne restent seuls.
 | `vulnhuntr` (K3) | 0.1.0+ead88c5 | `*.py` | suit, avec le modèle, l'entrée utilisateur jusqu'aux points dangereux (LFI, RCE, SSRF, AFO, SQLI, XSS, IDOR) ; seuil de confiance réglable (`min_confidence`, 7 par défaut) |
 | `mcp-scanner-llm` (K5) | 4.8.7 | comme `mcp-scanner` | une définition par outil, invite ou serveur MCP, jugée par l'analyseur LLM de l'amont |
 | `skill-scanner-llm` (K6) | 2.3.2 | `SKILL.md` | juge LLM de l'amont sur chaque skill ; seuls ses constats sont gardés |
+| `openant` (K12) | 0.1.0+9143061 | Go, Python, JavaScript/TypeScript (détection F1), C/C++, PHP, Ruby, Rust, Swift, Zig | juge par le modèle chaque fonction atteignable depuis un point d'entrée, puis fait relire chaque faille par une seconde passe qui tente de la réfuter ; unités analysées réglables (`max_units`, 25 par défaut) |
 
 - **Vulnhuntr** n'a ni image ni paquet PyPI amont (le paquet PyPI du même nom
   est d'un autre auteur) : son paquet Python est livré non modifié dans
@@ -717,6 +718,21 @@ ligne restent seuls.
   Le dépôt n'est jamais lu directement : seuls ses fichiers Python réguliers
   et son README sont copiés dans `/tmp`. Vulnhuntr n'a pas de sortie
   structurée : son journal JSON (structlog) est converti en SARIF.
+- **OpenAnt** (Knostic) n'a ni étiquette, ni paquet PyPI (le paquet `openant`
+  de PyPI est un autre projet), ni image : l'image est construite au commit
+  épinglé (vérifié par `git rev-parse`), avec son analyseur Go (bibliothèque
+  standard, compilé dans l'image), Node et les dépendances npm de son
+  analyseur JavaScript (`npm ci --ignore-scripts`), et seul son adaptateur
+  « openai » (pointé sur le relais). Les parties de l'amont qui exécuteraient
+  du code (tests dynamiques dans Docker, correctif automatique qui lance les
+  tests du dépôt) sont retirées de l'image ; l'enveloppe ne passe jamais
+  `--dynamic-test` ni le niveau `codeql`. Travail borné : une requête à la
+  fois, `max_units` unités jugées, échéance à 55 minutes (délai du module
+  60 minutes) après laquelle les unités déjà jugées sont gardées, non relues
+  (`partial`). Délai d'appel de l'appliance (`SCANORIA_AI_TIMEOUT_S`), pas de
+  sonde « 1 jeton » au démarrage, blocs `<think>` et clôture Markdown retirés
+  des réponses. Banc d'essai : étape 1 seule (ni contexte, ni enrichissement,
+  ni seconde passe), six unités au plus.
 - **Pannes** : un modèle ou un relais injoignable, une réponse invalide ou un
   skill non jugé (`LLM_ANALYSIS_FAILED`) donnent le code 3, une panne
   d'infrastructure (G12), jamais « aucun constat ». L'analyseur LLM de MCP
@@ -729,8 +745,9 @@ ligne restent seuls.
   sont retirées. `LITELLM_LOCAL_MODEL_COST_MAP` évite tout téléchargement par
   litellm.
 
-Tests : `tests/b36-ia.sh` (convertisseurs sur sorties enregistrées, entrées
-hostiles, sans conteneur) et `tests/b36-live.sh` (image construite, banc
+Tests : `tests/b36-ia.sh` et `tests/b60-redteam-ia.sh` (OpenAnt et les
+modules de red team suivants ; convertisseurs sur sorties enregistrées, entrées
+hostiles, enveloppes avec des paquets de substitution, sans conteneur) et `tests/b36-live.sh` (image construite, banc
 d'essai confiné, job CI `ia-modules-live`).
 
 ## 10. Runners CI (0.9, chantier D, § 8 de `CLAUDE.md`)

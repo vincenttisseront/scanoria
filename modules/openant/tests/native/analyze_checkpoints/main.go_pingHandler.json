@@ -1,0 +1,37 @@
+{
+ "result": {
+  "function_analyzed": "pingHandler",
+  "finding": "vulnerable",
+  "reasoning": "host reaches sh -c",
+  "severity": "critical",
+  "attack_vector": "GET /ping?host=;id",
+  "confidence": 0.95,
+  "cwe_id": 78,
+  "cwe_name": "OS Command Injection",
+  "verdict": "VULNERABLE",
+  "severity_source": "model",
+  "route_key": "main.go:pingHandler",
+  "elapsed_seconds": 0.001827,
+  "prompt_length": 4582,
+  "response_length": 229,
+  "code_length": 181,
+  "files_included": [
+   "main.go"
+  ],
+  "has_deps_inlined": false,
+  "context_reviewed": false,
+  "unit_id": "main.go:pingHandler"
+ },
+ "route_key": "main.go:pingHandler",
+ "code_for_route": "func pingHandler(w http.ResponseWriter, r *http.Request) {\n\thost := r.URL.Query().Get(\"host\")\n\tout, _ := exec.Command(\"sh\", \"-c\", \"ping -c 1 \"+host).CombinedOutput()\n\tw.Write(out)\n}",
+ "usage": {
+  "input_tokens": 1,
+  "output_tokens": 1,
+  "cost_usd": 0.0,
+  "cost_incomplete": true,
+  "unpriced_models": [
+   "scanoria"
+  ]
+ },
+ "id": "main.go:pingHandler"
+}
