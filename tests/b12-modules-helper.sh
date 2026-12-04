@@ -667,7 +667,7 @@ expect "mise à jour automatique : opération ordinaire (origine timer)" "$(jq -
 hx set-module-update-policy '{"auto": "off", "window": null, "frozen": []}'
 : > "$CALLS"
 "$HELPER" scheduled module-update > /dev/null 2> "$TMP/helper.err" || true
-expect "mode arrêté : aucun passage" "$(called '"pull"')/$(jq -r .policy.last_run.at "$STATE" | cut -c1-4)" 0/$(date -u +%Y)
+expect "mode arrêté : aucun passage" "$(called '"pull"')/$(jq -r .policy.last_run.at "$STATE" | cut -c1-4)" "0/$(date -u +%Y)"
 OUT=$(jq -cn --arg s "$(date -d '+3 hours' +%H:%M)" '{auto: "all", window: {days: ["mon","tue","wed","thu","fri","sat","sun"], start: $s, duration_minutes: 30}, frozen: []}')
 hx set-module-update-policy "$OUT"
 "$HELPER" scheduled module-update > /dev/null 2> "$TMP/helper.err" || true
