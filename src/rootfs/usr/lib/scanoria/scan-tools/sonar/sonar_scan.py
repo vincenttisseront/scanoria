@@ -220,9 +220,15 @@ def stream_scanner(args, env, work, timeout_s):
                                 stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
     except OSError as e:
         raise Failure(4, "sonar-scanner cannot start (%s)" % e)
-    timer = threading.Timer(timeout_s, proc.kill)
+    expired = threading.Event()
+
+    def kill():
+        expired.set()
+        proc.kill()
+    timer = threading.Timer(timeout_s, kill)
     timer.start()
     unparsed = []
+    rc = None
     try:
         for line in proc.stdout:
             sys.stdout.write(line)
@@ -231,11 +237,13 @@ def stream_scanner(args, env, work, timeout_s):
                 unparsed.append(m.group(1))
         rc = proc.wait()
     finally:
-        timed_out = not timer.is_alive()
         timer.cancel()
+        if rc is None:   # sortie interrompue : sonar-scanner ne reste pas vivant
+            proc.kill()
+            proc.wait()
         proc.stdout.close()
     sys.stdout.flush()
-    if timed_out and rc != 0:
+    if expired.is_set() and rc != 0:
         raise Failure(4, "sonar-scanner timed out")
     return rc, unparsed
 
@@ -246,12 +254,13 @@ def summarize_unparsed(paths, src=None):
     et autres fichiers que SonarQube n'a pas su lire. Rien n'est exclu de l'analyse."""
     if not paths:
         return None
-    src = src or SRC_DIR
+    src = os.path.realpath(src or SRC_DIR)
     templates, others = [], []
     for rel in paths:
         is_tpl = False
         p = os.path.join(src, rel)
-        if not os.path.isabs(rel) and ".." not in rel.split("/") and os.path.isfile(p) and not os.path.islink(p):
+        real = os.path.realpath(p)
+        if not os.path.isabs(rel) and real.startswith(src + os.sep) and os.path.isfile(real):
             try:
                 with open(p, encoding="utf-8", errors="replace") as f:
                     is_tpl = bool(TEMPLATE_RE.search(f.read(1 << 20)))

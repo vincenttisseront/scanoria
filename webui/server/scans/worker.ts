@@ -574,12 +574,13 @@ export class ScanWorker {
     const redact = await this.redactorFor(scan.project_id)
     const result = redactResult(read.result, redact)
     const infra = infraErrorOf(result)
+    // V1 : image absente → préchargement demandé au helper, avant une relance, et même
+    // sans relance (1.1.10 : module d'IA « skipped », qui ne relance plus l'analyse).
+    if (needsPrefetch(result) && scan.status !== 'ingesting') {
+      await requestPrefetch(this.pool, this.cfg.requestsDir)
+        .catch((e: unknown) => this.log(`prefetch-images not requested: ${(e as Error).message}`))
+    }
     if (infra && scan.status !== 'ingesting' && scan.attempt <= this.cfg.maxInfraRetries) {
-      // V1 : image absente → préchargement demandé au helper avant la relance.
-      if (needsPrefetch(result)) {
-        await requestPrefetch(this.pool, this.cfg.requestsDir)
-          .catch((e: unknown) => this.log(`prefetch-images not requested: ${(e as Error).message}`))
-      }
       await this.retry(scan, infra)
       return
     }

@@ -600,9 +600,11 @@ def run_scorecard(args):
     if rc not in (0, 1) or not os.path.isfile(native):
         raise ToolError(RC_TOOL, "scorecard exited with code %d" % rc)
     report = read_json(native)
+    if not isinstance(report, dict) or not isinstance(report.get("checks"), list):
+        raise ToolError(RC_TOOL, "scorecard report is malformed")
     if rc == 1:
-        failed = [clean(c.get("name"), 60) for c in (report.get("checks") or [])[:64]
-                  if isinstance(report, dict) and isinstance(c, dict) and c.get("score") == -1]
+        failed = [clean(c.get("name"), 60) for c in report["checks"][:64]
+                  if isinstance(c, dict) and c.get("score") == -1]
         print("sast_run: scorecard: %d check(s) not concluded (internal error), kept as -1: %s"
               % (len(failed), ", ".join(failed) or "-"), file=sys.stderr)
     doc = convert_scorecard(report, min_score)
