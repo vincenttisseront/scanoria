@@ -4,6 +4,7 @@
 // Session côté client : utilisateur, rôle, jeton CSRF (jamais le cookie, httpOnly).
 
 import { rawFetch } from '~/utils/raw-fetch'
+import { clearRecents } from '~/utils/palette'
 import { hasRole as roleAtLeast, type Role } from '#shared/schemas'
 
 export interface ClientUser {
@@ -46,6 +47,7 @@ export function useSession() {
 
   function clear(): void {
     state.value = { loaded: true, user: null, csrf: null, address: null }
+    clearRecents()
   }
 
   function can(role: Role): boolean {
