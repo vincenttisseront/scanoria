@@ -504,8 +504,9 @@ def plan(reg, job):
                     continue
                 svc = dict(svcnet.resolve(reg, m), key=key, branch=svcnet.branch_of(m, job["source"], feats))
         except svcnet.Unavailable as u:
-            if scan.get("service_optional") is True and u.code == svcnet.E_SERVICE_MISSING:
-                # Complément facultatif (envoi des SBOM à Dependency-Track, 0.5) : sans effet sur le verdict.
+            if scan.get("service_optional") is True:
+                # Complément facultatif (Dependency-Track, 0.5) : service absent, inactif ou
+                # sans jeton → « skipped » avec sa raison, sans effet sur le verdict (1.1.24).
                 out.append((_module_entry(mid, ver, "skipped", _err(u.code, "input", u.message), m), None))
                 continue
             # Service absent, inactif ou sans jeton : module « missing », verdict non concluant (G13).
@@ -923,12 +924,21 @@ def run_module(job, entry, spec, ws, rdir, reg, secrets, ctx=None):
         os.chown(mdir, 0, common.scanoria_ids()[1])
 
     ai_relay = airelay.uses_relay(m)
+    optional_service = (m.get("scan") or {}).get("service_optional") is True and bool(svcnet.service_of(m))
     if ai_relay:
         # 0.7 (contrat 32) : la console marque ses résultats « IA » d'après le
         # manifeste réellement lancé, sans relire l'index du catalogue.
         entry["ai_relay"] = True
 
     def finish(status, error=None, rc=None):
+        if optional_service and status in ("error", "timeout", "oom"):
+            # 1.1.24 : service facultatif tombé ou muet pendant l'analyse (Dependency-Track) :
+            # module « skipped » avec la raison, jamais un verdict non concluant ; les autres
+            # outils de la même catégorie (Grype, Trivy, OSV-Scanner) gardent la couverture.
+            # Classe « tool » : jamais « infra », qui relancerait toute l'analyse (G12).
+            status = "skipped"
+            error = dict(error or {}, **{"class": "tool"}, message=("optional service module, outside the verdict: %s"
+                                               % (error or {}).get("message", "failed"))[:2000])
         if ai_relay and status in ("error", "timeout", "oom"):
             # § 3.5 : l'indisponibilité de l'IA (502, disjoncteur, file pleine,
             # opt-out posé en cours d'analyse) ne rend jamais un verdict non

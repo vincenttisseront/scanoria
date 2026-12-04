@@ -6,6 +6,13 @@
 # par projet Scanoria (scanoria-<uuid court>) et une version égale à la
 # référence analysée ; il rapporte l'inventaire tel que Dependency-Track l'a
 # rangé (CycloneDX, avec l'identifiant du projet pour le lien de la console).
+# 1.1.24 : il rapporte aussi les vulnérabilités et les violations de politique
+# de Dependency-Track (SARIF) : la console les recoupe (F16) avec celles de
+# Grype, Trivy et OSV-Scanner sur le même avis et le même paquet, donc sans
+# double compte dans le quality gate ; une suppression faite dans
+# Dependency-Track n'est jamais une acceptation (J15). Dependency-Track muet ou
+# tombé pendant l'analyse : module « skipped » avec sa raison, sans effet sur
+# le verdict.
 # Réseau : uniquement le réseau interne du service dependency-track (contrat
 # 12 de la 0.4) ; clé d'API par secret Podman. Facultatif : sans
 # Dependency-Track actif ou sans SBOM, le module est « skipped », sans effet
@@ -17,10 +24,10 @@
 id: dtrack-upload
 name: Dependency-Track (envoi des SBOM)
 description:
-  fr: Envoie le SBOM de chaque analyse à Dependency-Track, qui en suit les composants dans le temps.
-  en: Sends each scan's SBOM to Dependency-Track, which tracks its components over time.
+  fr: Envoie le SBOM de chaque analyse à Dependency-Track, qui en suit les composants dans le temps, et en rapporte les vulnérabilités et les violations de politique.
+  en: Sends each scan's SBOM to Dependency-Track, which tracks its components over time, and reports its vulnerabilities and policy violations.
 type: scanner
-categories: [sbom]
+categories: [sbom, sca]
 license:
   spdx: PSF-2.0
   url: https://github.com/python/cpython/blob/v3.13.18/LICENSE
@@ -31,7 +38,7 @@ upstream:
   homepage: https://docs.dependencytrack.org/usage/cicd/
   source: https://github.com/DependencyTrack/dependency-track
 image: docker.io/library/python@sha256:9ef1a599f863231c3d91e941389bfdc4a2d6070557243d54df1a4e57015b960e
-version: "1.0.0"
+version: "1.1.0"
 resources: { min_ram_mb: 256, min_cpu: 1, disk_mb: 100 }
 hostname: null
 requires: { modules: [dependency-track], feeds: [], appliance: ">=0.5.0" }
@@ -43,7 +50,7 @@ options:
   properties: {}
 scan:
   inputs: [repo, archive, sbom]
-  command: ["python3", "-I", "/scanoria/dtrack_upload.py", "/sbom/sbom.cdx.json", "/out/dtrack.cdx.json"]
+  command: ["python3", "-I", "/scanoria/dtrack_upload.py", "/sbom/sbom.cdx.json", "/out/dtrack.cdx.json", "/out/dtrack.sarif"]
   tool: dtrack
   network: service:dependency-track
   service_optional: true
@@ -52,6 +59,7 @@ scan:
   exit_codes_ok: [0]
 outputs:
   cyclonedx: { path: /out/dtrack.cdx.json, version: "1.6" }
+  sarif: { path: /out/dtrack.sarif, version: "2.1.0" }
 testbed:
   path: testbed/
   expect:
