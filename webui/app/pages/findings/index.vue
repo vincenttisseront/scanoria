@@ -1191,6 +1191,12 @@ const setSecret = (state: 'to-revoke' | 'false-positive') => post('secret', { st
             </div>
           </dl>
 
+          <FindingsDependencyPath
+            v-if="detail.package && !detail.secret_type"
+            :finding-id="detail.id"
+            :project-name="detail.project_name"
+          />
+
           <div v-if="detail.message">
             <p class="text-muted">
               {{ t('findings.detail.message') }}
