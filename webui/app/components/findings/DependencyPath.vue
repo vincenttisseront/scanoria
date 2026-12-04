@@ -254,9 +254,8 @@ const fallback = computed(() => {
         {{ t('findings.paths.versionMismatch', { versions: data.targets.map(x => x.version ?? '?').join(', ') }) }}
       </p>
       <div
-        class="overflow-x-auto rounded-md border border-default bg-elevated/40 p-2 focus-visible:outline-2 focus-visible:outline-primary"
+        class="overflow-x-auto rounded-md border border-default bg-elevated/40 p-2"
         role="region"
-        tabindex="0"
         :aria-label="t('findings.paths.graph')"
       >
         <svg

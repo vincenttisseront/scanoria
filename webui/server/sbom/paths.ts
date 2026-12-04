@@ -9,7 +9,7 @@
 // caractère direct ou transitif du composant est rendu.
 
 import type { Queryable } from '../utils/db'
-import { PURL_TYPE } from '../findings/correlation'
+import { byCodePoint, PURL_TYPE } from '../findings/correlation'
 
 /** Ancêtres explorés au plus depuis le composant. */
 export const MAX_ANCESTORS = 2000
@@ -170,7 +170,7 @@ export async function findingPaths(db: Queryable, findingId: string): Promise<Fi
       unknown_parent: [], total_paths: 0, truncated: false }
   }
   // Un parent coupé par la borne n'est pas exploré : il ne doit pas passer pour une tête de chemin.
-  for (const [child, list] of parents) parents.set(child, [...new Set(list.filter(p => seen.has(p)))].sort())
+  for (const [child, list] of parents) parents.set(child, [...new Set(list.filter(p => seen.has(p)))].sort(byCodePoint))
   const info = await db.query<{ purl: string, name: string, version: string | null, direct: boolean | null }>(
     'SELECT purl, name, version, direct FROM sbom_components WHERE scan_id = $1 AND purl = ANY($2::text[])', [scan.id, [...seen]])
   const byPurl = new Map(info.rows.map(r => [r.purl, r]))
@@ -178,10 +178,10 @@ export async function findingPaths(db: Queryable, findingId: string): Promise<Fi
   truncated = truncated || sp.truncated
   const targetSet = new Set(targets.map(t => t.purl))
   const used = new Set(sp.paths.flat())
-  const nodes: PathNode[] = [...used].sort().map((p) => {
+  const nodes: PathNode[] = [...used].sort(byCodePoint).map((p) => {
     const c = byPurl.get(p)
     return { purl: p, name: c?.name ?? p, version: c?.version ?? null, direct: c?.direct ?? null, target: targetSet.has(p) }
   })
-  const unknown = [...new Set(sp.paths.map(p => p[0]!).filter(h => byPurl.get(h)?.direct === false))].sort()
+  const unknown = [...new Set(sp.paths.map(p => p[0]!).filter(h => byPurl.get(h)?.direct === false))].sort(byCodePoint)
   return { ...base, state: 'ok', nodes, paths: sp.paths, unknown_parent: unknown, total_paths: sp.total, truncated }
 }
