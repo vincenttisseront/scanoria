@@ -48,7 +48,7 @@ function canHide(c: TableColumn<T>): boolean {
 }
 
 function compactDefault(): string[] {
-  return props.compactHidden.length && window.matchMedia('(max-width: 639px)').matches ? [...props.compactHidden] : []
+  return props.compactHidden.length && typeof window !== 'undefined' && window.matchMedia('(max-width: 639px)').matches ? [...props.compactHidden] : []
 }
 
 onMounted(() => {
@@ -207,7 +207,7 @@ const menuItems = computed<DropdownMenuItem[][]>(() => [
     {
       label: t('table.reset'),
       icon: 'i-lucide-rotate-ccw',
-      disabled: !hidden.value.length && !Object.keys(widths.value).length,
+      disabled: !Object.keys(widths.value).length && [...hidden.value].sort().join() === compactDefault().sort().join(),
       onSelect: () => reset(),
     },
   ],
