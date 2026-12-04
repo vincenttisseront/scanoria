@@ -12,6 +12,11 @@ jamais reconstruits : une version rejetée est remplacée par la suivante.
 
 ## 1.1.10 — non publiée
 
+### Ajouté
+
+- **Palette de commandes** (`Ctrl+K`, `⌘K` sur Mac) : en plus des pages, projets, analyses et termes du glossaire, elle retrouve les résultats ouverts par leur titre, lance une analyse d'un projet choisi, ajoute un projet, ouvre les critiques et élevés, les secrets ou la file, et change le thème, la langue ou la densité. Les cinq dernières destinations reviennent en tête, propres à chaque compte. Raccourcis `g` puis `d`, `p`, `a`, `r` ou `c` pour aller au tableau de bord, aux projets, aux analyses, aux résultats ou au catalogue (PR #206).
+- **Fiche d'un résultat** : le panneau latéral de la page Résultats s'ouvre sur trois repères lisibles d'un coup d'œil, correctif suggéré (version corrigée, révocation d'un secret ou correctif vérifié), atteignabilité (avis de l'IA marqué « proposé par IA », sans effet sur le verdict) et exploitation (KEV, EPSS) ; chacun mène à sa section détaillée. On passe au résultat précédent ou suivant sans quitter la liste (boutons ou touches `K` et `J`), la ligne ouverte est mise en évidence, et l'adresse de la fiche se copie en un clic (PR #207).
+
 ### Corrigé
 
 - **Analyse relancée de zéro après sa fin** : un module d'analyse par IA « ignoré » (hors verdict, § 3.5) avec une erreur de classe infra relançait toute l'analyse une minute après la publication des résultats (4 à 5 min de travail refaites). Seule une erreur d'infrastructure du runner ou d'un module qui compte dans le verdict relance désormais l'analyse (G12), et l'erreur retenue nomme le module en cause. Le module d'IA en panne reste signalé dans la couverture.
