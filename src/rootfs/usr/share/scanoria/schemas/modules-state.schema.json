@@ -688,7 +688,8 @@
         "window",
         "window_default",
         "frozen",
-        "last_run"
+        "last_run",
+        "error"
       ],
       "properties": {
         "auto": {
@@ -858,6 +859,9 @@
               }
             }
           ]
+        },
+        "error": {
+          "type": "boolean"
         }
       }
     }

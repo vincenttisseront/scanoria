@@ -175,7 +175,7 @@ def publish(reg):
                     if feeds.is_declarative(reg["modules"][k]["manifest"])]}
     # 1.1 : politique de mise à jour automatique et dernier passage.
     from . import autoupdate
-    st["policy"] = autoupdate.public()
+    st["policy"] = autoupdate.public(reg)
     v = schema.load("schemas", "modules-state")
     errs = v.errors(st)
     if errs:
@@ -1152,6 +1152,8 @@ def act_uninstall_module(c):
         elif os.path.exists(os.path.join(quadlet.MODULE_ETC, mid, "env")):
             os.unlink(os.path.join(quadlet.MODULE_ETC, mid, "env"))
         del reg["modules"][mid]
+        from . import autoupdate
+        autoupdate.forget(mid)  # un module réinstallé ne reste pas gelé à son insu
         if uses_db(m):
             pgadmin.apply_access(reg)
         op.step("image", 70)

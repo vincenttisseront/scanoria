@@ -213,6 +213,8 @@ const moduleUpdatePolicySchema = z.object({
   window: maintenanceWindowSchema,
   window_default: z.boolean(),
   frozen: z.array(id).max(200),
+  /** Fichier de politique invalide (édité à la main) : aucune mise à jour, ni automatique ni à la main. */
+  error: z.boolean().optional(),
   last_run: z.object({
     at: z.string().regex(TIMESTAMP_RE),
     updated: z.array(autoItemSchema).max(100),

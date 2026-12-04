@@ -674,6 +674,40 @@ hx set-module-update-policy "$OUT"
 expect "hors fenêtre : service non mis à jour" "$(code)/$(mstate svc)" OK/healthy/true/1.1.0
 hx set-module-update-policy '{"auto": "all", "window": {"days": ["mon"], "start": "25:00", "duration_minutes": 30}, "frozen": []}'
 expect "fenêtre invalide refusée par le schéma" "$(code)" E_SCHEMA
+# Fichier de politique invalide (édité à la main) : échec fermé, jamais un gel perdu.
+printf '{"auto": "all", "window": null, "frozen": ["gitleaks"],' > "$T/etc/scanoria/module-update.json"
+hx update-module '{"id": "svc", "version": "1.2.0"}'
+expect "politique invalide : mise à jour à la main refusée" "$(code)/$(mstate svc)" E_PRECONDITION/healthy/true/1.1.0
+hx refresh-catalog '{}'
+expect "politique invalide : publiée en erreur, rien d'office" "$(jq -c '.policy | [.auto, .error]' "$STATE")" '["off",true]'
+hx set-module-update-policy '{"auto": "scanners", "window": null, "frozen": ["svc"]}'
+expect "politique réenregistrée depuis la console" "$(code)/$(jq -c '.policy | [.auto, .error, .frozen]' "$STATE")" 'OK/["scanners",false,["svc"]]'
+# Un passage interrompu par le verrou, une précondition ou une mise à jour déjà
+# faite à la main n'est jamais noté comme un échec de la version.
+expect "passage : verrou occupé, déjà fait, fin de fenêtre" "$(python3 -I - "$PYLIB" <<-'PY'
+	import sys
+	sys.path.insert(0, sys.argv[1])
+	from scanoria import autoupdate, common, modules
+	reg = {"modules": {m: {"manifest": {"id": m, "type": "scanner", "version": "1.0.0", "license": {"spdx": "MIT", "restrictions": "none"}},
+	                       "status": "healthy", "enabled": True} for m in ("ma", "mb", "mc")}}
+	cat = [dict(e["manifest"], version="1.1.0") for e in reg["modules"].values()]
+	modules.load_registry = lambda: reg
+	modules.catalog = lambda: cat
+	autoupdate._catalog_stale = lambda: False
+	autoupdate.load_policy = lambda: {"auto": "scanners", "window": None, "frozen": [], "error": False}
+	ends = iter([1, 1, 1, None])
+	autoupdate.window_end = lambda w, n: next(ends)
+	def run(t, p):
+	    if p["id"] == "ma":
+	        raise common.Fail("E_PRECONDITION", "helper busy")
+	    return {"code": "E_VERSION"}
+	autoupdate.scheduled(run, lambda: None)
+	last = autoupdate.load_last()
+	print([(i["id"], i["reason"]) for i in last["deferred"]], last["failed"],
+	      autoupdate.deferral(reg["modules"]["ma"], cat[0], autoupdate.load_policy(), last["attempts"]))
+	PY
+)" "[('ma', 'busy'), ('mc', 'window')] [] None"
+hx set-module-update-policy '{"auto": "scanners", "window": null, "frozen": []}'
 # Ce qui demande une personne n'est jamais appliqué d'office.
 expect "raisons de report" "$(python3 -I - "$PYLIB" <<-'PY'
 	import sys

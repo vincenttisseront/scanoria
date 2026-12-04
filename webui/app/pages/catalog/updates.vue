@@ -24,6 +24,7 @@ interface ModulePolicy {
   window: { days: WeekDay[], start: string, duration_minutes: number }
   window_default: boolean
   frozen: string[]
+  error?: boolean
   last_run: { at: string, updated: AutoItem[], failed: AutoItem[], deferred: AutoItem[] } | null
 }
 
@@ -201,6 +202,8 @@ async function refreshFeeds() {
 // --- Mise à jour automatique et gel ---
 const policyReq = useHelperRequest()
 const form = reactive({ auto: 'scanners' as AutoMode, customWindow: false, days: [...WEEK_DAYS] as WeekDay[], start: '03:00', duration_minutes: 120 })
+// Formulaire modifié et pas encore enregistré : jamais écrasé par un rechargement.
+const dirty = ref(false)
 function resetForm() {
   const p = view.value?.policy
   if (!p) return
@@ -209,8 +212,14 @@ function resetForm() {
   form.days = WEEK_DAYS.filter(d => p.window.days.includes(d))
   form.start = p.window.start
   form.duration_minutes = p.window.duration_minutes
+  dirty.value = false
 }
-watch(() => view.value?.policy, resetForm)
+watch(() => view.value?.policy, () => {
+  if (!dirty.value) resetForm()
+})
+watch(form, () => {
+  dirty.value = true
+}, { deep: true, flush: 'sync' })
 function policyParams(frozen: string[]) {
   return {
     auto: form.auto,
@@ -220,10 +229,20 @@ function policyParams(frozen: string[]) {
     frozen: [...frozen].sort((a, b) => a.localeCompare(b)),
   }
 }
+/** Politique enregistrée telle quelle, gel changé seulement (la saisie en cours n'est pas envoyée). */
+function savedParams(frozen: string[]) {
+  const p = view.value!.policy!
+  return {
+    auto: p.auto,
+    window: p.window_default ? null : p.window,
+    frozen: [...frozen].sort((a, b) => a.localeCompare(b)),
+  }
+}
 const formValid = computed(() => requestParamSchemas['set-module-update-policy'].safeParse(policyParams(view.value?.policy?.frozen ?? [])).success)
 const allOpen = ref(false)
 async function sendPolicy(frozen: string[]) {
   await policyReq.run('/api/catalog/updates/policy', policyParams(frozen))
+  if (policyReq.result.value?.status === 'ok') dirty.value = false
   await load()
 }
 async function savePolicy() {
@@ -239,9 +258,9 @@ async function confirmAll() {
   allOpen.value = false
 }
 async function toggleFreeze(m: ModuleUpdate) {
-  resetForm()
   const cur = view.value?.policy?.frozen ?? []
-  await sendPolicy(m.frozen ? cur.filter(x => x !== m.id) : [...cur, m.id])
+  await policyReq.run('/api/catalog/updates/policy', savedParams(m.frozen ? cur.filter(x => x !== m.id) : [...cur, m.id]))
+  await load()
 }
 const modeItems = computed(() => (['scanners', 'all', 'off'] as const).map(v => ({ label: t(`moduleUpdates.auto.modes.${v}`), value: v })))
 const dayItems = computed(() => WEEK_DAYS.map(d => ({ label: t(`updates.days.${d}`), value: d })))
@@ -333,6 +352,12 @@ const running = computed(() => req.running.value || checkReq.running.value || fe
           {{ t('moduleUpdates.indexLine', { version: view.index.version ?? '?', date: fmt.date(view.index.generated_at) }) }}
         </p>
 
+        <UAlert
+          v-if="view.policy?.error || (!view.policy && view.state_available)"
+          color="warning"
+          icon="i-lucide-triangle-alert"
+          :title="view.policy?.error ? t('moduleUpdates.auto.policyError') : t('moduleUpdates.auto.policyMissing')"
+        />
         <UCard
           v-if="view.policy"
           data-testid="auto-policy"
