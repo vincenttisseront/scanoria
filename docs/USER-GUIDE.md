@@ -90,6 +90,14 @@ A finding that moves in the code is not counted as new.
 The value of a detected secret is **never** stored: only its location and
 type. A secret stays "to revoke" until someone marks it revoked.
 
+Clicking a finding opens its **sheet** in a side panel, without leaving the
+list. At the top, three key facts: the **suggested fix** (fixed version of a
+dependency, secret revocation or verified fix), the **reachability** of a
+dependency vulnerability (AI opinion, no effect on the verdict) and
+**exploitation** (KEV, EPSS). Clicking a fact scrolls to its section. The
+arrows in the header, or the `J` and `K` keys, move to the next or previous
+finding; the link button copies the sheet's address, which can be shared.
+
 When AI is enabled, a finding may carry an explanation, a triage suggestion
 or a verified fix, always marked "suggested by AI". They are only
 suggestions: the status only changes when you click.

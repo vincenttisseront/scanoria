@@ -44,7 +44,12 @@ const emit = defineEmits<{ triaged: [], open: [id: string] }>()
       :finding-id="findingId"
       :original="title"
     />
-    <AiReachability :finding-id="findingId" />
+    <div
+      id="finding-reach"
+      class="scroll-mt-4 rounded transition-shadow"
+    >
+      <AiReachability :finding-id="findingId" />
+    </div>
     <AiSimilarFindings
       :finding-id="findingId"
       :project-id="projectId"
@@ -52,10 +57,13 @@ const emit = defineEmits<{ triaged: [], open: [id: string] }>()
       @open="emit('open', $event)"
     />
     <!-- 0.9 (I4) : correctif proposé puis vérifié par le scanner, PR brouillon. -->
-    <FindingsFixPanel
+    <div
       v-if="!secret && fixable"
-      :finding-id="findingId"
-    />
+      id="finding-fix"
+      class="scroll-mt-4 rounded transition-shadow"
+    >
+      <FindingsFixPanel :finding-id="findingId" />
+    </div>
     <AiRuleGenerator
       :finding-id="findingId"
       :default-engine="secret ? 'gitleaks' : 'opengrep'"

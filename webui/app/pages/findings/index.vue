@@ -424,25 +424,72 @@ const chips = computed<Chip[]>(() => {
 const detail = ref<FindingDetail | null>(null)
 const detailOpen = ref(false)
 const detailLoading = ref(false)
+let openingId: string | null = null
 async function openDetail(id: string) {
   detailOpen.value = true
+  // Même résultat déjà affiché ou en cours de lecture : rien à relire.
+  if (openingId === id || (detail.value?.id === id && !detailLoading.value)) return
+  openingId = id
   detailLoading.value = true
   try {
-    detail.value = await api<FindingDetail>(`/api/findings/${id}`)
+    const d = await api<FindingDetail>(`/api/findings/${id}`)
+    if (openingId === id) detail.value = d
   }
   catch (err) {
     toast.add(errorToast(err))
     detailOpen.value = false
   }
   finally {
-    detailLoading.value = false
+    if (openingId === id) {
+      openingId = null
+      detailLoading.value = false
+    }
   }
 }
-// H9 : lien d'un ticket vers le résultat (?finding=<id>).
-onMounted(() => {
-  const id = str(q.finding)
-  if (/^[0-9a-f-]{36}$/i.test(id)) void openDetail(id)
+
+// Fiche (panneau latéral) : passage au résultat voisin de la liste sans la
+// quitter (boutons, touches J et K), adresse partageable (?finding=<id>),
+// ligne de la liste mise en évidence, repères renvoyant à leur section.
+const detailIndex = computed(() => (detail.value ? items.value.findIndex(r => r.id === detail.value!.id) : -1))
+function step(delta: 1 | -1) {
+  const next = items.value[detailIndex.value + delta]
+  if (detailOpen.value && detailIndex.value >= 0 && next) void openDetail(next.id)
+}
+defineShortcuts({
+  j: () => step(1),
+  k: () => step(-1),
 })
+let pushedFinding: string | null = null
+watch(() => (detailOpen.value ? detail.value?.id : null), (id) => {
+  const current = typeof route.query.finding === 'string' ? route.query.finding : null
+  if ((id ?? null) === current || (!id && detailLoading.value)) return
+  pushedFinding = id ?? null
+  const { finding: _drop, ...rest } = route.query
+  void navigateTo({ path: route.path, query: id ? { ...rest, finding: id } : rest }, { replace: true })
+})
+async function copyLink() {
+  if (!detail.value) return
+  try {
+    await navigator.clipboard.writeText(`${window.location.origin}/findings?finding=${detail.value.id}`)
+    toast.add({ title: t('findings.nav.linkCopied'), color: 'success' })
+  }
+  catch (err) {
+    toast.add(errorToast(err))
+  }
+}
+function jump(section: string) {
+  const el = document.getElementById(`finding-${section}`)
+  if (!el) return
+  el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  el.classList.add('ring-2', 'ring-primary/40')
+  setTimeout(() => el.classList.remove('ring-2', 'ring-primary/40'), 1500)
+}
+const tableMeta = {
+  class: {
+    tr: (row: TableRow<FindingRow>) => (detailOpen.value && row.original.id === detail.value?.id ? 'bg-primary/5 shadow-[inset_3px_0_0_var(--ui-primary)]' : ''),
+  },
+}
+// H9 : lien d'un ticket vers le résultat (?finding=<id>).
 function onSelect(_e: Event, row: TableRow<FindingRow>) {
   void openDetail(row.original.id)
 }
@@ -453,7 +500,8 @@ const assistant = useAssistant()
 const FINDING_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 watch(() => (detailOpen.value ? detail.value?.id : null), id => assistant.setPageContext(id ? { type: 'finding', id } : null))
 watch(() => route.query.finding, (f) => {
-  if (typeof f === 'string' && FINDING_ID.test(f)) void openDetail(f)
+  // Adresse posée par la page elle-même (fiche ouverte) : rien à rouvrir.
+  if (typeof f === 'string' && f !== pushedFinding && FINDING_ID.test(f)) void openDetail(f)
 }, { immediate: true })
 onBeforeUnmount(() => assistant.setPageContext(null))
 
@@ -837,6 +885,7 @@ const setSecret = (state: 'to-revoke' | 'false-positive') => post('secret', { st
           :data="items"
           :columns="columns"
           :loading="loading"
+          :meta="tableMeta"
           :ui="{
             th: 'py-2.5 text-xs font-medium text-muted bg-elevated/40',
             td: 'py-3.5 text-sm',
@@ -904,6 +953,51 @@ const setSecret = (state: 'to-revoke' | 'false-positive') => post('secret', { st
       side="right"
       :ui="{ content: 'max-w-2xl' }"
     >
+      <template #actions>
+        <div
+          v-if="detail"
+          class="flex items-center gap-1"
+          data-testid="finding-nav"
+        >
+          <span
+            v-if="detailIndex >= 0"
+            class="hidden px-1 text-xs text-muted tabular-nums sm:inline"
+            :title="t('findings.nav.keys')"
+          >{{ t('findings.nav.position', { index: (page - 1) * PAGE + detailIndex + 1, total }) }}</span>
+          <UButton
+            icon="i-lucide-chevron-up"
+            color="neutral"
+            variant="ghost"
+            size="sm"
+            :disabled="detailIndex <= 0"
+            :aria-label="t('findings.nav.previous')"
+            :title="`${t('findings.nav.previous')} (K)`"
+            data-testid="finding-prev"
+            @click="step(-1)"
+          />
+          <UButton
+            icon="i-lucide-chevron-down"
+            color="neutral"
+            variant="ghost"
+            size="sm"
+            :disabled="detailIndex < 0 || detailIndex >= items.length - 1"
+            :aria-label="t('findings.nav.next')"
+            :title="`${t('findings.nav.next')} (J)`"
+            data-testid="finding-next"
+            @click="step(1)"
+          />
+          <UButton
+            icon="i-lucide-link"
+            color="neutral"
+            variant="ghost"
+            size="sm"
+            :aria-label="t('findings.nav.copyLink')"
+            :title="t('findings.nav.copyLink')"
+            data-testid="finding-copy-link"
+            @click="copyLink"
+          />
+        </div>
+      </template>
       <template #body>
         <div
           v-if="detailLoading && !detail"
@@ -936,6 +1030,30 @@ const setSecret = (state: 'to-revoke' | 'false-positive') => post('secret', { st
           <h3 class="text-base font-semibold break-words">
             {{ detail.title }}
           </h3>
+          <p class="-mt-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+            <span class="inline-flex items-center gap-1"><UIcon
+              name="i-lucide-folder-git-2"
+              class="size-3.5"
+            />{{ detail.project_name }}</span>
+            <span
+              v-if="detail.path || detail.package"
+              class="inline-flex min-w-0 items-center gap-1 font-mono break-all"
+            ><UIcon
+              :name="detail.package ? 'i-lucide-package' : 'i-lucide-file-code'"
+              class="size-3.5 shrink-0"
+            />{{ detail.package ? `${detail.package.name}@${detail.package.version ?? '?'}` : `${detail.path}${detail.start_line ? `:${detail.start_line}` : ''}` }}</span>
+          </p>
+          <FindingsKeyFacts
+            :finding-id="detail.id"
+            :category="detail.category"
+            :package="detail.package"
+            :vuln-ids="detail.vuln_ids"
+            :secret-type="detail.secret_type"
+            :secret-state="detail.secret_state"
+            :epss="detail.epss"
+            :kev="detail.kev"
+            @jump="jump"
+          />
           <FindingsCorrelationGroup
             v-model:apply-to-group="applyToGroup"
             :finding-id="detail.id"
@@ -1004,7 +1122,11 @@ const setSecret = (state: 'to-revoke' | 'false-positive') => post('secret', { st
                 {{ detail.path }}<span v-if="detail.start_line">:{{ detail.start_line }}<span v-if="detail.end_line && detail.end_line !== detail.start_line">-{{ detail.end_line }}</span></span>
               </dd>
             </div>
-            <div v-if="detail.package">
+            <div
+              v-if="detail.package"
+              id="finding-package"
+              class="scroll-mt-4 rounded transition-shadow"
+            >
               <dt class="text-muted">
                 {{ t('findings.detail.package') }}
               </dt>
@@ -1082,7 +1204,11 @@ const setSecret = (state: 'to-revoke' | 'false-positive') => post('secret', { st
             :status="detail.status"
           />
 
-          <UCard v-if="detail.secret_type">
+          <UCard
+            v-if="detail.secret_type"
+            id="finding-secret"
+            class="scroll-mt-4 transition-shadow"
+          >
             <template #header>
               <h4 class="font-semibold">
                 {{ t('findings.detail.secretTitle') }} · <span class="font-mono text-xs">{{ detail.secret_type }}</span>
