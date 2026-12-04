@@ -279,6 +279,8 @@ export default {
     E_CERT_EXPIRED: 'Certificat expiré, pas encore valide ou valide moins d’un jour.',
     E_NO_PREVIOUS: 'Aucune version précédente conservée.',
     E_HEALTH_ROLLED_BACK: 'La nouvelle version ne démarrait pas : retour automatique à la version précédente.',
+    E_MODULE_BUSY: 'Des analyses utilisent encore ce module : la mise à jour est différée, rien n’a été changé. Elle pourra être relancée une fois les analyses terminées.',
+    E_DIGEST: 'L’image tirée ne correspond pas à l’empreinte du catalogue signé : rien n’a été changé.',
     E_BUDGET: 'Délai de la demande presque épuisé : relancer l’installation de ce module.',
     E_INTERRUPTED: 'Opération interrompue par un arrêt du service système ; relancer l’installation.',
     E_ROLLBACK_FAILED: 'Le retour arrière a échoué : intervention nécessaire sur l’appliance.',
@@ -364,6 +366,7 @@ export default {
     stepLabel: 'Étape : {step}',
   },
   steps: {
+    'wait-scans': 'fin des analyses qui utilisent le module',
     'watch': 'surveillance de santé après mise à jour',
     'runners': 'retrait des runners',
     'runner-user': 'utilisateur dédié du runner',
@@ -4480,6 +4483,7 @@ export default {
       findings_weekly: 'Vue consolidée de la semaine (CSV joint)',
       report_monthly: 'Rapport mensuel',
       backup_failed: 'Sauvegarde en échec',
+      module_update_failed: 'Mise à jour de module en échec',
       login_failed: 'Compte verrouillé (échecs de connexion)',
     },
     errors: {

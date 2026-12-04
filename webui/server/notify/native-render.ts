@@ -100,6 +100,7 @@ export const EVENT_SEVERITY: Record<NotifyEvent, Severity> = {
   'scan.failed': 'err',
   'deploy.failed': 'err',
   'backup.failed': 'err',
+  'module.update-failed': 'err',
   'gate.blocked': 'warning',
   'secret.unrevoked': 'warning',
   'module.vulnerable': 'warning',

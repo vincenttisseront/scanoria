@@ -594,6 +594,22 @@ la console et bloque l'activation tant que l'administrateur ne l'a pas acceptée
    conformité au schéma SARIF 2.1.0 officiel, les attentes et l'absence de
    valeur de secret dans la sortie.
 5. Le catalogue (`catalog/`) reprend le module à sa prochaine publication.
+6. Facultatif : `upgrade.notes` résume la nouvelle version (risque, rupture,
+   lien vers les notes amont) pour la page « Mises à jour des modules ».
+
+**Mise à jour d'un module installé (`update-module`, 1.1).** Le helper
+revérifie l'index officiel installé (signature par la clé épinglée, empreinte
+de l'index), pose une marque de maintenance (`/run/scanoria/maintenance/<id>`)
+et attend qu'aucune analyse en cours n'utilise le module, même indirectement
+(module requis, ex. le scanner de SonarQube) ; au-delà de 30 minutes, la mise
+à jour est différée sans rien changer (`E_MODULE_BUSY`). Pendant ce temps,
+`scanoria-runner` retient toute nouvelle tâche qui utilise le module : elle
+attend la fin de la maintenance avant de lire le registre, puis publie ses
+modules dans son marqueur `jobs/work/<id>.running`. L'image est tirée par
+son empreinte (registre, lot hors ligne ou miroir) puis contrôlée sous sa
+référence épinglée (`E_DIGEST`). Sauvegarde, santé, banc d'essai et retour
+arrière restent ceux du § 4.3. Un échec ou un report est notifié
+(`module.update-failed`, administrateurs abonnés par défaut).
 
 ## 8. Images d'outils construites par la CI de Scanoria (0.7)
 

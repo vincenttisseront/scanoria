@@ -15,7 +15,7 @@ import { applyDefaultSubscriptions, DEFAULT_ADMIN_EVENTS, DEFAULT_GENERATIONS, t
 import { notifyScan } from '../../server/notify/scan'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { notifyTick, registerNotifyListeners, staleFeeds, unregisterNotifyListeners } from '../../server/notify/events'
+import { failedModuleUpdates, notifyTick, registerNotifyListeners, staleFeeds, unregisterNotifyListeners } from '../../server/notify/events'
 import { emitReleaseVerdict } from '../../server/release/events'
 import { verifyWebhook } from '../../server/notify/signature'
 import type { RenderedEmail } from '../../server/notify/render'
@@ -333,6 +333,31 @@ describe.skipIf(!DATABASE_URL)('notifications (F10, PostgreSQL réel)', () => {
     const keys = (await q<{ dedup_key: string }>(`SELECT DISTINCT dedup_key FROM notification_deliveries WHERE event IN ('feed.stale', 'appliance.alert') AND dedup_key NOT LIKE 'test:%' ORDER BY dedup_key`)).map(r => r.dedup_key)
     const day = new Date().toISOString().slice(0, 10)
     expect(keys).toEqual([`appliance.alert:service:scanoria-worker:${day}`, `feed.stale:grype-db:never`, `feed.stale:osv-db:${old}`])
+  })
+
+  it('relevé périodique : mise à jour de module en échec, une fois par opération (1.1)', async () => {
+    // Abonnement d'abord : un fait antérieur à l'abonnement n'est pas envoyé.
+    await h.db.pool.query(`INSERT INTO notification_subscriptions (channel_id, event) VALUES ($1, 'module.update-failed') ON CONFLICT DO NOTHING`, [smtpId])
+    await new Promise(resolve => setTimeout(resolve, 5))
+    const at = new Date().toISOString()
+    const op = (id: string, patch: Record<string, unknown>) => ({
+      id, request_id: null, kind: 'update', module: 'gitleaks', step: 'wait-scans', progress: 5, started_at: at, finished_at: at,
+      result: 'failed', message: 'scans still use gitleaks', log: [{ at, module: null, event: 'failed', code: 'E_MODULE_BUSY', message: null }], ...patch,
+    })
+    const ops = [
+      op('op-1', {}),
+      op('op-2', { result: 'ok' }),
+      op('op-3', { finished_at: new Date(Date.now() - 2 * 86_400_000).toISOString() }),
+      op('op-4', { kind: 'install' }),
+      op('op-5', { finished_at: null }),
+    ]
+    expect(failedModuleUpdates(ops as never, Date.now())).toEqual([{ id: 'op-1', module: 'gitleaks', step: 'wait-scans', code: 'E_MODULE_BUSY', finished_at: at }])
+    expect(failedModuleUpdates([op('op-6', { log: undefined, module: null, step: null })] as never, Date.now())[0]).toMatchObject({ code: null, module: null, step: null })
+    await h.setModules({ modules: [], operations: ops, feeds: [] }, { modules: [] })
+    await notifyTick(h.db.pool)
+    await notifyTick(h.db.pool)
+    const keys = (await q<{ dedup_key: string }>(`SELECT DISTINCT dedup_key FROM notification_deliveries WHERE event = 'module.update-failed'`)).map(r => r.dedup_key)
+    expect(keys).toEqual(['module.update-failed:op-1'])
   })
 
   it('verdict de release (contrat 40) : release.verdict', async () => {

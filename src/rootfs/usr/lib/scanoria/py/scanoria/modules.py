@@ -28,7 +28,7 @@ import shutil
 import time
 import uuid
 
-from . import backup, catalogverify, common, feeds, pgadmin, quadlet, runners, schema, services, testbed, variants, vigilance
+from . import backup, catalogverify, common, feeds, maintenance, pgadmin, quadlet, runners, schema, services, testbed, variants, vigilance
 from .common import Fail
 
 MODULES_DIR = common.VARLIB + "/modules"
@@ -480,8 +480,12 @@ def pull(m, timeout):
 
 def _pull_one(m, timeout):
     """Image épinglée par empreinte : registre, sinon image déjà chargée
-    (lot hors ligne importé), sinon miroir déclaré (F17)."""
+    (lot hors ligne importé), sinon miroir déclaré (F17). Jamais une étiquette ;
+    l'image obtenue est contrôlée par son empreinte (verify_pulled)."""
+    if not re.search(r"@sha256:[0-9a-f]{64}$", m.get("image") or ""):
+        raise Fail("E_DIGEST", "image of %s is not pinned by digest" % m.get("id"))
     if podman("pull", "--quiet", m["image"], timeout=timeout) == 0:
+        verify_pulled(m)
         return
     if podman("image", "exists", m["image"], timeout=60) == 0:
         common.log("%s: registry unreachable, using the image loaded from an offline bundle" % m["id"])
@@ -493,6 +497,13 @@ def _pull_one(m, timeout):
     except Fail as f:
         raise Fail("E_NETWORK", "cannot pull the image of %s, and the mirror failed (%s)" % (m["id"], f.message))
     raise Fail("E_NETWORK", "cannot pull the image of %s (import an offline bundle that contains it)" % m["id"])
+
+
+def verify_pulled(m):
+    """1.1 : l'image tirée doit exister localement sous sa référence épinglée
+    (repo@sha256:…), c'est-à-dire avec exactement l'empreinte du catalogue signé."""
+    if podman("image", "exists", m["image"], timeout=60) != 0:
+        raise Fail("E_DIGEST", "image of %s does not match its pinned digest" % m.get("id"))
 
 
 def remove_images(reg, m):
@@ -1364,7 +1375,35 @@ def act_update_module(c):
     if is_svc:
         check_permanent(new)
 
+    # 1.1 : index officiel revérifié (signature, empreintes) juste avant le tirage.
+    if not isinstance(new.get("origin"), str):
+        catalogverify.verify_installed()
+
     op = Op(reg, "update", mid, c.req["id"])
+    # 1.1 : aucune analyse interrompue. Le runner ne lance plus de tâche qui utilise
+    # le module, et la mise à jour attend la fin de celles en cours (sinon : différée).
+    maintenance.begin(mid, c.req["id"])
+    try:
+        try:
+            op.step("wait-scans", 5)
+            waited = maintenance.wait_idle(mid, reg, _runner_work_dir(), c.left)
+        except Fail as f:
+            op.finish(False, f.message, f.code)
+            raise
+        out = _apply_update(c, reg, e, old, new, options, version, is_svc, same_variant_change, op)
+        out["waited_s"] = int(waited)
+        return out
+    finally:
+        maintenance.end(mid)
+
+
+def _runner_work_dir():
+    from . import runner
+    return runner.WORK
+
+
+def _apply_update(c, reg, e, old, new, options, version, is_svc, same_variant_change, op):
+    mid = old["id"]
     snap = quadlet.snapshot(mid) if is_svc else {}
     stamp = None
     log = []

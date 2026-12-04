@@ -279,6 +279,8 @@ export default {
     E_CERT_EXPIRED: 'Certificate expired, not yet valid or valid for less than a day.',
     E_NO_PREVIOUS: 'No previous version kept.',
     E_HEALTH_ROLLED_BACK: 'The new version did not start: automatically rolled back to the previous version.',
+    E_MODULE_BUSY: 'Scans still use this module: the update is postponed and nothing was changed. Run it again once the scans are over.',
+    E_DIGEST: 'The pulled image does not match the digest of the signed catalogue: nothing was changed.',
     E_BUDGET: 'The time allowed for the request ran out: install this module again.',
     E_INTERRUPTED: 'Operation interrupted by a stop of the system service; start the installation again.',
     E_ROLLBACK_FAILED: 'Rollback failed: action needed on the appliance.',
@@ -364,6 +366,7 @@ export default {
     stepLabel: 'Step: {step}',
   },
   steps: {
+    'wait-scans': 'end of the scans that use the module',
     'watch': 'health watch after update',
     'runners': 'runner removal',
     'runner-user': 'dedicated runner user',
@@ -4480,6 +4483,7 @@ export default {
       findings_weekly: 'Weekly consolidated view (CSV attached)',
       report_monthly: 'Monthly report',
       backup_failed: 'Backup failed',
+      module_update_failed: 'Module update failed',
       login_failed: 'Account locked (failed sign-ins)',
     },
     errors: {
