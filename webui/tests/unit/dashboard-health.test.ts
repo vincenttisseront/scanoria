@@ -95,13 +95,21 @@ describe('santé globale', () => {
     }))
     expect(r.reasons.find(x => x.code === 'feeds-stale')!.params).toEqual({ count: 4, names: 'a-db, b-db, c-db…' })
     expect(r.reasons.find(x => x.code === 'modules-unhealthy')!.params).toEqual({ count: 1, names: 'sonarqube' })
-    expect(r.reasons.some(x => x.code === 'backup-never')).toBe(true)
+    expect(r.reasons.some(x => x.code === 'backup-none')).toBe(true)
     expect(r.checks).not.toContain('gates')
   })
 
   it('sans état des modules : bases et modules non comptés ; score jamais négatif', () => {
     const r = computeHealth(input({ modules: null, findings: { critical: 50, high: 400, secrets: 9, malicious: 3 }, backup: { last_success_at: null, destinations: 0 } }, { tls: { not_after: iso(NOW - DAY) } }))
     expect(r.checks).not.toContain('feeds')
+    expect(r.reasons.find(x => x.code === 'modules-state-unavailable')).toMatchObject({ level: 'warning', to: '/catalog' })
     expect(r.score).toBe(0)
+  })
+
+  it('ignore un disque mal formé ; une destination sans sauvegarde réussie', () => {
+    const r = computeHealth(input({ backup: { last_success_at: null, destinations: 1 } }, { disks: [null, { mount: '/', size_mb: 100, avail_mb: 5 }] }))
+    expect(r.reasons.find(x => x.code === 'disk-low')).toMatchObject({ level: 'critical', to: '/system', params: { mount: '/', pct: 5 } })
+    expect(r.reasons.some(x => x.code === 'backup-never')).toBe(true)
+    expect(r.reasons.some(x => x.code === 'backup-none')).toBe(false)
   })
 })

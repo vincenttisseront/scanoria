@@ -26,17 +26,24 @@ const failed = ref(false)
 const loading = ref(false)
 const expanded = ref(false)
 
+const restId = useId()
+// Une seule lecture compte : la plus récente (le bouton Actualiser et la minuterie peuvent se croiser).
+let seq = 0
 async function load() {
+  const mine = ++seq
   loading.value = true
   try {
-    health.value = await api<Health>('/api/dashboard/health')
+    const out = await api<Health>('/api/dashboard/health')
+    if (mine !== seq) return
+    health.value = out
     failed.value = false
   }
   catch {
-    failed.value = true
+    // Après un premier succès, l'état affiché reste visible mais marqué périmé.
+    if (mine === seq) failed.value = true
   }
   finally {
-    loading.value = false
+    if (mine === seq) loading.value = false
   }
 }
 let timer: ReturnType<typeof setInterval> | undefined
@@ -45,7 +52,9 @@ const onVisible = () => {
 }
 onMounted(() => {
   void load()
-  timer = setInterval(load, 60_000)
+  timer = setInterval(() => {
+    if (document.visibilityState !== 'hidden') void load()
+  }, 60_000)
   document.addEventListener('visibilitychange', onVisible)
 })
 onBeforeUnmount(() => {
@@ -135,6 +144,33 @@ const reasonText = (r: Reason) => t(`dashboard.health.reasons.${r.code}`, r.para
           <p class="text-xs text-muted">
             {{ health.reasons.length ? t('dashboard.health.count', { count: health.reasons.length, checks: health.checks.length }) : t('dashboard.health.allGood', { checks: health.checks.length }) }}
           </p>
+          <div
+            v-if="loading || failed"
+            class="mt-1 flex items-center gap-1.5 text-xs"
+            :class="failed ? 'text-warning' : 'text-muted'"
+            aria-live="polite"
+          >
+            <UIcon
+              v-if="loading"
+              name="i-lucide-loader-circle"
+              class="size-3.5 animate-spin"
+              data-testid="health-refreshing"
+            />
+            <span
+              v-if="failed && !loading"
+              data-testid="health-stale"
+            >
+              <UIcon
+                name="i-lucide-triangle-alert"
+                class="size-3.5 align-[-2px]"
+              />
+              {{ t('dashboard.health.stale', { date: fmt.date(health.generated_at) }) }}
+            </span>
+            <span
+              v-else
+              class="sr-only"
+            >{{ t('dashboard.health.refreshing') }}</span>
+          </div>
         </div>
       </div>
 
@@ -185,11 +221,13 @@ const reasonText = (r: Reason) => t(`dashboard.health.reasons.${r.code}`, r.para
         size="xs"
         class="px-0"
         :aria-expanded="expanded"
+        :aria-controls="restId"
         data-testid="health-more"
         @click="expanded = !expanded"
       />
       <ul
         v-if="expanded"
+        :id="restId"
         class="mt-1 grid gap-1 sm:grid-cols-2"
       >
         <li

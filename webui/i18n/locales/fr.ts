@@ -446,6 +446,8 @@ export default {
       goodHelp: 'Services, disques, certificat, résultats, quality gates, bases et sauvegardes : rien ne demande d’action.',
       more: 'Voir les {count} autre(s) point(s)',
       less: 'Masquer les autres points',
+      stale: 'Actualisation impossible, état du {date}',
+      refreshing: 'Actualisation de la santé globale',
       checkedAt: 'Vérifié le {date}',
       unavailable: 'Santé globale indisponible pour le moment.',
       reasons: {
@@ -465,6 +467,8 @@ export default {
         'feeds-stale': '{count} base(s) de vulnérabilités pas à jour : {names}',
         'modules-unhealthy': '{count} module(s) en mauvaise santé : {names}',
         'backup-never': 'Aucune sauvegarde réussie',
+        'backup-none': 'Aucune destination de sauvegarde configurée',
+        'modules-state-unavailable': 'État des modules et des bases illisible : contrôles non vérifiés',
         'backup-old': 'Dernière sauvegarde réussie il y a {days} jours',
       },
     },

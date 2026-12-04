@@ -67,4 +67,17 @@ describe('bandeau de santé', () => {
     await (w.vm as unknown as { load: () => Promise<void> }).load()
     expect(callsTo('GET', '/api/dashboard/health').length).toBeGreaterThan(before)
   })
+
+  it('échec après un succès : état gardé mais marqué périmé', async () => {
+    let fail = false
+    route('GET', '/api/dashboard/health', () => (fail ? apiFail(500, 'E_INTERNAL') : { level: 'good', score: 100, reasons: [], checks: ['appliance'], generated_at: '2026-12-04T10:00:00Z' }))
+    const w = await mountIn(HealthBanner)
+    await settle()
+    expect(q('[data-testid="health-stale"]')).toBeNull()
+    fail = true
+    await (w.vm as unknown as { load: () => Promise<void> }).load()
+    await settle()
+    expect(q('[data-testid="health-score"]')!.textContent).toBe('100')
+    expect(q('[data-testid="health-stale"]')!.textContent).toContain('Actualisation impossible')
+  })
 })

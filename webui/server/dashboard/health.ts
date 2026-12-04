@@ -63,23 +63,24 @@ export function computeHealth(input: HealthInput): HealthReport {
   checks.push('appliance')
   const st = input.published.available ? input.published.state : null
   if (!st) {
-    add('critical', 'state-unavailable', 30, '/')
+    add('critical', 'state-unavailable', 30, '/system')
   }
   else {
     checks.push('services', 'disks', 'tls', 'selftest')
     const services = stateSection<Record<string, unknown>>(st, 'services') ?? {}
     const failed = Object.entries(services).filter(([k, v]) => SERVICE_RE.test(k) && v === 'failed').map(([k]) => k.replace(/\.(service|timer|path)$/, '')).sort((a, b) => a.localeCompare(b))
-    if (failed.length) add('critical', 'services-failed', 25, '/', { count: failed.length, names: list(failed) })
+    if (failed.length) add('critical', 'services-failed', 25, '/system', { count: failed.length, names: list(failed) })
 
     const disks = (Array.isArray(st.disks) ? st.disks : []) as { mount?: unknown, size_mb?: unknown, avail_mb?: unknown }[]
     let worst: { mount: string, pct: number } | null = null
     for (const d of disks) {
+      if (!d || typeof d !== 'object') continue
       if (typeof d.mount !== 'string' || !MOUNT_RE.test(d.mount) || num(d.size_mb) <= 0) continue
       const pct = Math.round((num(d.avail_mb) / num(d.size_mb)) * 100)
       if (!worst || pct < worst.pct) worst = { mount: d.mount, pct }
     }
-    if (worst && worst.pct < 10) add('critical', 'disk-low', 20, '/', { mount: worst.mount, pct: worst.pct })
-    else if (worst && worst.pct < 20) add('warning', 'disk-low', 8, '/', { mount: worst.mount, pct: worst.pct })
+    if (worst && worst.pct < 10) add('critical', 'disk-low', 20, '/system', { mount: worst.mount, pct: worst.pct })
+    else if (worst && worst.pct < 20) add('warning', 'disk-low', 8, '/system', { mount: worst.mount, pct: worst.pct })
 
     const tls = stateSection<{ not_after?: string | null }>(st, 'tls')
     const end = tls?.not_after ? Date.parse(tls.not_after) : Number.NaN
@@ -90,8 +91,8 @@ export function computeHealth(input: HealthInput): HealthReport {
     }
 
     const selftest = stateSection<{ status?: string }>(st, 'selftest')
-    if (selftest?.status === 'fail') add('critical', 'selftest-fail', 15, '/')
-    else if (selftest?.status === 'warn') add('warning', 'selftest-warn', 5, '/')
+    if (selftest?.status === 'fail') add('critical', 'selftest-fail', 15, '/system')
+    else if (selftest?.status === 'warn') add('warning', 'selftest-warn', 5, '/system')
   }
 
   // --- Résultats ouverts des projets actifs ---
@@ -111,7 +112,8 @@ export function computeHealth(input: HealthInput): HealthReport {
 
   // --- Bases et modules installés ---
   const m = input.modules
-  if (m) {
+  if (!m) add('warning', 'modules-state-unavailable', 10, '/catalog')
+  else {
     const feeds = m.feeds.filter(x => MODULE_ID_RE.test(x.id))
     if (feeds.length) {
       checks.push('feeds')
@@ -129,7 +131,8 @@ export function computeHealth(input: HealthInput): HealthReport {
   // --- Sauvegardes ---
   checks.push('backups')
   const last = input.backup.last_success_at ? Date.parse(input.backup.last_success_at) : Number.NaN
-  if (!Number.isFinite(last)) add('warning', 'backup-never', 8, '/backups')
+  if (input.backup.destinations === 0) add('warning', 'backup-none', 8, '/backups')
+  else if (!Number.isFinite(last)) add('warning', 'backup-never', 8, '/backups')
   else {
     const days = Math.floor((input.now - last) / DAY)
     if (days >= BACKUP_MAX_AGE_DAYS) add('warning', 'backup-old', 8, '/backups', { days })
@@ -160,7 +163,8 @@ export async function collectHealthCounts(db: Queryable): Promise<Pick<HealthInp
               WHERE p.archived_at IS NULL AND s.status = 'done' AND s.verdict IS NOT NULL
               ORDER BY s.project_id, s.finished_at DESC NULLS LAST) last`)).rows[0]
   const b = (await db.query<{ last: Date | null, destinations: number }>(
-    `SELECT (SELECT max(finished_at) FROM backup_runs WHERE status = 'succeeded') AS last,
+    `SELECT (SELECT max(r.finished_at) FROM backup_runs r JOIN backup_destinations d ON d.id = r.destination_id
+              WHERE r.status = 'succeeded' AND d.enabled) AS last,
             (SELECT count(*)::int FROM backup_destinations WHERE enabled) AS destinations`)).rows[0]
   return {
     findings,

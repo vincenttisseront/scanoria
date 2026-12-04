@@ -72,7 +72,7 @@ describe.skipIf(!DATABASE_URL)('santé du tableau de bord (PostgreSQL réel)', (
     expect(res.status).toBe(200)
     expect(res.data.level).toBe('critical')
     const codes = (res.data.reasons as { code: string }[]).map(r => r.code)
-    expect(codes).toEqual(['services-failed', 'secrets', 'critical-findings', 'feeds-stale', 'gates-failed', 'backup-never', 'high-findings'])
+    expect(codes).toEqual(['services-failed', 'secrets', 'critical-findings', 'feeds-stale', 'gates-failed', 'backup-none', 'high-findings'])
     const byCode = Object.fromEntries((res.data.reasons as { code: string, params: unknown }[]).map(r => [r.code, r.params]))
     expect(byCode['critical-findings']).toEqual({ count: 1 })
     expect(byCode['high-findings']).toEqual({ count: 2 })

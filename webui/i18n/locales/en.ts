@@ -446,6 +446,8 @@ export default {
       goodHelp: 'Services, disks, certificate, findings, quality gates, feeds and backups: nothing needs action.',
       more: 'Show the {count} other item(s)',
       less: 'Hide the other items',
+      stale: 'Refresh failed, state from {date}',
+      refreshing: 'Refreshing overall health',
       checkedAt: 'Checked on {date}',
       unavailable: 'Overall health unavailable for now.',
       reasons: {
@@ -465,6 +467,8 @@ export default {
         'feeds-stale': '{count} vulnerability feed(s) out of date: {names}',
         'modules-unhealthy': '{count} unhealthy module(s): {names}',
         'backup-never': 'No successful backup',
+        'backup-none': 'No backup destination configured',
+        'modules-state-unavailable': 'Module and feed state unreadable: checks not verified',
         'backup-old': 'Last successful backup {days} days ago',
       },
     },
