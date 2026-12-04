@@ -92,6 +92,15 @@ La valeur d'un secret trouvé n'est **jamais** conservée : seulement son
 emplacement et son type. Un secret reste « à révoquer » tant que personne ne
 l'a marqué révoqué.
 
+Un clic sur un résultat ouvre sa **fiche** dans un panneau latéral, sans
+quitter la liste. En tête, trois repères : le **correctif suggéré** (version
+corrigée d'une dépendance, révocation d'un secret ou correctif vérifié),
+l'**atteignabilité** d'une vulnérabilité de dépendance (avis de l'IA, sans
+effet sur le verdict) et l'**exploitation** (KEV, EPSS). Un clic sur un
+repère descend à sa section. Les flèches de l'en-tête, ou les touches `J` et
+`K`, passent au résultat suivant ou précédent ; le bouton lien copie
+l'adresse de la fiche, que l'on peut partager.
+
 Si l'IA est activée, un résultat peut porter une explication, une
 suggestion de tri ou un correctif vérifié, toujours marqués « proposé par
 IA ». Ce ne sont que des propositions : le statut ne change que par votre
