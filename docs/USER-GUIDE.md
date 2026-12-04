@@ -203,6 +203,15 @@ settings for your editor. It catches a secret before it is even pushed.
 - **Errors**: an error message gives the likely cause, what to do, a
   diagnostic command to run on the appliance (to pass on to the
   administrator) and a link to the help section.
+- **Overall health**: at the top of the dashboard, a banner shows the
+  appliance's state at a glance (*Good*, *Needs attention* or *Critical*,
+  with a score out of 100) and the three main reasons, each linking to the
+  page where it is handled; the other points expand below. It covers
+  services, disks, certificate, smoke tests, malicious packages, secrets to
+  revoke, critical and high findings, quality gate verdicts, feed age,
+  module health and backups, and refreshes every minute.
+
+  ![Overall health banner](captures/sante-globale/apres-clair.webp)
 - **Dashboard**: the trend of open findings per project over 30 days,
   including critical and high ones, with the change over the period.
 - **Findings**: *Group by* file, module or severity gives each group's
