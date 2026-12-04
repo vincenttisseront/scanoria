@@ -67,8 +67,9 @@ SCANNER = os.environ.get("SCANORIA_SONAR_SCANNER", "sonar-scanner")
 # (« The bridge server is unresponsive »).
 CGROUP_DIR = os.environ.get("SCANORIA_CGROUP_DIR", "/sys/fs/cgroup")
 JVM_MIN_MB, JVM_MAX_MB = 512, 1024
-OVERHEAD_MB = 640        # hors tas de la JVM, enveloppe Python, marge du noyau
-NODE_MIN_MB, NODE_MAX_MB = 512, 8192
+OVERHEAD_MB = 512        # hors tas de la JVM, enveloppe Python, marge du noyau
+NODE_SHARE = 0.8         # la mémoire résidente de Node.js dépasse son tas d'environ 20 %
+NODE_MIN_MB, NODE_MAX_MB = 256, 8192
 BRIDGE_RE = re.compile(r"bridge server is unresponsive|JavaScript heap out of memory|Analysis of JS/TS files failed")
 
 
@@ -191,7 +192,7 @@ def memory_split(limit_mb):
     if not limit_mb:
         return JVM_MAX_MB, None
     jvm = max(JVM_MIN_MB, min(JVM_MAX_MB, limit_mb // 4))
-    node = max(NODE_MIN_MB, min(NODE_MAX_MB, limit_mb - jvm - OVERHEAD_MB))
+    node = max(NODE_MIN_MB, min(NODE_MAX_MB, int((limit_mb - jvm - OVERHEAD_MB) * NODE_SHARE)))
     return jvm, node
 
 
@@ -231,9 +232,9 @@ def run_scanner(host, token, key, work, cache, deadline, target=None):
     rc, unparsed, bridge = stream_scanner(args, env, work, left)
     summarize_unparsed(unparsed)
     if rc != 0 and bridge:
+        sizes = ("Node.js %d MB in a %d MB container" % (node, limit)) if node is not None else "container limit unknown"
         raise Failure(4, "JavaScript/TypeScript analysis failed: SonarQube's Node.js process stopped responding, "
-                         "most likely for lack of memory (Node.js %s MB in a %s MB container); raise the memory "
-                         "of the sonar-scanner module" % (node or "default", limit or "?"))
+                         "most likely for lack of memory (%s); raise the memory of the sonar-scanner module" % sizes)
     if rc != 0:
         raise Failure(4, "sonar-scanner exited with code %d" % rc)
     report = os.path.join(work, "scannerwork", "report-task.txt")

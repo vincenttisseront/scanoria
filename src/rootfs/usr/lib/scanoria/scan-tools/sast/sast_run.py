@@ -871,32 +871,39 @@ def lint_write(engine, doc, files, total):
     write_json(os.path.join(OUT, engine + ".sarif"), doc)
 
 
-def shellcheck_batch(argv, batch, reports):
-    """Un lot de fichiers ; lot tué faute de mémoire : coupé en deux et relancé, jusqu'au
-    fichier seul, nommé dans l'erreur (une analyse partielle n'est jamais rendue)."""
+def shellcheck_batch(argv, batch, reports, killed):
+    """Un lot de fichiers ; lot tué faute de mémoire : coupé en deux et relancé. Un
+    fichier qui tue encore ShellCheck seul est écarté et noté dans la couverture
+    (G15) : un dépôt ne fait jamais échouer, ni relancer, toute l'analyse ainsi."""
     try:
         reports.append(run_capture(argv + batch, (0, 1), dict))
     except ToolError as e:
         if e.code != RC_KILLED:
             raise
         if len(batch) == 1:
-            raise ToolError(RC_KILLED, "%s (file %s)" % (e, clean(batch[0], 300)))
+            log("shellcheck: %s not analysed, ShellCheck killed even on this file alone (memory limit)"
+                % clean(batch[0], 300))
+            killed.append(batch[0])
+            return
         half = len(batch) // 2
         log("shellcheck: batch of %d file(s) killed, retried in two halves" % len(batch))
-        shellcheck_batch(argv, batch[:half], reports)
-        shellcheck_batch(argv, batch[half:], reports)
+        shellcheck_batch(argv, batch[:half], reports, killed)
+        shellcheck_batch(argv, batch[half:], reports, killed)
 
 
 def run_shellcheck(args):
     binary = os.environ.get("SCANORIA_SHELLCHECK_BIN") or "shellcheck"
     found = lint_targets("shellcheck")
     files = found[:LINT_MAX_FILES]
-    reports = []
+    reports, killed = [], []
     # 0 : rien ; 1 : remarques ; 2 : un fichier illisible ; 3 et 4 : options refusées.
     for batch in lint_batches(files, SHELLCHECK_BATCH):
-        shellcheck_batch([binary, "--format=json1", "--severity=style", "--color=never", "--"], batch, reports)
+        shellcheck_batch([binary, "--format=json1", "--severity=style", "--color=never", "--"], batch, reports, killed)
     version = tool_version([binary, "--version"], r"version:\s*([0-9][0-9A-Za-z.+-]*)")
-    lint_write("shellcheck", convert_shellcheck(reports, version), files, len(found))
+    doc = convert_shellcheck(reports, version)
+    if killed:
+        doc["runs"][0]["properties"]["scanoria"]["files_killed"] = [clean(f, 300) for f in killed[:50]]
+    lint_write("shellcheck", doc, [f for f in files if f not in set(killed)], len(found))
 
 
 def run_hadolint(args):

@@ -201,8 +201,11 @@ def detach(mirror, git_dir):
     dst_objects = os.path.join(git_dir, "objects")
     alternates = os.path.join(dst_objects, "info", "alternates")
     try:
-        if not os.path.isdir(dst_objects) or os.path.islink(dst_objects) or not os.path.isfile(alternates):
-            return False
+        # Ni lien ni fichier spécial sur le chemin de alternates (lstat, jamais suivi).
+        for path, want in ((dst_objects, stat.S_ISDIR), (os.path.dirname(alternates), stat.S_ISDIR),
+                           (alternates, stat.S_ISREG)):
+            if not want(os.lstat(path).st_mode):
+                return False
         for d in sorted(os.listdir(src_objects)):
             sd = os.path.join(src_objects, d)
             st = os.lstat(sd)
@@ -222,7 +225,7 @@ def detach(mirror, git_dir):
                 if not os.path.lexists(dp):
                     os.link(sp, dp, follow_symlinks=False)
         os.unlink(alternates)
-    except OSError:
+    except (OSError, common.Fail):
         return False
     return True
 
