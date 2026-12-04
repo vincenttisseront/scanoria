@@ -32,7 +32,7 @@ upstream:
   source: https://github.com/SonarSource/sonar-scanner-cli-docker
 image: docker.io/sonarsource/sonar-scanner-cli@sha256:8bb84373f00346f9a579adb7ccb2999f8cd050ab7167fa9ae08a16069de03c84
 version: "8.5.0.16571"
-resources: { min_ram_mb: 2048, min_cpu: 1, disk_mb: 1500 }
+resources: { min_ram_mb: 3072, min_cpu: 1, disk_mb: 1500 }
 hostname: null
 requires: { modules: [git-fetch, sonarqube], feeds: [], appliance: ">=0.4.0" }
 conflicts: []

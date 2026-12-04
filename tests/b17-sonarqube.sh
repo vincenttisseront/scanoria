@@ -226,6 +226,10 @@ open("$TMP/c/scanner-args.json", "w").write(json.dumps({"args": args, "token_env
     "cache": os.environ.get("SONAR_USER_HOME")}))
 if os.path.exists("$TMP/c/scanner-fail"):
     sys.exit(2)
+if os.path.exists("$TMP/c/bridge-fail"):
+    print("16:57:27.560 ERROR Failed to get response from analysis")
+    print("java.lang.IllegalStateException: The bridge server is unresponsive. It might be because you don't have enough memory")
+    sys.exit(3)
 work = [a.split("=", 1)[1] for a in args if a.startswith("-Dsonar.working.directory=")][0]
 os.makedirs(work, exist_ok=True)
 open(work + "/report-task.txt", "w").write("projectKey=x\nceTaskId=AZtask_01\n")
@@ -271,6 +275,23 @@ jq '.ce = "SUCCESS"' "$STATE" > "$STATE.n" && mv "$STATE.n" "$STATE"
 touch "$TMP/c/scanner-fail"
 scan 4 "sonar-scanner en échec"
 rm "$TMP/c/scanner-fail"
+# 1.1.13 : mémoire du conteneur partagée entre la JVM et Node.js ; panne du pont nommée.
+mkdir -p "$TMP/c/cg"
+echo 3221225472 > "$TMP/c/cg/memory.max"
+scan 0 "limite de 3 072 Mo lue dans le cgroup" SCANORIA_CGROUP_DIR="$TMP/c/cg"
+args_has0() { jq -e --arg a "$1" '.args | index($a) != null' "$TMP/c/scanner-args.json" > /dev/null; }
+args_has0 "-Dsonar.javascript.node.maxspace=1433" && ok "sonar_scan : Node.js borné à 1 433 Mo ((3 072 − JVM 768 − 512) × 0,8)" || ko "sonar_scan : maxspace absent ou faux ($(jq -c .args "$TMP/c/scanner-args.json"))"
+grep -q 'memory: container 3072 MB, scanner JVM 768 MB, Node.js 1433 MB' "$TMP/c/stderr" && ok "sonar_scan : partage de la mémoire annoncé" || ko "sonar_scan : partage de la mémoire non annoncé"
+echo max > "$TMP/c/cg/memory.max"
+scan 0 "limite inconnue" SCANORIA_CGROUP_DIR="$TMP/c/cg"
+jq -e '[.args[] | select(startswith("-Dsonar.javascript.node.maxspace"))] | length == 0' "$TMP/c/scanner-args.json" > /dev/null \
+	&& ok "sonar_scan : sans limite connue, Node.js laissé à son défaut" || ko "sonar_scan : maxspace sans limite connue"
+echo 2147483648 > "$TMP/c/cg/memory.max"
+touch "$TMP/c/bridge-fail"
+scan 4 "pont JavaScript/TypeScript sans réponse" SCANORIA_CGROUP_DIR="$TMP/c/cg"
+rm "$TMP/c/bridge-fail"
+expect "sonar_scan : dernière ligne = raison claire (Node.js, mémoire, limites)" \
+	"$(tail -n 1 "$TMP/c/stderr" | grep -c "^sonar-scan: JavaScript/TypeScript analysis failed: SonarQube's Node.js process stopped responding, most likely for lack of memory (Node.js 819 MB in a 2048 MB container)")" 1
 scan 2 "clé de projet hostile" SCANORIA_PROJECT_KEY='x;rm -rf /'
 scan 2 "adresse du service hostile" SCANORIA_SERVICE_URL='http://evil.exemple.test@127.0.0.1/'
 scan 2 "sortie hors de /out" SCANORIA_OUT_DIR="$TMP/c/src"

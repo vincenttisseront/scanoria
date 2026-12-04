@@ -171,6 +171,65 @@ def _create(path):
     _write(os.path.join(path, "config"), CONFIG)
 
 
+HEX = set("0123456789abcdef")
+PACK_SUFFIXES = (".pack", ".idx", ".rev", ".bitmap", ".mtimes", ".keep", ".promisor")
+
+
+def _object_dir(d):
+    """Répertoire d'objets repris par detach : pack/ et les 256 dossiers d'objets isolés."""
+    return d == "pack" or (len(d) == 2 and set(d) <= HEX)
+
+
+def _object_file(d, n):
+    if d == "pack":
+        return n.endswith(PACK_SUFFIXES) and not n.startswith("tmp_")
+    return len(n) >= 38 and set(n) <= HEX
+
+
+def detach(mirror, git_dir):
+    """1.1.13 : rend le dépôt d'historique d'une analyse (ws/git) indépendant du
+    miroir, pour libérer le verrou du projet dès la source prête au lieu de le
+    tenir jusqu'à la fin de tous les modules.
+
+    Les objets du miroir (paquets et objets isolés, jamais modifiés une fois
+    écrits ; gc.auto = 0) sont liés en dur dans git_dir/objects, puis le fichier
+    alternates qui pointait vers /mirror est retiré : une récupération ou une
+    purge ultérieure du miroir ne touche plus cette copie. Aucun octet n'est
+    copié. Rend False, sans rien retirer, si un lien est impossible (autre
+    système de fichiers, fichier inattendu) : le verrou reste alors tenu."""
+    src_objects = os.path.join(mirror, "objects")
+    dst_objects = os.path.join(git_dir, "objects")
+    alternates = os.path.join(dst_objects, "info", "alternates")
+    try:
+        # Ni lien ni fichier spécial sur le chemin de alternates (lstat, jamais suivi).
+        for path, want in ((dst_objects, stat.S_ISDIR), (os.path.dirname(alternates), stat.S_ISDIR),
+                           (alternates, stat.S_ISREG)):
+            if not want(os.lstat(path).st_mode):
+                return False
+        for d in sorted(os.listdir(src_objects)):
+            sd = os.path.join(src_objects, d)
+            st = os.lstat(sd)
+            if not stat.S_ISDIR(st.st_mode) or not _object_dir(d):
+                continue        # info/ (alternates, commit-graph…) : jamais repris
+            dd = os.path.join(dst_objects, d)
+            if not os.path.lexists(dd):
+                os.mkdir(dd, 0o700)
+                _give(dd)
+            if not stat.S_ISDIR(os.lstat(dd).st_mode):
+                return False
+            for n in sorted(os.listdir(sd)):
+                sp = os.path.join(sd, n)
+                if not _object_file(d, n) or not stat.S_ISREG(os.lstat(sp).st_mode):
+                    continue
+                dp = os.path.join(dd, n)
+                if not os.path.lexists(dp):
+                    os.link(sp, dp, follow_symlinks=False)
+        os.unlink(alternates)
+    except (OSError, common.Fail):
+        return False
+    return True
+
+
 def discard(project_id):
     """Supprime le miroir d'un projet (et son état) ; sans effet s'il n'existe pas."""
     p = path_of(project_id)

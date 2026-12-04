@@ -109,22 +109,70 @@ rules:
           metavariable: $CP
           regex: ^(child_process|childProcess|cp|proc)$
       - pattern-not: $CP.$EXEC("...", ...)
+  # 1.1.13 : une interpolation ou un opérande qui n'est qu'un fragment SQL interne
+  # n'est plus signalé : constante en capitales (COLS, SILENCED_SQL, GW_OF('a')),
+  # longueur, conversion numérique (Number, parseInt, Math.*), join d'un tableau
+  # local par un séparateur littéral, ternaire entre littéraux, variable déclarée
+  # avec un littéral ou une conversion numérique. Toute autre valeur reste signalée,
+  # même mêlée à des fragments sûrs, et un nom en capitales affecté avec autre chose
+  # qu'un littéral (const SORT = req.query.sort) l'est aussi.
   - id: scanoria-js-sql-concat
     languages: [javascript, typescript]
     severity: ERROR
     message: Requête SQL construite par concaténation ou gabarit de chaîne (injection SQL) ; utiliser des paramètres liés.
     metadata: { cwe: "CWE-89", severity: high, category: injection }
     patterns:
-      - pattern-either:
-          - pattern: $DB.query("..." + $X, ...)
-          - pattern: $DB.query("..." + $X + $Y, ...)
-          - pattern: $DB.query(`...${$X}...`, ...)
-          - pattern: $DB.execute("..." + $X, ...)
-          - pattern: $DB.execute("..." + $X + $Y, ...)
-          - pattern: $DB.execute(`...${$X}...`, ...)
       - metavariable-regex:
           metavariable: $DB
           regex: (?i).*(db|pool|client|conn|connection|knex|sequelize|mysql|pg).*
+      - pattern-either:
+          # Valeur quelconque : signalée sauf forme de fragment SQL interne.
+          - patterns:
+              - pattern-either:
+                  - pattern: $DB.query("..." + $X, ...)
+                  - pattern: $DB.query($X + "...", ...)
+                  - pattern: $DB.query(`...${$X}...`, ...)
+                  - pattern: $DB.execute("..." + $X, ...)
+                  - pattern: $DB.execute($X + "...", ...)
+                  - pattern: $DB.execute(`...${$X}...`, ...)
+              - metavariable-regex:
+                  metavariable: $X
+                  regex: >-
+                    (?s)^(?!\s*(?:[A-Z][A-Z0-9_]*|[A-Z][A-Z0-9_]*\((?:\s*(?:'[^']*'|"[^"]*"|\d+)\s*,?)*\)|[\w$.]+\.length|(?:Number|parseInt|parseFloat|Math\.\w+)\([^()]*(?:\([^()]*\)[^()]*)*\)|[A-Za-z_$][\w$]*(?:\.map\(.*\))?\.join\(\s*(?:'[^']*'|"[^"]*")\s*\)|\(?[^?+]+\?\s*(?:'[^']*'|"[^"]*")(?:\s*\+\s*(?:Math\.\w+\([^()]*\)|[A-Za-z_$][\w$]*\.join\(\s*(?:'[^']*'|"[^"]*")\s*\)))?\s*:\s*(?:'[^']*'|"[^"]*")\s*\)?|(?:'[^']*'|"[^"]*")(?:\s*\+\s*(?:'[^']*'|"[^"]*"|\([^()?+]+\?\s*(?:'[^']*'|"[^"]*")\s*:\s*(?:'[^']*'|"[^"]*")\s*\)))*)\s*$)
+          # Nom en capitales affecté dans la portée avec autre chose qu'un littéral
+          # (const SORT = req.query.sort) : signalé malgré la convention des constantes.
+          - patterns:
+              - pattern-either:
+                  - pattern: $DB.query("..." + $X, ...)
+                  - pattern: $DB.query($X + "...", ...)
+                  - pattern: $DB.query(`...${$X}...`, ...)
+                  - pattern: $DB.execute("..." + $X, ...)
+                  - pattern: $DB.execute($X + "...", ...)
+                  - pattern: $DB.execute(`...${$X}...`, ...)
+              - metavariable-regex:
+                  metavariable: $X
+                  regex: ^[A-Z][A-Z0-9_]*$
+              - pattern-inside: |
+                  $X = $E;
+                  ...
+              - metavariable-pattern:
+                  metavariable: $E
+                  patterns:
+                    - pattern: $Z
+                    - pattern-not: '"..."'
+                    - pattern-not: '`...`'
+      - pattern-not-inside: |
+          const $X = "...";
+          ...
+      - pattern-not-inside: |
+          const $X = Math.$F(...);
+          ...
+      - pattern-not-inside: |
+          const $X = Number(...);
+          ...
+      - pattern-not-inside: |
+          const $X = parseInt(...);
+          ...
   - id: scanoria-js-inner-html
     languages: [javascript, typescript]
     severity: WARNING

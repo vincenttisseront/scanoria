@@ -30,7 +30,7 @@ upstream:
   source: https://github.com/koalaman/shellcheck
 image: ghcr.io/vincenttisseront/scanoria-shellcheck@sha256:340eb7128543278759366c01b8410b4aa38a756bb714aee4c53da31573967376
 version: "0.11.0"
-resources: { min_ram_mb: 256, min_cpu: 1, disk_mb: 200 }
+resources: { min_ram_mb: 512, min_cpu: 1, disk_mb: 200 }
 hostname: null
 requires: { modules: [git-fetch], feeds: [], appliance: ">=0.7.0" }
 conflicts: []

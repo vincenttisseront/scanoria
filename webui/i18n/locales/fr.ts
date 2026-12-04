@@ -1872,6 +1872,7 @@ export default {
         source_wait_resources: 'Récupération du dépôt en attente de mémoire : {memory_mb} Mo demandés, {used_mb} / {total_mb} Mo déjà réservés par d’autres conteneurs',
         source_mirror_lock: 'Verrou du miroir Git du projet demandé (une autre analyse du même dépôt peut le tenir)',
         source_mirror_ready: 'Miroir Git prêt : {mirror}',
+        source_mirror_released: 'Verrou du miroir Git rendu : historique lié à l’analyse, une autre analyse du même dépôt peut démarrer',
         source_workdir: 'Répertoire de travail {where}',
         source_resolved: 'Forge {host}:{port} résolue en {address} : sortie ouverte vers cette seule adresse',
         source_fetch_container: 'Conteneur git-fetch lancé ({image}, historique {history}, {memory_mb} Mo, délai {timeout_s} s)',

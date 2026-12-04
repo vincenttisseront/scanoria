@@ -61,6 +61,16 @@ MAX_RESPONSE = 32 << 20
 OUT_DIR = os.environ.get("SCANORIA_OUT_DIR", "/out")
 SRC_DIR = os.environ.get("SCANORIA_SRC_DIR", "/src")
 SCANNER = os.environ.get("SCANORIA_SONAR_SCANNER", "sonar-scanner")
+# 1.1.13 : mémoire du conteneur partagée entre la JVM de sonar-scanner et le
+# processus Node.js de l'analyse JavaScript/TypeScript (le « pont ») ; sans
+# partage explicite, les deux réunis dépassent la limite et le noyau tue Node.js
+# (« The bridge server is unresponsive »).
+CGROUP_DIR = os.environ.get("SCANORIA_CGROUP_DIR", "/sys/fs/cgroup")
+JVM_MIN_MB, JVM_MAX_MB = 512, 1024
+OVERHEAD_MB = 512        # hors tas de la JVM, enveloppe Python, marge du noyau
+NODE_SHARE = 0.8         # la mémoire résidente de Node.js dépasse son tas d'environ 20 %
+NODE_MIN_MB, NODE_MAX_MB = 256, 8192
+BRIDGE_RE = re.compile(r"bridge server is unresponsive|JavaScript heap out of memory|Analysis of JS/TS files failed")
 
 
 class Failure(Exception):
@@ -164,6 +174,28 @@ def cache_dir(work):
     return os.path.join(work, "cache")
 
 
+def container_memory_mb():
+    """Limite mémoire du conteneur (cgroup v2, sinon v1), en Mo ; None si inconnue."""
+    for name in ("memory.max", "memory/memory.limit_in_bytes"):
+        try:
+            with open(os.path.join(CGROUP_DIR, name), encoding="ascii") as f:
+                raw = f.read(64).strip()
+        except (OSError, UnicodeDecodeError):
+            continue
+        if raw.isdigit() and 0 < int(raw) < (1 << 50):
+            return int(raw) >> 20
+    return None
+
+
+def memory_split(limit_mb):
+    """(Mo du tas de la JVM, Mo du tas de Node.js ou None) pour une limite donnée."""
+    if not limit_mb:
+        return JVM_MAX_MB, None
+    jvm = max(JVM_MIN_MB, min(JVM_MAX_MB, limit_mb // 4))
+    node = max(NODE_MIN_MB, min(NODE_MAX_MB, int((limit_mb - jvm - OVERHEAD_MB) * NODE_SHARE)))
+    return jvm, node
+
+
 def run_scanner(host, token, key, work, cache, deadline, target=None):
     os.makedirs(work, exist_ok=True)
     os.makedirs(cache, exist_ok=True)
@@ -188,11 +220,21 @@ def run_scanner(host, token, key, work, cache, deadline, target=None):
             "-Dsonar.analysisCache.enabled=true",
             "-Dsonar.java.binaries=" + binaries,
             "-Dsonar.qualitygate.wait=false"] + target_args(target or {})
+    limit = container_memory_mb()
+    jvm, node = memory_split(limit)
+    if node is not None:
+        args.append("-Dsonar.javascript.node.maxspace=%d" % node)
+    log("memory: container %s MB, scanner JVM %d MB, Node.js %s MB"
+        % (limit or "?", jvm, node if node is not None else "default"))
     env = {k: v for k, v in os.environ.items() if k in ("PATH", "LANG", "LC_ALL", "JAVA_HOME", "NODE_OPTIONS")}
-    env.update(HOME=work, SONAR_USER_HOME=cache, SONAR_TOKEN=token, SONAR_SCANNER_OPTS="-Xmx1024m")
+    env.update(HOME=work, SONAR_USER_HOME=cache, SONAR_TOKEN=token, SONAR_SCANNER_OPTS="-Xmx%dm" % jvm)
     left = max(30, int(deadline - time.monotonic()))
-    rc, unparsed = stream_scanner(args, env, work, left)
+    rc, unparsed, bridge = stream_scanner(args, env, work, left)
     summarize_unparsed(unparsed)
+    if rc != 0 and bridge:
+        sizes = ("Node.js %d MB in a %d MB container" % (node, limit)) if node is not None else "container limit unknown"
+        raise Failure(4, "JavaScript/TypeScript analysis failed: SonarQube's Node.js process stopped responding, "
+                         "most likely for lack of memory (%s); raise the memory of the sonar-scanner module" % sizes)
     if rc != 0:
         raise Failure(4, "sonar-scanner exited with code %d" % rc)
     report = os.path.join(work, "scannerwork", "report-task.txt")
@@ -214,7 +256,8 @@ MAX_UNPARSED_LISTED = 10
 
 def stream_scanner(args, env, work, timeout_s):
     """Lance sonar-scanner, recopie sa sortie telle quelle et relève les fichiers qu'il
-    n'a pas su lire (1.1.10). Rend (code de sortie, chemins relevés)."""
+    n'a pas su lire (1.1.10). Rend (code de sortie, chemins relevés, panne du pont
+    JavaScript/TypeScript vue dans la sortie)."""
     try:
         proc = subprocess.Popen(args, env=env, cwd=work, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
@@ -228,10 +271,12 @@ def stream_scanner(args, env, work, timeout_s):
     timer = threading.Timer(timeout_s, kill)
     timer.start()
     unparsed = []
+    bridge = False
     rc = None
     try:
         for line in proc.stdout:
             sys.stdout.write(line)
+            bridge = bridge or BRIDGE_RE.search(line) is not None
             m = UNPARSED_RE.search(line)
             if m and m.group(1) not in unparsed and len(unparsed) < 10000:
                 unparsed.append(m.group(1))
@@ -245,7 +290,7 @@ def stream_scanner(args, env, work, timeout_s):
     sys.stdout.flush()
     if expired.is_set() and rc != 0:
         raise Failure(4, "sonar-scanner timed out")
-    return rc, unparsed
+    return rc, unparsed, bridge
 
 
 def summarize_unparsed(paths, src=None):
