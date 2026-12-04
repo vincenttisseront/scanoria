@@ -65,6 +65,11 @@ onMounted(() => {
   }
 })
 
+function sameIds(a: string[], b: string[]): boolean {
+  const set = new Set(a)
+  return set.size === new Set(b).size && b.every(id => set.has(id))
+}
+
 let stopResize: (() => void) | undefined
 onBeforeUnmount(() => stopResize?.())
 
@@ -207,7 +212,7 @@ const menuItems = computed<DropdownMenuItem[][]>(() => [
     {
       label: t('table.reset'),
       icon: 'i-lucide-rotate-ccw',
-      disabled: !Object.keys(widths.value).length && [...hidden.value].sort().join() === compactDefault().sort().join(),
+      disabled: !Object.keys(widths.value).length && sameIds(hidden.value, compactDefault()),
       onSelect: () => reset(),
     },
   ],
