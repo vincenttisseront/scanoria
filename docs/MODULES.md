@@ -601,13 +601,15 @@ la console et bloque l'activation tant que l'administrateur ne l'a pas acceptée
 revérifie l'index officiel installé (signature par la clé épinglée, empreinte
 de l'index), pose une marque de maintenance (`/run/scanoria/maintenance/<id>`)
 et attend qu'aucune analyse en cours n'utilise le module, même indirectement
-(module requis, ex. le scanner de SonarQube) ; au-delà de 30 minutes, la mise
-à jour est différée sans rien changer (`E_MODULE_BUSY`). Pendant ce temps,
+(module requis, ex. le scanner de SonarQube) ; au-delà de 90 secondes (il
+tient son verrou global), la mise à jour est différée sans rien changer
+(`E_MODULE_BUSY`). Pendant ce temps,
 `scanoria-runner` retient toute nouvelle tâche qui utilise le module : elle
 attend la fin de la maintenance avant de lire le registre, puis publie ses
-modules dans son marqueur `jobs/work/<id>.running`. L'image est tirée par
+modules dans son marqueur `jobs/work/<id>.running` ; retenue plus d'une heure,
+elle est rendue en erreur d'infrastructure (relancée). L'image est tirée par
 son empreinte (registre, lot hors ligne ou miroir) puis contrôlée sous sa
-référence épinglée (`E_DIGEST`). Sauvegarde, santé, banc d'essai et retour
+référence épinglée (`E_DIGEST`), avant la sauvegarde et l'arrêt du service. Sauvegarde, santé, banc d'essai et retour
 arrière restent ceux du § 4.3. Un échec ou un report est notifié
 (`module.update-failed`, administrateurs abonnés par défaut).
 

@@ -1719,8 +1719,15 @@ def handle(job):
     """Exécute une tâche et publie son résultat ; ne lève jamais."""
     try:
         try:
-            hold_for_maintenance(job)
-            result = execute(job)
+            try:
+                hold_for_maintenance(job)
+            except Fail as f:
+                # Mise à jour de module trop longue : erreur d'infrastructure, relancée (G12).
+                common.log("runner: job %s not started: %s" % (job["id"], f.message))
+                result = error_result(job["id"], job["scan_id"], _err(f.code, "infra", f.message),
+                                      source_kind=job["source"]["kind"])
+            else:
+                result = execute(job)
         except Exception as e:  # noqa: BLE001
             common.log("runner: job %s failed: %r" % (job["id"], e))
             result = error_result(job["id"], job["scan_id"], _internal_error("internal runner error", e),

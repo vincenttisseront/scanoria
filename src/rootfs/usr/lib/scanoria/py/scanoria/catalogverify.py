@@ -387,7 +387,8 @@ def verify_installed():
     try:
         verify_index(CATALOG_DIR, installed_number())
     except Fail as f:
-        raise Fail(f.code, "installed catalog index no longer verifies (%s): check the catalogue again" % f.message)
+        raise Fail(f.code, "installed catalog index no longer verifies (%s): check the catalogue again, "
+                           "or import a signed offline bundle" % f.message)
 
 
 def installed_number():

@@ -1375,19 +1375,20 @@ def act_update_module(c):
     if is_svc:
         check_permanent(new)
 
-    # 1.1 : index officiel revérifié (signature, empreintes) juste avant le tirage.
-    if not isinstance(new.get("origin"), str):
-        catalogverify.verify_installed()
-
     op = Op(reg, "update", mid, c.req["id"])
     # 1.1 : aucune analyse interrompue. Le runner ne lance plus de tâche qui utilise
-    # le module, et la mise à jour attend la fin de celles en cours (sinon : différée).
+    # le module ; la mise à jour attend brièvement la fin de celles en cours (le
+    # verrou du helper est tenu : jamais longtemps), sinon elle est différée.
     maintenance.begin(mid, c.req["id"])
     try:
         try:
             op.step("wait-scans", 5)
             waited = maintenance.wait_idle(mid, reg, _runner_work_dir(), c.left)
+            # Index officiel revérifié (signature épinglée, empreintes) juste avant le tirage.
+            if not isinstance(new.get("origin"), str):
+                catalogverify.verify_installed()
         except Fail as f:
+            e["last_error"] = ("update to %s not applied: %s" % (version, f.message))[:2000]
             op.finish(False, f.message, f.code)
             raise
         out = _apply_update(c, reg, e, old, new, options, version, is_svc, same_variant_change, op)
@@ -1407,19 +1408,33 @@ def _apply_update(c, reg, e, old, new, options, version, is_svc, same_variant_ch
     snap = quadlet.snapshot(mid) if is_svc else {}
     stamp = None
     log = []
+    declarative = new["type"] == "feed" and not new.get("image")
+    if not declarative:
+        # 1.1 : tirage et contrôle d'empreinte avant tout changement ; un échec ici
+        # ne touche ni au service ni à ses données (aucun retour arrière à faire).
+        op.step("pull", 10)
+        try:
+            pull(new, c.left())
+        except Exception as exc:  # noqa: BLE001
+            err = as_fail(exc, "update-module")
+            try:
+                remove_images(reg, new)
+            except Exception as rm:  # noqa: BLE001
+                common.log("update of %s: new images not removed: %r" % (mid, rm))
+            e["last_error"] = ("update to %s failed: %s" % (version, err.message))[:2000]
+            op.finish(False, err.message, err.code)
+            save_registry(reg)
+            raise Fail(err.code, "update of %s to %s not applied, nothing changed: %s" % (mid, version, err.message),
+                       err.output)
+        log.append("pulled %s" % new.get("image"))
     try:
         # Un runner n'a pas de données de module : ses enregistrements (utilisateur,
         # identité .runner) restent en place pendant la mise à jour (runners.py).
         if is_svc and new["type"] != "runner":
-            # Sauvegarde toujours faite avant tout changement (contrat 10).
-            op.step("backup", 10)
+            # Sauvegarde toujours faite avant tout changement (contrat 10), juste avant l'arrêt.
+            op.step("backup", 25)
             stamp = take_backup(c, e, "update")
             log.append("backup %s" % stamp)
-        declarative = new["type"] == "feed" and not new.get("image")
-        if not declarative:
-            op.step("pull", 25)
-            pull(new, c.left())
-            log.append("pulled %s" % new.get("image"))
         if declarative:
             op.step("download", 30)
             feeds.refresh(new, options, timeout=c.left())

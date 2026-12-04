@@ -12,7 +12,8 @@ sous /run/scanoria (tmpfs, effacé au redémarrage) :
   module requis par eux, ex. sonar-scanner → sonarqube) ne soit en maintenance ;
   il ne publie les modules de la tâche dans son marqueur jobs/work/<id>.running
   qu'ensuite, puis vérifie de nouveau : si une maintenance est apparue entre-temps,
-  il retire ses modules et attend. Les deux côtés posent leur marque avant de
+  il retire ses modules et attend. Au-delà de HOLD_MAX_S, la tâche est rendue en
+  erreur d'infrastructure (E_MODULE_BUSY), relancée plus tard par le worker. Les deux côtés posent leur marque avant de
   lire celle de l'autre : jamais une analyse et une mise à jour du même module
   en même temps, et l'un des deux finit toujours par passer.
 """
@@ -24,9 +25,11 @@ import time
 from . import common
 
 DIR = common.RUN + "/maintenance"
-# Attente du helper avant de renoncer (une analyse longue peut durer 30 min).
-IDLE_WAIT_S = int(os.environ.get("SCANORIA_MAINT_IDLE_WAIT_S", "1800")) if common.TEST_ROOT else 1800
-# Attente du runner : au-delà, la tâche s'exécute (version alors relue du registre).
+# Attente du helper avant de renoncer : courte, car il tient son verrou global
+# (les autres demandes d'administration attendent derrière lui).
+IDLE_WAIT_S = int(os.environ.get("SCANORIA_MAINT_IDLE_WAIT_S", "90")) if common.TEST_ROOT else 90
+# Attente du runner : au-delà, la tâche est rendue en erreur d'infrastructure
+# (relancée par le worker, G12), jamais exécutée pendant la maintenance.
 HOLD_MAX_S = int(os.environ.get("SCANORIA_MAINT_HOLD_MAX_S", "3600")) if common.TEST_ROOT else 3600
 POLL_S = float(os.environ.get("SCANORIA_MAINT_POLL_S", "5")) if common.TEST_ROOT else 5.0
 
@@ -127,14 +130,17 @@ def hold(job_ids, reg, publish, log=None):
     waited = 0.0
     while True:
         busy = needed & active()
-        if busy and waited < HOLD_MAX_S:
+        if busy:
+            if waited >= HOLD_MAX_S:
+                raise common.Fail("E_MODULE_BUSY", "module update of %s still in progress after %d s"
+                                  % (", ".join(sorted(busy)), int(waited)))
             if log and waited == 0:
                 log(sorted(busy))
             time.sleep(POLL_S)
             waited += POLL_S
             continue
         publish(sorted(set(job_ids)))
-        if not (needed & active()) or waited >= HOLD_MAX_S:
+        if not (needed & active()):
             return waited
         # Maintenance posée entre-temps : on se retire et on attend qu'elle finisse.
         publish([])

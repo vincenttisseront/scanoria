@@ -624,7 +624,7 @@ echo '{"id": "y", "modules": ["trivy"]}' > "$WORKD/$(cat /proc/sys/kernel/random
 # Image tirée absente sous sa référence épinglée : refusée avant tout changement.
 touch "$FIX/podman-fail-exists"
 hx update-module '{"id": "gitleaks", "version": "8.1.0"}'
-expect "update : image sans l'empreinte du catalogue refusée" "$(code)/$(mstate gitleaks)" E_DIGEST/healthy/true/8.0.0
+expect "update : image sans l'empreinte du catalogue refusée, rien changé" "$(code)/$(mstate gitleaks)/$(jq -r '.operations[-1].step' "$STATE")" E_DIGEST/healthy/true/8.0.0/pull
 rm "$FIX/podman-fail-exists"
 # Index installé dont la signature ne vérifie plus : aucun tirage.
 cp "$T/var/lib/scanoria/catalog/SHA256SUMS.sig" "$TMP/sig.bak"
@@ -701,10 +701,18 @@ expect "runner : tâche retenue pendant la mise à jour d'un module requis" "$(p
 	t1 = time.monotonic()
 	maintenance.hold(["scan"], reg, seen.append)
 	quick = time.monotonic() - t1 < 0.2
+	# Maintenance trop longue : la tâche n'est jamais lancée, elle est rendue (E_MODULE_BUSY).
+	maintenance.HOLD_MAX_S = 0.1
+	maintenance.begin("svc")
+	try:
+	    maintenance.hold(["svc"], reg, seen.append)
+	    late = "lancée"
+	except maintenance.common.Fail as f:
+	    late = f.code
 	maintenance.clear_all()
-	print(held, quick, seen, sorted(maintenance.closure(reg, ["scan"])), maintenance.active())
+	print(held, quick, late, seen, sorted(maintenance.closure(reg, ["scan"])), maintenance.active())
 	PY
-)" "True True [['scan'], ['scan']] ['scan', 'svc'] set()"
+)" "True True E_MODULE_BUSY [['scan'], ['scan']] ['scan', 'svc'] set()"
 
 # === 7. Fichiers livrés ======================================================
 for f in refresh-catalog install-modules uninstall-module set-module-state update-module; do
