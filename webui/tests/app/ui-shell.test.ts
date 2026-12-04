@@ -198,10 +198,11 @@ describe('palette de commandes', () => {
   })
 
   it('les éléments ouverts reviennent dans « Récents », sans adresse externe', async () => {
-    localStorage.setItem('scanoria.palette.recent', JSON.stringify([
+    localStorage.setItem('scanoria.palette.recent', JSON.stringify({ user: 1, items: [
       { kind: 'project', label: 'piégé', to: '//exemple.test/x' },
+      { kind: 'project', label: 'piégé', to: '/\\exemple.test/x' },
       { kind: 'finding', label: 'Fuite de jeton', to: '/findings?finding=f9' },
-    ]))
+    ] }))
     await openPalette()
     expect(bodyText()).toContain('Récents')
     expect(bodyText()).toContain('Fuite de jeton')
@@ -209,16 +210,48 @@ describe('palette de commandes', () => {
     itemByText('equipe/app #7')!.click()
     await settle()
     expect(navigate).toHaveBeenCalledWith('/scans/s1')
-    const stored = JSON.parse(localStorage.getItem('scanoria.palette.recent')!) as { to: string }[]
-    expect(stored.map(r => r.to)).toEqual(['/scans/s1', '/findings?finding=f9'])
+    const stored = JSON.parse(localStorage.getItem('scanoria.palette.recent')!) as { user: number, items: { to: string }[] }
+    expect(stored.user).toBe(1)
+    expect(stored.items.map(r => r.to)).toEqual(['/scans/s1', '/findings?finding=f9'])
+  })
+
+  it('les récents d’un autre compte ne sont jamais affichés, et la déconnexion les efface', async () => {
+    localStorage.setItem('scanoria.palette.recent', JSON.stringify({ user: 2, items: [{ kind: 'finding', label: 'Fuite de jeton', to: '/findings?finding=f9' }] }))
+    await openPalette()
+    expect(bodyText()).not.toContain('Fuite de jeton')
+    const holder: { value?: ReturnType<typeof useSession> } = {}
+    await mountIn(setupComponent(() => useSession(), holder))
+    holder.value!.clear()
+    expect(localStorage.getItem('scanoria.palette.recent')).toBeNull()
+  })
+
+  it('« g » puis « p » ouvre les projets, sauf derrière une boîte de dialogue', async () => {
+    await inApp(GlobalSearch, { pages: [] })
+    await settle()
+    const press = (key: string) => window.dispatchEvent(new KeyboardEvent('keydown', { key }))
+    press('g')
+    press('p')
+    expect(navigate).toHaveBeenCalledWith('/projects')
+    navigate.mockReset()
+    const dialog = document.createElement('div')
+    dialog.setAttribute('role', 'dialog')
+    document.body.appendChild(dialog)
+    press('g')
+    press('p')
+    expect(navigate).not.toHaveBeenCalled()
+    dialog.remove()
   })
 })
 
 describe('mémoire des récents', () => {
   it('borne la liste et dédoublonne', () => {
-    for (let i = 0; i < 8; i++) rememberRecent({ kind: 'project', label: `p${i}`, to: `/projects/${i}` })
-    rememberRecent({ kind: 'project', label: 'p3', to: '/projects/3' })
-    const r = readRecents()
+    for (let i = 0; i < 8; i++) rememberRecent(1, { kind: 'project', label: `p${i}`, to: `/projects/${i}` })
+    rememberRecent(1, { kind: 'project', label: 'p3', to: '/projects/3' })
+    rememberRecent(1, { kind: 'project', label: 'x', to: '/\\exemple.test' })
+    rememberRecent(undefined, { kind: 'project', label: 'y', to: '/projects/y' })
+    expect(readRecents(undefined)).toEqual([])
+    expect(readRecents(2)).toEqual([])
+    const r = readRecents(1)
     expect(r).toHaveLength(RECENT_MAX)
     expect(r[0]!.to).toBe('/projects/3')
     expect(new Set(r.map(x => x.to)).size).toBe(RECENT_MAX)
@@ -226,7 +259,7 @@ describe('mémoire des récents', () => {
   })
   it('ignore un stockage illisible', () => {
     localStorage.setItem('scanoria.palette.recent', '{pas du json')
-    expect(readRecents()).toEqual([])
+    expect(readRecents(1)).toEqual([])
     localStorage.removeItem('scanoria.palette.recent')
   })
 })

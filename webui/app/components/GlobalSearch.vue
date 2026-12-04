@@ -39,7 +39,7 @@ let loadedAt = 0
 // Projets et analyses récentes : chargés à l'ouverture, relus après 30 s.
 watch(open, async (value) => {
   if (!value) return
-  recents.value = readRecents()
+  recents.value = readRecents(session.state.value.user?.id)
   if (Date.now() - loadedAt < 30_000) return
   loadedAt = Date.now()
   const [p, s] = await Promise.allSettled([
@@ -78,8 +78,11 @@ watch(term, (value) => {
 })
 onBeforeUnmount(() => timer && clearTimeout(timer))
 
-// « g » puis une lettre : pages principales (hors champs de saisie).
-defineShortcuts(Object.fromEntries(GO_SHORTCUTS.map(s => [`g-${s.key}`, () => void navigateTo(s.to)])))
+// « g » puis une lettre : pages principales (hors champs de saisie, et
+// jamais derrière une boîte de dialogue ouverte).
+defineShortcuts(Object.fromEntries(GO_SHORTCUTS.map(s => [`g-${s.key}`, () => {
+  if (!document.querySelector('[role="dialog"], [role="alertdialog"]')) void navigateTo(s.to)
+}])))
 const kbdsFor = (to: string) => {
   const s = GO_SHORTCUTS.find(x => x.to === to)
   return s ? ['G', s.key.toUpperCase()] : undefined
@@ -89,14 +92,14 @@ function flatten(items: NavigationMenuItem[], parent?: string): CommandPaletteIt
   return items.flatMap((i) => {
     if (i.children?.length) return flatten(i.children, String(i.label ?? ''))
     if (typeof i.to !== 'string' || i.type === 'label' || i.target === '_blank') return []
-    const to = i.to
-    return [{ label: String(i.label ?? ''), suffix: parent, icon: i.icon, kbds: kbdsFor(to), onSelect: go(to) }]
+    // Lien natif (href, ouverture dans un nouvel onglet) : seule une action passe par onSelect.
+    return [{ label: String(i.label ?? ''), suffix: parent, icon: i.icon, kbds: kbdsFor(i.to), to: i.to }]
   })
 }
 
 const go = (to: string, recent?: Omit<RecentEntry, 'to'>) => () => {
   open.value = false
-  if (recent) rememberRecent({ ...recent, to })
+  if (recent) rememberRecent(session.state.value.user?.id, { ...recent, to })
   void navigateTo(to)
 }
 
