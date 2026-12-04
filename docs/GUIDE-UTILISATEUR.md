@@ -210,6 +210,16 @@ le push.
 - **Erreurs** : un message d'erreur donne la cause probable, ce qu'il faut
   faire, une commande de diagnostic à lancer sur l'appliance (à transmettre à
   l'administrateur) et un lien vers la section d'aide.
+- **Santé globale** : en tête du tableau de bord, un bandeau donne l'état
+  de l'appliance d'un coup d'œil (*Bonne*, *À surveiller* ou *Critique*,
+  avec un score sur 100) et les trois raisons principales, chacune menant à
+  la page où la traiter ; les autres points se déplient. Il regroupe les
+  services, disques, certificat, tests de fumée, paquets malveillants,
+  secrets à révoquer, résultats critiques et élevés, verdicts des quality
+  gates, âge des bases, santé des modules et sauvegardes, et se relit chaque
+  minute.
+
+  ![Bandeau de santé globale](captures/sante-globale/apres-clair.webp)
 - **Tableau de bord** : la tendance des résultats ouverts par projet sur
   30 jours, dont les critiques et élevés, avec l'écart sur la période.
 - **Résultats** : *Regrouper par* fichier, module ou gravité donne les

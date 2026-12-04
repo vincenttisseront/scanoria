@@ -2,8 +2,9 @@
 SPDX-License-Identifier: AGPL-3.0-or-later
 Copyright (C) 2026 Vincent Tisseront
 
-Tableau de bord : tendance des vulnérabilités par projet (1.1), puis santé
-lue dans l'état publié par le service root.
+Tableau de bord : santé globale (état, score et raisons principales), puis
+tendance des vulnérabilités par projet (1.1), puis santé détaillée lue dans
+l'état publié par le service root.
 -->
 
 <script setup lang="ts">
@@ -39,9 +40,14 @@ const tlsColor = computed<BadgeColor>(() => {
   return d <= 14 ? 'warning' : 'success'
 })
 
+const healthBanner = ref<{ load: () => Promise<void> } | null>(null)
+async function refreshAll() {
+  await Promise.all([refresh(), healthBanner.value?.load()])
+}
+
 async function runSelftest() {
   await selftest.run('/api/system/selftest', { quick: quick.value })
-  await refresh()
+  await refreshAll()
   await diag.refresh()
 }
 </script>
@@ -55,10 +61,12 @@ async function runSelftest() {
         variant="ghost"
         :loading="loading"
         :aria-label="t('common.refresh')"
-        @click="refresh"
+        @click="refreshAll"
       />
     </template>
 
+    <!-- Santé globale : état, score et trois raisons principales. -->
+    <DashboardHealthBanner ref="healthBanner" />
     <StateAlert
       :data="data"
       :failed="failed"
