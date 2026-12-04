@@ -1935,7 +1935,9 @@ export default {
       notApplicable: 'Not applicable to this finding',
       reachUnknown: 'Not assessed',
       reachPending: 'Assessment in progress',
-      reachAi: 'AI opinion, no effect on the verdict',
+      reachAi: 'Suggested by AI, no effect on the verdict',
+      reachAiModel: 'Suggested by AI ({model}), no effect on the verdict',
+      alsoFixed: 'also fixed in {versions}',
       reachNoAi: 'AI connector not enabled',
       reachOptOut: 'Project set to “no data sent to AI”',
       reachLater: 'Assessed after the scan once the code index exists',
@@ -1947,6 +1949,7 @@ export default {
       copyLink: 'Copy the finding link',
       linkCopied: 'Link copied.',
       keys: 'J and K keys move between findings',
+      outside: 'not in the list shown',
     },
     groups: {
       label: 'Group by',

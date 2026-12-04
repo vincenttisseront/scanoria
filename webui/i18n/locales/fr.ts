@@ -1935,7 +1935,9 @@ export default {
       notApplicable: 'Sans objet pour ce résultat',
       reachUnknown: 'Non évaluée',
       reachPending: 'Évaluation en cours',
-      reachAi: 'Avis de l’IA, sans effet sur le verdict',
+      reachAi: 'Proposé par IA, sans effet sur le verdict',
+      reachAiModel: 'Proposé par IA ({model}), sans effet sur le verdict',
+      alsoFixed: 'aussi corrigé en {versions}',
       reachNoAi: 'Connecteur IA non activé',
       reachOptOut: 'Projet « aucun envoi à l’IA »',
       reachLater: 'Évaluée après l’analyse quand l’index du code existe',
@@ -1947,6 +1949,7 @@ export default {
       copyLink: 'Copier le lien du résultat',
       linkCopied: 'Lien copié.',
       keys: 'Touches J et K pour passer d’un résultat à l’autre',
+      outside: 'hors de la liste affichée',
     },
     groups: {
       label: 'Regrouper par',

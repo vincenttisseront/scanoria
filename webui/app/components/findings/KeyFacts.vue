@@ -38,7 +38,7 @@ const isDependency = computed(() => !!props.package && props.vulnIds.length > 0)
 const fixable = computed(() => !props.secretType && FIX_CATEGORIES.includes(props.category))
 
 interface FixView { remediation: { state: string, pr_number: number | null } | null, task: { status: string } | null }
-interface ReachOut { enabled: boolean, opt_out: boolean, task: { status: string, output: Record<string, unknown> | null } | null }
+interface ReachOut { enabled: boolean, opt_out: boolean, task: { status: string, output: Record<string, unknown> | null, model?: string | null } | null }
 const fix = ref<FixView | null>(null)
 const reach = ref<ReachOut | null>(null)
 
@@ -64,8 +64,12 @@ const fixFact = computed<Fact>(() => {
     return { ...base, value: done ? t(`findings.secretState.${props.secretState}`) : t('findings.facts.revoke'), hint: done ? undefined : t('findings.facts.revokeHint'), tone: done ? 'success' : 'warning', icon: 'i-lucide-key-round', section: 'secret' }
   }
   if (p) {
-    if (p.fixed.length) return { ...base, value: t('findings.facts.upgrade', { name: p.name, version: p.fixed[0] }), hint: p.version ? t('findings.facts.installed', { version: p.version }) : undefined, tone: 'info', section: 'package' }
-    return { ...base, value: t('findings.facts.noFix'), hint: t('findings.facts.noFixHint'), tone: 'warning', section: 'package' }
+    // Plusieurs versions corrigées (branches maintenues) : la première, les autres en rappel.
+    if (p.fixed.length) {
+      const hint = [p.version ? t('findings.facts.installed', { version: p.version }) : null, p.fixed.length > 1 ? t('findings.facts.alsoFixed', { versions: p.fixed.slice(1).join(', ') }) : null].filter(Boolean).join(' · ')
+      return { ...base, value: t('findings.facts.upgrade', { name: p.name, version: p.fixed[0] }), hint: hint || undefined, tone: 'info', section: 'package' }
+    }
+    if (props.vulnIds.length) return { ...base, value: t('findings.facts.noFix'), hint: t('findings.facts.noFixHint'), tone: 'warning', section: 'package' }
   }
   if (fixable.value) {
     const rem = fix.value?.remediation
@@ -77,7 +81,8 @@ const fixFact = computed<Fact>(() => {
   return { ...base, value: t('findings.facts.seeTool'), tone: 'neutral' }
 })
 
-const REACH_TONE: Record<string, Tone> = { probable: 'error', improbable: 'success', indeterminate: 'neutral' }
+// Avis de l'IA, jamais un verdict : tons atténués (à vérifier, peu probable, indéterminé).
+const REACH_TONE: Record<string, Tone> = { probable: 'warning', improbable: 'success', indeterminate: 'neutral' }
 const reachFact = computed<Fact | null>(() => {
   if (!isDependency.value) return null
   const base = { key: 'reach', label: t('ai.reach.title'), icon: 'i-lucide-route' }
@@ -87,7 +92,7 @@ const reachFact = computed<Fact | null>(() => {
   const task = r.task
   if (task?.status === 'done' && task.output) {
     const v = String(task.output.reachability)
-    return { ...base, value: t(`ai.reach.verdicts.${REACH_TONE[v] ? v : 'indeterminate'}`), hint: t('findings.facts.reachAi'), tone: REACH_TONE[v] ?? 'neutral', section: 'reach' }
+    return { ...base, value: t(`ai.reach.verdicts.${REACH_TONE[v] ? v : 'indeterminate'}`), hint: task.model ? t('findings.facts.reachAiModel', { model: task.model }) : t('findings.facts.reachAi'), tone: REACH_TONE[v] ?? 'neutral', section: 'reach' }
   }
   if (task && ['queued', 'running'].includes(task.status)) return { ...base, value: t('findings.facts.reachPending'), tone: 'info', section: 'reach' }
   return { ...base, value: t('findings.facts.reachUnknown'), hint: t('findings.facts.reachLater'), tone: 'neutral' }
@@ -100,7 +105,7 @@ const exploitFact = computed<Fact>(() => {
   return { ...base, value: props.vulnIds.length ? t('findings.facts.noSignal') : t('findings.facts.notApplicable'), tone: 'neutral' }
 })
 function fmtPct(v: number): string {
-  return `${new Intl.NumberFormat(locale.value, { maximumFractionDigits: v < 0.01 ? 2 : 1 }).format(v * 100)} %`
+  return `${new Intl.NumberFormat(locale.value, { maximumFractionDigits: v < 0.01 ? 2 : 1 }).format(v * 100)}\u202F%`
 }
 
 const facts = computed(() => [fixFact.value, reachFact.value, exploitFact.value].filter((f): f is Fact => !!f))

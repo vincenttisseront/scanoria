@@ -436,8 +436,11 @@ async function openDetail(id: string) {
     if (openingId === id) detail.value = d
   }
   catch (err) {
-    toast.add(errorToast(err))
-    detailOpen.value = false
+    // Seule l'ouverture en cours compte : l'échec d'une ouverture dépassée ne ferme rien.
+    if (openingId === id) {
+      toast.add(errorToast(err))
+      detailOpen.value = false
+    }
   }
   finally {
     if (openingId === id) {
@@ -451,14 +454,18 @@ async function openDetail(id: string) {
 // quitter (boutons, touches J et K), adresse partageable (?finding=<id>),
 // ligne de la liste mise en évidence, repères renvoyant à leur section.
 const detailIndex = computed(() => (detail.value ? items.value.findIndex(r => r.id === detail.value!.id) : -1))
+// Jamais derrière une modale ouverte sur la fiche (motif, révocation…) : la
+// décision en cours doit rester sur le résultat pour lequel elle a été ouverte.
+const modalOpen = () => reasonOpen.value || revokeOpen.value || document.querySelectorAll('[role="dialog"], [role="alertdialog"]').length > 1
 function step(delta: 1 | -1) {
   const next = items.value[detailIndex.value + delta]
-  if (detailOpen.value && detailIndex.value >= 0 && next) void openDetail(next.id)
+  if (detailOpen.value && detailIndex.value >= 0 && next && !modalOpen()) void openDetail(next.id)
 }
-defineShortcuts({
-  j: () => step(1),
-  k: () => step(-1),
-})
+// Touches J et K actives seulement quand la fiche est ouverte, hors des champs et des listes.
+const stepKey = (delta: 1 | -1) => () => {
+  if (document.activeElement?.tagName !== 'SELECT') step(delta)
+}
+defineShortcuts(computed(() => (detailOpen.value ? { j: stepKey(1), k: stepKey(-1) } : {})))
 let pushedFinding: string | null = null
 watch(() => (detailOpen.value ? detail.value?.id : null), (id) => {
   const current = typeof route.query.finding === 'string' ? route.query.finding : null
@@ -541,7 +548,9 @@ function isoDay(days: number) {
   d.setUTCDate(d.getUTCDate() + days)
   return d.toISOString().slice(0, 10)
 }
+let reasonFor: string | null = null
 function askReason(mode: 'false-positive' | 'accepted') {
+  reasonFor = detail.value?.id ?? null
   reasonMode.value = mode
   reasonForm.reason = ''
   reasonForm.until = isoDay(90)
@@ -550,6 +559,11 @@ function askReason(mode: 'false-positive' | 'accepted') {
 const reasonValid = computed(() => reasonForm.reason.trim().length >= 3
   && (reasonMode.value !== 'accepted' || (/^\d{4}-\d{2}-\d{2}$/.test(reasonForm.until) && reasonForm.until >= isoDay(0) && reasonForm.until <= isoDay(366))))
 async function submitReason() {
+  // Motif saisi pour un résultat : jamais envoyé à un autre.
+  if (!detail.value || detail.value.id !== reasonFor) {
+    reasonOpen.value = false
+    return
+  }
   const body: Record<string, unknown> = { status: reasonMode.value, reason: reasonForm.reason.trim() }
   if (reasonMode.value === 'accepted') body.until = reasonForm.until
   if (await post('status', body, reasonMode.value)) reasonOpen.value = false
@@ -960,10 +974,11 @@ const setSecret = (state: 'to-revoke' | 'false-positive') => post('secret', { st
           data-testid="finding-nav"
         >
           <span
-            v-if="detailIndex >= 0"
-            class="hidden px-1 text-xs text-muted tabular-nums sm:inline"
-            :title="t('findings.nav.keys')"
-          >{{ t('findings.nav.position', { index: (page - 1) * PAGE + detailIndex + 1, total }) }}</span>
+            class="px-1 text-xs text-muted tabular-nums"
+            :title="detailIndex >= 0 ? t('findings.nav.keys') : undefined"
+            aria-live="polite"
+            data-testid="finding-position"
+          >{{ detailIndex >= 0 ? t('findings.nav.position', { index: (page - 1) * PAGE + detailIndex + 1, total }) : t('findings.nav.outside') }}</span>
           <UButton
             icon="i-lucide-chevron-up"
             color="neutral"
@@ -1010,9 +1025,18 @@ const setSecret = (state: 'to-revoke' | 'false-positive') => post('secret', { st
         </div>
         <div
           v-else-if="detail"
-          class="space-y-4 text-sm"
+          class="relative space-y-4 text-sm transition-opacity"
+          :class="detailLoading ? 'opacity-60' : ''"
+          :aria-busy="detailLoading"
           data-testid="finding-detail"
         >
+          <UProgress
+            v-if="detailLoading"
+            animation="carousel"
+            size="2xs"
+            class="absolute inset-x-0 -top-3"
+            data-testid="finding-loading"
+          />
           <div class="flex flex-wrap items-center gap-2">
             <FindingsSeverityBadge :severity="detail.severity" />
             <UBadge
