@@ -321,6 +321,7 @@ export default {
     E_MODULE_INVALID: 'Ce module ne peut pas être lancé par cette version de l’appliance : mettez-la à jour.',
     E_REF_NOT_DEFAULT: 'Outil limité à la branche principale : référence ignorée.',
     E_PROJECT_UNKNOWN: 'Le projet de cette analyse est inconnu de l’exécuteur.',
+    E_RELAY_SETUP: 'Préparation locale du relais IA impossible pour ce module (erreur de l’appliance, pas du serveur Ollama) : outil d’analyse par IA ignoré, sans effet sur le verdict.',
     E_RELAY_UNAVAILABLE: 'Le relais IA est indisponible (connecteur IA absent, aucun modèle, ou serveur Ollama injoignable) : outil d’analyse par IA ignoré, sans effet sur le verdict.',
     E_RELAY_OPT_OUT: 'Projet marqué « aucun envoi à l’IA » : outil d’analyse par IA non lancé.',
     E_RELAY_TOKEN: 'Le relais IA a refusé le jeton de l’analyse : relancez l’analyse.',

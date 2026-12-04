@@ -303,6 +303,12 @@ check("exclusion : secrets et SAST voient tout l'arbre", workspace.sees_full_tre
 mounts = workspace.mask_mounts(sys.argv[2], masks)
 check("exclusion : masques en lecture seule sous /src", all(t.startswith("/src/") and mo == "ro" for _, t, mo in mounts)
       and os.listdir(sys.argv[2] + "/mask-dir") == [] and os.path.getsize(sys.argv[2] + "/mask-file") == 0)
+_um = os.umask(0o027)   # umask du runner (runner.main)
+_d = os.path.join(sys.argv[2], "umask-027"); os.mkdir(_d)
+workspace.mask_mounts(_d, masks)
+os.umask(_um)
+check("exclusion : masques lisibles par l'utilisateur du conteneur malgré l'umask 027 (scorecard)",
+      os.stat(_d + "/mask-file").st_mode & 0o777 == 0o444 and os.stat(_d + "/mask-dir").st_mode & 0o777 == 0o555)
 workspace.MAX_MASKS = 2
 check("exclusion : nombre de masques borné", len(workspace.common_exclusions(root)[0]) == 2)
 workspace.MAX_MASKS = 200

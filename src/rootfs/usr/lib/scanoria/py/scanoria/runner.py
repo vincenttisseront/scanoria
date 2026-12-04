@@ -936,7 +936,7 @@ def run_module(job, entry, spec, ws, rdir, reg, secrets, ctx=None):
             return finish("skipped", _err(u.code, "input", u.message))
         except (Fail, OSError) as f:
             stack.close()
-            return finish("error", _err(airelay.E_RELAY_UNAVAILABLE, "infra", getattr(f, "message", str(f))))
+            return finish("error", _err(airelay.E_RELAY_SETUP, "infra", getattr(f, "message", str(f))))
     if dastnet.uses_target(m):
         # 0.10 (A, contrat 50) : réseau propre au module, vers la seule cible épinglée par le helper.
         try:
@@ -965,7 +965,7 @@ def run_module(job, entry, spec, ws, rdir, reg, secrets, ctx=None):
             return finish("skipped", _err(u.code, "input", u.message))
         except (Fail, OSError) as f:
             stack.close()
-            return finish("error", _err(airelay.E_RELAY_UNAVAILABLE, "infra", getattr(f, "message", str(f))))
+            return finish("error", _err(airelay.E_RELAY_SETUP, "infra", getattr(f, "message", str(f))))
     if relay:
         args = args + lease.args()
         secrets = list(secrets or []) + [lease.token]

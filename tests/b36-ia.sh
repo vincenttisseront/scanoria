@@ -139,6 +139,13 @@ expect "radar : liens et fichiers énormes jamais lus" "$(pycall "$RADAR" 'print
 printf 'x = 1\nShellTool = 2\n' > "$TMP/hostile/src/vrai.py"
 expect "radar : localisation dans un fichier ordinaire" \
 	"$(pycall "$RADAR" 'print(json.dumps(m.locate(args[0], ["ShellTool"])["ShellTool"][:2]))' "$TMP/hostile/src")" '["vrai.py", 2]'
+expect "radar : fichier Python avec marque d'ordre (U+FEFF) analysable" \
+	"$(pycall "$RADAR" 'import ast
+m._bom_tolerant(); m._bom_tolerant()
+print(type(ast.parse("\ufeffx = 1\n")).__name__, ast.parse._scanoria_bom)')" "Module True"
+expect "mcp-scanner : litellm hors ligne dès le chargement (table des coûts locale)" \
+	"$(pycall "$MCP" 'import os
+print(os.environ.get("LITELLM_LOCAL_MODEL_COST_MAP"))')" "True"
 rc=0; python3 -I "$RADAR" > /dev/null 2>&1 || rc=$?
 expect "radar : arguments manquants refusés" "$rc" 2
 printf '{' > "$TMP/bad.json"

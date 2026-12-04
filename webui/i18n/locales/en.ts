@@ -321,6 +321,7 @@ export default {
     E_MODULE_INVALID: 'This module cannot be run by this appliance version: update the appliance.',
     E_REF_NOT_DEFAULT: 'Tool limited to the default branch: reference skipped.',
     E_PROJECT_UNKNOWN: 'The project of this scan is unknown to the runner.',
+    E_RELAY_SETUP: 'The AI relay could not be prepared locally for this module (appliance error, not the Ollama server): AI analysis tool skipped, no effect on the verdict.',
     E_RELAY_UNAVAILABLE: 'The AI relay is unavailable (no AI connector, no model, or Ollama server unreachable): AI analysis tool skipped, no effect on the verdict.',
     E_RELAY_OPT_OUT: 'Project marked “no data sent to AI”: AI analysis tool not run.',
     E_RELAY_TOKEN: 'The AI relay refused the scan token: run the scan again.',

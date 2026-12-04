@@ -36,6 +36,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -190,14 +191,10 @@ def run_scanner(host, token, key, work, cache, deadline, target=None):
     env = {k: v for k, v in os.environ.items() if k in ("PATH", "LANG", "LC_ALL", "JAVA_HOME", "NODE_OPTIONS")}
     env.update(HOME=work, SONAR_USER_HOME=cache, SONAR_TOKEN=token, SONAR_SCANNER_OPTS="-Xmx1024m")
     left = max(30, int(deadline - time.monotonic()))
-    try:
-        r = subprocess.run(args, env=env, cwd=work, stdin=subprocess.DEVNULL, timeout=left, check=False)
-    except subprocess.TimeoutExpired:
-        raise Failure(4, "sonar-scanner timed out")
-    except OSError as e:
-        raise Failure(4, "sonar-scanner cannot start (%s)" % e)
-    if r.returncode != 0:
-        raise Failure(4, "sonar-scanner exited with code %d" % r.returncode)
+    rc, unparsed = stream_scanner(args, env, work, left)
+    summarize_unparsed(unparsed)
+    if rc != 0:
+        raise Failure(4, "sonar-scanner exited with code %d" % rc)
     report = os.path.join(work, "scannerwork", "report-task.txt")
     try:
         with open(report, encoding="utf-8") as f:
@@ -208,6 +205,74 @@ def run_scanner(host, token, key, work, cache, deadline, target=None):
     if not m or not TASK_RE.match(m.group(1).strip()):
         raise Failure(4, "no computation task id in report-task.txt")
     return m.group(1).strip()
+
+
+UNPARSED_RE = re.compile(r"\bWARN\s+Failed to parse file \[([^\]\n]{1,500})\]")
+TEMPLATE_RE = re.compile(r"\{\{|\{%|\{#")
+MAX_UNPARSED_LISTED = 10
+
+
+def stream_scanner(args, env, work, timeout_s):
+    """Lance sonar-scanner, recopie sa sortie telle quelle et relève les fichiers qu'il
+    n'a pas su lire (1.1.10). Rend (code de sortie, chemins relevés)."""
+    try:
+        proc = subprocess.Popen(args, env=env, cwd=work, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
+    except OSError as e:
+        raise Failure(4, "sonar-scanner cannot start (%s)" % e)
+    timer = threading.Timer(timeout_s, proc.kill)
+    timer.start()
+    unparsed = []
+    try:
+        for line in proc.stdout:
+            sys.stdout.write(line)
+            m = UNPARSED_RE.search(line)
+            if m and m.group(1) not in unparsed and len(unparsed) < 10000:
+                unparsed.append(m.group(1))
+        rc = proc.wait()
+    finally:
+        timed_out = not timer.is_alive()
+        timer.cancel()
+        proc.stdout.close()
+    sys.stdout.flush()
+    if timed_out and rc != 0:
+        raise Failure(4, "sonar-scanner timed out")
+    return rc, unparsed
+
+
+def summarize_unparsed(paths, src=None):
+    """Une ligne claire à la place d'avertissements épars : gabarits (Jinja, Django…)
+    dont le HTML, le JavaScript ou le CSS intégrés ne sont pas analysables tels quels,
+    et autres fichiers que SonarQube n'a pas su lire. Rien n'est exclu de l'analyse."""
+    if not paths:
+        return None
+    src = src or SRC_DIR
+    templates, others = [], []
+    for rel in paths:
+        is_tpl = False
+        p = os.path.join(src, rel)
+        if not os.path.isabs(rel) and ".." not in rel.split("/") and os.path.isfile(p) and not os.path.islink(p):
+            try:
+                with open(p, encoding="utf-8", errors="replace") as f:
+                    is_tpl = bool(TEMPLATE_RE.search(f.read(1 << 20)))
+            except OSError:
+                pass
+        (templates if is_tpl else others).append(rel)
+    parts = []
+    if templates:
+        parts.append("%d template file(s) with Jinja/Django-style syntax ({{ }}, {%% %%}), whose embedded "
+                     "HTML, JavaScript or CSS SonarQube cannot parse: %s" % (len(templates), _listed(templates)))
+    if others:
+        parts.append("%d other file(s) SonarQube could not parse (syntax it does not support): %s"
+                     % (len(others), _listed(others)))
+    text = "sonar_scan: not fully analysed by SonarQube, no effect on the scan status. " + "; ".join(parts)
+    print(text, file=sys.stderr)
+    return text
+
+
+def _listed(paths):
+    shown = ", ".join(paths[:MAX_UNPARSED_LISTED])
+    return shown + (" (+%d)" % (len(paths) - MAX_UNPARSED_LISTED) if len(paths) > MAX_UNPARSED_LISTED else "")
 
 
 def wait_task(api, task, deadline):

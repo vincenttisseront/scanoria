@@ -72,6 +72,24 @@ def _no_llm():
             del os.environ[k]
     import agentic_radar.analysis.openai_agents.analyze as oa
     oa.get_agent_vulnerabilities = lambda *a, **k: None
+    _bom_tolerant()
+
+
+def _bom_tolerant():
+    """1.1.10 : un fichier Python enregistré avec une marque d'ordre (U+FEFF, éditeurs
+    Windows) est valide pour Python, mais les analyseurs amont le lisent en texte puis
+    appellent ast.parse, qui la refuse. La marque initiale est retirée avant l'analyse."""
+    import ast
+    parse = ast.parse
+    if getattr(parse, "_scanoria_bom", False):
+        return
+
+    def parse_without_bom(source, *a, **k):
+        if isinstance(source, str) and source.startswith("\ufeff"):
+            source = source[1:]
+        return parse(source, *a, **k)
+    parse_without_bom._scanoria_bom = True
+    ast.parse = parse_without_bom
 
 
 def analyze(src):

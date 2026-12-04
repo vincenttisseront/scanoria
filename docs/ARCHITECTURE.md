@@ -864,8 +864,12 @@ conteneur du module (--network=none, utilisateur 65534)
   `GET /v1/relay/check`. Relais absent, connecteur inactif, disjoncteur
   ouvert, aucun modèle (`E_RELAY_UNAVAILABLE`), projet « aucun envoi à l'IA »,
   archivé ou inconnu (`E_RELAY_OPT_OUT`), jeton refusé (`E_RELAY_TOKEN`) :
-  module `skipped`, jamais une erreur au sens de G13. Un module relié au relais
-  n'est jamais repris du cache de résultats (V4).
+  module `skipped`, jamais une erreur au sens de G13. Une préparation locale du
+  bail en échec (fichiers, secret Podman) porte `E_RELAY_SETUP` : module
+  `skipped` aussi, et, comme toute panne d'un module d'IA, elle ne relance
+  jamais l'analyse (G12). Fichiers hosts et commande sont propres à chaque
+  module (`relay-hosts-<module>`), deux modules d'IA pouvant tourner en même
+  temps. Un module relié au relais n'est jamais repris du cache de résultats (V4).
 - **Garde-fous par requête** (`prepareChat`) : consigne de l'appliance en
   tête ; outils, `functions`, `tool_choice` retirés ; rôles `tool`/`function`
   et contenus non textuels refusés ; chaque message masqué (secrets, y compris

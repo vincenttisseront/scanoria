@@ -42,6 +42,10 @@ import stat
 import sys
 from urllib.parse import quote
 
+# 1.1.10 : posé avant tout import de mcpscanner, qui importe litellm, y compris en mode
+# YARA : sans cela litellm tente de télécharger sa table des coûts (conteneur sans réseau).
+os.environ["LITELLM_LOCAL_MODEL_COST_MAP"] = "True"
+
 VERSION = "1.0.0"
 MAX_FILES = 20000
 MAX_FILE_BYTES = 1 << 20

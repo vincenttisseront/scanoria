@@ -68,6 +68,9 @@ MODULE_RE = re.compile(r"[a-z0-9][a-z0-9-]{1,40}\Z")
 HOSTNAME_RE = re.compile(r"(?=.{1,253}\Z)[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\Z")
 # Codes de résultat du runner réservés au chantier E (scan-result, 0.7).
 E_RELAY_UNAVAILABLE, E_RELAY_OPT_OUT, E_RELAY_TOKEN = "E_RELAY_UNAVAILABLE", "E_RELAY_OPT_OUT", "E_RELAY_TOKEN"
+# 1.1.10 : préparation locale du bail (fichiers, secret Podman) en échec, à ne pas
+# confondre avec un serveur Ollama injoignable.
+E_RELAY_SETUP = "E_RELAY_SETUP"
 CHECK_TIMEOUT_S = 15
 # Marge après le délai du module : le jeton n'expire pas pendant que le conteneur s'arrête.
 TOKEN_MARGIN_S = 300
@@ -225,7 +228,7 @@ def _container_file(path, content):
     return path
 
 
-def _hosts_file(workdir, host, extra=()):
+def _hosts_file(workdir, host, extra=(), module_id="module"):
     lines = "127.0.0.1\tlocalhost %s\n::1\tlocalhost ip6-localhost\n" % host
     for name, addr in extra:
         # 0.10 (D) : nom épinglé de la cible DAST (aidast.target_hosts), jamais résolu dans le conteneur.
@@ -238,7 +241,9 @@ def _hosts_file(workdir, host, extra=()):
         if not v4:
             raise Unavailable("E_MODULE_INVALID", "invalid DAST target address for the relay hosts file")
         lines += "%s\t%s\n" % (addr, name)
-    return _container_file(os.path.join(workdir, "relay-hosts"), lines)
+    # 1.1.10 : un fichier par module ; deux modules d'IA lancés en parallèle dans la
+    # même analyse (vulnhuntr, mcp-scanner-llm) se disputaient « relay-hosts » (EEXIST).
+    return _container_file(os.path.join(workdir, "relay-hosts-%s" % module_id), lines)
 
 
 def check(token, host, timeout=CHECK_TIMEOUT_S):
@@ -323,8 +328,9 @@ class Lease:
             self.host = relay_host()
             self.token_path = write_token(self.token, self.record)
             self.model = check(self.token, self.host)
-            self.hosts = _hosts_file(self.workdir, self.host, self.extra_hosts)
-            self.command = os.path.join(self.workdir, "relay-command.json")
+            mid = self.m["id"]
+            self.hosts = _hosts_file(self.workdir, self.host, self.extra_hosts, module_id=mid)
+            self.command = os.path.join(self.workdir, "relay-command-%s.json" % mid)
             tmp = os.path.join(common.RUN, "relay-secret-%s" % self.secret)
             os.makedirs(os.path.dirname(tmp), mode=0o750, exist_ok=True)
             fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
