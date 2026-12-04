@@ -18,7 +18,8 @@ export type CoverageGap
     | { kind: 'language-without-module', language: string, files?: number, modules?: string[] }
     | { kind: 'lockfile-missing', manifest: string, manager: string | null }
     | { kind: 'output-truncated', module: string }
-    | { kind: 'output-error', module: string, code: string }
+    // 1.1.12 : raison précise (outputErrorReason, ingest.ts), en anglais comme les codes.
+    | { kind: 'output-error', module: string, code: string, reason?: string, output?: string, detail?: string, sample?: string }
     // 0.6 (chantier D) : module sans fichier concerné (V6, contrat 23) ; SBOM attendu, dépôt lu (V3).
     | { kind: 'not-applicable', code: 'not-applicable', module: string, reason: 'no-matching-files' }
     | { kind: 'sbom-fallback', module: string }

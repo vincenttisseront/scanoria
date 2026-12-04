@@ -14,8 +14,13 @@ const SOURCE_ROOTS = ['/src/', '/github/workspace/']
 /**
  * Chemin relatif à la racine du dépôt, ou null s'il sort du dépôt (« .. »,
  * absolu hors de /src, caractères de contrôle). Un chemin vide donne ''.
+ *
+ * 1.1.12 : rootRelative, pour un outil dont les chemins absolus sont relatifs
+ * à la racine analysée et non au système de fichiers du conteneur (Grype et
+ * Syft écrivent « /requirements.txt » pour /src/requirements.txt). Seule la
+ * racine change : « .. », schémas et caractères de contrôle restent refusés.
  */
-export function normalizePath(uri: string | undefined | null, baseUri?: string | null): string | null {
+export function normalizePath(uri: string | undefined | null, baseUri?: string | null, opts: { rootRelative?: boolean } = {}): string | null {
   if (uri === undefined || uri === null) return ''
   let p = String(uri)
   if (p.length > 2048) return null
@@ -33,8 +38,8 @@ export function normalizePath(uri: string | undefined | null, baseUri?: string |
   p = p.replace(/\\/g, '/')
   if (p.startsWith('/')) {
     const root = SOURCE_ROOTS.find(r => p.startsWith(r) || `${p}/` === r)
-    if (!root) return null
-    p = p.slice(root.length)
+    if (root) p = p.slice(root.length)
+    else if (!opts.rootRelative) return null
   }
   const parts: string[] = []
   for (const seg of p.split('/')) {

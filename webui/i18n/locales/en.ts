@@ -1714,6 +1714,7 @@ export default {
       skippedNoSample: '{count} file(s) not analysed ({reasons}).',
       outputTruncated: 'Output of module {module} truncated: some findings are missing.',
       outputError: 'Output of module {module} unreadable ({code}): its findings are missing.',
+      outputErrorReason: 'Output of module {module} rejected ({code}): {reason}. Its findings are missing.',
     },
     skipReason: {
       size: 'too large',

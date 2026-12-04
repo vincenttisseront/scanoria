@@ -46,6 +46,7 @@ import { prepareRepoConfigs } from '../config/refresh'
 import { profileRulesets } from '../rulesets/store'
 import { stageRulesets } from '../rulesets/files'
 import { mergeCoverageGaps } from '../findings/coverage'
+import { outputErrorReason, type IngestError } from '../findings/ingest'
 import { VERIFY_TRIGGER, concludeVerify, isVerifyScan, recordVerifyModule, verifyPatchFor } from '../remediation/verify'
 import { REMEDIATION_TRIGGER, concludeRemediation, isRemediationScan, recordRenovateModule, remediationJobFor } from '../remediation/renovate'
 import { notifyScan } from '../notify/scan'
@@ -636,6 +637,8 @@ export class ScanWorker {
       let status: ScanModuleStatus = m.status
       let errorClass: ErrorClass | null = m.error?.class ?? null
       let count: number | null = null
+      // 1.1.12 : raison précise d'une sortie rejetée, écrite en fin du journal du module (G20, I15).
+      const rejected: string[] = []
       // G11 : l'image exécutée doit être celle du plan (empreinte), sinon le module n'est pas concluant.
       const plannedDigest = plan?.modules.find(x => x.id === m.id)?.image_digest ?? null
       if (m.status === 'ok' && plannedDigest && m.image_digest && m.image_digest !== plannedDigest) {
@@ -651,6 +654,7 @@ export class ScanWorker {
           : recordRenovateModule(this.pool, { scanId: scan.id, resultDir: dir, outputs }).then(r => r.count))
           .catch((e: unknown) => {
             this.log(`scan ${scan.id} module ${m.id}: ${verify ? 'verification' : 'remediation'} failed: ${(e as Error).message}`)
+            rejected.push(`output rejected: ${verify ? 'verification' : 'remediation'} could not read the output`)
             return null
           })
         if (out === null) {
@@ -664,6 +668,7 @@ export class ScanWorker {
         const out = await recordTrialModule(this.pool, { scanId: scan.id, moduleId: m.id, resultDir: resultDir(this.cfg.scansDir, scan.job_id), outputs })
           .catch((e: unknown) => {
             this.log(`scan ${scan.id} module ${m.id}: trial comparison failed: ${(e as Error).message}`)
+            rejected.push('output rejected: trial comparison could not read the output')
             return null
           })
         if (out === null) {
@@ -677,11 +682,15 @@ export class ScanWorker {
           const outputs = Object.fromEntries(Object.entries(m.outputs).filter((e): e is [string, string] => typeof e[1] === 'string'))
           const out = await this.integrations.ingestModuleOutputs(this.pool, { scanId: scan.id, moduleId: m.id, resultDir: resultDir(this.cfg.scansDir, scan.job_id), outputs, aiRelay: m.ai_relay === true })
           count = out.count
-          if (out.errors.length) this.log(`scan ${scan.id} module ${m.id}: ${out.errors.length} ingestion error(s)`)
           // Sortie illisible ou non conforme (G2) : module non concluant ; une troncature reste un succès.
-          if (out.errors.some(e => (e as { code?: string })?.code !== 'truncated')) {
+          const blocking = (out.errors as IngestError[]).filter(e => e?.code !== 'truncated')
+          if (out.errors.length) {
+            this.log(`scan ${scan.id} module ${m.id}: ${out.errors.length} ingestion error(s): ${(out.errors as IngestError[]).map(e => outputErrorReason(e)).join('; ')}`)
+          }
+          if (blocking.length) {
             status = 'invalid-output'
             errorClass = 'tool'
+            for (const e of blocking.slice(0, 5)) rejected.push(`output rejected: ${outputErrorReason(e)}`)
           }
           // Contrat 14 (0.5) : SBOM CycloneDX rangé dans sbom_components ; invalide ou trop grand = non concluant.
           const ingestSbom = this.integrations.ingestSbomOutput ?? defaultIntegrations.ingestSbomOutput
@@ -694,6 +703,7 @@ export class ScanWorker {
           this.log(`scan ${scan.id} module ${m.id}: ingestion failed: ${(e as Error).message}`)
           status = 'invalid-output'
           errorClass = 'tool'
+          rejected.push('output rejected: ingestion failed (see the console service log)')
         }
       }
       // 0.7 (§ 3.5) : la sortie d'un module d'IA ne rend jamais un verdict non concluant.
@@ -704,9 +714,11 @@ export class ScanWorker {
       }
       if (status !== 'ok' && status !== 'skipped' && status !== 'not-applicable') complete = false
       let logPath: string | null = null
+      // Sans journal du module, la raison reste au moins dans le journal du service.
+      if (rejected.length && !m.log) this.log(`scan ${scan.id} module ${m.id}: ${rejected.join('; ')}`)
       if (m.log) {
         try {
-          logPath = await copyModuleLog(this.cfg.scansDir, scan.job_id, m.log, this.cfg.scanLogsDir, scan.id, m.id, redact)
+          logPath = await copyModuleLog(this.cfg.scansDir, scan.job_id, m.log, this.cfg.scanLogsDir, scan.id, m.id, redact, rejected)
         }
         catch (e) {
           this.log(`scan ${scan.id} module ${m.id}: log copy failed: ${(e as Error).message}`)

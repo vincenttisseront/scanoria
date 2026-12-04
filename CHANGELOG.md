@@ -10,6 +10,13 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.1.12 — non publiée
+
+### Corrigé
+
+- **Grype toujours « non concluant »** : Grype écrit les chemins relatifs à la racine analysée sous forme absolue (`/requirements.txt`). Scanoria les refusait comme « hors du dépôt », rejetait toute la sortie (`invalid-output`, 0 résultat) et rendait le verdict non concluant, alors que l'outil avait réussi. Ces chemins sont désormais lus comme relatifs à la racine, pour Grype seulement ; les chemins qui sortent du dépôt (`..`, schémas, caractères de contrôle) et les SARIF externes restent refusés. Relancer une analyse pour voir les résultats de Grype.
+- **Sortie rejetée expliquée** : la page de l'analyse, le rapport et la fin du journal du module donnent la raison précise (code, nombre, premier élément en cause, masqué), en français ou en anglais, au lieu d'un « sortie illisible » générique. Le diagnostic IA d'une analyse en échec s'appuie sur cette raison et ne conseille plus de « contacter le support ».
+
 ## 1.1.11 — non publiée
 
 ### Corrigé

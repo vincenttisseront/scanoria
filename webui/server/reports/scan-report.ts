@@ -11,6 +11,7 @@
 // un problème par ligne, avec les outils qui le confirment. Jamais la valeur
 // d'un secret (elle n'est pas en base), jamais d'extrait de code.
 
+import { outputErrorReason } from '#shared/output-error'
 import { PDFDocument, StandardFonts } from 'pdf-lib'
 import type { Queryable } from '../utils/db'
 import { collectExport, toolsOf } from '../findings/export'
@@ -274,7 +275,14 @@ export function gapLine(g: unknown, locale: 'fr' | 'en'): string | null {
     case 'lockfile-missing': return fr ? `Fichier de verrouillage absent pour ${s('manifest') ?? '?'}` : `Lockfile missing for ${s('manifest') ?? '?'}`
     case 'skipped-files': return fr ? `${Number(o.count) || 0} fichier(s) non analysé(s) (taille, binaires, exclusions)` : `${Number(o.count) || 0} file(s) not analysed (size, binaries, exclusions)`
     case 'output-truncated': return fr ? `Sortie de ${s('module') ?? '?'} tronquée` : `Output of ${s('module') ?? '?'} truncated`
-    case 'output-error': return fr ? `Sortie de ${s('module') ?? '?'} illisible` : `Output of ${s('module') ?? '?'} unreadable`
+    case 'output-error': {
+      // 1.1.12 : raison précise (outputErrorReason), sinon le libellé générique.
+      const why = s('code') && (s('reason') || s('sample') || s('detail'))
+        ? outputErrorReason({ code: s('code')!, output: s('output'), detail: s('detail'), sample: s('sample') }, locale).slice(0, 300)
+        : null
+      if (why) return fr ? `Sortie de ${s('module') ?? '?'} rejetée : ${why}` : `Output of ${s('module') ?? '?'} rejected: ${why}`
+      return fr ? `Sortie de ${s('module') ?? '?'} illisible` : `Output of ${s('module') ?? '?'} unreadable`
+    }
     case 'ai-module-failed': return fr ? `Module d'analyse IA ${s('module') ?? '?'} en échec` : `AI analysis module ${s('module') ?? '?'} failed`
     case 'sbom-fallback': return fr ? `${s('module') ?? '?'} a relu le dépôt faute de SBOM` : `${s('module') ?? '?'} read the repository for lack of an SBOM`
   }

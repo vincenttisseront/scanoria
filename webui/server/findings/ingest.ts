@@ -19,6 +19,7 @@ import { readModuleHints } from './manifest'
 import { normalizePath } from './normalize'
 import { parseCycloneDx, parseSarif, type ParsedFinding, type ParseIssue } from './parse'
 import { resolveSeverities } from './severity'
+import { outputErrorReason as sharedReason } from '#shared/output-error'
 import { computeCoverage, mergeCoverageGaps, type CoverageGap } from './coverage'
 import { assignCorrelationKeys } from './correlation'
 import { assignOwners, readCodeowners } from './owners'
@@ -50,6 +51,13 @@ export interface IngestError {
   code: 'output-unreadable' | 'output-too-large' | 'output-path' | 'invalid-json' | ParseIssue['code']
   output?: 'sarif' | 'cyclonedx'
   detail?: string
+  /** 1.1.12 : élément en cause, nettoyé et masqué (ParseIssue.sample). */
+  sample?: string
+}
+
+/** 1.1.12 : raison précise d'une sortie rejetée (#shared/output-error), en anglais pour les journaux. */
+export function outputErrorReason(e: Pick<IngestError, 'code' | 'output' | 'detail' | 'sample'>): string {
+  return sharedReason(e)
 }
 
 export interface IngestOutcome {
@@ -332,8 +340,18 @@ export async function ingestModuleOutputs(db: Db, input: IngestInput): Promise<I
     // illisible empêche aussi de déclarer « corrigés » les résultats de ce module.
     const gaps: CoverageGap[] = []
     if (errors.some(e => e.code === 'truncated')) gaps.push({ kind: 'output-truncated', module: input.moduleId })
-    const unreadable = errors.find(e => UNREADABLE.has(e.code))
-    if (unreadable) gaps.push({ kind: 'output-error', module: input.moduleId, code: unreadable.code })
+    // 1.1.12 : toute erreur qui rend le module non concluant (worker.ts) est
+    // consignée avec sa raison, plus seulement les sorties illisibles.
+    const unreadable = errors.find(e => UNREADABLE.has(e.code)) ?? errors.find(e => e.code !== 'truncated')
+    if (unreadable) {
+      gaps.push({
+        kind: 'output-error', module: input.moduleId, code: unreadable.code, reason: outputErrorReason(unreadable),
+        // Faits de la raison, traduits au rendu (page, rapport).
+        ...(unreadable.output ? { output: unreadable.output } : {}),
+        ...(unreadable.detail ? { detail: unreadable.detail.slice(0, 64) } : {}),
+        ...(unreadable.sample ? { sample: unreadable.sample } : {}),
+      })
+    }
     await mergeCoverageGaps(q, scan.id, gaps, ['output-truncated', 'output-error'], input.moduleId)
     return res
   })

@@ -36,6 +36,11 @@ export interface FailedModule {
   duration_ms: number | null
   timeout_s: number | null
   peak_memory_mb: number | null
+  /**
+   * 1.1.12 : raison précise d'une sortie rejetée (coverage, output-error), connue
+   * de l'appliance : le diagnostic s'ancre dessus au lieu de deviner.
+   */
+  output_error?: { code: string, reason: string } | null
 }
 
 export interface DiagnoseInput {
@@ -73,14 +78,15 @@ export function proposeTimeout(m: Pick<FailedModule, 'module' | 'status' | 'time
 
 /** Modules en échec d'une analyse du projet, avec le délai que le plan leur donnait. */
 export async function failedModules(db: Queryable, scanId: string, projectId: string): Promise<{ scan: { number: number, status: string, error: unknown } | null, modules: FailedModule[] }> {
-  const s = await db.query<{ number: number, status: string, error: unknown, plan: unknown }>(
-    'SELECT number, status, error, plan FROM scans WHERE id = $1 AND project_id = $2',
+  const s = await db.query<{ number: number, status: string, error: unknown, plan: unknown, coverage?: unknown }>(
+    'SELECT number, status, error, plan, coverage FROM scans WHERE id = $1 AND project_id = $2',
     [scanId, projectId],
   )
   const scan = s.rows[0]
   if (!scan) return { scan: null, modules: [] }
   const plan = parsePlan(scan.plan)
   const timeouts = new Map((plan?.modules ?? []).map(m => [m.id, m.timeout_s]))
+  const outputErrors = outputErrorsOf(scan.coverage)
   const { rows } = await db.query<{ module_id: string, module_version: string, status: string, error_class: string | null, attempts: number, duration_ms: number | null, peak_memory_mb: number | null }>(
     `SELECT module_id, module_version, status, error_class, attempts, duration_ms, peak_memory_mb
        FROM scan_modules WHERE scan_id = $1 AND status = ANY($2::text[]) ORDER BY module_id LIMIT 20`,
@@ -97,9 +103,32 @@ export async function failedModules(db: Queryable, scanId: string, projectId: st
       duration_ms: r.duration_ms,
       timeout_s: timeouts.get(r.module_id) ?? null,
       peak_memory_mb: r.peak_memory_mb,
+      ...(r.status === 'invalid-output' && outputErrors.has(r.module_id) ? { output_error: outputErrors.get(r.module_id)! } : {}),
     })),
   }
 }
+
+/** Raisons des sorties rejetées (scans.coverage.gaps, kind output-error), par module, masquées. */
+export function outputErrorsOf(coverage: unknown): Map<string, { code: string, reason: string }> {
+  const out = new Map<string, { code: string, reason: string }>()
+  const gaps = coverage && typeof coverage === 'object' ? (coverage as { gaps?: unknown }).gaps : null
+  for (const g of Array.isArray(gaps) ? gaps : []) {
+    if (!g || typeof g !== 'object') continue
+    const o = g as Record<string, unknown>
+    if (o.kind !== 'output-error' || typeof o.module !== 'string' || typeof o.code !== 'string' || out.has(o.module)) continue
+    out.set(o.module, {
+      code: o.code.slice(0, 64),
+      reason: redactText(typeof o.reason === 'string' ? o.reason.slice(0, 400) : o.code).text,
+    })
+  }
+  return out
+}
+
+/**
+ * Conseils sans contenu (« contactez le support », « vérifiez la configuration »)
+ * écartés quand la cause est connue de l'appliance : ils n'aident personne.
+ */
+const GENERIC_STEP_RE = /\b(?:contact(?:er|ez|ing)?\b.{0,40}\b(?:support|assistance|vendor|fournisseur|maintainers?|mainteneurs?|administrat\w*)|(?:reach out|get in touch)\b)/i
 
 function scanError(e: unknown): DiagnoseInput['scan_error'] {
   if (!e || typeof e !== 'object') return null
@@ -127,8 +156,8 @@ export const diagnoseScan: TaskDefinition<DiagnoseInput, DiagnoseOutput> = {
     return { scan_number: scan.number, scan_status: scan.status, scan_error: scanError(scan.error), modules, logs }
   },
   instruction: locale => locale === 'fr'
-    ? 'Diagnostique cette analyse en échec à partir des modules en échec et des extraits de journal : cause parmi memory, timeout, image, invalid-input, invalid-output, tool-error, infrastructure, unknown ; module (identifiant du module en cause, ou null) ; summary (cause probable en clair) ; fix (correction recommandée) ; steps (au plus 5 étapes concrètes dans la console : relancer, mettre à jour le module, rafraîchir une base, augmenter une ressource…). N\'invente aucune option de ligne de commande.'
-    : 'Diagnose this failed analysis from the failed modules and the log excerpts: cause among memory, timeout, image, invalid-input, invalid-output, tool-error, infrastructure, unknown; module (id of the module at fault, or null); summary (probable cause in plain words); fix (recommended fix); steps (at most 5 concrete steps in the console: rerun, update the module, refresh a feed, raise a resource…). Do not invent any command line option.',
+    ? 'Diagnostique cette analyse en échec à partir des modules en échec et des extraits de journal : cause parmi memory, timeout, image, invalid-input, invalid-output, tool-error, infrastructure, unknown ; module (identifiant du module en cause, ou null) ; summary (cause probable en clair) ; fix (correction recommandée) ; steps (au plus 5 étapes concrètes dans la console : relancer, mettre à jour le module, rafraîchir une base, augmenter une ressource…). Quand un module porte output_error, c\'est la cause établie par l\'appliance : explique-la telle quelle (code, raison, élément en cause) et appuie la correction dessus. Ne conseille jamais de contacter un support. N\'invente aucune option de ligne de commande.'
+    : 'Diagnose this failed analysis from the failed modules and the log excerpts: cause among memory, timeout, image, invalid-input, invalid-output, tool-error, infrastructure, unknown; module (id of the module at fault, or null); summary (probable cause in plain words); fix (recommended fix); steps (at most 5 concrete steps in the console: rerun, update the module, refresh a feed, raise a resource…). When a module carries output_error, it is the cause established by the appliance: explain it as is (code, reason, offending item) and base the fix on it. Never advise contacting support. Do not invent any command line option.',
   jsonSchema: {
     type: 'object',
     additionalProperties: false,
@@ -143,15 +172,26 @@ export const diagnoseScan: TaskDefinition<DiagnoseInput, DiagnoseOutput> = {
   },
   output: DiagnoseOutput,
   finalize(out, input) {
-    const known = input.modules.find(m => m.module === out.module)
+    // 1.1.12 : une sortie rejetée pour une raison connue fixe la cause et le module
+    // (faits de l'appliance, jamais du modèle) quand c'est le seul module en échec,
+    // ou celui que le modèle désigne, ou que le modèle n'en désigne aucun de réel ;
+    // un autre module réellement en cause (mémoire, délai) garde le diagnostic du modèle.
+    const named = input.modules.find(m => m.module === out.module)
+    const candidates = input.modules.filter(m => m.status === 'invalid-output' && m.output_error)
+    const established = candidates.find(m => m.module === out.module)
+      ?? (candidates.length && (!named || input.modules.length === 1) ? candidates[0] : undefined)
+    const known = established ?? named
     // Réglage proposé : depuis les faits seulement (un module réellement arrivé à son délai).
     const proposal = input.modules.map(proposeTimeout).find(p => p !== null) ?? null
+    const steps = out.steps.map(s => sanitizeText(s, 300))
+    const fix = sanitizeText(out.fix, 800)
     return {
-      cause: out.cause,
+      cause: established ? 'invalid-output' : out.cause,
       module: known ? known.module : null,
       summary: sanitizeText(out.summary, 600),
-      fix: sanitizeText(out.fix, 800),
-      steps: out.steps.map(s => sanitizeText(s, 300)),
+      // Correction générique du modèle : remplacée par la raison établie, telle quelle.
+      fix: established && GENERIC_STEP_RE.test(fix) ? sanitizeText(`${established.output_error!.code}: ${established.output_error!.reason}`, 800) : fix,
+      steps: established ? steps.filter(s => !GENERIC_STEP_RE.test(s)) : steps,
       proposal,
     }
   },
