@@ -25,6 +25,7 @@ import { PRIVATE_CATALOG_OPS, privateCatalogSchemas } from '../catalog-private/o
 import { SURFACE_OPS, surfaceSchemas } from '../surface/openapi'
 import { MONITORING_OPS } from '../metrics/openapi'
 import { SSO_OPS, ssoSchemas } from '../sso/openapi'
+import { DTRACK_OPS, dtrackSchemas } from '../dtrack/openapi'
 import { IDENTITY_OPS } from '../auth/openapi'
 
 type Role = 'public' | 'viewer' | 'operator' | 'admin'
@@ -90,7 +91,7 @@ const OPS: Record<string, Record<string, Op>> = {
   '/api/catalog/modules/{id}/uninstall': { post: { summary: 'Request uninstall-module (409 E_DEPENDENTS when another module needs it)', role: 'admin', body: 'ModuleUninstall', status: 202 } },
   '/api/catalog/modules/{id}/backup': { post: { summary: 'Request backup-module: database and volumes of a service or runner module (409 E_NOT_PERMANENT otherwise)', role: 'admin', body: 'ModuleBackup', status: 202 } },
   '/api/catalog/modules/{id}/restore': { post: { summary: 'Request restore-module from a listed backup of the installed version (404 E_BACKUP_NOT_FOUND, 409 E_BACKUP_INVALID)', role: 'admin', body: 'ModuleRestore', status: 202 } },
-  '/api/catalog/modules/{id}/admin-password': { post: { summary: 'Request reset-service-admin: new random admin password of a service set up by the appliance (SonarQube)', role: 'admin', status: 202 } },
+  '/api/catalog/modules/{id}/admin-password': { post: { summary: 'Request reset-service-admin: new random admin password of a service set up by the appliance (SonarQube, Dependency-Track, DefectDojo)', role: 'admin', status: 202 } },
   '/api/catalog/modules/{id}/admin-password/reveal': { post: { summary: 'Admin password of a finished reset-service-admin, returned once to its requester (410 E_GONE afterwards)', role: 'admin', body: 'AdminPasswordReveal' } },
   '/api/ai/status': { get: { summary: 'AI connector (external Ollama): pinned address, models chosen per task and why, testbed, circuit breaker, latency', role: 'operator' } },
   '/api/ai/queue': { get: { summary: 'AI queue explained: waiting tasks by class (service order), running task, next tasks, estimated time to drain', role: 'operator' } },
@@ -182,6 +183,7 @@ const OPS: Record<string, Record<string, Op>> = {
   ...DAST_OPS,
   ...PRIVATE_CATALOG_OPS,
   ...SSO_OPS,
+  ...DTRACK_OPS,
   ...SURFACE_OPS,
   ...BACKUP_OPS,
   ...IDENTITY_OPS,
@@ -486,6 +488,7 @@ export default defineEventHandler(async () => {
         ...dastSchemas(),
         ...privateCatalogSchemas(),
         ...ssoSchemas(),
+        ...dtrackSchemas(),
         ...surfaceSchemas(),
         ...backupSchemas(),
         FindingStatus: {

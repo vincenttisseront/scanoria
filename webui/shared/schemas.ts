@@ -74,6 +74,8 @@ export const REQUEST_TYPES = [
   'test-backup-destination',
   // 1.0 (B, contrat 56) : connexion unique des modules.
   'configure-service-sso',
+  // 1.1 : pilotage de Dependency-Track (état publié, nettoyage).
+  'manage-dtrack',
 ] as const
 export type RequestType = (typeof REQUEST_TYPES)[number]
 
@@ -314,6 +316,8 @@ export const requestParamSchemas = {
   'test-backup-destination': z.strictObject({ destination_id: uuidSchema }),
   // 1.0 (B, contrat 56) : identifiant seul ; le helper relit le fournisseur OIDC et le réglage.
   'configure-service-sso': z.strictObject({ module_id: z.string().regex(MODULE_ID_RE) }),
+  // 1.1 : action seule ; le helper relit lui-même la liste des projets en base.
+  'manage-dtrack': z.strictObject({ action: z.enum(['sync', 'cleanup']), keep_versions: z.int().min(1).max(200).optional() }),
 } satisfies Record<RequestType, z.ZodType>
 
 export type RequestParams<T extends RequestType> = z.infer<(typeof requestParamSchemas)[T]>

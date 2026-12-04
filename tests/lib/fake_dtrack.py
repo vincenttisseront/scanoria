@@ -21,6 +21,10 @@ ETAT.json (relu à chaque requête, réécrit après chaque changement) :
   oidc_available    réponse de api/v1/oidc/available (1.0, connexion unique)
   oidc_groups       [{uuid, name, teams: [uuid d'équipe]}]
   oidc_delete_error vrai : les DELETE des groupes OIDC répondent 500
+  policies          réponse de api/v1/policy (1.1, pilotage)
+  portfolio         réponse de api/v1/metrics/portfolio/current (1.1)
+  delete_error      [uuid] : DELETE api/v1/project/<uuid> répond 500 (1.1)
+  projects.*.last   lastBomImport (millisecondes) ; projects.*.active, metrics
 Les clés et jetons sont aléatoires (jamais un motif connu de secret).
 """
 
@@ -156,7 +160,32 @@ class H(BaseHTTPRequestHandler):
         if p == "api/v1/project" and method == "GET":
             if need("VIEW_PORTFOLIO"):
                 return None
-            return self.reply(200, [{"uuid": v["uuid"], "name": k} for k, v in st["projects"].items()][:1])
+            size, page = int(q.get("pageSize", "100")), int(q.get("pageNumber", "1"))
+            rows = [{"uuid": v["uuid"], "name": k.split("@")[0], "version": k.split("@", 1)[1] if "@" in k else "",
+                     "active": v.get("active", True), "lastBomImport": v.get("last", 0),
+                     "metrics": v.get("metrics", {"critical": 0, "high": 0})} for k, v in st["projects"].items()]
+            return self.reply(200, rows[(page - 1) * size:page * size])
+        if p.startswith("api/v1/project/") and method == "DELETE" and p.count("/") == 3:
+            # 1.1 : nettoyage (droit PORTFOLIO_MANAGEMENT : administrateur seulement).
+            if kind != "admin":
+                return self.reply(403 if kind else 401)
+            pid = p.rsplit("/", 1)[1]
+            key = next((k for k, v in st["projects"].items() if v["uuid"] == pid), None)
+            if key is None:
+                return self.reply(404)
+            if pid in st.get("delete_error", []):
+                return self.reply(500)
+            del st["projects"][key]
+            save(st)
+            return self.reply(204)
+        if p == "api/v1/metrics/portfolio/current":
+            if need("VIEW_PORTFOLIO"):
+                return None
+            return self.reply(200, st.get("portfolio", {"projects": len(st["projects"]), "critical": 1, "inheritedRiskScore": 3.5}))
+        if p == "api/v1/policy" and method == "GET":
+            if need("VIEW_POLICY_VIOLATION") if kind != "admin" else False:
+                return None
+            return self.reply(200, st.get("policies", []))
         if p == "api/v1/bom" and method == "PUT":
             if need("BOM_UPLOAD") or (not body.get("autoCreate") or need("PROJECT_CREATION_UPLOAD")):
                 return None

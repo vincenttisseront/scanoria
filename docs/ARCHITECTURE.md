@@ -1023,3 +1023,14 @@ lu. État publié dans `/var/lib/scanoria/sso/status.json` (0640, groupe
 `server/plugins/sso.ts` rejoue la demande quand le fournisseur change ou
 disparaît. Détail : [MODULES.md](MODULES.md#13-connexion-unique-des-modules-10-chantier-b-contrat-56).
 
+**Pilotage de Dependency-Track (1.1).** Demande `manage-dtrack {action:
+sync | cleanup, keep_versions?}` (délai 300 s) : `dtadmin.py` ouvre une
+session admin sur le port local du service (repli en lecture par la clé
+d'analyse si le mot de passe admin est inconnu), remet l'équipe d'analyse en
+état, puis publie `/var/lib/scanoria/dtrack/status.json` (0640, groupe
+`scanoria`, aucune valeur secrète). `cleanup` relit la liste des projets dans
+la base de la console par `psql` (jamais dans la demande) et ne supprime que
+des projets `scanoria-<12 hex>`. Relu par `GET /api/catalog/modules/:id/dtrack` ;
+le plugin `server/plugins/dtrack.ts` dépose `sync` toutes les heures et
+`cleanup` chaque jour tant que le module est sain et actif.
+

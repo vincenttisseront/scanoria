@@ -440,10 +440,28 @@ revérifier la licence, remplir le gabarit commenté de
   `/api/version`, sauvegarde de la base. Mise en service par le helper : mot
   de passe `admin` remplacé (gardé en `secrets/admin-password`, 0600),
   équipe « Scanoria (analyses) » limitée à `BOM_UPLOAD`,
-  `PROJECT_CREATION_UPLOAD` et `VIEW_PORTFOLIO`, clé d'API en
-  `secrets/scan-token`. Le service a besoin d'Internet pour ses miroirs de
-  vulnérabilités (`service.egress`, déclaratif) ; le miroir hors ligne vient
-  avec la 0.6.
+  `PROJECT_CREATION_UPLOAD`, `VIEW_PORTFOLIO` et, depuis la 1.1,
+  `VIEW_VULNERABILITY` et `VIEW_POLICY_VIOLATION`, clé d'API en
+  `secrets/scan-token`. Depuis la 0.6, le service n'a plus d'accès sortant :
+  ses miroirs OSV et EPSS sont servis par l'appliance (`dtmirror.py`), les
+  autres sources sont coupées et affichées comme trous de couverture.
+- **Pilotage depuis la console (1.1)**. Le détail du module dans le
+  Catalogue montre l'état de Dependency-Track sans ouvrir son interface :
+  santé et raisons (service muet, mot de passe admin changé à la main, clé
+  d'analyse invalide, droits manquants, état ancien), mesures du portefeuille,
+  projets créés par Scanoria rattachés à leur projet (orphelins signalés) avec
+  leurs versions et leurs mesures, autres projets comptés, politiques, dernier
+  nettoyage. La console ne joint jamais le service : elle dépose
+  `manage-dtrack {action}` et lit `/var/lib/scanoria/dtrack/status.json`
+  (`dtadmin.py`). `sync` (toutes les heures) remet l'équipe d'analyse à ses
+  droits et sa clé en état, puis publie l'état ; `cleanup` (chaque jour)
+  supprime les projets `scanoria-<12 hex>` dont le projet Scanoria n'existe
+  plus, liste relue en base par le helper, et ne garde que les 20 versions
+  les plus récentes de chaque projet. Un projet créé à la main n'est jamais
+  touché. Un administrateur peut lancer l'un ou l'autre ; le nettoyage passe
+  par une modale de confirmation. L'accès à l'interface reste celui du
+  module : connexion unique si elle est active, sinon `admin` et
+  « Réinitialiser le mot de passe admin » (affiché une seule fois).
 - **dtrack-upload** (`network: service:dependency-track`, contrat 12) envoie
   le SBOM par `PUT /api/v1/bom` : un projet Dependency-Track par projet
   Scanoria (`scanoria-<12 hex>`), version = référence analysée. Il relit

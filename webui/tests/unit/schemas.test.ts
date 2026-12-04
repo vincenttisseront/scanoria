@@ -343,6 +343,13 @@ const CASES: Record<RequestType, { valid: unknown[], invalid: unknown[] }> = {
       { module_id: 'dependency-track', issuer: 'https://idp.exemple.test' }, { module_id: 'A' },
     ],
   },
+  'manage-dtrack': {
+    valid: [{ action: 'sync' }, { action: 'cleanup', keep_versions: 20 }, { action: 'cleanup', keep_versions: 200 }],
+    invalid: [
+      {}, { action: 'drop' }, { action: 'cleanup', keep_versions: 0 }, { action: 'cleanup', keep_versions: 201 },
+      { action: 'sync', keep_versions: '20' }, { action: 'cleanup', projects: ['scanoria-aaaaaaaaaaaa'] },
+    ],
+  },
 }
 
 describe('expressions régulières identiques au contrat', () => {
