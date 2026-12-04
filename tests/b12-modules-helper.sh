@@ -617,7 +617,7 @@ export SCANORIA_MAINT_IDLE_WAIT_S=1 SCANORIA_MAINT_POLL_S=0.2
 hx update-module '{"id": "gitleaks", "version": "8.1.0"}'
 expect "update pendant une analyse qui utilise le module : différée, rien changé" "$(code)/$(mstate gitleaks)/$(called '"pull"')" E_MODULE_BUSY/healthy/true/8.0.0/0
 expect "update différée : opération en échec, étape d'attente" "$(jq -r '.operations[-1] | .kind + "/" + .result + "/" + .step' "$STATE")" update/failed/wait-scans
-expect "update différée : marque de maintenance retirée" "$(ls "$T/run/scanoria/maintenance" 2> /dev/null | wc -l)" 0
+expect "update différée : marque de maintenance retirée" "$(find "$T/run/scanoria/maintenance" -mindepth 1 2> /dev/null | wc -l)" 0
 # Tâche en attente (modules pas encore publiés) ou analyse d'un autre module : aucun effet.
 echo '{"id": "x", "modules": []}' > "$MK"
 echo '{"id": "y", "modules": ["trivy"]}' > "$WORKD/$(cat /proc/sys/kernel/random/uuid).running"
