@@ -301,6 +301,15 @@ describe('détail d’un projet', () => {
     expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ title: 'Analyse n° 9 mise en file.' }))
   })
 
+  it('?launch=1 (palette Ctrl+K) ouvre la modale de lancement puis retire le paramètre', async () => {
+    setUser('operator')
+    route('GET', `/api/projects/${ID}`, () => detail(project({ default_branch: 'main', tracked_branches: ['main'] })))
+    await mountIn(ProjectPage, { route: `/projects/${ID}?launch=1` })
+    await settle()
+    expect(document.body.querySelector('[data-scan-launch-submit]')).not.toBeNull()
+    expect(navigate).toHaveBeenCalledWith({ path: `/projects/${ID}`, query: {} }, { replace: true })
+  })
+
   it('lancer une analyse : archive sans référence ; refus affiché ; absent pour un lecteur', async () => {
     setUser('operator')
     route('GET', `/api/projects/${ID}`, () => detail(project({ source_kind: 'archive', default_branch: null, tracked_branches: [], detection: null })))
