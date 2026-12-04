@@ -4,8 +4,6 @@
 
 Usage (sous le pont du relais IA) :
   python3 -I /scanoria/openant_scan.py /src /out/<nom>.sarif <unités max>
-  python3 -I /scanoria/openant_scan.py --convert <répertoire de sortie d'OpenAnt> /src > sortie.sarif
-    (conversion seule, pour les tests)
 
 OpenAnt découpe le code en unités (fonctions, gestionnaires HTTP…) avec ses
 analyseurs (Go : go/ast ; JavaScript/TypeScript : ts-morph ; Python, C/C++,
@@ -70,9 +68,8 @@ DEADLINE_S = 3300
 # Banc d'essai (délai du banc 600 s) : étape 1 seule, sans contexte, ni enrichissement, ni seconde passe.
 TESTBED_DEADLINE_S = 480
 TESTBED_UNITS = 6
-CTRL_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f​-‏‪-‮⁦-⁩﻿]")
+CTRL_RE = re.compile("[\\x00-\\x08\\x0b-\\x1f\\x7f\\u200b-\\u200f\\u202a-\\u202e\\u2066-\\u2069\\ufeff]")
 THINK_RE = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
-FENCE_RE = re.compile(r"\A\s*```[A-Za-z0-9_-]*\s*\n(.*?)\n?\s*```\s*\Z", re.DOTALL)
 NAME_RE = re.compile(r"[A-Za-z0-9._-]{1,100}")
 SEVERITIES = ("critical", "high", "medium", "low")
 LEVELS = {"critical": "error", "high": "error", "medium": "warning", "low": "note"}
@@ -131,8 +128,17 @@ def repair_text(content):
     if not isinstance(content, str):
         return content
     t = THINK_RE.sub("", content).strip()
-    m = FENCE_RE.match(t)
-    return m.group(1).strip() if m else t
+    return unfence(t)
+
+
+def unfence(t):
+    """Contenu d'une clôture Markdown (```json … ```) qui entoure toute la réponse ; sinon t inchangé."""
+    if not (t.startswith("```") and t.endswith("```") and len(t) >= 6):
+        return t
+    first, nl, rest = t[3:-3].partition("\n")
+    if not nl or not re.fullmatch(r"[A-Za-z0-9_-]*", first.strip()):
+        return t
+    return rest.strip()
 
 
 def read_json(path):
@@ -397,10 +403,6 @@ def units_arg(v):
 
 
 def main(argv):
-    if len(argv) == 4 and argv[1] == "--convert":
-        results, rules, _, _ = convert(argv[2], True)
-        json.dump(document(results, rules, {"version": VERSION}), sys.stdout, ensure_ascii=False, separators=(",", ":"))
-        return 0
     output = out_path(argv[2]) if len(argv) == 4 else None
     units = units_arg(argv[3]) if len(argv) == 4 else None
     if output is None or units is None or not os.path.isdir(argv[1]):

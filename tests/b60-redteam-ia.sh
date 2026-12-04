@@ -56,7 +56,7 @@ for m in "${MODS[@]}"; do
 	else ko "$m : Containerfile refusé"; sed 's/^/     /' "$TMP/cf.log"; fi
 	yq "$dir/module.yaml" > "$TMP/$m.json"
 	tool=$(jq -r .scan.tool "$TMP/$m.json")
-	expect "$m : outil de l'appliance présent" "$(test -d "$TOOLS/$tool" && echo oui)" oui
+	expect "$m : outil de l'appliance présent" "$([[ -d "$TOOLS/$tool" ]] && echo oui)" oui
 	expect "$m : relais IA seulement" "$(jq -r .scan.network "$TMP/$m.json")" ai-relay
 	expect "$m : lancé selon le contenu (applies_to)" "$(jq -r '(.scan.applies_to.detect // []) + (.scan.applies_to.paths // []) | length > 0' "$TMP/$m.json")" true
 	expect "$m : hors du profil rapide (catégorie sast ou dast)" "$(jq -r '[.categories[] | select(. == "secrets" or . == "sca" or . == "lint" or . == "ci")] | length' "$TMP/$m.json")" 0
@@ -80,7 +80,11 @@ done
 # --- 2. openant (K12) : conversion ----------------------------------------------------------------
 OA="$TOOLS/openant/openant_scan.py"
 OAM="$ROOT/modules/openant"
-python3 -I "$OA" --convert "$OAM/tests/native" /src > "$TMP/oa.sarif"
+oa_convert() { # répertoire de sortie d'OpenAnt → SARIF sur la sortie standard (conversion seule)
+	pycall "$OA" 'r, rules, _, _ = m.convert(args[0], True)
+json.dump(m.document(r, rules, {"version": m.VERSION}), sys.stdout, ensure_ascii=False, separators=(",", ":"))' "$1"
+}
+oa_convert "$OAM/tests/native" > "$TMP/oa.sarif"
 expect "openant : sortie enregistrée → SARIF identique" "$(jq -S -c . "$TMP/oa.sarif")" "$(jq -S -c . "$OAM/tests/recorded.sarif")"
 if python3 "$MODCHECK" expect "$OAM/module.yaml" "$TMP/oa.sarif" > "$TMP/exp.log"; then ok "openant : attentes du banc d'essai"
 else ko "openant : attentes du banc d'essai"; sed 's/^/     /' "$TMP/exp.log"; fi
@@ -116,7 +120,7 @@ cat > "$TMP/hostile/pipeline_output.json" <<'EOF'
  {"location": {"file": "c.go", "function": "r"}, "cwe_id": 89, "stage2_verdict": "rejected"},
  "pas un objet"]}
 EOF
-python3 -I "$OA" --convert "$TMP/hostile" /src > "$TMP/h.sarif"
+oa_convert "$TMP/hostile" > "$TMP/h.sarif"
 expect "openant : chemins hors du dépôt écartés, doublons fusionnés, failles réfutées écartées" "$(jq -r '[.runs[0].results[].locations[0].physicalLocation.artifactLocation.uri] | join(" ")' "$TMP/h.sarif")" "a.go b.go"
 expect "openant : CWE en texte lu, CWE invalide ignoré" "$(jq -r '[.runs[0].results[].ruleId] | join(" ")' "$TMP/h.sarif")" "openant/cwe-22 openant/finding"
 expect "openant : gravité inconnue → medium, confiance hors bornes ignorée" \
@@ -124,7 +128,7 @@ expect "openant : gravité inconnue → medium, confiance hors bornes ignorée" 
 expect "openant : fin de région incohérente omise" "$(jq -c '.runs[0].results[0].locations[0].physicalLocation.region' "$TMP/h.sarif")" '{"startLine":3}'
 expect "openant : caractères de contrôle retirés" "$(jq -r '.runs[0].tool.driver.rules[0].name' "$TMP/h.sarif")" "Path Traversal"
 mkdir -p "$TMP/empty"
-expect "openant : sortie absente → aucun résultat" "$(python3 -I "$OA" --convert "$TMP/empty" /src | jq '.runs[0].results | length')" 0
+expect "openant : sortie absente → aucun résultat" "$(oa_convert "$TMP/empty" | jq '.runs[0].results | length')" 0
 
 # Arguments et relais.
 for bad in "/src /tmp/x.sarif 5" "/src /out/x.json 5" "/src /out/x.sarif 0" "/src /out/x.sarif 401" "/src /out/x.sarif x" "/absent /out/x.sarif 5"; do
@@ -263,7 +267,7 @@ expect "openant : échéance, SARIF partiel écrit" "$rc $(jq -c '.runs[0].prope
 expect "openant : échéance, unités jugées gardées sans seconde passe" "$(jq -r '[.runs[0].results[].properties.verification] | unique | join(" ")' "$TMP/out/d.sarif")" unverified
 
 rc=0; run_oa f.sarif STUB_FAIL=1 || rc=$?
-expect "openant : appels au relais tous en échec, panne d'infrastructure" "$rc $(test -e "$TMP/out/f.sarif" && echo écrit || echo absent)" "3 absent"
+expect "openant : appels au relais tous en échec, panne d'infrastructure" "$rc $([[ -e "$TMP/out/f.sarif" ]] && echo écrit || echo absent)" "3 absent"
 
 rc=0; run_oa c.sarif STUB_CRASH=1 || rc=$?
 expect "openant : panne d'OpenAnt avant tout appel nommée, jamais « rien à analyser »" "$rc $(grep -c 'failed before any call to the model (ImportError)' "$TMP/oa.err")" "3 1"
