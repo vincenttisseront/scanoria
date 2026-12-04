@@ -10,6 +10,13 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.1.17 — non publiée
+
+### Ajouté
+
+- **Mise à jour automatique des modules** : sans aucun réglage, les scanners et les bases de vulnérabilités se mettent à jour d'eux-mêmes chaque nuit entre 03:00 et 05:00 (heure de l'appliance) ; les services (SonarQube, Dependency-Track…) attendent un clic. La page Modules › Mises à jour des modules permet de changer la fenêtre, de tout mettre à jour d'office (services compris, après confirmation : sauvegarde et retour arrière automatiques) ou de tout arrêter. Une mise à jour automatique suit exactement le chemin d'une mise à jour à la main (signature et empreinte vérifiées, analyses en cours attendues, banc d'essai, retour arrière) ; ce qui demande une personne n'est jamais appliqué d'office et reste affiché avec sa raison (licence changée, rupture annoncée ou risque élevé, nouveau réglage système, dépendance absente, échec précédent de la même version). Le dernier passage (mis à jour, en échec, en attente) est affiché sur la page ; un échec est notifié comme une mise à jour à la main (`module.update-failed`). Hors ligne, les mises à jour viennent de l'index en place, d'un lot importé ou du miroir.
+- **Gel d'un module à sa version** : un bouton « Geler » garde un module à sa version actuelle ; il n'est plus mis à jour, ni d'office ni à la main, tant qu'il n'est pas dégelé (migration 032, nouvelle demande `set-module-update-policy`).
+
 ## 1.1.16 — non publiée
 
 ### Ajouté

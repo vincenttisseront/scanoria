@@ -636,6 +636,69 @@ cp "$TMP/sig.bak" "$T/var/lib/scanoria/catalog/SHA256SUMS.sig"
 rm -f "$WORKD"/*.running
 hx update-module '{"id": "gitleaks", "version": "8.1.0"}'
 expect "update d'un scanner (banc d'essai rejoué)" "$(code)/$(mstate gitleaks)" OK/healthy/true/8.1.0
+
+# 1.1 : mise à jour automatique dans la fenêtre, gel d'un module à sa version.
+GL3=$(module gitleaks 8.2.0 scanner)
+SVC3=$(jq -c '.version = "1.2.0"' <<< "$SVC2")
+publish 9 "$(jq -c --argjson a "[$GL3,$SVC3]" '. + $a' <<< "$ALL")"
+hx refresh-catalog '{}'
+expect "politique par défaut publiée (scanners, nuit, aucun gel)" "$(jq -c '.policy | [.auto, .window_default, .window.start, .frozen, .last_run]' "$STATE")" '["scanners",true,"03:00",[],null]'
+hx set-module-update-policy '{"auto": "scanners", "window": null, "frozen": ["absent"]}'
+expect "gel d'un module non installé refusé" "$(code)" E_NOT_FOUND
+hx set-module-update-policy '{"auto": "scanners", "window": null, "frozen": ["gitleaks"]}'
+expect "gel de gitleaks" "$(code)/$(jq -c .policy.frozen "$STATE")" 'OK/["gitleaks"]'
+hx update-module '{"id": "gitleaks", "version": "8.2.0"}'
+expect "module gelé : mise à jour à la main refusée" "$(code)/$(mstate gitleaks)" E_PRECONDITION/healthy/true/8.1.0
+# Fenêtre ouverte maintenant (heure locale de la machine de test, tous les jours).
+WIN=$(jq -cn --arg s "$(date -d '-1 min' +%H:%M)" '{days: ["mon","tue","wed","thu","fri","sat","sun"], start: $s, duration_minutes: 30}')
+hx set-module-update-policy "$(jq -cn --argjson w "$WIN" '{auto: "scanners", window: $w, frozen: ["gitleaks"]}')"
+"$HELPER" scheduled module-update > /dev/null 2> "$TMP/helper.err" || true
+expect "passage automatique : gelé et service différés, rien changé" \
+	"$(jq -c '[.policy.last_run.updated, (.policy.last_run.deferred | map(.id + ":" + .reason))]' "$STATE")/$(mstate gitleaks)/$(mstate svc)" \
+	'[[],["gitleaks:frozen","svc:manual"]]/healthy/true/8.1.0/healthy/true/1.1.0'
+expect "état conforme avec la politique" "$(state_valid)" ok
+hx set-module-update-policy "$(jq -cn --argjson w "$WIN" '{auto: "scanners", window: $w, frozen: []}')"
+"$HELPER" scheduled module-update > /dev/null 2> "$TMP/helper.err" || true
+expect "passage automatique : scanner mis à jour, service laissé à la main" \
+	"$(jq -c '[.policy.last_run.updated[].id, (.policy.last_run.deferred | map(.id + ":" + .reason))]' "$STATE")/$(mstate gitleaks)/$(mstate svc)" \
+	'["gitleaks",["svc:manual"]]/healthy/true/8.2.0/healthy/true/1.1.0'
+expect "mise à jour automatique : opération ordinaire (origine timer)" "$(jq -r '.operations[-1] | .kind + "/" + .module + "/" + .result' "$STATE")" update/gitleaks/ok
+# Hors fenêtre, ou mode arrêté : rien n'est tenté.
+hx set-module-update-policy '{"auto": "off", "window": null, "frozen": []}'
+: > "$CALLS"
+"$HELPER" scheduled module-update > /dev/null 2> "$TMP/helper.err" || true
+expect "mode arrêté : aucun passage" "$(called '"pull"')/$(jq -r .policy.last_run.at "$STATE" | cut -c1-4)" 0/$(date -u +%Y)
+OUT=$(jq -cn --arg s "$(date -d '+3 hours' +%H:%M)" '{auto: "all", window: {days: ["mon","tue","wed","thu","fri","sat","sun"], start: $s, duration_minutes: 30}, frozen: []}')
+hx set-module-update-policy "$OUT"
+"$HELPER" scheduled module-update > /dev/null 2> "$TMP/helper.err" || true
+expect "hors fenêtre : service non mis à jour" "$(code)/$(mstate svc)" OK/healthy/true/1.1.0
+hx set-module-update-policy '{"auto": "all", "window": {"days": ["mon"], "start": "25:00", "duration_minutes": 30}, "frozen": []}'
+expect "fenêtre invalide refusée par le schéma" "$(code)" E_SCHEMA
+# Ce qui demande une personne n'est jamais appliqué d'office.
+expect "raisons de report" "$(python3 -I - "$PYLIB" <<-'PY'
+	import sys
+	sys.path.insert(0, sys.argv[1])
+	from scanoria import autoupdate
+	old = {"id": "m", "type": "scanner", "version": "1.0.0", "license": {"spdx": "MIT", "restrictions": "none"}, "needs": {"sysctl": {}, "postgres": False}}
+	e = {"manifest": old, "status": "healthy", "enabled": True}
+	pol = {"auto": "scanners", "window": None, "frozen": []}
+	def new(**kw):
+	    m = dict(old, version="1.1.0")
+	    m.update(kw)
+	    return m
+	out = [autoupdate.deferral(e, new(), pol, {}),
+	       autoupdate.deferral(e, new(license={"spdx": "AGPL-3.0", "restrictions": "none"}), pol, {}),
+	       autoupdate.deferral(e, new(upgrade={"notes": {"risk": "high"}}), pol, {}),
+	       autoupdate.deferral(e, new(upgrade={"notes": {"risk": "low", "breaking": True}}), pol, {}),
+	       autoupdate.deferral(e, new(needs={"sysctl": {"vm.max_map_count": 1}, "postgres": False}), pol, {}),
+	       autoupdate.deferral(e, new(), pol, {"m": {"version": "1.1.0", "code": "E_TESTBED"}}),
+	       autoupdate.deferral(e, new(), pol, {"m": {"version": "1.1.0", "code": "E_MODULE_BUSY"}}),
+	       autoupdate.deferral(e, new(), pol, {"m": {"version": "1.0.5", "code": "E_TESTBED"}}),
+	       autoupdate.deferral(dict(e, status="failed"), new(), pol, {}),
+	       autoupdate.deferral(e, new(), dict(pol, auto="off"), {})]
+	print(" ".join(str(x) for x in out))
+	PY
+)" "None license breaking breaking system failed None None status manual"
 hx uninstall-module '{"id": "svc", "keep_data": true}'
 expect "uninstall svc en gardant les données" "$(code)/$(mstate svc)" OK/absent
 expect "données gardées : mot de passe conservé" "$([[ -f "$SECRET" ]] && echo oui)" oui
@@ -715,7 +778,7 @@ expect "runner : tâche retenue pendant la mise à jour d'un module requis" "$(p
 )" "True True E_MODULE_BUSY [['scan'], ['scan']] ['scan', 'svc'] set()"
 
 # === 7. Fichiers livrés ======================================================
-for f in refresh-catalog install-modules uninstall-module set-module-state update-module; do
+for f in refresh-catalog install-modules uninstall-module set-module-state update-module set-module-update-policy; do
 	expect "schéma de demande $f présent et chargeable" "$(python3 -I -c '
 import sys
 sys.path.insert(0, sys.argv[1])

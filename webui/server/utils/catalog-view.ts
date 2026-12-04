@@ -18,6 +18,7 @@ export interface CatalogContext extends PlanContext {
   operations: Awaited<ReturnType<typeof readModulesState>>['operations']
   feeds: Awaited<ReturnType<typeof readModulesState>>['feeds']
   stateAvailable: boolean
+  policy?: Awaited<ReturnType<typeof readModulesState>>['policy']
 }
 
 function machineFrom(state: Record<string, unknown> | null): Machine | null {
@@ -47,6 +48,7 @@ export async function loadCatalogContext(): Promise<CatalogContext> {
     operations: modules.operations,
     feeds: modules.feeds,
     stateAvailable: modules.available,
+    policy: modules.policy,
     machine: published.state ? machineFrom(published.state) : null,
     applianceVersion: version,
     dns,

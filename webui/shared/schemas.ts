@@ -44,6 +44,7 @@ export const REQUEST_TYPES = [
   'uninstall-module',
   'set-module-state',
   'update-module',
+  'set-module-update-policy',
   'set-ai-endpoint',
   'refresh-feeds',
   'backup-module',
@@ -226,6 +227,12 @@ export const requestParamSchemas = {
   'uninstall-module': z.strictObject({ id: z.string().regex(MODULE_ID_RE), keep_data: z.boolean() }),
   'set-module-state': z.strictObject({ id: z.string().regex(MODULE_ID_RE), enabled: z.boolean() }),
   'update-module': z.strictObject({ id: z.string().regex(MODULE_ID_RE), version: z.string().regex(MODULE_VERSION_RE) }),
+  // 1.1 : mise à jour automatique des modules (off, scanners et bases, tous), fenêtre (null = nuit, 03:00, 2 h), modules gelés.
+  'set-module-update-policy': z.strictObject({
+    auto: z.enum(['off', 'scanners', 'all']),
+    window: maintenanceWindowSchema.nullable(),
+    frozen: z.array(z.string().regex(MODULE_ID_RE)).max(200).refine(unique, { message: 'duplicate' }),
+  }),
   'set-ai-endpoint': z.union([
     z.strictObject({
       enabled: z.literal(true),

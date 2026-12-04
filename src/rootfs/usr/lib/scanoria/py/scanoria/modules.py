@@ -173,6 +173,9 @@ def publish(reg):
           "operations": reg["operations"][-MAX_OPERATIONS:],
           "feeds": [feeds.public_status(k) for k in sorted(reg["modules"])
                     if feeds.is_declarative(reg["modules"][k]["manifest"])]}
+    # 1.1 : politique de mise à jour automatique et dernier passage.
+    from . import autoupdate
+    st["policy"] = autoupdate.public()
     v = schema.load("schemas", "modules-state")
     errs = v.errors(st)
     if errs:
@@ -1338,6 +1341,9 @@ def act_update_module(c):
     e = get_entry(reg, mid)
     if e["status"] not in ("healthy", "disabled"):
         raise Fail("E_PRECONDITION", "module %s is %s" % (mid, e["status"]))
+    from . import autoupdate
+    if autoupdate.is_frozen(mid):
+        raise Fail("E_PRECONDITION", "module %s is frozen at %s: unfreeze it first" % (mid, e["manifest"]["version"]))
     old = e["manifest"]
     new = lookup(catalog(), mid, version)
     props = (new.get("options") or {}).get("properties") or {}

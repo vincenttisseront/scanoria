@@ -26,3 +26,4 @@ scanoria-self-sbom.timer
 scanoria-prefetch-images.timer
 scanoria-hardening.service
 scanoria-backup.timer
+scanoria-module-update.timer

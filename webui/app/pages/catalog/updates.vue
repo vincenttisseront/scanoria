@@ -8,10 +8,24 @@ change, notes publiées et risque ; mise à jour d'un module ou de tous ceux qui
 sont prêts (une demande update-module par module, l'une après l'autre : le
 service root sauvegarde un module à état, contrôle sa santé et revient en
 arrière en cas d'échec). Âge des bases de vulnérabilités et mise à jour immédiate.
+Mise à jour automatique dans une fenêtre de maintenance (scanners et bases par
+défaut, services sur choix confirmé) et gel d'un module à sa version.
 -->
 
 <script setup lang="ts">
 import type { LocalizedText, PlanIssue } from '~/composables/useCatalog'
+import { WEEK_DAYS, requestParamSchemas } from '#shared/schemas'
+
+type WeekDay = (typeof WEEK_DAYS)[number]
+type AutoMode = 'off' | 'scanners' | 'all'
+interface AutoItem { id: string, version: string, reason: string | null }
+interface ModulePolicy {
+  auto: AutoMode
+  window: { days: WeekDay[], start: string, duration_minutes: number }
+  window_default: boolean
+  frozen: string[]
+  last_run: { at: string, updated: AutoItem[], failed: AutoItem[], deferred: AutoItem[] } | null
+}
 
 type Risk = 'low' | 'medium' | 'high'
 interface Change {
@@ -35,6 +49,8 @@ interface ModuleUpdate {
   installed: { version: string, digest: string | null }
   available: { version: string, digest: string | null } | null
   busy: string | null
+  frozen: boolean
+  auto: boolean | null
   changes: Change[]
   risk: Risk | null
   risk_reasons: string[]
@@ -52,6 +68,7 @@ interface UpdatesView {
   ready: string[]
   modules: ModuleUpdate[]
   feeds: FeedRow[]
+  policy: ModulePolicy | null
 }
 
 const { t, te } = useI18n()
@@ -181,7 +198,63 @@ async function refreshFeeds() {
   await load()
 }
 
-const running = computed(() => req.running.value || checkReq.running.value || feedReq.running.value || !!batch.value)
+// --- Mise à jour automatique et gel ---
+const policyReq = useHelperRequest()
+const form = reactive({ auto: 'scanners' as AutoMode, customWindow: false, days: [...WEEK_DAYS] as WeekDay[], start: '03:00', duration_minutes: 120 })
+function resetForm() {
+  const p = view.value?.policy
+  if (!p) return
+  form.auto = p.auto
+  form.customWindow = !p.window_default
+  form.days = WEEK_DAYS.filter(d => p.window.days.includes(d))
+  form.start = p.window.start
+  form.duration_minutes = p.window.duration_minutes
+}
+watch(() => view.value?.policy, resetForm)
+function policyParams(frozen: string[]) {
+  return {
+    auto: form.auto,
+    window: form.customWindow
+      ? { days: WEEK_DAYS.filter(d => form.days.includes(d)), start: form.start, duration_minutes: Number(form.duration_minutes) }
+      : null,
+    frozen: [...frozen].sort((a, b) => a.localeCompare(b)),
+  }
+}
+const formValid = computed(() => requestParamSchemas['set-module-update-policy'].safeParse(policyParams(view.value?.policy?.frozen ?? [])).success)
+const allOpen = ref(false)
+async function sendPolicy(frozen: string[]) {
+  await policyReq.run('/api/catalog/updates/policy', policyParams(frozen))
+  await load()
+}
+async function savePolicy() {
+  // Services mis à jour d'office : choix à risque, confirmé dans une modale.
+  if (form.auto === 'all' && view.value?.policy?.auto !== 'all') {
+    allOpen.value = true
+    return
+  }
+  await sendPolicy(view.value?.policy?.frozen ?? [])
+}
+async function confirmAll() {
+  await sendPolicy(view.value?.policy?.frozen ?? [])
+  allOpen.value = false
+}
+async function toggleFreeze(m: ModuleUpdate) {
+  resetForm()
+  const cur = view.value?.policy?.frozen ?? []
+  await sendPolicy(m.frozen ? cur.filter(x => x !== m.id) : [...cur, m.id])
+}
+const modeItems = computed(() => (['scanners', 'all', 'off'] as const).map(v => ({ label: t(`moduleUpdates.auto.modes.${v}`), value: v })))
+const dayItems = computed(() => WEEK_DAYS.map(d => ({ label: t(`updates.days.${d}`), value: d })))
+const windowText = computed(() => {
+  const w = view.value?.policy?.window
+  if (!w) return ''
+  const days = w.days.length === 7 ? t('moduleUpdates.auto.everyDay') : w.days.map(d => t(`updates.days.${d}`)).join(', ')
+  return t('moduleUpdates.auto.windowLine', { days, start: w.start, hours: Math.round(w.duration_minutes / 6) / 10 })
+})
+const autoReason = (r: string | null) => (r && te(`moduleUpdates.auto.reasons.${r}`) ? t(`moduleUpdates.auto.reasons.${r}`) : (r ?? ''))
+const nameOf = (id: string) => view.value?.modules.find(m => m.id === id)?.name ?? id
+
+const running = computed(() => req.running.value || checkReq.running.value || feedReq.running.value || policyReq.running.value || !!batch.value)
 </script>
 
 <template>
@@ -260,6 +333,109 @@ const running = computed(() => req.running.value || checkReq.running.value || fe
           {{ t('moduleUpdates.indexLine', { version: view.index.version ?? '?', date: fmt.date(view.index.generated_at) }) }}
         </p>
 
+        <UCard
+          v-if="view.policy"
+          data-testid="auto-policy"
+        >
+          <template #header>
+            <h2 class="font-semibold">
+              {{ t('moduleUpdates.auto.title') }}
+            </h2>
+          </template>
+          <div class="space-y-3 text-sm">
+            <p>
+              {{ t(`moduleUpdates.auto.summary.${view.policy.auto}`) }}
+              <span v-if="view.policy.auto !== 'off'">{{ windowText }}</span>
+            </p>
+            <p class="text-muted">
+              {{ t('moduleUpdates.auto.help') }}
+            </p>
+            <div
+              v-if="view.policy.last_run"
+              class="space-y-1"
+              data-testid="auto-last-run"
+            >
+              <p>
+                {{ t('moduleUpdates.auto.lastRun', { date: fmt.date(view.policy.last_run.at), updated: view.policy.last_run.updated.length, failed: view.policy.last_run.failed.length, deferred: view.policy.last_run.deferred.length }) }}
+              </p>
+              <ul class="list-inside list-disc text-muted">
+                <li
+                  v-for="i in view.policy.last_run.failed"
+                  :key="`f-${i.id}`"
+                  class="text-error"
+                >
+                  {{ t('moduleUpdates.auto.failedItem', { name: nameOf(i.id), version: i.version, code: i.reason ?? '' }) }}
+                </li>
+                <li
+                  v-for="i in view.policy.last_run.deferred"
+                  :key="`d-${i.id}`"
+                >
+                  {{ t('moduleUpdates.auto.deferredItem', { name: nameOf(i.id), version: i.version, reason: autoReason(i.reason) }) }}
+                </li>
+              </ul>
+            </div>
+            <div
+              v-if="isAdmin"
+              class="grid gap-4 border-t border-default pt-3 md:grid-cols-2"
+            >
+              <UFormField :label="t('moduleUpdates.auto.mode')">
+                <URadioGroup
+                  v-model="form.auto"
+                  :items="modeItems"
+                />
+              </UFormField>
+              <div class="pt-6">
+                <USwitch
+                  v-model="form.customWindow"
+                  :label="t('moduleUpdates.auto.customWindow')"
+                />
+              </div>
+              <template v-if="form.customWindow">
+                <UFormField
+                  :label="t('updates.windowDays')"
+                  class="md:col-span-2"
+                >
+                  <UCheckboxGroup
+                    v-model="form.days"
+                    :items="dayItems"
+                    orientation="horizontal"
+                  />
+                </UFormField>
+                <UFormField :label="t('updates.windowStart')">
+                  <UInput
+                    v-model="form.start"
+                    type="time"
+                    class="w-40"
+                  />
+                </UFormField>
+                <UFormField :label="t('updates.windowDuration')">
+                  <UInputNumber
+                    v-model="form.duration_minutes"
+                    :min="30"
+                    :max="480"
+                    :step="30"
+                    class="w-40"
+                  />
+                </UFormField>
+              </template>
+              <div class="flex items-center gap-4 md:col-span-2">
+                <UButton
+                  icon="i-lucide-calendar-clock"
+                  :disabled="!formValid || (running && !policyReq.running.value)"
+                  :loading="policyReq.running.value"
+                  :label="t('moduleUpdates.auto.save')"
+                  data-testid="auto-save"
+                  @click="savePolicy"
+                />
+                <RequestProgress
+                  :active="policyReq.running.value"
+                  :label="policyReq.label.value"
+                />
+              </div>
+            </div>
+          </div>
+        </UCard>
+
         <UCard>
           <template #header>
             <h2 class="font-semibold">
@@ -313,7 +489,31 @@ const running = computed(() => req.running.value || checkReq.running.value || fe
                   variant="subtle"
                   :label="t('moduleUpdates.busy')"
                 />
-                <div class="ms-auto">
+                <UBadge
+                  v-if="m.frozen"
+                  color="neutral"
+                  variant="outline"
+                  icon="i-lucide-snowflake"
+                  :label="t('moduleUpdates.auto.frozen')"
+                />
+                <UBadge
+                  v-else-if="m.auto !== null"
+                  color="neutral"
+                  variant="subtle"
+                  :label="m.auto ? t('moduleUpdates.auto.automatic') : t('moduleUpdates.auto.manual')"
+                />
+                <div class="ms-auto flex gap-2">
+                  <UButton
+                    v-if="isAdmin && view.policy"
+                    size="sm"
+                    color="neutral"
+                    variant="ghost"
+                    :icon="m.frozen ? 'i-lucide-sun' : 'i-lucide-snowflake'"
+                    :disabled="running"
+                    :label="m.frozen ? t('moduleUpdates.auto.unfreeze') : t('moduleUpdates.auto.freeze')"
+                    :data-testid="`freeze-${m.id}`"
+                    @click="toggleFreeze(m)"
+                  />
                   <UButton
                     v-if="isAdmin"
                     size="sm"
@@ -432,6 +632,24 @@ const running = computed(() => req.running.value || checkReq.running.value || fe
                     variant="subtle"
                     :label="t('moduleUpdates.digestDrift')"
                   />
+                  <UBadge
+                    v-if="m.frozen"
+                    color="neutral"
+                    variant="outline"
+                    icon="i-lucide-snowflake"
+                    :label="t('moduleUpdates.auto.frozen')"
+                  />
+                  <UButton
+                    v-if="isAdmin && view.policy"
+                    size="xs"
+                    color="neutral"
+                    variant="ghost"
+                    :icon="m.frozen ? 'i-lucide-sun' : 'i-lucide-snowflake'"
+                    :disabled="running"
+                    :label="m.frozen ? t('moduleUpdates.auto.unfreeze') : t('moduleUpdates.auto.freeze')"
+                    :data-testid="`freeze-${m.id}`"
+                    @click="toggleFreeze(m)"
+                  />
                 </td>
               </tr>
             </tbody>
@@ -494,6 +712,14 @@ const running = computed(() => req.running.value || checkReq.running.value || fe
       :body="t('moduleUpdates.batchBody', { list: batchIds.map(id => pending.find(m => m.id === id)?.name ?? id).join(', ') })"
       :confirm-label="t('moduleUpdates.updateAll', { count: batchIds.length })"
       @confirm="updateAll"
+    />
+    <ConfirmModal
+      v-model:open="allOpen"
+      :title="t('moduleUpdates.auto.allTitle')"
+      :body="t('moduleUpdates.auto.allBody')"
+      :confirm-label="t('moduleUpdates.auto.save')"
+      :loading="policyReq.running.value"
+      @confirm="confirmAll"
     />
   </PageShell>
 </template>

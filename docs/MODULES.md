@@ -613,6 +613,28 @@ référence épinglée (`E_DIGEST`), avant la sauvegarde et l'arrêt du service.
 arrière restent ceux du § 4.3. Un échec ou un report est notifié
 (`module.update-failed`, administrateurs abonnés par défaut).
 
+**Mise à jour automatique et gel (1.1).** Politique dans
+`/etc/scanoria/module-update.json`, écrite par la demande
+`set-module-update-policy` (page « Mises à jour des modules ») ; sans fichier,
+les défauts s'appliquent : scanners et bases (`feed`) mis à jour d'office,
+services et runners à la main, chaque nuit de 03:00 à 05:00 (heure de
+l'appliance). Le mode `all` ajoute les services (sauvegarde et retour arrière
+automatiques), après confirmation dans la console ; `off` arrête tout. Le timer
+`scanoria-module-update.timer` (toutes les 15 min) ne fait rien hors de la
+fenêtre ; dedans, il actualise l'index s'il a plus de 6 h (au mieux : hors
+ligne, l'index en place sert, lot ou miroir compris), puis dépose une demande
+`update-module` ordinaire (origine `timer`) par module à jour de retard. Restent
+à la main, avec leur raison dans le dernier passage : module gelé, type exclu
+par le mode, module désactivé ou en mauvaise santé, licence ou restrictions
+changées, rupture annoncée ou risque `high` dans `upgrade.notes`, nouveau
+réglage système (sysctl, base PostgreSQL, type), dépendance absente, version
+déjà en échec automatique (jamais retentée d'office). Un module occupé par une
+analyse (`E_MODULE_BUSY`) est repris au passage suivant. Un module **gelé**
+garde sa version : le helper refuse aussi sa mise à jour à la main
+(`E_PRECONDITION`) tant qu'il n'est pas dégelé. La politique en vigueur et le
+dernier passage (`modules/auto-update.json`) sont publiés dans
+`modules/state.json` (`policy`).
+
 ## 8. Images d'outils construites par la CI de Scanoria (0.7)
 
 Certains amonts ne publient **aucune image de conteneur** (Vulnhuntr, Cisco
