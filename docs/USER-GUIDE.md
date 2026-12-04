@@ -98,6 +98,16 @@ dependency vulnerability (AI opinion, no effect on the verdict) and
 arrows in the header, or the `J` and `K` keys, move to the next or previous
 finding; the link button copies the sheet's address, which can be shared.
 
+For a vulnerable dependency, the sheet also shows **how it got in**: a
+graph from the application at the top down to the vulnerable component at
+the bottom, showing which direct dependencies bring it in. The shortest path
+is highlighted; hovering a component, or picking a path in the list below,
+lights up the paths that go through it. The graph comes from the SBOM of the
+latest scan; an SBOM recorded before 1.1.10 has none, and the sheet only says
+whether the dependency is direct until the next scan.
+
+![How a vulnerable dependency got in](captures/graphe-dependances/apres.webp)
+
 When AI is enabled, a finding may carry an explanation, a triage suggestion
 or a verified fix, always marked "suggested by AI". They are only
 suggestions: the status only changes when you click.
