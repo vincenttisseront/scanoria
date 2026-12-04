@@ -177,7 +177,10 @@ describe.skipIf(!DATABASE_URL)('service scanoria-ai (PostgreSQL réel, faux Olla
     expect(sent).not.toContain('Other project finding')
     const calls = (await pool.query('SELECT * FROM ai_calls')).rows
     expect(calls.length).toBeGreaterThan(0)
-    expect(Object.keys(calls[0]!).sort()).toEqual(['at', 'bytes_sent', 'detail', 'duration_ms', 'id', 'kind', 'model', 'module_id', 'outcome', 'project_id', 'task_id', 'via'])
+    expect(Object.keys(calls[0]!).sort()).toEqual(['at', 'bytes_sent', 'detail', 'duration_ms', 'id', 'kind', 'model', 'module_id', 'outcome', 'project_id', 'task_id', 'timings', 'via'])
+    // Temps rendus par Ollama, gardés pour le diagnostic du débit (nombres seulement).
+    const ok = calls.find(c => c.outcome === 'ok' && c.kind === 'explain-finding')
+    expect(ok?.timings).toMatchObject({ load_ms: 2, prompt_ms: 6, prompt_tokens: 12, eval_ms: 8, eval_tokens: 5 })
   })
 
   it('un secret n\'envoie ni message ni extrait, seulement son type', async () => {

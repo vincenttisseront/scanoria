@@ -460,7 +460,7 @@ function streamText(res: ServerResponse, model: string, text: string): void {
   res.writeHead(200, { 'content-type': 'application/x-ndjson' })
   const pieces = text.match(/[\s\S]{1,24}/g) ?? []
   for (const p of pieces) res.write(`${JSON.stringify({ model, message: { role: 'assistant', content: p }, done: false })}\n`)
-  res.end(`${JSON.stringify({ model, message: { role: 'assistant', content: '' }, done: true })}\n`)
+  res.end(`${JSON.stringify({ model, message: { role: 'assistant', content: '' }, done: true, load_duration: 2_000_000, prompt_eval_count: 12, prompt_eval_duration: 6_000_000, eval_count: 5, eval_duration: 8_000_000, total_duration: 20_000_000 })}\n`)
 }
 
 function streamAnswer(res: ServerResponse, body: StreamBody, mode: FakeMode): void {
@@ -479,7 +479,7 @@ function streamAnswer(res: ServerResponse, body: StreamBody, mode: FakeMode): vo
       return
     }
     if (i >= pieces.length) {
-      res.end(`${JSON.stringify({ model: body.model, message: { role: 'assistant', content: '' }, done: true })}\n`)
+      res.end(`${JSON.stringify({ model: body.model, message: { role: 'assistant', content: '' }, done: true, load_duration: 2_000_000, prompt_eval_count: 12, prompt_eval_duration: 6_000_000, eval_count: 5, eval_duration: 8_000_000, total_duration: 20_000_000 })}\n`)
       return
     }
     res.write(`${JSON.stringify({ model: body.model, message: { role: 'assistant', content: pieces[i++] }, done: false })}\n`)
@@ -545,7 +545,7 @@ export async function startFakeOllama(models: FakeModel[] = [
       state.chats += 1
       const parsed = JSON.parse(body) as ChatBody
       const content = jsonContent(parsed, state.mode)
-      return send(res, 200, { model: parsed.model, message: { role: 'assistant', content }, done: true })
+      return send(res, 200, { model: parsed.model, message: { role: 'assistant', content }, done: true, load_duration: 2_000_000, prompt_eval_count: 12, prompt_eval_duration: 6_000_000, eval_count: 5, eval_duration: 8_000_000, total_duration: 20_000_000 })
     }
     return send(res, 404, { error: 'unknown path' })
   }

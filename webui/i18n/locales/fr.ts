@@ -1249,6 +1249,16 @@ export default {
       serviceMismatch: 'la console est en {console} : le service IA n’a pas été redémarré après la mise à jour',
       probe: 'Dernière découverte',
       never: 'jamais',
+      throughput: 'Où part le temps',
+      throughputValue: 'médiane des {n} derniers appels : 1er jeton {first}, dont prise en charge par Ollama {wait}, attente avant Ollama {outside}, lecture de l’invite {prompt} ; génération {eval}',
+      throughputSpeed: 'lecture {prompt} jetons/s, génération {eval} jetons/s',
+      throughputHint: {
+        ok: 'Rien à signaler : le serveur répond vite. La file envoie une demande à la fois et enchaîne sans pause.',
+        serverWait: 'Ollama tarde à prendre les demandes en charge. Soit une autre demande occupe déjà le modèle (un autre client du même serveur, OLLAMA_NUM_PARALLEL), soit le modèle est rechargé entre deux demandes (autre client qui demande une autre taille de contexte, autre modèle qui le chasse de la mémoire, OLLAMA_MAX_LOADED_MODELS, keep_alive court). À vérifier sur le serveur avec « ollama ps » pendant une analyse.',
+        outside: 'L’attente se passe avant Ollama : le proxy ou le réseau placé entre l’appliance et le serveur retient les demandes (file d’attente ou limite de connexions du proxy).',
+        prompt: 'La lecture de l’invite est lente : le serveur calcule sans doute sur le processeur, ou la carte graphique manque de mémoire pour ce modèle et ce contexte.',
+        generation: 'La génération est lente : le modèle est sans doute trop gros pour le matériel du serveur.',
+      },
     },
     calls: {
       title: 'Journal des appels',
@@ -1261,6 +1271,7 @@ export default {
       duration: 'Durée',
       outcome: 'Issue',
       empty: 'Aucun appel pour l’instant.',
+      split: '1er jeton {first} · prise en charge {wait} · invite {prompt} · génération {eval}',
     },
     explain: {
       title: 'Explication',

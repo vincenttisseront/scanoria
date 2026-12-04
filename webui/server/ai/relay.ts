@@ -37,7 +37,7 @@ import { z } from 'zod'
 import type { Queryable } from '../utils/db'
 import type { ActiveEndpoint, AiEndpoint } from './config'
 import { contextFor, modelLabel, RELAY_KEY, thinkOff, type ModelChoice, type Selection } from './models'
-import { EMBED_MAX_INPUTS, type ChatMessage, type IdleTimeouts } from './ollama'
+import { EMBED_MAX_INPUTS, type CallTimings, type ChatMessage, type IdleTimeouts } from './ollama'
 import { redactText } from './redact'
 import type { CircuitBreaker, OllamaLike } from './service'
 import { inputHash, serverCheck, TASK_IDLE } from './service'
@@ -340,12 +340,12 @@ export class Relay {
     return choice
   }
 
-  private async callLog(auth: Authorized, kind: string, model: ModelChoice | null, bytes: number, durationMs: number | null, outcome: string, detail: string | null = null): Promise<void> {
+  private async callLog(auth: Authorized, kind: string, model: ModelChoice | null, bytes: number, durationMs: number | null, outcome: string, detail: string | null = null, timings: CallTimings | null = null): Promise<void> {
     try {
       await this.deps.db.query(
-        `INSERT INTO ai_calls (task_id, kind, project_id, model, bytes_sent, duration_ms, outcome, via, module_id, detail)
-         VALUES (NULL, $1, $2, $3, $4, $5, $6, 'relay', $7, $8)`,
-        [kind, auth.token.project_id, model ? modelLabel(model) : null, bytes, durationMs, outcome, auth.token.module_id, detail],
+        `INSERT INTO ai_calls (task_id, kind, project_id, model, bytes_sent, duration_ms, outcome, via, module_id, detail, timings)
+         VALUES (NULL, $1, $2, $3, $4, $5, $6, 'relay', $7, $8, $9)`,
+        [kind, auth.token.project_id, model ? modelLabel(model) : null, bytes, durationMs, outcome, auth.token.module_id, detail, timings ? JSON.stringify(timings) : null],
       )
     }
     catch (err) {
@@ -416,7 +416,7 @@ export class Relay {
     })
     this.deps.circuit.success()
     const content = cleanOutput(result.content)
-    await this.callLog(auth, RELAY_KIND, model, result.bytesSent, result.durationMs, 'ok')
+    await this.callLog(auth, RELAY_KIND, model, result.bytesSent, result.durationMs, 'ok', null, result.timings ?? null)
     await this.deps.db.query(
       `INSERT INTO ai_cache (kind, input_hash, model_digest, locale, output) VALUES ($1, $2, $3, $4, $5)
        ON CONFLICT DO NOTHING`,
@@ -447,7 +447,7 @@ export class Relay {
       }
     })
     this.deps.circuit.success()
-    await this.callLog(auth, RELAY_EMBED_KIND, model, result.bytesSent, result.durationMs, 'ok')
+    await this.callLog(auth, RELAY_EMBED_KIND, model, result.bytesSent, result.durationMs, 'ok', null, result.timings ?? null)
     return { vectors: result.embeddings, model }
   }
 }

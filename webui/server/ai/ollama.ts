@@ -112,16 +112,55 @@ export interface IdleTimeouts {
   betweenMs: number
 }
 
+/**
+ * Temps d'un appel, tels qu'Ollama les rend avec sa réponse (load_duration,
+ * prompt_eval_*, eval_*, total_duration, en nanosecondes, convertis en ms), et
+ * l'attente du premier morceau mesurée par Scanoria (réponse en flux). Ils
+ * disent où part la durée d'un appel : load_ms couvre l'attente de prise en
+ * charge par Ollama (autre demande en cours, OLLAMA_NUM_PARALLEL) et le
+ * chargement du modèle ; prompt_ms la lecture de l'invite ; eval_ms la
+ * génération. Jamais de contenu. Champs absents si le serveur ne les donne pas.
+ */
+export interface CallTimings {
+  first_ms?: number
+  load_ms?: number
+  prompt_ms?: number
+  prompt_tokens?: number
+  eval_ms?: number
+  eval_tokens?: number
+  server_ms?: number
+}
+
 export interface ChatResult {
   content: string
   bytesSent: number
   durationMs: number
+  timings?: CallTimings
 }
 
 export interface EmbedResult {
   embeddings: number[][]
   bytesSent: number
   durationMs: number
+  timings?: CallTimings
+}
+
+/** Statistiques finales d'une réponse Ollama (nanosecondes → ms) ; null si aucune n'est lisible. */
+export function ollamaTimings(j: unknown, firstMs?: number): CallTimings | null {
+  const o = (j && typeof j === 'object' ? j : {}) as Record<string, unknown>
+  const ns = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v < 1e16 ? Math.round(v / 1e6) : undefined
+  const n = (v: unknown) => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v < 1e9 ? v : undefined
+  const values: [keyof CallTimings, number | undefined][] = [
+    ['first_ms', firstMs !== undefined && Number.isFinite(firstMs) && firstMs >= 0 ? Math.round(firstMs) : undefined],
+    ['load_ms', ns(o.load_duration)],
+    ['prompt_ms', ns(o.prompt_eval_duration)],
+    ['prompt_tokens', n(o.prompt_eval_count)],
+    ['eval_ms', ns(o.eval_duration)],
+    ['eval_tokens', n(o.eval_count)],
+    ['server_ms', ns(o.total_duration)],
+  ]
+  const t: CallTimings = Object.fromEntries(values.filter(([, v]) => v !== undefined))
+  return Object.keys(t).length ? t : null
 }
 
 const MAX_RESPONSE = 4 * 1024 * 1024
@@ -364,7 +403,8 @@ export class OllamaClient {
     const { json, bytesSent } = await this.request('POST', '/api/chat', body, timeoutMs)
     const content = (json as { message?: { content?: unknown } }).message?.content
     if (typeof content !== 'string') throw new OllamaError('protocol', 'missing message content')
-    return { content: stripReasoning(content), bytesSent, durationMs: Date.now() - started }
+    const timings = ollamaTimings(json)
+    return { content: stripReasoning(content), bytesSent, durationMs: Date.now() - started, ...(timings ? { timings } : {}) }
   }
 
   /**
@@ -408,6 +448,8 @@ export class OllamaClient {
       let size = 0
       let pending = ''
       let chain: Promise<void> = Promise.resolve()
+      let firstAt: number | undefined
+      let timings: CallTimings | null = null
       const track: { phase?: ReturnType<typeof trackPhase> } = {}
       const done = (err: Error | null, cause?: unknown) => {
         if (settled) return
@@ -418,7 +460,7 @@ export class OllamaClient {
           req.destroy()
           reject(err instanceof OllamaError ? annotate(err, track.phase?.get() ?? 'connect', cause) : err)
         }
-        else resolve({ content: stripReasoning(raw), bytesSent: payload.length, durationMs: Date.now() - started })
+        else resolve({ content: stripReasoning(raw), bytesSent: payload.length, durationMs: Date.now() - started, ...(timings ? { timings } : {}) })
       }
       let idle: NodeJS.Timeout = setTimeout(() => done(new OllamaError('timeout', `no data for ${firstMs} ms`)), firstMs)
       const total = setTimeout(() => done(new OllamaError('timeout', `timed out after ${timeoutMs} ms`)), timeoutMs)
@@ -445,7 +487,10 @@ export class OllamaClient {
           // Erreur interne (base…) : pas une annulation, la tâche est traitée comme en échec.
           }).catch((e: unknown) => done(e instanceof Error ? e : new Error(String(e))))
         }
-        if (j.done === true) void chain.then(() => done(null))
+        if (j.done === true) {
+          timings = ollamaTimings(j, firstAt === undefined ? undefined : firstAt - started)
+          void chain.then(() => done(null))
+        }
       }
       const req = mod.request(options2, (res) => {
         const status = res.statusCode ?? 0
@@ -458,6 +503,8 @@ export class OllamaClient {
         res.setEncoding('utf8')
         res.on('data', (c: string) => {
           track.phase?.set('stream')
+          // Premier morceau (raisonnement compris) : fin de l'attente vue par Scanoria.
+          if (firstAt === undefined) firstAt = Date.now()
           clearTimeout(idle)
           idle = setTimeout(() => done(new OllamaError('timeout', `no data for ${idleMs} ms`)), idleMs)
           size += Buffer.byteLength(c, 'utf8')
@@ -494,6 +541,7 @@ export class OllamaClient {
     if (input.length === 0 || input.length > EMBED_MAX_INPUTS) throw new OllamaError('protocol', 'invalid embed batch')
     const started = Date.now()
     const { json, bytesSent } = await this.request('POST', '/api/embed', { model, input, truncate: true, keep_alive: '10m' }, timeoutMs)
-    return { embeddings: parseEmbeddings(json, input.length), bytesSent, durationMs: Date.now() - started }
+    const timings = ollamaTimings(json)
+    return { embeddings: parseEmbeddings(json, input.length), bytesSent, durationMs: Date.now() - started, ...(timings ? { timings } : {}) }
   }
 }
