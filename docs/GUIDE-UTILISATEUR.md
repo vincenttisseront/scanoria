@@ -185,7 +185,13 @@ le push.
 
 - **Recherche globale** : `Ctrl+K` (`⌘K` sur Mac), ou le bouton *Rechercher*
   en haut du menu, retrouve une page, un projet, une analyse récente, un
-  résultat ouvert ou un terme du glossaire.
+  résultat ouvert ou un terme du glossaire. Elle propose aussi des actions :
+  *Lancer une analyse…* (choix du projet, puis la modale de lancement
+  habituelle), résultats critiques, secrets trouvés, thème, langue et
+  densité. Les derniers éléments ouverts reviennent en tête (*Récents*,
+  gardés par le navigateur seulement). Hors d'un champ de saisie, `g` puis
+  une lettre ouvre une page : `d` tableau de bord, `p` projets, `a`
+  analyses, `r` résultats, `c` catalogue.
 - **Affichage** : le bouton soleil et lune de l'en-tête choisit le thème
   (système, clair, sombre) et la densité (confortable, compacte). Le choix
   est retenu par le navigateur.

@@ -66,6 +66,15 @@ const launchProfile = computed(() => {
   return launchProfiles.value.includes(slug) ? slug : (launchProfiles.value[0] ?? '')
 })
 const isAdmin = computed(() => canEdit.value && session.can('admin'))
+// 1.2 : « Lancer une analyse… » de la palette (Ctrl+K) arrive avec ?launch=1 :
+// la modale de lancement s'ouvre (la confirmation reste celle de la modale),
+// puis le paramètre est retiré de l'adresse.
+watch([() => route.query.launch, canEdit], ([launch, can]) => {
+  if (launch !== '1' || !can) return
+  launchOpen.value = true
+  const { launch: _drop, ...rest } = route.query
+  void navigateTo({ path: route.path, query: rest }, { replace: true })
+}, { immediate: true })
 const scheduleItems = computed(() => (['on-commit', 'daily', 'none'] as const).map(s => ({ label: label('schedule', s), value: s })))
 const profileItems = computed(() => detail.value?.choices.profiles.map(p => ({ label: p.slug, value: p.id })) ?? [])
 const gateItems = computed(() => detail.value?.choices.gates.map(g => ({ label: g.slug, value: g.id })) ?? [])

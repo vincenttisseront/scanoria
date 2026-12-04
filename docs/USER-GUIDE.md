@@ -182,7 +182,11 @@ settings for your editor. It catches a secret before it is even pushed.
 
 - **Global search**: `Ctrl+K` (`⌘K` on a Mac), or the *Search* button at the
   top of the menu, finds a page, a project, a recent scan, an open finding or
-  a glossary term.
+  a glossary term. It also offers actions: *Start a scan…* (pick the project,
+  then the usual launch dialog), critical findings, secrets found, theme,
+  language and density. The last items opened come first (*Recent*, kept by
+  the browser only). Outside a text field, `g` then a letter opens a page:
+  `d` dashboard, `p` projects, `a` scans, `r` findings, `c` catalogue.
 - **Display**: the sun and moon button in the header picks the theme
   (system, light, dark) and density (comfortable, compact). The browser
   remembers the choice.
