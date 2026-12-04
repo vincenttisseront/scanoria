@@ -14,7 +14,7 @@
 import type { Queryable } from '../utils/db'
 import { getConfig } from '../utils/config'
 import { readPublishedState } from '../utils/appliance'
-import { readModulesState, type FeedStatus } from '../utils/catalog'
+import { readModulesState, type FeedStatus, type ModuleOperation } from '../utils/catalog'
 import { stateAlertKeys } from '../ai/appliance'
 import { onReleaseVerdict } from '../release/events'
 import { EXPIRY_NOTICE_DAYS } from '../findings/exceptions'
@@ -153,6 +153,20 @@ export function staleFeeds(feeds: FeedStatus[], now: number): FeedStatus[] {
   })
 }
 
+/**
+ * 1.1 : mises à jour de modules en échec des dernières 24 heures (demandées dans
+ * la console ou automatiques), d'après les opérations publiées par le helper.
+ * Faits simples : module, étape, code (jamais le message, qui peut nommer un chemin).
+ */
+export function failedModuleUpdates(ops: ModuleOperation[], now: number) {
+  return ops.flatMap((o) => {
+    const at = o.finished_at ? Date.parse(o.finished_at) : Number.NaN
+    if (o.kind !== 'update' || o.result !== 'failed' || !Number.isFinite(at) || now - at > 86_400_000) return []
+    const code = [...(o.log ?? [])].reverse().find(l => l.event === 'failed')?.code ?? null
+    return [{ id: o.id, module: o.module ?? null, step: o.step ?? null, code, finished_at: o.finished_at! }]
+  })
+}
+
 async function stateTick(db: Queryable, now: Date): Promise<void> {
   const cfg = getConfig()
   const modules = await readModulesState(cfg.modulesStateFile).catch(() => null)
@@ -160,6 +174,12 @@ async function stateTick(db: Queryable, now: Date): Promise<void> {
     await notify(db, {
       event: 'feed.stale', dedupKey: `feed.stale:${f.id}:${f.updated_at ?? 'never'}`,
       data: { title: f.id, facts: { updated_at: f.updated_at ?? null, status: f.status }, link: '/catalog' },
+    })
+  }
+  for (const u of failedModuleUpdates(modules?.operations ?? [], now.getTime())) {
+    await notify(db, {
+      event: 'module.update-failed', dedupKey: `module.update-failed:${u.id}`, occurredAt: new Date(u.finished_at),
+      data: { title: u.module ?? 'module', facts: { module: u.module, step: u.step, code: u.code }, link: '/catalog/updates' },
     })
   }
   const published = await readPublishedState(cfg.stateFile).catch(() => null)

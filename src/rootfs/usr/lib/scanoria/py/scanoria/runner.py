@@ -38,7 +38,7 @@ import contextlib
 
 from . import airelay, applicability, catalogverify, codeowners, common, feeds, fetch, forgenet, gitmirror, modules, resultcache, \
     sbom, schedule, schema, svcnet, testbed, vigilance, workspace
-from . import activity, aidast, dastnet, imagesrc
+from . import activity, aidast, dastnet, imagesrc, maintenance
 from . import patch as patch_mod
 from .common import Fail
 from . import rulesets as rulesets_mod
@@ -334,11 +334,29 @@ def marker_path(job_id):
     return os.path.join(WORK, job_id + ".running")
 
 
-def write_marker(job):
+def write_marker(job, mods=()):
+    """Marqueur de la tâche en cours ; « modules » : ceux qu'elle utilise, publiés
+    une fois les maintenances qui la touchent terminées (maintenance.py)."""
     common.write_json(marker_path(job["id"]), {"id": job["id"], "scan_id": job["scan_id"],
                                                "source_kind": job["source"]["kind"],
-                                               "started_at": common.iso(common.now())},
+                                               "started_at": common.iso(common.now()),
+                                               "modules": list(mods)},
                       0o600, group_scanoria=False)
+
+
+def hold_for_maintenance(job):
+    """1.1 : une tâche qui utilise un module en cours de mise à jour attend la fin
+    de celle-ci avant de lire le registre (jamais d'analyse sur un module arrêté
+    ou à moitié remplacé)."""
+    try:
+        reg = modules.load_registry()
+    except Fail:
+        return 0
+    ids = [it["id"] for it in job.get("modules") or [] if isinstance(it, dict) and isinstance(it.get("id"), str)]
+
+    def log(busy):
+        common.log("runner: job %s waits for the update of %s" % (job["id"], ", ".join(busy)))
+    return maintenance.hold(ids, reg, lambda mods: write_marker(job, mods), log=log)
 
 
 def recover():
@@ -1701,7 +1719,15 @@ def handle(job):
     """Exécute une tâche et publie son résultat ; ne lève jamais."""
     try:
         try:
-            result = execute(job)
+            try:
+                hold_for_maintenance(job)
+            except Fail as f:
+                # Mise à jour de module trop longue : erreur d'infrastructure, relancée (G12).
+                common.log("runner: job %s not started: %s" % (job["id"], f.message))
+                result = error_result(job["id"], job["scan_id"], _err(f.code, "infra", f.message),
+                                      source_kind=job["source"]["kind"])
+            else:
+                result = execute(job)
         except Exception as e:  # noqa: BLE001
             common.log("runner: job %s failed: %r" % (job["id"], e))
             result = error_result(job["id"], job["scan_id"], _internal_error("internal runner error", e),

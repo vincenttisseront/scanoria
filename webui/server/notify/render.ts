@@ -24,6 +24,8 @@ export const NOTIFY_EVENTS = [
   'backup.failed', 'login.failed',
   // 1.1.4 : vue consolidée de la semaine (problèmes ouverts, CSV joint au courriel).
   'findings.weekly',
+  // 1.1 : mise à jour d'un module en échec (version précédente gardée ou retour arrière).
+  'module.update-failed',
 ] as const
 export type NotifyEvent = (typeof NOTIFY_EVENTS)[number]
 
@@ -55,6 +57,7 @@ export const EVENT_MIN_ROLE: Record<NotifyEvent, NotifyRole> = {
   'backup.failed': 'admin',
   'login.failed': 'admin',
   'findings.weekly': 'viewer',
+  'module.update-failed': 'admin',
 }
 
 export function roleAllows(role: string, event: NotifyEvent): boolean {
@@ -210,6 +213,7 @@ const EVENT_LABELS: Record<'fr' | 'en', Record<NotifyEvent, Labels>> = {
     'backup.failed': { subject: 'Sauvegarde en échec', intro: 'Une sauvegarde de l\'appliance a échoué : la dernière sauvegarde réussie vieillit.' },
     'login.failed': { subject: 'Compte verrouillé', intro: 'Un compte est verrouillé après des échecs de connexion répétés.' },
     'findings.weekly': { subject: 'Vue consolidée de la semaine', intro: 'Problèmes de sécurité ouverts, un par ligne avec les outils qui le confirment. Le fichier CSV est joint au courriel.' },
+    'module.update-failed': { subject: 'Mise à jour de module en échec', intro: 'La mise à jour d\'un module a échoué ou a été différée : la version précédente est gardée (retour arrière automatique si besoin).' },
   },
   en: {
     'scan.failed': { subject: 'Scan failed', intro: 'A scan could not complete.' },
@@ -231,6 +235,7 @@ const EVENT_LABELS: Record<'fr' | 'en', Record<NotifyEvent, Labels>> = {
     'backup.failed': { subject: 'Backup failed', intro: 'An appliance backup failed: the last successful backup is getting older.' },
     'login.failed': { subject: 'Account locked', intro: 'An account is locked after repeated failed sign-ins.' },
     'findings.weekly': { subject: 'Weekly consolidated view', intro: 'Open security problems, one per line with the tools that confirm it. The CSV file is attached to the email.' },
+    'module.update-failed': { subject: 'Module update failed', intro: 'A module update failed or was postponed: the previous version is kept (automatic rollback when needed).' },
   },
 }
 

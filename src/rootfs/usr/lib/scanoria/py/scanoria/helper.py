@@ -31,6 +31,7 @@ from . import aiendpoint, bundle, common, mirror, modules, netutil, offline, pkg
 from . import dns as dnscheck
 from . import rulesets
 from . import attest
+from . import maintenance
 from . import release
 from . import runners
 from . import dast
@@ -664,6 +665,7 @@ def cmd_run():
         except Exception as e:  # noqa: BLE001 — sans effet sur le traitement des demandes
             common.log("cannot close interrupted module operations: %r" % e)
         provision.purge_oneshot()   # valeurs à lecture unique échues (mot de passe admin d'un service)
+        maintenance.clear_all()     # 1.1 : marques de maintenance d'une mise à jour interrompue
         ensure_appliance_key()
         for _ in range(10000):
             names = sorted(os.listdir(os.path.join(common.REQ, "incoming")))

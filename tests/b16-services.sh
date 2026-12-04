@@ -373,8 +373,9 @@ img app-1.1.0 > "$FIX/health-fail-image"
 hx update-module '{"id": "app", "version": "1.1.0"}'
 expect "update cassée → version précédente gardée" "$(code)/$(mstate app)" E_HEALTH_ROLLED_BACK/healthy/true/1.0.0
 UB=$(jq -r .output.backup <<< "$R")
-expect "update : sauvegarde faite avant tout changement" "$(jq -r .reason "$T/var/lib/scanoria/backups/modules/app/$UB/manifest.json")/$(grep -n -F -e '"volume","export"' -e '"pull"' "$CALLS" | head -1 | cut -d: -f2 | jq -r '.[1]')" update/volume
-expect "update : retour arrière journalisé" "$(jq -r '.output.log | map(split(" ")[0]) | join(",")' <<< "$R")" "backup,pulled,failed:,restored,previous"
+# 1.1 : image tirée et vérifiée d'abord (rien de changé si le tirage échoue), puis sauvegarde avant tout changement.
+expect "update : tirage, puis sauvegarde avant tout changement" "$(jq -r .reason "$T/var/lib/scanoria/backups/modules/app/$UB/manifest.json")/$(grep -n -F -e '"volume","export"' -e '"pull"' "$CALLS" | head -1 | sed "s/^[0-9]*://" | jq -r '.[1]')" update/pull
+expect "update : retour arrière journalisé" "$(jq -r '.output.log | map(split(" ")[0]) | join(",")' <<< "$R")" "pulled,backup,failed:,restored,previous"
 expect "update : unités d'avant remises" "$(grep -c -F "Image=$(img app-1.0.0)" "$CONT")" 1
 expect "update : image cassée retirée" "$(called "\"rmi\",\"--ignore\",\"$(img app-1.1.0)\"")" 1
 rm "$FIX/health-fail-image"
@@ -383,7 +384,7 @@ hx update-module '{"id": "app", "version": "1.1.0"}'
 expect "update : échec de provision → retour arrière" "$(code)/$(mstate app)" E_HEALTH_ROLLED_BACK/healthy/true/1.0.0
 rm "$T/provision-fail"
 hx update-module '{"id": "app", "version": "1.1.0"}'
-expect "update app" "$(code)/$(mstate app)/$(jq -r '.output.log[0] | startswith("backup ")' <<< "$R")" OK/healthy/true/1.1.0/true
+expect "update app" "$(code)/$(mstate app)/$(jq -r '.output.log | map(split(" ")[0])[:2] | join(",")' <<< "$R")" OK/healthy/true/1.1.0/pulled,backup
 expect "update : provision rappelé (phase update)" "$(tail -1 "$T/provision.log" | jq -r '.version + "/" + .info.phase')" 1.1.0/update
 expect "update : même secret, même sous-réseau" "$(cat "$SECDIR/db-password")/$(grep -c -x 'Subnet=10.90.0.0/24' "$UNITS/scanoria-mod-app.network")" "$PW/1"
 OLD=$(jq -r '[.modules[] | select(.id=="app") | .backups[] | select(.module_version == "1.0.0")][0].id' "$STATE")
@@ -466,7 +467,7 @@ hx refresh-catalog '{}'
 hx update-module '{"id": "brv", "version": "2.0.0"}'
 expect "variante devenue compatible : appliquée comme mise à jour" "$(code)/$(mstate brv)" OK/healthy/true/2.0.0
 expect "variante : image du plugin tirée puis utilisée" "$(called "\"pull\",\"--quiet\",\"$VIMG\"")/$(grep -c -F "Image=$VIMG" "$BCONT")" 1/1
-expect "variante : sauvegarde avant le changement d'image" "$(jq -r '.output.log[0] | startswith("backup ")' <<< "$R")" true
+expect "variante : sauvegarde avant le changement d'image" "$(jq -r '.output.log | map(split(" ")[0])[:2] | join(",")' <<< "$R")" pulled,backup
 expect "variante : fonction active" "$(feat)" true/-
 expect "variante : image d'origine retirée" "$(called "\"rmi\",\"--ignore\",\"$(img brv-2.0.0)\"")" 1
 hx update-module '{"id": "brv", "version": "2.0.0"}'

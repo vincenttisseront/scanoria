@@ -107,7 +107,7 @@ cat > "$STUBS/podman" <<-EOF
 	case "\$1" in
 	pull) [[ -e "$FIX/podman-fail-pull" ]] && exit 125; exit 0 ;;
 	# Image absente du stockage quand le registre la refuse (repli hors ligne, 0.6).
-	image) [[ "\$2" == exists && -e "$FIX/podman-fail-pull" ]] && exit 1; exit 0 ;;
+	image) [[ "\$2" == exists && ( -e "$FIX/podman-fail-pull" || -e "$FIX/podman-fail-exists" ) ]] && exit 1; exit 0 ;;
 	run)
 		out=""
 		prev=""
@@ -606,6 +606,34 @@ expect "update svc" "$(code)/$(mstate svc)" OK/healthy/true/1.1.0
 expect "update : sysctl retiré (plus exigé)" "$([[ -e "$T/etc/sysctl.d/60-scanoria-svc.conf" ]] && echo présent || echo retiré)" retiré
 hx update-module '{"id": "svc", "version": "1.0.0"}'
 expect "update vers une version plus ancienne refusée" "$(code)" E_VERSION
+# 1.1 : aucune analyse interrompue. Une analyse en cours qui utilise le module
+# (marqueur du runner) fait différer la mise à jour, sans rien changer.
+WORKD="$T/var/lib/scanoria/scans/jobs/work"
+mkdir -p "$WORKD"
+MK="$WORKD/$(cat /proc/sys/kernel/random/uuid).running"
+echo '{"id": "x", "modules": ["gitleaks"]}' > "$MK"
+: > "$CALLS"
+export SCANORIA_MAINT_IDLE_WAIT_S=1 SCANORIA_MAINT_POLL_S=0.2
+hx update-module '{"id": "gitleaks", "version": "8.1.0"}'
+expect "update pendant une analyse qui utilise le module : différée, rien changé" "$(code)/$(mstate gitleaks)/$(called '"pull"')" E_MODULE_BUSY/healthy/true/8.0.0/0
+expect "update différée : opération en échec, étape d'attente" "$(jq -r '.operations[-1] | .kind + "/" + .result + "/" + .step' "$STATE")" update/failed/wait-scans
+expect "update différée : marque de maintenance retirée" "$(find "$T/run/scanoria/maintenance" -mindepth 1 2> /dev/null | wc -l)" 0
+# Tâche en attente (modules pas encore publiés) ou analyse d'un autre module : aucun effet.
+echo '{"id": "x", "modules": []}' > "$MK"
+echo '{"id": "y", "modules": ["trivy"]}' > "$WORKD/$(cat /proc/sys/kernel/random/uuid).running"
+# Image tirée absente sous sa référence épinglée : refusée avant tout changement.
+touch "$FIX/podman-fail-exists"
+hx update-module '{"id": "gitleaks", "version": "8.1.0"}'
+expect "update : image sans l'empreinte du catalogue refusée, rien changé" "$(code)/$(mstate gitleaks)/$(jq -r '.operations[-1].step' "$STATE")" E_DIGEST/healthy/true/8.0.0/pull
+rm "$FIX/podman-fail-exists"
+# Index installé dont la signature ne vérifie plus : aucun tirage.
+cp "$T/var/lib/scanoria/catalog/SHA256SUMS.sig" "$TMP/sig.bak"
+head -c 64 /dev/zero > "$T/var/lib/scanoria/catalog/SHA256SUMS.sig"
+: > "$CALLS"
+hx update-module '{"id": "gitleaks", "version": "8.1.0"}'
+expect "update : signature de l'index revérifiée avant le tirage" "$(code)/$(called '"pull"')" E_SIGNATURE/0
+cp "$TMP/sig.bak" "$T/var/lib/scanoria/catalog/SHA256SUMS.sig"
+rm -f "$WORKD"/*.running
 hx update-module '{"id": "gitleaks", "version": "8.1.0"}'
 expect "update d'un scanner (banc d'essai rejoué)" "$(code)/$(mstate gitleaks)" OK/healthy/true/8.1.0
 hx uninstall-module '{"id": "svc", "keep_data": true}'
@@ -652,6 +680,39 @@ expect "arrêt brutal : opération close en échec" "$(jq -r '.operations[-1] | 
 expect "arrêt brutal : modules en cours en échec, en attente non tentés" "$(jq -r '.operations[-1].items | map(.state + "/" + (.code // "-")) | join(",")' "$STATE")" failed/E_INTERRUPTED,cancelled/-
 expect "arrêt brutal : state.json conforme" "$(state_valid)" ok
 expect "journal gardé pour les 3 dernières opérations" "$(jq '[.operations[:-3][] | select(has("log"))] | length' "$STATE")" 0
+
+# 1.1 : côté runner, une tâche attend la fin de la maintenance d'un module
+# qu'elle utilise, même indirectement (module requis), avant de publier ses modules.
+expect "runner : tâche retenue pendant la mise à jour d'un module requis" "$(python3 -I - "$PYLIB" <<-'PY'
+	import sys, threading, time
+	sys.path.insert(0, sys.argv[1])
+	from scanoria import maintenance
+	maintenance.POLL_S = 0.05
+	reg = {"modules": {"scan": {"manifest": {"requires": {"modules": ["svc"]}}}, "svc": {"manifest": {}}}}
+	seen = []
+	maintenance.begin("svc")
+	t = threading.Timer(0.3, maintenance.end, ["svc"])
+	t.start()
+	t0 = time.monotonic()
+	maintenance.hold(["scan"], reg, seen.append)
+	held = time.monotonic() - t0 >= 0.25
+	# Tâche sans rapport : aucune attente ; marques orphelines retirées au démarrage du helper.
+	maintenance.begin("autre")
+	t1 = time.monotonic()
+	maintenance.hold(["scan"], reg, seen.append)
+	quick = time.monotonic() - t1 < 0.2
+	# Maintenance trop longue : la tâche n'est jamais lancée, elle est rendue (E_MODULE_BUSY).
+	maintenance.HOLD_MAX_S = 0.1
+	maintenance.begin("svc")
+	try:
+	    maintenance.hold(["svc"], reg, seen.append)
+	    late = "lancée"
+	except maintenance.common.Fail as f:
+	    late = f.code
+	maintenance.clear_all()
+	print(held, quick, late, seen, sorted(maintenance.closure(reg, ["scan"])), maintenance.active())
+	PY
+)" "True True E_MODULE_BUSY [['scan'], ['scan']] ['scan', 'svc'] set()"
 
 # === 7. Fichiers livrés ======================================================
 for f in refresh-catalog install-modules uninstall-module set-module-state update-module; do

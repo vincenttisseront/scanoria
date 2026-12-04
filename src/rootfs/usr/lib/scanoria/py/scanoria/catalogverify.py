@@ -379,6 +379,18 @@ def installed_index():
     return idx if isinstance(idx, dict) else None
 
 
+def verify_installed():
+    """1.1 : index officiel installé revérifié (signature par la clé épinglée,
+    empreinte de l'index) avant de tirer l'image d'une mise à jour de module."""
+    if installed_index() is None:
+        raise Fail("E_PRECONDITION", "catalog index not available")
+    try:
+        verify_index(CATALOG_DIR, installed_number())
+    except Fail as f:
+        raise Fail(f.code, "installed catalog index no longer verifies (%s): check the catalogue again, "
+                           "or import a signed offline bundle" % f.message)
+
+
 def installed_number():
     idx = installed_index()
     n = idx.get("version") if idx else None
@@ -448,7 +460,9 @@ def refresh():
         set_step("catalog-verify")
         idx, raw, _ = verify_index(tmp, n)
         changed = n != cur
-        if changed or installed_index() is None:
+        # 1.1 : signature gardée aussi quand elle manquait (index publié avant 0.2.x).
+        kept = all(os.path.isfile(os.path.join(CATALOG_DIR, x)) for x in ("SHA256SUMS", "SHA256SUMS.sig"))
+        if changed or installed_index() is None or not kept:
             set_step("catalog-publish")
             # Signature et empreintes gardées à côté : preuve de l'origine de l'index publié.
             for name in ("SHA256SUMS", "SHA256SUMS.sig"):

@@ -30,6 +30,7 @@ import { forgetCursor } from './audit-syslog'
 export const DEFAULT_GENERATIONS: { setting: string, events: NotifyEvent[] }[] = [
   { setting: 'notify.default_subscribed', events: ['appliance.alert', 'finding.malicious', 'module.vulnerable', 'feed.stale', 'report.monthly'] },
   { setting: 'notify.default_subscribed_v2', events: ['scan.failed'] },
+  { setting: 'notify.default_subscribed_v3', events: ['module.update-failed'] },
 ]
 export const DEFAULT_ADMIN_EVENTS: NotifyEvent[] = DEFAULT_GENERATIONS.flatMap(g => g.events)
 

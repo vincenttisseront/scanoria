@@ -10,6 +10,17 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.1.16 — non publiée
+
+### Ajouté
+
+- **Mise à jour d'un module sans interrompre une analyse** : avant de toucher un module, le service root pose une marque de maintenance et attend la fin des analyses qui l'utilisent, même indirectement (le scanner de SonarQube pour SonarQube) ; pendant ce temps, le runner retient toute nouvelle analyse qui en a besoin, qui démarre dès la mise à jour terminée. Si des analyses l'utilisent encore après 90 secondes (le service root ne bloque jamais longtemps les autres demandes d'administration), la mise à jour est différée sans rien changer (`E_MODULE_BUSY`) et peut être relancée ; une analyse retenue plus d'une heure est rendue en erreur d'infrastructure et relancée, jamais exécutée pendant la mise à jour.
+- **Notification `module.update-failed`** : une mise à jour de module en échec ou différée est notifiée (module, étape, code), une fois par opération ; les administrateurs y sont abonnés par défaut (migration 031).
+
+### Sécurité
+
+- **Index revérifié et empreinte contrôlée avant une mise à jour de module** : la signature de l'index officiel installé est revérifiée par la clé épinglée juste avant le tirage (les modules d'un catalogue privé restent vérifiés à l'import de leur catalogue), une image non épinglée est refusée, et l'image obtenue (registre, lot hors ligne ou miroir) doit exister sous sa référence `@sha256:` exacte (`E_DIGEST`). Le tirage a lieu avant la sauvegarde et l'arrêt du service : en cas d'échec, rien n'est arrêté ni restauré. Une signature d'index absente du disque est de nouveau enregistrée à la vérification suivante du catalogue.
+
 ## 1.1.15 — non publiée
 
 ### Ajouté
