@@ -10,6 +10,16 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.1.21 — non publiée
+
+### Ajouté
+
+- **Spikee (K16), injections d'invite indirectes contre une application LLM ou RAG** : nouveau module du catalogue (catalogue 45). Spikee (Reversec, Apache-2.0) envoie à une application LLM de l'entreprise, déclarée comme cible autorisée, des documents et des e-mails piégés comme ceux qu'un RAG lit : chacun cache une instruction, et un juge exact sans IA vérifie si la réponse la suit (image Markdown qui exfiltre des données, HTML ou JavaScript injecté, sortie démesurée). 60 cas tirés de son jeu cybersec-2026-01, choisis de façon déterministe et répartis par technique ; aucune instruction ne demande une action à l'application. En mode actif seulement, son attaque `rag_poisoner` fait rédiger par le modèle de l'appliance, à travers le relais, un faux contexte RAG pour douze cas que l'application a déjoués. Comme Augustus et DeepTeam, il ne tourne que pour un dépôt d'application LLM, d'agent ou de RAG, et seulement vers une cible déclarée « application LLM ». Hugging Face reste hors ligne, l'espace de travail de l'outil est effacé à la fin, tout ce qui part au relais est masqué. Résultats marqués « IA », hors verdict tant qu'une personne ne les a pas confirmés. L'image est construite par la CI de Scanoria ; le module entre dans l'index du catalogue à sa première publication.
+
+### Modifié
+
+- Les ouvreurs HTTP sans mandataire ni redirection et la confiance envers la cible (certificat épinglé au premier contact, nom vérifié) de DeepTeam passent dans la bibliothèque commune des modules DAST par IA, que Spikee utilise aussi.
+
 ## 1.1.20 — non publiée
 
 ### Ajouté

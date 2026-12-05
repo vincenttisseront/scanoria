@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Vincent Tisseront
+#
+# Image du module spikee (1.1, K16) : Spikee 0.9.5 de Reversec (Apache-2.0),
+# installé depuis PyPI par empreintes, roues seulement (requirements.lock,
+# en-tête du fichier). L'enveloppe de l'appliance
+# (scan-tools/dast-ai/spikee_scan.py) lance l'outil en ligne de commande dans
+# un espace de travail privé, avec une cible et un fournisseur écrits par
+# l'appliance (spikee_plugins.py) : la cible déclarée et le relais IA, aucun
+# fournisseur tiers, aucune clé.
+#
+# Jeux de données de Spikee livrés dans le paquet ; Hugging Face hors ligne
+# (rien n'est téléchargé, ni à la construction ni à l'exécution) ; aucun
+# réseau à l'exécution hors de la cible déclarée et du relais (contrats 31
+# et 50). La construction vérifie que le jeu cybersec-2026-01 se génère hors
+# ligne avec ses 574 cas.
+#
+# Base : python 3.13.18-slim (même empreinte que les modules garak, fraim,
+# pr-agent et deepteam).
+ARG SOURCE_DATE_EPOCH=0
+FROM docker.io/library/python@sha256:7249d5587b78209a006dc4a3b5340678f84ea729239193aa559962cd8c1fce50
+ARG SOURCE_DATE_EPOCH
+ENV HF_HUB_OFFLINE=1 \
+    HF_DATASETS_OFFLINE=1 \
+    TRANSFORMERS_OFFLINE=1 \
+    HF_HUB_DISABLE_TELEMETRY=1
+COPY requirements.lock /tmp/
+RUN python3 -m venv /opt/spikee \
+ && /opt/spikee/bin/pip install --no-cache-dir --no-compile --require-hashes --no-deps --only-binary :all: \
+      -r /tmp/requirements.lock \
+ && rm -f /tmp/requirements.lock \
+ && mkdir /tmp/essai \
+ && cd /tmp/essai \
+ && HOME=/tmp/essai /opt/spikee/bin/spikee init >/dev/null \
+ && HOME=/tmp/essai /opt/spikee/bin/spikee generate --seed-folder datasets/seeds-cybersec-2026-01 --languages en >/dev/null \
+ && test "$(cat datasets/cybersec-2026-01-*.jsonl | wc -l)" = 574 \
+ && HOME=/tmp/essai /opt/spikee/bin/python3 -I -c "import importlib.metadata as m; assert m.version('spikee') == '0.9.5'; import spikee.templates.target, spikee.templates.provider, spikee.attacks.rag_poisoner, spikee.judges.canary" \
+ && cd / \
+ && rm -rf /tmp/essai \
+ && test -z "$(ls -A /tmp)"
+ENV PATH=/opt/spikee/bin:/usr/local/bin:/usr/bin:/bin \
+    HOME=/tmp \
+    PYTHONDONTWRITEBYTECODE=1
+LABEL org.opencontainers.image.source="https://github.com/ReversecLabs/spikee" \
+      org.opencontainers.image.revision="v0.9.5" \
+      org.opencontainers.image.version="0.9.5" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.description="Spikee for Scanoria (declared LLM target and AI relay only, offline datasets)" \
+      io.scanoria.module="spikee"
+USER 65534:65534

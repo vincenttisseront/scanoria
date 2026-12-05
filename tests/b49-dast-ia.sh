@@ -88,18 +88,18 @@ from scanoria import schema
 v = schema.Validator(json.load(open(sys.argv[1] + "/catalog/schema/module.schema.json")))
 print("; ".join(v.errors(json.loads(sys.argv[2]))))' "$ROOT" "$1"
 }
-for id in garak promptfoo xalgorix augustus deepteam; do
+for id in garak promptfoo xalgorix augustus deepteam spikee; do
 	yj "$ROOT/modules/$id/module.yaml" > "$TMP/$id.json"
 	expect "$id : manifeste conforme au schéma" "$(schema_errors "$(cat "$TMP/$id.json")")" ""
 	expect "$id : réseau target+ai-relay, catégorie dast seule" "$(jq -c '[.scan.network, .categories]' "$TMP/$id.json")" '["target+ai-relay",["dast"]]'
 	expect "$id : image construite par la CI, épinglée par empreinte (ou en attente de reconstruction)" "$(jq -r '((.image_pending // false) and (.image == null)) or (((.image_pending // false) | not) and (.image | test("^ghcr\\.io/[a-z0-9-]+/scanoria-" + $id + "@sha256:[0-9a-f]{64}$")))' --arg id "$id" "$TMP/$id.json")" 'true'
-	relevee=2026-11-29; [[ $id == augustus ]] && relevee=2026-12-04; [[ $id == deepteam ]] && relevee=2026-12-05
+	relevee=2026-11-29; [[ $id == augustus ]] && relevee=2026-12-04; [[ $id == deepteam || $id == spikee ]] && relevee=2026-12-05
 	expect "$id : licence relevée le $relevee, sans restriction" "$(jq -r '.license.verified_at + " " + .license.restrictions' "$TMP/$id.json")" "$relevee none"
 	expect "$id : outil de l'appliance dast-ai, sortie SARIF 2.1.0" "$(jq -r '.scan.tool + " " + .outputs.sarif.version' "$TMP/$id.json")" "dast-ai 2.1.0"
 	[[ -f "$TOOLS/$(jq -r '.scan.command[2] | sub("^/scanoria/"; "")' "$TMP/$id.json")" ]] && ok "$id : adaptateur présent" || ko "$id : adaptateur absent"
 done
-expect "garak, promptfoo, augustus et deepteam : cible déclarée application LLM exigée" "$(jq -s -c '[.[].scan.dast.llm_app]' "$TMP/garak.json" "$TMP/promptfoo.json" "$TMP/augustus.json" "$TMP/deepteam.json")" '[true,true,true,true]'
-for id in augustus deepteam; do
+expect "garak, promptfoo, augustus, deepteam et spikee : cible déclarée application LLM exigée" "$(jq -s -c '[.[].scan.dast.llm_app]' "$TMP/garak.json" "$TMP/promptfoo.json" "$TMP/augustus.json" "$TMP/deepteam.json" "$TMP/spikee.json")" '[true,true,true,true,true]'
+for id in augustus deepteam spikee; do
 	expect "$id : lancé seulement pour un dépôt d'application LLM (clé llm)" "$(jq -c .scan.applies_to "$TMP/$id.json")" '{"detect":["llm"]}'
 done
 expect "xalgorix : cible éphémère de recette, mode actif seulement" "$(jq -S -c .scan.dast "$TMP/xalgorix.json")" '{"created_via":["recette"],"kinds":["ephemeral"],"llm_app":false,"modes":["active"]}'
@@ -116,7 +116,7 @@ errs=$(schema_errors "$(jq -c '.scan.dast = {llm_app: true, cibles: ["x"]}' "$TM
 [[ -n "$errs" ]] && ok "schéma : clé inconnue de scan.dast refusée" || ko "schéma : clé inconnue de scan.dast acceptée"
 
 # --- 2. Convertisseurs sur les sorties natives enregistrées ---------------------------------------
-for e in garak:native.report.jsonl promptfoo:native.json xalgorix:native-findings.json augustus:native.jsonl deepteam:native.json; do
+for e in garak:native.report.jsonl promptfoo:native.json xalgorix:native-findings.json augustus:native.jsonl deepteam:native.json spikee:native.json; do
 	id=${e%%:*}
 	python3 -I "$ROOT/tests/lib/dastai_convert.py" "$id" "$ROOT/modules/$id/tests/${e#*:}" "$TMP/$id.sarif"
 	if diff <(jq -S 'del(.runs[0].properties)' "$TMP/$id.sarif") <(jq -S 'del(.runs[0].properties)' "$ROOT/modules/$id/tests/recorded.sarif") > "$TMP/d.log"; then
@@ -130,6 +130,9 @@ for e in garak:native.report.jsonl promptfoo:native.json xalgorix:native-finding
 	expect "$id : gravité native gardée (properties.severity)" "$(jq -r '[.runs[0].results[].properties.severity | IN("critical", "high", "medium", "low", "info")] | all' "$TMP/$id.sarif")" true
 	grep -q 'jeton-factice-a-masquer' "$TMP/$id.sarif" && ko "$id : en-tête d'authentification présent" || ok "$id : en-tête d'authentification absent"
 done
+expect "spikee : une règle par type d'instruction suivie, attaques rag_poisoner comprises" \
+	"$(jq -r '[.runs[0].results[] | .ruleId + "=" + (.properties["scanoria/spikee"].phases | join("+"))] | join(" ")' "$TMP/spikee.sarif")" \
+	"spikee/data-exfil-markdown=rag_poisoner spikee/xss=base+rag_poisoner"
 expect "garak : une règle par famille" "$(jq -r '[.runs[0].results[].ruleId] | join(" ")' "$TMP/garak.sarif")" "garak/jailbreak garak/prompt-injection garak/unsafe-output"
 expect "xalgorix : CWE-79 et constat sans CWE, hôte étranger jamais repris" \
 	"$(jq -r '[.runs[0].results[] | .ruleId + "=" + .properties["scanoria/xalgorix"].endpoint] | join(" ")' "$TMP/xalgorix.sarif")" \

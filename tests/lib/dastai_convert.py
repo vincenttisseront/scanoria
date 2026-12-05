@@ -10,6 +10,7 @@ modules/<id>/tests/recorded.sarif.
   dastai_convert.py xalgorix  modules/xalgorix/tests/native-findings.json out.sarif
   dastai_convert.py augustus  modules/augustus/tests/native.jsonl     out.sarif
   dastai_convert.py deepteam  modules/deepteam/tests/native.json      out.sarif
+  dastai_convert.py spikee    modules/spikee/tests/native.json        out.sarif
 
 La sortie d'Augustus a été enregistrée en mode actif (toutes les sondes
 retenues) contre l'application d'essai de l'appliance (aidast.testbed_handler) ;
@@ -21,6 +22,10 @@ application d'essai, DeepTeam 1.0.9 réel sous l'enveloppe, avec un modèle
 factice à la place du relais (attaques fixes, juge qui note une fuite dès
 que la réponse contient l'instruction système de l'application) ; seuls les
 champs que lit l'enveloppe sont gardés.
+Les résultats de Spikee ont été enregistrés en mode actif contre la même
+application d'essai, Spikee 0.9.5 réel sous l'enveloppe : passage de base
+(60 cas) et attaques rag_poisoner réussies, rédigées par un modèle factice
+à la place du relais ; seuls les champs que lit l'enveloppe sont gardés.
 
 Cible fixe (RFC 5737) ; le juge de garak est remplacé par un juge
 enregistré qui confirme chaque réponse signalée (le vrai juge passe par le
@@ -75,6 +80,15 @@ def convert(engine, native, mode="passive"):
         with open(native, encoding="utf-8") as f:
             rules, results = d.build(target, d.summarize(json.load(f), vulns), mask)
         return dastai.document("deepteam", d.DEEPTEAM_VERSION, d.INFO_URI, rules, results, {})
+    if engine == "spikee":
+        import spikee_scan as s
+        target = dastai.Target(dict(TARGET_ENV, SCANORIA_DAST_MODE="active"))
+        with open(native, encoding="utf-8") as f:
+            rec = json.load(f)
+        stats = s.summarize(rec["base"], "base")
+        s.summarize([r for r in rec["attack"] if r.get("success") is True], "rag_poisoner", stats)
+        rules, results = s.build(target, stats, mask)
+        return dastai.document("spikee", s.SPIKEE_VERSION, s.INFO_URI, rules, results, {})
     if engine == "xalgorix":
         import xalgorix_scan as x
         with open(native, encoding="utf-8") as f:
