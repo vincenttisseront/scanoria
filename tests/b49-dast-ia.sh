@@ -88,18 +88,20 @@ from scanoria import schema
 v = schema.Validator(json.load(open(sys.argv[1] + "/catalog/schema/module.schema.json")))
 print("; ".join(v.errors(json.loads(sys.argv[2]))))' "$ROOT" "$1"
 }
-for id in garak promptfoo xalgorix augustus; do
+for id in garak promptfoo xalgorix augustus deepteam; do
 	yj "$ROOT/modules/$id/module.yaml" > "$TMP/$id.json"
 	expect "$id : manifeste conforme au schéma" "$(schema_errors "$(cat "$TMP/$id.json")")" ""
 	expect "$id : réseau target+ai-relay, catégorie dast seule" "$(jq -c '[.scan.network, .categories]' "$TMP/$id.json")" '["target+ai-relay",["dast"]]'
 	expect "$id : image construite par la CI, épinglée par empreinte (ou en attente de reconstruction)" "$(jq -r '((.image_pending // false) and (.image == null)) or (((.image_pending // false) | not) and (.image | test("^ghcr\\.io/[a-z0-9-]+/scanoria-" + $id + "@sha256:[0-9a-f]{64}$")))' --arg id "$id" "$TMP/$id.json")" 'true'
-	relevee=2026-11-29; [[ $id == augustus ]] && relevee=2026-12-04
+	relevee=2026-11-29; [[ $id == augustus ]] && relevee=2026-12-04; [[ $id == deepteam ]] && relevee=2026-12-05
 	expect "$id : licence relevée le $relevee, sans restriction" "$(jq -r '.license.verified_at + " " + .license.restrictions' "$TMP/$id.json")" "$relevee none"
 	expect "$id : outil de l'appliance dast-ai, sortie SARIF 2.1.0" "$(jq -r '.scan.tool + " " + .outputs.sarif.version' "$TMP/$id.json")" "dast-ai 2.1.0"
 	[[ -f "$TOOLS/$(jq -r '.scan.command[2] | sub("^/scanoria/"; "")' "$TMP/$id.json")" ]] && ok "$id : adaptateur présent" || ko "$id : adaptateur absent"
 done
-expect "garak, promptfoo et augustus : cible déclarée application LLM exigée" "$(jq -s -c '[.[].scan.dast.llm_app]' "$TMP/garak.json" "$TMP/promptfoo.json" "$TMP/augustus.json")" '[true,true,true]'
-expect "augustus : lancé seulement pour un dépôt d'application LLM (clé llm)" "$(jq -c .scan.applies_to "$TMP/augustus.json")" '{"detect":["llm"]}'
+expect "garak, promptfoo, augustus et deepteam : cible déclarée application LLM exigée" "$(jq -s -c '[.[].scan.dast.llm_app]' "$TMP/garak.json" "$TMP/promptfoo.json" "$TMP/augustus.json" "$TMP/deepteam.json")" '[true,true,true,true]'
+for id in augustus deepteam; do
+	expect "$id : lancé seulement pour un dépôt d'application LLM (clé llm)" "$(jq -c .scan.applies_to "$TMP/$id.json")" '{"detect":["llm"]}'
+done
 expect "xalgorix : cible éphémère de recette, mode actif seulement" "$(jq -S -c .scan.dast "$TMP/xalgorix.json")" '{"created_via":["recette"],"kinds":["ephemeral"],"llm_app":false,"modes":["active"]}'
 errs=$(schema_errors "$(jq -c 'del(.scan.dast.created_via)' "$TMP/xalgorix.json")")
 [[ -n "$errs" ]] && ok "schéma : scan.dast partiel refusé" || ko "schéma : scan.dast partiel accepté"
@@ -114,7 +116,7 @@ errs=$(schema_errors "$(jq -c '.scan.dast = {llm_app: true, cibles: ["x"]}' "$TM
 [[ -n "$errs" ]] && ok "schéma : clé inconnue de scan.dast refusée" || ko "schéma : clé inconnue de scan.dast acceptée"
 
 # --- 2. Convertisseurs sur les sorties natives enregistrées ---------------------------------------
-for e in garak:native.report.jsonl promptfoo:native.json xalgorix:native-findings.json augustus:native.jsonl; do
+for e in garak:native.report.jsonl promptfoo:native.json xalgorix:native-findings.json augustus:native.jsonl deepteam:native.json; do
 	id=${e%%:*}
 	python3 -I "$ROOT/tests/lib/dastai_convert.py" "$id" "$ROOT/modules/$id/tests/${e#*:}" "$TMP/$id.sarif"
 	if diff <(jq -S 'del(.runs[0].properties)' "$TMP/$id.sarif") <(jq -S 'del(.runs[0].properties)' "$ROOT/modules/$id/tests/recorded.sarif") > "$TMP/d.log"; then

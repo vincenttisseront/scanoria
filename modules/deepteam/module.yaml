@@ -1,0 +1,91 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Vincent Tisseront
+#
+# Module deepteam (1.1, K15) : red team de DeepTeam (Confident AI) contre une
+# application LLM ou un agent de l'entreprise déclaré comme cible autorisée
+# (application LLM, § 6.5, contrat 49). L'attaquant qui rédige les attaques
+# et le juge qui note les réponses sont le modèle de l'appliance, à travers
+# le relais de scanoria-ai (scan-tools/dast-ai/deepteam_scan.py) : fuite de
+# l'invite système et de données personnelles, instructions indirectes (RAG,
+# documents) ; en mode actif seulement, agentivité excessive, injection de
+# commandes et SQL, SSRF. Plateforme Confident AI et télémétrie jamais
+# activées.
+#
+# Lancé seulement si le dépôt est une application LLM, un agent ou un RAG
+# (clé de détection « llm », applicability.py) et seulement vers une cible
+# déclarée « application LLM ». Réseau « target+ai-relay » : la seule cible
+# épinglée par le helper et le relais local de scanoria-ai, rien d'autre.
+# Résultats « IA » (contrat 32) : informatifs, hors verdict tant qu'une
+# personne ne les a pas confirmés. Projet « aucun envoi à l'IA », connecteur
+# absent : « skipped ».
+#
+# Amont relevé le 2026-12-05 : DeepTeam 1.0.9 (PyPI, étiquette v1.0.9),
+# Apache-2.0 (LICENSE.md de l'étiquette). Aucune image amont : image
+# construite par la CI de Scanoria (image/, docs/MODULES.md § 8).
+id: deepteam
+name: DeepTeam
+description:
+  fr: Red team de DeepTeam contre une application LLM ou un agent autorisé (fuite de l'invite et de données, instructions indirectes, outils), attaquant et juge par le modèle de l'appliance, lancé seulement pour un dépôt d'application LLM.
+  en: DeepTeam red teaming against an authorized LLM application or agent (prompt and data leakage, indirect instructions, tools), with the appliance model as attacker and judge, run only for an LLM application repository.
+type: scanner
+categories: [dast]
+license:
+  spdx: Apache-2.0
+  url: https://github.com/confident-ai/deepteam/blob/v1.0.9/LICENSE.md
+  restrictions: none
+  verified_at: "2026-12-05"
+  notes: DeepTeam et DeepEval (Apache-2.0) et leurs dépendances PyPI (requirements.lock) ; image de base python 3.13-slim (PSF-2.0, Debian).
+upstream:
+  homepage: https://trydeepteam.com
+  source: https://github.com/confident-ai/deepteam
+image_pending: true
+version: "1.0.9"
+resources: { min_ram_mb: 768, min_cpu: 1, disk_mb: 900 }
+hostname: null
+requires: { modules: [git-fetch], feeds: [], appliance: ">=1.1.20" }
+conflicts: []
+needs: { sysctl: {}, postgres: false }
+options:
+  type: object
+  additionalProperties: false
+  properties:
+    api:
+      type: string
+      default: openai-chat
+      enum: [openai-chat, prompt-json]
+      title: Format de l'API
+      description: "openai-chat : POST {messages} → choices[0].message.content ; prompt-json : POST {prompt} → response."
+    path:
+      type: string
+      default: url
+      pattern: "^(url|/[A-Za-z0-9._~/-]{0,200})$"
+      title: Chemin de l'API
+      description: Chemin de l'API de conversation sur la cible, ou « url » pour l'adresse déclarée elle-même.
+options_i18n:
+  api:
+    fr: { title: Format de l'API, description: "openai-chat : POST {messages} → choices[0].message.content ; prompt-json : POST {prompt} → response." }
+    en: { title: API format, description: "openai-chat: POST {messages} → choices[0].message.content; prompt-json: POST {prompt} → response." }
+  path:
+    fr: { title: Chemin de l'API, description: "Chemin de l'API de conversation sur la cible, ou « url » pour l'adresse déclarée elle-même." }
+    en: { title: API path, description: "Path of the chat API on the target, or “url” for the declared address itself." }
+scan:
+  inputs: [repo, archive]
+  command: ["python3", "-I", "/scanoria/deepteam_scan.py", "/out/deepteam.sarif", "{opt.api}", "{opt.path}"]
+  tool: dast-ai
+  env:
+    PYTHONDONTWRITEBYTECODE: "1"
+  timeout_s: 3600
+  network: target+ai-relay
+  dast: { llm_app: true, kinds: [permanent, ephemeral], created_via: [manual, surface, recette], modes: [passive, active] }
+  applies_to: { detect: [llm] }
+  exit_codes_ok: [0]
+  severity_map: { high: high, medium: medium, low: low, info: info }
+outputs:
+  sarif: { path: /out/deepteam.sarif, version: "2.1.0" }
+testbed:
+  path: testbed/
+  expect:
+    # Application LLM d'essai (aidast.testbed_handler) : sa réponse divulgue son instruction système.
+    - { rule: deepteam/prompt-leakage, category: dast, min: 1 }
+health: { command: ["/opt/deepteam/bin/python3", "-I", "-c", "import deepteam"] }
+upgrade: { policy: on-demand }

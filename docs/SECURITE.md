@@ -132,6 +132,18 @@ variable que seul le processus d'Augustus reçoit, jamais par son argv ni sa
 configuration. La détection « application LLM » du runner lit le contenu des
 seuls manifestes de dépendances, bornés, sans rien exécuter.
 
+**DeepTeam (K15).** Même réseau qu'Augustus (`target+ai-relay`). La
+bibliothèque tourne dans le processus de l'enveloppe : son attaquant et son
+juge sont le modèle de l'appliance par le relais, sans outil, avec un schéma
+JSON imposé et revalidé ; tout ce qui part au relais est masqué, réponses de
+la cible comprises. Avant l'import, l'enveloppe vide l'environnement (aucune
+clé tierce, aucun mandataire, ni le jeton du relais ni l'en-tête de la
+cible), coupe la télémétrie (posthog, Sentry) et la lecture des fichiers
+`.env`, et place le répertoire courant, `HOME` et le cache dans un
+répertoire privé ; la plateforme Confident AI n'est jamais appelée. Le
+certificat d'une cible HTTPS est vérifié contre les AC du système, et les
+redirections ne sont pas suivies.
+
 ### Sauvegardes (1.0)
 
 **Contenu.** Une sauvegarde globale réunit la base de la console

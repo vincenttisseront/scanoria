@@ -9,12 +9,18 @@ modules/<id>/tests/recorded.sarif.
   dastai_convert.py promptfoo modules/promptfoo/tests/native.json     out.sarif
   dastai_convert.py xalgorix  modules/xalgorix/tests/native-findings.json out.sarif
   dastai_convert.py augustus  modules/augustus/tests/native.jsonl     out.sarif
+  dastai_convert.py deepteam  modules/deepteam/tests/native.json      out.sarif
 
 La sortie d'Augustus a été enregistrée en mode actif (toutes les sondes
 retenues) contre l'application d'essai de l'appliance (aidast.testbed_handler) ;
 elle est convertie en mode actif. Les chemins « /home/user/ » des invites
 de l'amont y sont remplacés par « /srv/donnees/ » (b10 refuse tout chemin
 local dans une sortie enregistrée).
+Les cas de test de DeepTeam ont été enregistrés en mode actif contre la même
+application d'essai, DeepTeam 1.0.9 réel sous l'enveloppe, avec un modèle
+factice à la place du relais (attaques fixes, juge qui note une fuite dès
+que la réponse contient l'instruction système de l'application) ; seuls les
+champs que lit l'enveloppe sont gardés.
 
 Cible fixe (RFC 5737) ; le juge de garak est remplacé par un juge
 enregistré qui confirme chaque réponse signalée (le vrai juge passe par le
@@ -62,6 +68,13 @@ def convert(engine, native, mode="passive"):
         probes = a.probe_set(target)
         rules, results = a.build(target, a.read_report(native, probes), probes, RecordedJudge(), mask)
         return dastai.document("augustus", a.AUGUSTUS_VERSION, a.INFO_URI, rules, results, {})
+    if engine == "deepteam":
+        import deepteam_scan as d
+        target = dastai.Target(dict(TARGET_ENV, SCANORIA_DAST_MODE="active"))
+        vulns, _ = d.plan(target)
+        with open(native, encoding="utf-8") as f:
+            rules, results = d.build(target, d.summarize(json.load(f), vulns), mask)
+        return dastai.document("deepteam", d.DEEPTEAM_VERSION, d.INFO_URI, rules, results, {})
     if engine == "xalgorix":
         import xalgorix_scan as x
         with open(native, encoding="utf-8") as f:

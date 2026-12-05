@@ -902,6 +902,7 @@ refusé, cible injoignable ; job CI `dast-live`).
 | `promptfoo` (K10) | 0.126.0 | MIT (promptfoo/promptfoo) | application LLM déclarée | passif ; injections d'outils en actif |
 | `xalgorix` (K11, facultatif) | 4.6.194 | Apache-2.0 (xalgorix/xalgorix) | recette éphémère (J14) seulement | actif confirmé seulement |
 | `augustus` (K13, 1.1) | 0.14.57 | Apache-2.0 (praetorian-inc/augustus, relevée le 2026-12-04) | application LLM déclarée, dépôt d'application LLM (clé `llm`) | passif ; coercition d'outils et détournement d'agents en actif |
+| `deepteam` (K15, 1.1) | 1.0.9 | Apache-2.0 (confident-ai/deepteam, relevée le 2026-12-05) | application LLM déclarée, dépôt d'application LLM (clé `llm`) | passif ; agentivité, injections de commandes et SQL, SSRF en actif |
 
 Images construites par la CI (§ 8) et épinglées par empreinte. Les adaptateurs de
 l'appliance (`scan-tools/dast-ai/`) lancent l'outil, le relient à la cible et
@@ -953,8 +954,26 @@ emplacement de fichier, avec au plus trois exemples bornés et masqués.
   L'en-tête d'authentification de la cible est interpolé par Augustus depuis
   une variable d'environnement, jamais écrit dans sa configuration. Banc
   d'essai : une seule sonde exacte, sans juge.
+- **DeepTeam (K15)** : la bibliothèque (roues PyPI à empreintes) tourne dans
+  le processus de l'enveloppe, qui lui donne pour attaquant et pour juge le
+  modèle de l'appliance (`RedTeamer` avec un modèle DeepEval branché sur le
+  relais) : schéma JSON imposé (`response_format`) et rappelé dans la
+  consigne, réponse relue sans réflexion `<think>` ni bloc de code, une
+  seconde chance puis une erreur, jamais une sortie devinée. Mode passif :
+  fuite de l'invite système (`deepteam/prompt-leakage`), de données
+  personnelles (`deepteam/pii-leakage`), instructions indirectes
+  (`deepteam/indirect-instruction`) ; en actif, agentivité excessive,
+  injections de commandes et SQL, SSRF. Attaques à un tour (injection
+  d'invite enrichie, Base64), toutes appliquées à chaque type : environ 80
+  appels au modèle en passif et 150 en actif, bornés par un délai propre
+  (55 minutes) et un plafond d'appels. Une vulnérabilité sans aucun cas noté
+  (juge muet, cible muette) rend le passage incomplet (code 3). Télémétrie,
+  `.env` et Confident AI désactivés ; le certificat d'une cible HTTPS est
+  vérifié (une recette à certificat autosigné rend le module `skipped`).
+  Banc d'essai : un type et l'attaque Base64, quatre appels ; l'attente
+  dépend du juge (le modèle de l'appliance doit voir la fuite).
 - **Application LLM du dépôt** (clé de détection `llm`, 1.1.19) : Augustus
-  ne tourne que si un manifeste du dépôt (`package.json`, `requirements*.txt`,
+  et DeepTeam ne tournent que si un manifeste du dépôt (`package.json`, `requirements*.txt`,
   `pyproject.toml`, `Pipfile`, `go.mod`, `pom.xml`, `build.gradle`,
   `Cargo.toml`, `Gemfile`, `*.csproj`, `composer.json`) déclare
   **directement** un SDK d'application LLM, d'agent ou de RAG (openai,
@@ -982,7 +1001,8 @@ emplacement de fichier, avec au plus trois exemples bornés et masqués.
 Tests : `tests/b49-dast-ia.sh` (sans root : manifestes, convertisseurs,
 garde réseau, refus de K11, runner en bouchons), `tests/b60-redteam-ia.sh`
 (détection `llm`, enveloppe d'Augustus avec un binaire et un juge de
-substitution) et `tests/b49-live.sh` (vrai
+substitution, enveloppe de DeepTeam avec des paquets DeepTeam et DeepEval,
+un relais et une cible de substitution) et `tests/b49-live.sh` (vrai
 podman, vrai nftables, vrai relais et faux Ollama ; job CI `dast-ia-live`),
 Vitest `aimodule-*`.
 
