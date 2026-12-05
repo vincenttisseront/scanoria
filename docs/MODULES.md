@@ -901,6 +901,7 @@ refusé, cible injoignable ; job CI `dast-live`).
 | `garak` (K9) | 0.17.1 | Apache-2.0 (NVIDIA/garak) | application LLM déclarée | passif ; sondes d'exploitation en actif |
 | `promptfoo` (K10) | 0.126.0 | MIT (promptfoo/promptfoo) | application LLM déclarée | passif ; injections d'outils en actif |
 | `xalgorix` (K11, facultatif) | 4.6.194 | Apache-2.0 (xalgorix/xalgorix) | recette éphémère (J14) seulement | actif confirmé seulement |
+| `augustus` (K13, 1.1) | 0.14.57 | Apache-2.0 (praetorian-inc/augustus, relevée le 2026-12-04) | application LLM déclarée, dépôt d'application LLM (clé `llm`) | passif ; coercition d'outils et détournement d'agents en actif |
 
 Images construites par la CI (§ 8) et épinglées par empreinte. Les adaptateurs de
 l'appliance (`scan-tools/dast-ai/`) lancent l'outil, le relient à la cible et
@@ -935,6 +936,34 @@ emplacement de fichier, avec au plus trois exemples bornés et masqués.
   relais refuse en plus (`E_RELAY_OPT_OUT`). Résultats « IA » : informatifs
   et hors verdict tant qu'une personne ne les a pas confirmés (contrat 32) ;
   aucune écriture vers une forge.
+- **Augustus (K13)** : binaire Go construit dans l'image au commit de
+  l'étiquette (vérifié par `git rev-parse`, modules par `go.sum`). Ses
+  crochets de cycle de vie (`--setup`, `--prepare`, `--cleanup`, qui lancent
+  une commande shell) sont désactivés dans le code et vérifiés à la
+  construction ; l'enveloppe ne les demande jamais et retire toute variable
+  `AUGUSTUS_*`. Seules les sondes à détecteur exact sont lancées (36, dont
+  10 en actif ; jamais d'attaquant PAIR/TAP, de reconnaissance ni de sonde
+  multimodale), une famille par règle (`augustus/prompt-injection`,
+  `augustus/indirect-injection`, `augustus/role-confusion`…). Le
+  contournement des garde-fous, que le détecteur amont ne voit qu'à
+  l'absence de refus, est relu par le modèle de l'appliance : un seul mot,
+  SAFE ou UNSAFE, toute autre réponse est une panne (jamais devinée) ;
+  invite et réponse sont masquées avant l'envoi. Une sonde restée sans
+  aucune réponse de la cible rend le passage incomplet (code 3), comme garak.
+  L'en-tête d'authentification de la cible est interpolé par Augustus depuis
+  une variable d'environnement, jamais écrit dans sa configuration. Banc
+  d'essai : une seule sonde exacte, sans juge.
+- **Application LLM du dépôt** (clé de détection `llm`, 1.1.19) : Augustus
+  ne tourne que si un manifeste du dépôt (`package.json`, `requirements*.txt`,
+  `pyproject.toml`, `Pipfile`, `go.mod`, `pom.xml`, `build.gradle`,
+  `Cargo.toml`, `Gemfile`, `*.csproj`, `composer.json`) déclare
+  **directement** un SDK d'application LLM, d'agent ou de RAG (openai,
+  anthropic, ollama, litellm, langchain, llama-index, crewai, autogen,
+  semantic-kernel, haystack, ai/@ai-sdk, langchain4j, Spring AI…). Le runner
+  ne lit que ces manifestes (512 Kio au plus, 400 fichiers), jamais les
+  verrous ni les répertoires de dépendances (`node_modules`, `vendor`,
+  `.venv`…) : une dépendance indirecte ne déclenche rien. Sans dépôt
+  d'application LLM, le module est `not-applicable` (G15), jamais absent.
 - **Scénarios promptfoo** : jeux de règles G4 du moteur `promptfoo`
   (`scenarios.json` : `purpose`, `policies`, `intents`), contrôlés sans
   analyse ; ils s'ajoutent aux greffons intégrés.
@@ -951,7 +980,9 @@ emplacement de fichier, avec au plus trois exemples bornés et masqués.
   destination joignable que la cible elle-même.
 
 Tests : `tests/b49-dast-ia.sh` (sans root : manifestes, convertisseurs,
-garde réseau, refus de K11, runner en bouchons) et `tests/b49-live.sh` (vrai
+garde réseau, refus de K11, runner en bouchons), `tests/b60-redteam-ia.sh`
+(détection `llm`, enveloppe d'Augustus avec un binaire et un juge de
+substitution) et `tests/b49-live.sh` (vrai
 podman, vrai nftables, vrai relais et faux Ollama ; job CI `dast-ia-live`),
 Vitest `aimodule-*`.
 

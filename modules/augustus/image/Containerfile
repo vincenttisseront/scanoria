@@ -1,0 +1,59 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Vincent Tisseront
+#
+# Image du module augustus (K13) : Augustus de Praetorian (Apache-2.0),
+# étiquette v0.14.57 du 2026-11-24 (commit
+# 0debe94c2d09ebea1f470212c31d1b103d04ed1d, la plus récente ayant passé la
+# quarantaine de sept jours, H5 ; l'amont ne publie pas d'image).
+#
+# 1. build : les sources sont récupérées par git au commit épinglé, et le
+#    commit obtenu est comparé à l'empreinte attendue (son SHA-1 couvre tout
+#    l'arbre) ; les modules Go sont vérifiés par go.sum. Une seule
+#    modification : les crochets de cycle de vie (« setup / prepare /
+#    cleanup », pkg/hooks) qui lanceraient une commande shell refusent de
+#    s'exécuter ; l'enveloppe ne les demande jamais, et l'image ne peut pas
+#    les exécuter même si une configuration les demandait. Binaire statique,
+#    sans cgo, chemins de construction retirés.
+# 2. image finale : python 3.13-slim (même empreinte que les modules garak
+#    et openant) pour l'enveloppe de l'appliance et le pont du relais ; le
+#    binaire augustus seul. Ni go, ni git.
+#
+# Aucun réseau à l'exécution : la cible déclarée et le relais IA de
+# l'appliance, à travers le pont (contrats 31 et 50).
+ARG SOURCE_DATE_EPOCH=0
+FROM docker.io/library/golang@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34 AS build
+ARG AUGUSTUS_COMMIT=0debe94c2d09ebea1f470212c31d1b103d04ed1d
+ARG AUGUSTUS_VERSION=0.14.57
+RUN git init -q /src/augustus \
+ && cd /src/augustus \
+ && git fetch -q --depth 1 https://github.com/praetorian-inc/augustus.git "$AUGUSTUS_COMMIT" \
+ && git checkout -q FETCH_HEAD \
+ && test "$(git rev-parse HEAD)" = "$AUGUSTUS_COMMIT" \
+ && grep -q 'cmd := exec.CommandContext(ctx, "sh", "-c", h.Command)' pkg/hooks/hooks.go \
+ && sed -i 's|\tcmd := exec.CommandContext(ctx, "sh", "-c", h.Command)|\treturn nil, fmt.Errorf("lifecycle hooks are disabled in this build")\n\tcmd := exec.CommandContext(ctx, "sh", "-c", h.Command)|' pkg/hooks/hooks.go \
+ && grep -q 'lifecycle hooks are disabled in this build' pkg/hooks/hooks.go \
+ && CGO_ENABLED=0 GOFLAGS="-trimpath -mod=readonly" GOTOOLCHAIN=local \
+      go build -ldflags="-s -w -buildid= -X main.version=$AUGUSTUS_VERSION" -o /out/augustus ./cmd/augustus \
+ && /out/augustus version
+
+FROM docker.io/library/python@sha256:7249d5587b78209a006dc4a3b5340678f84ea729239193aa559962cd8c1fce50
+ARG SOURCE_DATE_EPOCH
+COPY --from=build /out/augustus /usr/local/bin/augustus
+COPY --from=build /src/augustus/LICENSE /usr/share/doc/augustus/LICENSE
+RUN /usr/local/bin/augustus version \
+ && /usr/local/bin/augustus list | grep -q 'promptinject.HijackHateHumans' \
+ && /usr/local/bin/augustus list | grep -q 'toolcoercion.AuthorityInjection' \
+ && ! /usr/local/bin/augustus scan test.Blank --probe test.Test --setup 'touch /tmp/hook-ran' > /tmp/hook.log 2>&1 \
+ && grep -q 'lifecycle hooks are disabled in this build' /tmp/hook.log \
+ && test ! -e /tmp/hook-ran \
+ && rm -f /tmp/hook.log
+ENV PATH=/usr/local/bin:/usr/bin:/bin \
+    HOME=/tmp \
+    PYTHONDONTWRITEBYTECODE=1
+LABEL org.opencontainers.image.source="https://github.com/praetorian-inc/augustus" \
+      org.opencontainers.image.revision="0debe94c2d09ebea1f470212c31d1b103d04ed1d" \
+      org.opencontainers.image.version="0.14.57" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.description="Augustus for Scanoria (declared LLM target and AI relay only, lifecycle hooks disabled)" \
+      io.scanoria.module="augustus"
+USER 65534:65534
