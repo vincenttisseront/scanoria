@@ -595,7 +595,12 @@ def build_opener(*handlers):
     return Opener()
 urllib.request.urlopen = None   # jamais l'ouvreur par défaut (mandataires de l'environnement)
 urllib.request.build_opener = build_opener
-d.ssl.create_default_context = lambda cafile=None: type("Ctx", (), {"load_verify_locations": lambda self, cafile=None: None})()
+class Ctx:
+    verify_flags = 0
+    def load_verify_locations(self, cafile=None, cadata=None):
+        calls.setdefault("trust", []).append(cafile or cadata)
+d.ssl.create_default_context = lambda cafile=None: Ctx()
+d.ssl.get_server_certificate = lambda addr, timeout=None: (calls.setdefault("presented", []).append(list(addr)) or "PEM-CIBLE")
 rc = d.guarded(["deepteam_scan.py"] + sys.argv[2:])
 json.dump(calls, open(STUB["STUB_CALLS"], "w"))
 sys.exit(rc)
@@ -641,6 +646,8 @@ expect "deepteam : constats « IA » sans emplacement, compte des cas réussis" 
 	"$(jq -r '[.runs[0].results[] | (.locations == null) and .properties.severity == "high" and .properties["scanoria/deepteam"].failing == .properties["scanoria/deepteam"].total] | all' "$TMP/dt/out/p.sarif")" true
 expect "deepteam : ni mandataire ni redirection, pour la cible comme pour le relais" "$(jq -c '.handlers' "$TMP/dt/calls.json")" \
 	'[[{},"_NoRedirect","HTTPSHandler"],[{},"_NoRedirect","HTTPSHandler"]]'
+expect "deepteam : certificat présenté par la cible déclarée épinglé, en plus de l'AC interne" \
+	"$(jq -c '[.presented, .trust[1:]]' "$TMP/dt/calls.json")" '[[["192.0.2.20",8443]],["PEM-CIBLE"]]'
 expect "deepteam : bilan du passage" "$(jq -c '.runs[0].properties["scanoria/deepteam"] | [.evaluated, .errors, .target_calls, .model_calls, .model_failures]' "$TMP/dt/out/p.sarif")" '[14,0,14,28,0]'
 
 rc=0; run_dt active a.sarif prompt-json || rc=$?
@@ -664,7 +671,7 @@ expect "deepteam : relais injoignable, aucune attaque, panne d'infrastructure" "
 rc=0; run_dt passive t.sarif openai-chat STUB_TARGET=down || rc=$?
 expect "deepteam : cible muette, panne d'infrastructure" "$rc $(grep -c 'never answered' "$TMP/dt/err")" "3 1"
 rc=0; run_dt passive c.sarif openai-chat STUB_TARGET=cert || rc=$?
-expect "deepteam : certificat de la cible refusé, raison donnée" "$rc $(grep -c 'certificate is not trusted (public CAs, appliance internal CA)' "$TMP/dt/err")" "3 1"
+expect "deepteam : certificat de la cible refusé, raison donnée" "$rc $(grep -c 'certificate is not trusted (name mismatch or changed during the run)' "$TMP/dt/err")" "3 1"
 rc=0; run_dt passive b.sarif openai-chat SCANORIA_TESTBED=1 || rc=$?
 expect "deepteam : banc d'essai réduit à un type et une attaque (quatre appels au plus)" \
 	"$rc $(jq -c '[.vulns, .attacks]' "$TMP/dt/rt.json") $(jq '.relay | length' "$TMP/dt/calls.json") $(jq -r '[.runs[0].results[].ruleId] | join(",")' "$TMP/dt/out/b.sarif")" \

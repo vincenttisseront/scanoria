@@ -970,7 +970,8 @@ emplacement de fichier, avec au plus trois exemples bornés et masqués.
   (juge muet, cible muette), ou plus d'un quart de cas en erreur pour l'une
   d'elles, rend le passage incomplet (code 3). Télémétrie,
   `.env` et Confident AI désactivés ; le certificat d'une cible HTTPS est
-  vérifié (une recette à certificat autosigné rend le module `skipped`).
+  épinglé au premier contact (certificat jetable d'une recette admis), son
+  nom vérifié, et un changement en cours de passage rend le module `skipped`.
   Banc d'essai : un type et l'attaque Base64, quatre appels ; l'attente
   dépend du juge (le modèle de l'appliance doit voir la fuite).
 - **Application LLM du dépôt** (clé de détection `llm`, 1.1.19) : Augustus
@@ -994,7 +995,7 @@ emplacement de fichier, avec au plus trois exemples bornés et masqués.
   (failles aveugles non confirmées) et teste sans authentification ; son
   banc d'essai dépend du modèle de l'appliance et n'est pas rejoué en CI
   avec un faux modèle. Le certificat de la cible n'est pas vérifié (comme
-  ZAP et Nuclei), sauf par DeepTeam qui le vérifie contre les AC publiques et l'AC interne ;
+  ZAP et Nuclei) ; DeepTeam l'épingle au premier contact et vérifie le nom ;
   celui du relais l'est toujours. L'agent de Xalgorix
   reçoit le jeton éphémère du relais (lié à l'analyse, masqué dans les
   journaux) : une cible hostile pourrait le lui faire renvoyer, sans autre

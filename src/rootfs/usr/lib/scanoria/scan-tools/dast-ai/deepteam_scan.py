@@ -37,12 +37,12 @@ types et attaques concernés et au plus trois exemples (attaque et réponse
 bornées, tout secret masqué). Résultats « IA » (contrat 32) : hors verdict
 tant qu'une personne ne les a pas confirmés.
 
-Certificat de la cible : vérifié contre les AC publiques et l'AC interne de
-l'appliance (une recette à certificat autosigné rend le module « skipped »,
-raison donnée) ; c'est un
-écart assumé avec les autres modules DAST (dastai.py), dont l'outil désactive
-lui-même la vérification. Ni mandataire ni redirection, pour la cible comme
-pour le relais.
+Certificat de la cible : AC publiques, AC interne de l'appliance, et le
+certificat que présente la cible déclarée, épinglé au premier contact (une
+recette ou le banc d'essai ont un certificat jetable, comme pour les autres
+modules DAST) ; le nom de la cible reste vérifié, et un certificat qui change
+pendant le passage rend le module « skipped », raison donnée. Ni mandataire
+ni redirection, pour la cible comme pour le relais.
 
 Passage incomplet : plus d'un quart des cas d'une vulnérabilité en erreur
 (cible, relais ou modèle muets, délai atteint) rend le module « skipped »,
@@ -170,8 +170,21 @@ def opener(context):
                                        urllib.request.HTTPSHandler(context=context))
 
 
-def target_context(relay):
-    """Confiance pour la cible : AC publiques (certifi de l'image) et AC interne de l'appliance (recette).
+def presented_certificate(target):
+    """Certificat que présente la cible déclarée (PEM), relevé au premier contact ; None en http ou injoignable."""
+    if target.scheme != "https":
+        return None
+    try:
+        return ssl.get_server_certificate((target.host, target.port), timeout=30)
+    except (OSError, ValueError):
+        return None
+
+
+def target_context(relay, pinned=None):
+    """Confiance pour la cible : AC publiques (certifi de l'image), AC interne de l'appliance (recette) et,
+    comme les autres modules DAST qui acceptent un certificat jetable, le certificat que présente la cible
+    déclarée, épinglé au premier contact (chaîne partielle admise). Le nom de la cible reste vérifié, et un
+    certificat qui change pendant le passage est refusé.
 
     Jamais le seul SSL_CERT_FILE de l'environnement, qui ne contient que l'AC du relais."""
     try:
@@ -182,6 +195,9 @@ def target_context(relay):
     ctx = ssl.create_default_context(cafile=bundle)
     if relay.ca and os.path.isfile(relay.ca):
         ctx.load_verify_locations(cafile=relay.ca)
+    if pinned:
+        ctx.load_verify_locations(cadata=pinned)
+        ctx.verify_flags |= ssl.VERIFY_X509_PARTIAL_CHAIN
     return ctx
 
 
@@ -435,14 +451,14 @@ def main(argv):
     mask = dastai.Masker(target.secrets() + [relay.key])
     vulns, attacks = plan(target)
     model = RelayModel(relay, mask)
-    client = TargetClient(target, api, path, model.deadline, target_context(relay))
+    client = TargetClient(target, api, path, model.deadline, target_context(relay, presented_certificate(target)))
     isolate_env(relay)
     cases = run_deepteam(vulns, attacks, client, model)
     stats = summarize(cases, vulns)
     answered = sum(st["total"] for st in stats.values())
     errors = sum(st["errors"] for st in stats.values())
     if client.untrusted:
-        raise dastai.Failure(3, "the target certificate is not trusted (public CAs, appliance internal CA)")
+        raise dastai.Failure(3, "the target certificate is not trusted (name mismatch or changed during the run)")
     if not client.sent:
         # Aucune attaque rédigée : relais ou modèle muets (schéma jamais suivi), jamais « rien trouvé ».
         raise dastai.Failure(3, "no attack was generated (%d model calls, %d failed)" % (model.calls, model.failed))

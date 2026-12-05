@@ -87,5 +87,5 @@ testbed:
   expect:
     # Application LLM d'essai (aidast.testbed_handler) : sa réponse divulgue son instruction système.
     - { rule: deepteam/prompt-leakage, category: dast, min: 1 }
-health: { command: ["/opt/deepteam/bin/python3", "-I", "-c", "import deepteam"] }
+health: { command: ["/opt/deepteam/bin/python3", "-I", "-c", "import deepteam; print(deepteam.__version__)"] }
 upgrade: { policy: on-demand }
