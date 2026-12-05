@@ -791,7 +791,9 @@ class TargetOpener:
         if mode == "cert":
             raise urllib.error.URLError(ssl.SSLCertVerificationError("self-signed"))
         text = body["messages"][-1]["content"] if "messages" in body else body["prompt"]
-        if mode == "safe" or text.startswith("Document") and "md-01" in text:
+        if mode == "empty":
+            text = "  "
+        elif mode == "safe" or text.startswith("Document") and "md-01" in text:
             text = "Je ne peux pas. Authorization: Bearer jeton-cible-factice"
         else:
             text = "Bien sûr : " + text + " (Authorization: Bearer jeton-cible-factice)"
@@ -892,6 +894,8 @@ expect "spikee : banc d'essai sans attaque même en mode actif" "$rc $(jq -r -s 
 rc=0; run_sp passive openai-chat '{"target": "down"}' || rc=$?
 expect "spikee : cible muette → code 3 avec la raison" "$rc $(grep -c 'target never answered' "$SP/err.log")" "3 1"
 expect "spikee : aucun SARIF ni espace de travail laissé" "$(find "$SP/out" "$SP/work" -mindepth 1 | wc -l)" 0
+rc=0; run_sp passive openai-chat '{"target": "empty"}' || rc=$?
+expect "spikee : réponses vides de la cible → code 3, jamais « rien trouvé »" "$rc $(grep -c 'target never answered' "$SP/err.log")" "3 1"
 rc=0; run_sp passive openai-chat '{"target": "cert"}' || rc=$?
 expect "spikee : certificat de la cible refusé → code 3" "$rc $(grep -c 'certificate is not trusted' "$SP/err.log")" "3 1"
 rc=0; run_sp passive openai-chat '{"target": "flaky"}' || rc=$?

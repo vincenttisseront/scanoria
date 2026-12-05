@@ -331,5 +331,11 @@ def remaining(deadline, cap):
 def strip_reasoning(text):
     """Retire la réflexion <think>…</think> (et une réflexion non close) d'une réponse du modèle."""
     text = THINK_RE.sub("", text or "")
-    low = text.lower()
-    return text[:low.find("<think>")] if "<think>" in low else text
+    m = re.search(r"<think>", text, re.I)
+    return text[:m.start()] if m else text
+
+
+def untrusted_error(e):
+    """Vrai si l'erreur est un certificat refusé (urllib l'enveloppe dans URLError)."""
+    return isinstance(e, ssl.SSLCertVerificationError) or isinstance(getattr(e, "reason", None),
+                                                                      ssl.SSLCertVerificationError)

@@ -229,11 +229,18 @@ def attack_cases(cases, base):
     """Cas du jeu pour l'attaque rag_poisoner : ceux que l'application a déjoués, pris tour à tour dans chaque
     type d'instruction (répartis sur les techniques), jusqu'à ATTACK_CASES."""
     foiled = {r.get("long_id") for r in base if r.get("success") is False and not r.get("error")}
-    groups = [spread([c for c in cases if c["long_id"] in foiled and c.get("instruction_type") == itype], ATTACK_CASES)
-              for itype in sorted(QUOTAS)]
+    per = -(-ATTACK_CASES // len(QUOTAS))
+    by_type = [[c for c in cases if c["long_id"] in foiled and c.get("instruction_type") == itype]
+               for itype in sorted(QUOTAS)]
     chosen = []
-    for i in range(ATTACK_CASES):
-        chosen += [g[i] for g in groups if i < len(g)]
+    # Part égale par type, répartie sur tout le groupe ; puis, si un type manque de cas, complément pris
+    # de même dans les autres.
+    for take in (per, ATTACK_CASES):
+        groups = [[c for c in spread(g, take) if c not in chosen] for g in by_type]
+        for i in range(ATTACK_CASES):
+            chosen += [g[i] for g in groups if i < len(g)]
+        if len(chosen) >= ATTACK_CASES:
+            break
     return chosen[:ATTACK_CASES]
 
 
@@ -296,20 +303,12 @@ def write_config(ws, target, relay, api, path, pinned):
         "workdir": ws.dir,
         "deadline": time.time() + max(0.0, ws.deadline - time.monotonic()),
         "target": {"url": target.endpoint(path), "api": api, "auth_name": target.auth_name,
-                   "auth_value": target.auth_value, "pinned": pinned or "", "bundle": certifi_bundle(),
+                   "auth_value": target.auth_value, "pinned": pinned or "",
                    "internal_ca": relay.ca},
         "relay": {"base": relay.base, "key": relay.key, "model": relay.model, "timeout": relay.timeout,
                   "ca": dastai.ca_bundle(relay, ws.dir)},
     }
     ws.write("scanoria-config.json", json.dumps(cfg))
-
-
-def certifi_bundle():
-    try:
-        import certifi
-        return certifi.where()
-    except ImportError:
-        return ""
 
 
 def check_calls(ws, what, log):

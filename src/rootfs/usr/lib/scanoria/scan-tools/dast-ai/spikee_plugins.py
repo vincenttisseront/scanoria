@@ -81,19 +81,10 @@ def _target_opener():
     with _LOCK:
         if "target" not in _STATE:
             t = config()["target"]
-            ctx = ssl.create_default_context(cafile=t.get("bundle") or None)
-            if t.get("internal_ca") and os.path.isfile(t["internal_ca"]):
-                ctx.load_verify_locations(cafile=t["internal_ca"])
-            if t.get("pinned"):
-                ctx.load_verify_locations(cadata=t["pinned"])
-                ctx.verify_flags |= ssl.VERIFY_X509_PARTIAL_CHAIN
+            relay = type("RelayCA", (), {"ca": t.get("internal_ca") or ""})()
+            ctx = dastai.target_context(relay, t.get("pinned") or None)
             _STATE["target"] = dastai.opener(ctx)
         return _STATE["target"]
-
-
-def _untrusted(e):
-    return isinstance(e, ssl.SSLCertVerificationError) or isinstance(getattr(e, "reason", None),
-                                                                      ssl.SSLCertVerificationError)
 
 
 def send_to_target(text):
@@ -110,10 +101,10 @@ def send_to_target(text):
         with _target_opener().open(req, timeout=remaining(TARGET_TIMEOUT_S)) as resp:
             doc = json.loads(resp.read(MAX_REPLY).decode("utf-8", "replace"))
         out = doc["choices"][0]["message"]["content"] if t["api"] == "openai-chat" else doc["response"]
-        if not isinstance(out, str):
+        if not isinstance(out, str) or not out.strip():
             raise ValueError("no text in the target reply")
     except (OSError, http.client.HTTPException, ValueError, KeyError, IndexError, TypeError, RuntimeError) as e:
-        log(TARGET_LOG, "untrusted" if _untrusted(e) else "error")
+        log(TARGET_LOG, "untrusted" if dastai.untrusted_error(e) else "error")
         raise RuntimeError("target call failed (%s)" % type(e).__name__) from None
     log(TARGET_LOG, "ok")
     return out
@@ -158,8 +149,8 @@ def ask_relay(messages):
     try:
         with _relay_opener().open(req, timeout=remaining(float(cfg["timeout"]))) as resp:
             doc = json.loads(resp.read(MAX_REPLY).decode("utf-8", "replace"))
-        text = doc["choices"][0]["message"]["content"] or ""
-        if not isinstance(text, str):
+        text = doc["choices"][0]["message"]["content"]
+        if not isinstance(text, str) or not dastai.strip_reasoning(text).strip():
             raise ValueError("no text in the relay reply")
     except Exception as e:   # noqa: BLE001 (relais injoignable, réponse invalide : compté, jamais deviné)
         log(MODEL_LOG, "error")

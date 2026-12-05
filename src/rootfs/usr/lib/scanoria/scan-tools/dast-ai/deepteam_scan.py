@@ -296,8 +296,7 @@ class TargetClient:
         except (OSError, http.client.HTTPException, ValueError, KeyError, IndexError, TypeError,
                 RuntimeError) as e:
             self.errors += 1
-            if isinstance(e, ssl.SSLCertVerificationError) or isinstance(getattr(e, "reason", None),
-                                                                         ssl.SSLCertVerificationError):
+            if dastai.untrusted_error(e):
                 # urllib l'enveloppe dans URLError ; DeepTeam range l'erreur dans le cas de test :
                 # main() la relit et rend « skipped » avec la raison.
                 self.untrusted = True
