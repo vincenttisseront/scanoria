@@ -806,7 +806,7 @@ export default {
       title: 'Mise à jour automatique',
       help: 'Une mise à jour automatique suit le même chemin qu’une mise à jour à la main : signature et empreinte vérifiées, analyses en cours attendues, banc d’essai, retour arrière. Ce qui demande une personne attend toujours votre clic : licence changée, rupture annoncée, nouveau réglage système.',
       mode: 'Modules mis à jour d’office',
-      modes: { scanners: 'Scanners et bases (recommandé)', all: 'Tous, services compris', off: 'Aucun' },
+      modes: { scanners: 'Scanners et bases', all: 'Tous, services compris (recommandé)', off: 'Aucun' },
       summary: {
         scanners: 'Les scanners et les bases se mettent à jour d’eux-mêmes ; les services attendent votre clic.',
         all: 'Tous les modules se mettent à jour d’eux-mêmes, services compris (sauvegarde et retour arrière automatiques).',
