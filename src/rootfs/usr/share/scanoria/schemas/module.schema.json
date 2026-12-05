@@ -716,10 +716,11 @@
                   "go",
                   "java",
                   "lockfiles",
-                  "manifests"
+                  "manifests",
+                  "llm"
                 ]
               },
-              "description": "Clés de la détection F1, relevées par le runner sur les chemins (applicability.py)."
+              "description": "Clés de la détection F1, relevées par le runner sur les chemins (applicability.py). « llm » (1.1.19) : un manifeste de dépendances du dépôt déclare directement un SDK d'application LLM, d'agent ou de RAG (seule clé lue dans le contenu, manifestes seulement)."
             },
             "paths": {
               "type": "array",
