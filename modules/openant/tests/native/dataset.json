@@ -1,0 +1,181 @@
+{
+  "name": "tb",
+  "repository": "/src",
+  "units": [
+    {
+      "id": "main.go:main",
+      "unit_type": "main",
+      "code": {
+        "primary_code": "func main() {\n\thttp.HandleFunc(\"/user\", userHandler)\n\thttp.HandleFunc(\"/ping\", pingHandler)\n\thttp.ListenAndServe(\"127.0.0.1:8080\", nil)\n}",
+        "primary_origin": {
+          "file_path": "main.go",
+          "start_line": 31,
+          "end_line": 35,
+          "function_name": "main",
+          "deps_inlined": false,
+          "files_included": [
+            "main.go"
+          ],
+          "original_length": 137,
+          "enhanced_length": 137
+        },
+        "dependencies": [],
+        "dependency_metadata": {
+          "depth": 3,
+          "total_upstream": 0,
+          "total_downstream": 0,
+          "direct_calls": 0,
+          "direct_callers": 0
+        }
+      },
+      "ground_truth": {
+        "status": "UNKNOWN",
+        "vulnerability_types": [],
+        "issues": [],
+        "annotation_source": null,
+        "annotation_key": null,
+        "notes": null
+      },
+      "metadata": {
+        "generator": "go_parser",
+        "direct_calls": null,
+        "direct_callers": null,
+        "package": "main",
+        "is_exported": false
+      },
+      "reachable": true,
+      "is_entry_point": true,
+      "entry_point_reason": "unit_type:main"
+    },
+    {
+      "id": "main.go:pingHandler",
+      "unit_type": "http_handler",
+      "code": {
+        "primary_code": "func pingHandler(w http.ResponseWriter, r *http.Request) {\n\thost := r.URL.Query().Get(\"host\")\n\tout, _ := exec.Command(\"sh\", \"-c\", \"ping -c 1 \"+host).CombinedOutput()\n\tw.Write(out)\n}",
+        "primary_origin": {
+          "file_path": "main.go",
+          "start_line": 25,
+          "end_line": 29,
+          "function_name": "pingHandler",
+          "deps_inlined": false,
+          "files_included": [
+            "main.go"
+          ],
+          "original_length": 181,
+          "enhanced_length": 181
+        },
+        "dependencies": [],
+        "dependency_metadata": {
+          "depth": 3,
+          "total_upstream": 0,
+          "total_downstream": 0,
+          "direct_calls": 0,
+          "direct_callers": 0
+        }
+      },
+      "ground_truth": {
+        "status": "UNKNOWN",
+        "vulnerability_types": [],
+        "issues": [],
+        "annotation_source": null,
+        "annotation_key": null,
+        "notes": null
+      },
+      "metadata": {
+        "generator": "go_parser",
+        "direct_calls": null,
+        "direct_callers": null,
+        "package": "main",
+        "is_exported": false,
+        "parameters": [
+          "w http.ResponseWriter",
+          "r *http.Request"
+        ]
+      },
+      "reachable": true,
+      "is_entry_point": true,
+      "entry_point_reason": "unit_type:http_handler; input_pattern:Query("
+    },
+    {
+      "id": "main.go:userHandler",
+      "unit_type": "http_handler",
+      "code": {
+        "primary_code": "func userHandler(w http.ResponseWriter, r *http.Request) {\n\tname := r.URL.Query().Get(\"name\")\n\trows, err := db.Query(fmt.Sprintf(\"SELECT id FROM users WHERE name = '%s'\", name))\n\tif err != nil {\n\t\thttp.Error(w, \"error\", 500)\n\t\treturn\n\t}\n\tdefer rows.Close()\n\tfmt.Fprintln(w, \"ok\")\n}",
+        "primary_origin": {
+          "file_path": "main.go",
+          "start_line": 13,
+          "end_line": 22,
+          "function_name": "userHandler",
+          "deps_inlined": false,
+          "files_included": [
+            "main.go"
+          ],
+          "original_length": 281,
+          "enhanced_length": 281
+        },
+        "dependencies": [],
+        "dependency_metadata": {
+          "depth": 3,
+          "total_upstream": 0,
+          "total_downstream": 0,
+          "direct_calls": 0,
+          "direct_callers": 0
+        }
+      },
+      "ground_truth": {
+        "status": "UNKNOWN",
+        "vulnerability_types": [],
+        "issues": [],
+        "annotation_source": null,
+        "annotation_key": null,
+        "notes": null
+      },
+      "metadata": {
+        "generator": "go_parser",
+        "direct_calls": null,
+        "direct_callers": null,
+        "package": "main",
+        "is_exported": false,
+        "parameters": [
+          "w http.ResponseWriter",
+          "r *http.Request"
+        ]
+      },
+      "reachable": true,
+      "is_entry_point": true,
+      "entry_point_reason": "unit_type:http_handler; input_pattern:Query("
+    }
+  ],
+  "statistics": {
+    "total_units": 3,
+    "by_type": {
+      "http_handler": 2,
+      "main": 1
+    },
+    "units_with_upstream": 0,
+    "units_with_downstream": 0,
+    "units_enhanced": 0,
+    "avg_upstream": 0,
+    "avg_downstream": 0,
+    "call_graph": {
+      "total_edges": 0,
+      "avg_out_degree": 0,
+      "max_out_degree": 0,
+      "total_nodes": 3
+    }
+  },
+  "metadata": {
+    "generator": "go_parser",
+    "generated_at": "2026-12-04T21:45:34Z",
+    "dependency_depth": 3,
+    "reachability_filter": {
+      "original_units": 3,
+      "entry_points": 3,
+      "reachable_units": 3,
+      "filtered_out": 0,
+      "reduction_percentage": 0.0,
+      "structural_entry_points": 3,
+      "incidental_entry_points": 0
+    }
+  }
+}

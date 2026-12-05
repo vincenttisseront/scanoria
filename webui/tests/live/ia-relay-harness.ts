@@ -8,7 +8,10 @@
 //   - mcp-scanner-llm : analyse de menace (threat_analysis) d'une définition MCP ;
 //   - skill-scanner-llm : verdict du juge, preuves citées par leurs identifiants SRC:… ;
 //   - vulnhuntr : résumé du README (sans format), puis rapports (format JSON)
-//     qui signalent SSRF et RCE quand le code cité les contient.
+//     qui signalent SSRF et RCE quand le code cité les contient ;
+//   - openant (K12) : contexte de l'application, enrichissement, jugement de
+//     chaque unité (injection de commande et SQL dans le banc d'essai Go),
+//     puis seconde passe qui confirme.
 // Journaux : $RELAY_LIVE_DIR/ollama.jsonl et calls.jsonl, comme relay-harness.ts.
 //
 // Compatibilité des modèles (1.0.9, ai-models.yml) : avec OLLAMA_LIVE_URL et
@@ -54,6 +57,33 @@ const db: Queryable = {
   }) as Queryable['query'],
 }
 
+/** Réponses aux invites d'OpenAnt (K12), selon l'étape reconnue dans l'invite ; null sinon. */
+function openantAnswer(all: string, prompt: string): Record<string, unknown> | null {
+  if (all.includes('generate a security analysis context')) {
+    return {
+      application_type: 'web_app', purpose: 'HTTP service', intended_behaviors: [], trust_boundaries: { http_request: 'untrusted' },
+      security_model: null, not_a_vulnerability: [], requires_remote_trigger: true, confidence: 0.8, evidence: ['main.go'],
+    }
+  }
+  if (all.includes('identify all relevant context')) {
+    return {
+      missing_dependencies: [], additional_callers: [], imports: [], reasoning: 'HTTP handler', confidence: 0.8,
+      data_flow: { inputs: ['r.URL.Query()'], outputs: [], tainted_variables: [], security_relevant_flows: [] }, security_classification: 'exploitable',
+    }
+  }
+  if (all.includes('Stage 1 claims this function is')) {
+    return { agree: true, correct_finding: 'vulnerable', explanation: 'The query parameter reaches the sink.', exploit_path: 'query -> sink' }
+  }
+  if (!prompt.includes('Analyze this code for security vulnerabilities')) return null
+  if (prompt.includes('func pingHandler')) {
+    return { function_analyzed: 'pingHandler', finding: 'vulnerable', reasoning: 'host reaches sh -c', severity: 'critical', attack_vector: 'GET /ping?host=;id', confidence: 0.95, cwe_id: 78, cwe_name: 'OS Command Injection' }
+  }
+  if (prompt.includes('func userHandler')) {
+    return { function_analyzed: 'userHandler', finding: 'vulnerable', reasoning: 'name concatenated into SQL', severity: 'high', attack_vector: 'GET /user?name=\' OR 1=1--', confidence: 0.9, cwe_id: 89, cwe_name: 'SQL Injection' }
+  }
+  return { function_analyzed: 'main', finding: 'safe', reasoning: 'no input', severity: null, attack_vector: null, confidence: 0.9, cwe_id: 0, cwe_name: null }
+}
+
 function answer(messages: { role: string, content: string }[], format: unknown): string {
   const all = messages.map(m => m.content).join(' ')
   const prompt = messages.at(-1)?.content ?? ''
@@ -72,6 +102,8 @@ function answer(messages: { role: string, content: string }[], format: unknown):
       }],
     })
   }
+  const openant = openantAnswer(all, prompt)
+  if (openant) return JSON.stringify(openant)
   if (format === null || format === undefined) return '<summary>Flask demo application.</summary>'
   const types = [...(prompt.includes('requests.get') ? ['SSRF'] : []), ...(prompt.includes('shell=True') ? ['RCE'] : [])]
   const second = prompt.includes('previous_analysis') && !prompt.includes('<previous_analysis></previous_analysis>')

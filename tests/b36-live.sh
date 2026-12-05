@@ -21,8 +21,8 @@
 #   - skill-scanner : la skill du banc d'essai analysée, aucun échec ;
 #   - mêmes résultats que l'enregistrement converti (aucune dérive de l'outil) ;
 #   - aucun conteneur laissé, sources intactes.
-# 2. Modules par le relais IA, vulnhuntr (K3), mcp-scanner-llm et
-# skill-scanner-llm (juges LLM de K5 et K6) : le vrai runner lance chaque banc
+# 2. Modules par le relais IA, vulnhuntr (K3), mcp-scanner-llm,
+# skill-scanner-llm (juges LLM de K5 et K6) et openant (K12) : le vrai runner lance chaque banc
 # d'essai en --network=none à travers le pont de l'appliance, vers le vrai
 # relais de scanoria-ai (contrat 31, comme b35-live) servi en HTTPS avec le
 # certificat de la vraie AC interne ; Ollama est un faux en mémoire qui répond
@@ -175,7 +175,7 @@ chmod 0700 "$RT"
 cp /proc/meminfo "$T/proc/meminfo"
 grep '^processor' /proc/cpuinfo > "$T/proc/cpuinfo"
 cp /etc/ssl/certs/ca-certificates.crt "$T/etc/ssl/certs/ca-certificates.crt"
-for t in ai-relay vulnhuntr mcp-scanner skill-scanner; do cp -R "$ROOT/src/rootfs/usr/lib/scanoria/scan-tools/$t" "$TOOLS_T/"; done
+for t in ai-relay vulnhuntr mcp-scanner skill-scanner openant; do cp -R "$ROOT/src/rootfs/usr/lib/scanoria/scan-tools/$t" "$TOOLS_T/"; done
 find "$TOOLS_T" -name __pycache__ -prune -exec rm -rf {} +
 chmod -R a+rX,go-w "$TOOLS_T"
 ln -s "$(command -v podman)" "$STUBS/podman"
@@ -230,7 +230,7 @@ after() { # libellé
 }
 "$RUNNER" --once 2> /dev/null || true   # arborescence
 
-for id in vulnhuntr mcp-scanner-llm skill-scanner-llm; do
+for id in vulnhuntr mcp-scanner-llm skill-scanner-llm openant; do
 	echo "::group::$id"
 	mod="$ROOT/modules/$id"
 	build_image "$id" || { echo "::endgroup::"; continue; }
@@ -276,7 +276,7 @@ for id in vulnhuntr mcp-scanner-llm skill-scanner-llm; do
 		# Appels interrompus par le délai : ceux qui sont journalisés le sont au bon nom. Une
 		# requête du module précédent, abandonnée à son délai, peut finir pendant celui-ci.
 		expect "$id : appels journalisés au nom du module et du projet" \
-			"$(jq -s -c --arg p "$PROJ" 'all(.project == $p and (.module | IN("vulnhuntr", "mcp-scanner-llm", "skill-scanner-llm")))' <<< "$new")" true
+			"$(jq -s -c --arg p "$PROJ" 'all(.project == $p and (.module | IN("vulnhuntr", "mcp-scanner-llm", "skill-scanner-llm", "openant")))' <<< "$new")" true
 		jq -s -c 'group_by(.module) | map({module: .[0].module, outcome: (map(.outcome) | unique)})' <<< "$new" | sed 's/^/     appels : /'
 	else
 		expect "$id : appels journalisés au nom du module et du projet" \

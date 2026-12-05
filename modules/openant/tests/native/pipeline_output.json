@@ -1,0 +1,153 @@
+{
+  "repository": {
+    "name": "tb",
+    "url": "",
+    "language": "go",
+    "commit_sha": null
+  },
+  "analysis_date": "2026-12-04T21:45:34.831374+00:00",
+  "application_type": "web_app",
+  "per_language": {},
+  "parse_errors": [],
+  "excluded_languages": {},
+  "degraded": false,
+  "coverage": {
+    "symlinks_skipped": 0,
+    "directories_unreadable": 0,
+    "symlink_examples": [],
+    "unreadable_examples": [],
+    "languages_without_coverage_data": [
+      "go"
+    ],
+    "languages_without_symlinks_skipped_data": [
+      "go"
+    ],
+    "languages_without_directories_unreadable_data": [
+      "go"
+    ]
+  },
+  "discovery": {
+    "per_language": {},
+    "languages_without_discovery_data": [
+      "go"
+    ]
+  },
+  "context_source": "generated",
+  "attacker_model": {
+    "kind": "browser_only",
+    "attacker": "Remote attacker with browser access, no server-side access, no admin credentials."
+  },
+  "threat_model_warnings": [],
+  "pipeline_stats": {
+    "total_units": 3,
+    "reachable_units": 3,
+    "original_units": 3,
+    "reachability_filter_applied": true,
+    "reachability_reduction_percentage": 0.0,
+    "reachability_warnings": [],
+    "findings_input": 2,
+    "units_analyzed_total": 3,
+    "downgraded": 0,
+    "upgraded": 0,
+    "same_model_verification": true,
+    "parsed_units": 3,
+    "units_analyzed": 3,
+    "stage1_errors": 0,
+    "processing_level": "reachable",
+    "costs": {
+      "parse": {
+        "actual": 0.0
+      },
+      "app-context": {
+        "actual": 0.0
+      },
+      "enhance": {
+        "actual": 0.0
+      },
+      "analyze": {
+        "actual": 0.0
+      },
+      "verify": {
+        "actual": 0.0
+      }
+    },
+    "durations": {
+      "parse": 0.16,
+      "app-context": 0.01,
+      "enhance": 0.01,
+      "analyze": 0.02,
+      "verify": 0.01
+    },
+    "skipped_steps": [
+      {
+        "step": "llm-reachability",
+        "reason": "not_requested"
+      },
+      {
+        "step": "dynamic-test",
+        "reason": "not_requested"
+      }
+    ]
+  },
+  "results": {
+    "vulnerable": 2,
+    "vulnerable_before_dedup": 2,
+    "deduplicated": 0,
+    "safe": 1,
+    "protected": 0,
+    "inconclusive": 0,
+    "errors": 0,
+    "needs_review": 0,
+    "total": 3
+  },
+  "findings": [
+    {
+      "id": "VULN-46e8f8",
+      "identity_key": "46e8f888315f",
+      "name": "vulnerable",
+      "short_name": "VULNERABLE",
+      "location": {
+        "file": "main.go",
+        "function": "pingHandler"
+      },
+      "cwe_id": 78,
+      "cwe_name": "OS Command Injection",
+      "stage1_verdict": "VULNERABLE",
+      "stage2_verdict": "agreed",
+      "verification_explanation": "confirmed",
+      "confidence": 0.95,
+      "severity": "critical",
+      "severity_source": "model",
+      "description": "host reaches sh -c",
+      "vulnerable_code": null,
+      "vulnerable_code_section": "",
+      "impact": "GET /ping?host=;id",
+      "suggested_fix": null,
+      "steps_to_reproduce": "GET /ping?host=;id\n\nVerification: confirmed"
+    },
+    {
+      "id": "VULN-4944c2",
+      "identity_key": "4944c2e1777a",
+      "name": "vulnerable",
+      "short_name": "VULNERABLE",
+      "location": {
+        "file": "main.go",
+        "function": "userHandler"
+      },
+      "cwe_id": 89,
+      "cwe_name": "SQL Injection",
+      "stage1_verdict": "VULNERABLE",
+      "stage2_verdict": "agreed",
+      "verification_explanation": "confirmed",
+      "confidence": 0.9,
+      "severity": "high",
+      "severity_source": "model",
+      "description": "name concatenated into SQL",
+      "vulnerable_code": null,
+      "vulnerable_code_section": "",
+      "impact": "GET /user?name=' OR 1=1--",
+      "suggested_fix": null,
+      "steps_to_reproduce": "GET /user?name=' OR 1=1--\n\nVerification: confirmed"
+    }
+  ]
+}

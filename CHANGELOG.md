@@ -10,6 +10,13 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.1.18 — non publiée
+
+### Ajouté
+
+- **OpenAnt (K12), recherche de failles par IA dans tout le code** : nouveau module du catalogue (catalogue 42). OpenAnt (Knostic, Apache-2.0) découpe le code en fonctions atteignables depuis un point d'entrée, demande au modèle de l'appliance si chacune est exploitable, puis fait relire chaque faille par une seconde passe qui tente de la réfuter. Il couvre Go, Python, C/C++, JavaScript/TypeScript, PHP, Ruby, Rust, Swift et Zig, là où Vulnhuntr ne lit que du Python. Il est ajouté automatiquement aux analyses d'un dépôt qui contient l'un de ces langages, dans les profils qui couvrent l'analyse de code (`complet`, `release`), jamais dans le profil rapide des PR. Ses résultats sont marqués « IA » et restent hors verdict tant qu'une personne ne les a pas confirmés. Le modèle passe uniquement par le relais du connecteur Ollama, quel qu'il soit : délai d'appel de l'appliance, aucune sonde au démarrage, réponses nettoyées (blocs de raisonnement, Markdown). Les parties de l'amont qui exécuteraient du code du dépôt (tests dynamiques dans Docker, correctif automatique) sont retirées de l'image. Le travail est borné pour un serveur lent : une requête à la fois, 25 fonctions jugées par défaut (réglable), et à l'échéance les fonctions déjà jugées sont gardées au lieu de tout perdre. L'image est construite par la CI de Scanoria ; le module entre dans l'index du catalogue à sa première publication.
+- **Red team par IA** : `CLAUDE.md` retient OpenAnt, Augustus, Strix, DeepTeam et Spikee (K12 à K16), intégrés un par un.
+
 ## 1.1.17 — non publiée
 
 ### Ajouté

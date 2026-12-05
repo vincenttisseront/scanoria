@@ -1,0 +1,35 @@
+{
+ "result": {
+  "function_analyzed": "main",
+  "finding": "safe",
+  "reasoning": "no input",
+  "attack_vector": null,
+  "confidence": 0.9,
+  "cwe_id": 0,
+  "cwe_name": null,
+  "verdict": "SAFE",
+  "route_key": "main.go:main",
+  "elapsed_seconds": 0.00634,
+  "prompt_length": 4531,
+  "response_length": 164,
+  "code_length": 137,
+  "files_included": [
+   "main.go"
+  ],
+  "has_deps_inlined": false,
+  "context_reviewed": false,
+  "unit_id": "main.go:main"
+ },
+ "route_key": "main.go:main",
+ "code_for_route": "func main() {\n\thttp.HandleFunc(\"/user\", userHandler)\n\thttp.HandleFunc(\"/ping\", pingHandler)\n\thttp.ListenAndServe(\"127.0.0.1:8080\", nil)\n}",
+ "usage": {
+  "input_tokens": 1,
+  "output_tokens": 1,
+  "cost_usd": 0.0,
+  "cost_incomplete": true,
+  "unpriced_models": [
+   "scanoria"
+  ]
+ },
+ "id": "main.go:main"
+}

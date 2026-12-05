@@ -112,6 +112,14 @@ webhook Slack : ils ne peuvent rien publier, et Fraim lit le diff dans ce
 fichier au lieu de lancer git. Les outils tree-sitter que Fraim propose au
 modèle sont retirés par le relais, comme tout outil.
 
+**OpenAnt (K12).** Ses tests dynamiques (exploits construits et lancés dans
+Docker) et son correctif automatique (qui lance les tests du dépôt) sont
+retirés de l'image, et l'enveloppe ne passe que des arguments fixes (niveau
+« reachable », jamais `--dynamic-test`) : rien du dépôt analysé n'est exécuté
+(principe 5). Ses analyseurs lisent le code (go/ast, ts-morph, tree-sitter)
+sans le compiler. Seul son adaptateur « openai » est installé, pointé sur le
+relais ; les clés d'autres fournisseurs sont retirées de l'environnement.
+
 ### Sauvegardes (1.0)
 
 **Contenu.** Une sauvegarde globale réunit la base de la console

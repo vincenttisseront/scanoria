@@ -161,7 +161,7 @@ serveur Ollama (image épinglée) puis :
   chaque tâche de la console jusqu'au bout ;
 - `tests/b36-live.sh` avec `OLLAMA_LIVE_URL` et `OLLAMA_LIVE_MODEL` : les
   modules d'analyse par le relais (Vulnhuntr, juges LLM de MCP Scanner et Skill
-  Scanner) par le vrai runner et le vrai relais, vers ce modèle.
+  Scanner, OpenAnt) par le vrai runner et le vrai relais, vers ce modèle.
 
 Une incompatibilité fait échouer le modèle : banc d'essai qui ne va pas au
 bout, appels tous en échec pour une tâche (protocole, format structuré
