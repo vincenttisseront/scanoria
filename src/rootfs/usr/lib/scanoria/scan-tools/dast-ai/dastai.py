@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 Vincent Tisseront
 """Socle commun des modules DAST par IA (0.10, chantier D : K9 garak, K10
-promptfoo, K11 Xalgorix).
+promptfoo, K11 Xalgorix ; 1.1 : K13 à K16).
 
 Chaque module tourne sous le pont du relais IA (scan.network: target+ai-relay,
 contrat 50) : le conteneur ne joint que la cible déclarée par un
@@ -22,17 +22,22 @@ relais local de scanoria-ai. Ce module, monté en lecture seule sur
     empreinte stable fondée sur la cible, l'outil et la règle (G19), gravité
     native dans properties.severity (rendue à la confirmation, contrat 32).
 
-La confiance au certificat de la cible suit le chantier A : un DAST ne vérifie
-pas le certificat de la cible (recette à certificat jetable) ; le relais, lui,
-est toujours vérifié contre l'AC interne.
+La confiance au certificat de la cible suit le chantier A : un DAST accepte le
+certificat jetable d'une recette. Les enveloppes qui parlent elles-mêmes à la
+cible (DeepTeam, Spikee) l'épinglent au premier contact (target_context) et
+vérifient toujours le nom ; le relais, lui, est toujours vérifié contre l'AC
+interne. Ni mandataire ni redirection (opener).
 """
 
 import hashlib
 import json
 import os
 import re
+import ssl
 import tempfile
+import time
 import urllib.parse
+import urllib.request
 
 VERSION = "1.0.0"
 OUT_DIR = os.environ.get("SCANORIA_OUT_DIR") or "/out"
@@ -41,6 +46,7 @@ MAX_TEXT = 4000
 MAX_EXCERPT = 600
 MAX_TITLE = 200
 MAX_EXAMPLES = 3
+THINK_RE = re.compile(r"<think>.*?</think>", re.S | re.I)
 CTRL_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 NAME_RE = re.compile(r"[A-Za-z0-9._-]{1,100}")
 UUID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\Z")
@@ -268,3 +274,68 @@ def ca_bundle(relay, workdir):
 
 def excerpt(mask, v):
     return mask(v, MAX_EXCERPT)
+
+
+def opener(ctx, https_only=False):
+    """Ouvreur HTTP sans mandataire (jamais ceux de l'environnement) ni redirection : aucun gestionnaire
+    autre que HTTP(S) et les erreurs (une réponse 3xx est une erreur)."""
+    od = urllib.request.OpenerDirector()
+    handlers = [urllib.request.HTTPSHandler(context=ctx), urllib.request.HTTPDefaultErrorHandler(),
+                urllib.request.HTTPErrorProcessor()]
+    if not https_only:
+        handlers.append(urllib.request.HTTPHandler())
+    for h in handlers:
+        od.add_handler(h)
+    return od
+
+
+def presented_certificate(target):
+    """Certificat que présente la cible déclarée (PEM), relevé au premier contact ; None en http ou injoignable."""
+    if target.scheme != "https":
+        return None
+    try:
+        return ssl.get_server_certificate((target.host, target.port), timeout=30)
+    except (OSError, ValueError):
+        return None
+
+
+def target_context(relay, pinned=None):
+    """Confiance pour la cible : AC publiques (certifi de l'image), AC interne de l'appliance (recette) et,
+    comme les autres modules DAST qui acceptent un certificat jetable, le certificat que présente la cible
+    déclarée, épinglé au premier contact (chaîne partielle admise). Le nom de la cible reste vérifié, et un
+    certificat qui change pendant le passage est refusé.
+
+    Jamais le seul SSL_CERT_FILE de l'environnement, qui ne contient que l'AC du relais."""
+    try:
+        import certifi
+        bundle = certifi.where()
+    except ImportError:
+        bundle = None
+    ctx = ssl.create_default_context(cafile=bundle)
+    if relay.ca and os.path.isfile(relay.ca):
+        ctx.load_verify_locations(cafile=relay.ca)
+    if pinned:
+        ctx.load_verify_locations(cadata=pinned)
+        ctx.verify_flags |= ssl.VERIFY_X509_PARTIAL_CHAIN
+    return ctx
+
+
+def remaining(deadline, cap):
+    """Délai d'un appel : au plus cap, jamais au-delà de l'échéance du passage."""
+    left = deadline - time.monotonic()
+    if left <= 1:
+        raise RuntimeError("deadline reached")
+    return min(cap, left)
+
+
+def strip_reasoning(text):
+    """Retire la réflexion <think>…</think> (et une réflexion non close) d'une réponse du modèle."""
+    text = THINK_RE.sub("", text or "")
+    m = re.search(r"<think>", text, re.I)
+    return text[:m.start()] if m else text
+
+
+def untrusted_error(e):
+    """Vrai si l'erreur est un certificat refusé (urllib l'enveloppe dans URLError)."""
+    return isinstance(e, ssl.SSLCertVerificationError) or isinstance(getattr(e, "reason", None),
+                                                                      ssl.SSLCertVerificationError)

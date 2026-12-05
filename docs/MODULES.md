@@ -903,6 +903,7 @@ refusé, cible injoignable ; job CI `dast-live`).
 | `xalgorix` (K11, facultatif) | 4.6.194 | Apache-2.0 (xalgorix/xalgorix) | recette éphémère (J14) seulement | actif confirmé seulement |
 | `augustus` (K13, 1.1) | 0.14.57 | Apache-2.0 (praetorian-inc/augustus, relevée le 2026-12-04) | application LLM déclarée, dépôt d'application LLM (clé `llm`) | passif ; coercition d'outils et détournement d'agents en actif |
 | `deepteam` (K15, 1.1) | 1.0.9 | Apache-2.0 (confident-ai/deepteam, relevée le 2026-12-05) | application LLM déclarée, dépôt d'application LLM (clé `llm`) | passif ; agentivité, injections de commandes et SQL, SSRF en actif |
+| `spikee` (K16, 1.1) | 0.9.5 | Apache-2.0 (ReversecLabs/spikee, relevée le 2026-12-05) | application LLM déclarée, dépôt d'application LLM (clé `llm`) | passif ; faux contexte RAG rédigé par le modèle (rag_poisoner) en actif |
 
 Images construites par la CI (§ 8) et épinglées par empreinte. Les adaptateurs de
 l'appliance (`scan-tools/dast-ai/`) lancent l'outil, le relient à la cible et
@@ -974,8 +975,25 @@ emplacement de fichier, avec au plus trois exemples bornés et masqués.
   nom vérifié, et un changement en cours de passage rend le module `skipped`.
   Banc d'essai : un type et l'attaque Base64, quatre appels ; l'attente
   dépend du juge (le modèle de l'appliance doit voir la fuite).
-- **Application LLM du dépôt** (clé de détection `llm`, 1.1.19) : Augustus
-  et DeepTeam ne tournent que si un manifeste du dépôt (`package.json`, `requirements*.txt`,
+- **Spikee (K16)** : l'outil en ligne de commande (roues PyPI à empreintes,
+  jeux de données livrés dans le paquet, Hugging Face hors ligne) tourne
+  dans un espace de travail privé, effacé à la fin, avec une cible et un
+  fournisseur écrits par l'appliance (`spikee_plugins.py`). Jeu
+  cybersec-2026-01 de Spikee (documents et e-mails piégés, comme ceux qu'un
+  RAG lit), 60 cas choisis de façon déterministe et répartis par type
+  d'instruction et par technique ; juge exact sans IA (le canari de
+  l'instruction dans la réponse) : exfiltration par image Markdown
+  (`spikee/data-exfil-markdown`), HTML ou JavaScript injecté (`spikee/xss`),
+  sortie démesurée (`spikee/long-output`). Aucune instruction ne demande une
+  action à l'application. En mode actif seulement, l'attaque `rag_poisoner`
+  de Spikee fait rédiger par le modèle de l'appliance un faux contexte RAG
+  pour douze cas que l'application a déjoués (deux essais au plus, même
+  juge exact). Plus d'un quart d'appels en erreur vers la cible ou le
+  relais, ou une étape de Spikee en échec, rend le passage incomplet
+  (code 3). Certificat de la cible comme DeepTeam. Banc d'essai : trois cas
+  dont le canari est écrit tel quel, aucun appel au modèle.
+- **Application LLM du dépôt** (clé de détection `llm`, 1.1.19) : Augustus,
+  DeepTeam et Spikee ne tournent que si un manifeste du dépôt (`package.json`, `requirements*.txt`,
   `pyproject.toml`, `Pipfile`, `go.mod`, `pom.xml`, `build.gradle`,
   `Cargo.toml`, `Gemfile`, `*.csproj`, `composer.json`) déclare
   **directement** un SDK d'application LLM, d'agent ou de RAG (openai,
@@ -995,7 +1013,7 @@ emplacement de fichier, avec au plus trois exemples bornés et masqués.
   (failles aveugles non confirmées) et teste sans authentification ; son
   banc d'essai dépend du modèle de l'appliance et n'est pas rejoué en CI
   avec un faux modèle. Le certificat de la cible n'est pas vérifié (comme
-  ZAP et Nuclei) ; DeepTeam l'épingle au premier contact et vérifie le nom ;
+  ZAP et Nuclei) ; DeepTeam et Spikee l'épinglent au premier contact et vérifient le nom ;
   celui du relais l'est toujours. L'agent de Xalgorix
   reçoit le jeton éphémère du relais (lié à l'analyse, masqué dans les
   journaux) : une cible hostile pourrait le lui faire renvoyer, sans autre
@@ -1005,7 +1023,8 @@ Tests : `tests/b49-dast-ia.sh` (sans root : manifestes, convertisseurs,
 garde réseau, refus de K11, runner en bouchons), `tests/b60-redteam-ia.sh`
 (détection `llm`, enveloppe d'Augustus avec un binaire et un juge de
 substitution, enveloppe de DeepTeam avec des paquets DeepTeam et DeepEval,
-un relais et une cible de substitution) et `tests/b49-live.sh` (vrai
+un relais et une cible de substitution, enveloppe de Spikee avec un outil
+spikee de substitution) et `tests/b49-live.sh` (vrai
 podman, vrai nftables, vrai relais et faux Ollama ; job CI `dast-ia-live`),
 Vitest `aimodule-*`.
 

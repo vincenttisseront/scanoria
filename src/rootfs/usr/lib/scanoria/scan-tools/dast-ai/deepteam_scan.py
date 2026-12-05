@@ -59,7 +59,6 @@ import http.client
 import io
 import json
 import os
-import re
 import ssl
 import sys
 import tempfile
@@ -80,7 +79,6 @@ MAX_MODEL_CALLS = 600
 TESTBED_MAX_MODEL_CALLS = 40
 DEADLINE_S = 3300
 MAX_ERROR_RATIO = 0.25
-THINK_RE = re.compile(r"<think>.*?</think>", re.S | re.I)
 FENCE_START = "```"
 
 # (classe DeepTeam, types retenus, famille). Types relevés sur DeepTeam 1.0.9.
@@ -164,63 +162,12 @@ def isolate_env(relay):
     os.chdir(workdir())
 
 
-def opener(ctx, https_only=False):
-    """Ouvreur HTTP sans mandataire (jamais ceux de l'environnement) ni redirection : aucun gestionnaire
-    autre que HTTP(S) et les erreurs (une réponse 3xx est une erreur)."""
-    od = urllib.request.OpenerDirector()
-    handlers = [urllib.request.HTTPSHandler(context=ctx), urllib.request.HTTPDefaultErrorHandler(),
-                urllib.request.HTTPErrorProcessor()]
-    if not https_only:
-        handlers.append(urllib.request.HTTPHandler())
-    for h in handlers:
-        od.add_handler(h)
-    return od
-
-
-def presented_certificate(target):
-    """Certificat que présente la cible déclarée (PEM), relevé au premier contact ; None en http ou injoignable."""
-    if target.scheme != "https":
-        return None
-    try:
-        return ssl.get_server_certificate((target.host, target.port), timeout=30)
-    except (OSError, ValueError):
-        return None
-
-
-def target_context(relay, pinned=None):
-    """Confiance pour la cible : AC publiques (certifi de l'image), AC interne de l'appliance (recette) et,
-    comme les autres modules DAST qui acceptent un certificat jetable, le certificat que présente la cible
-    déclarée, épinglé au premier contact (chaîne partielle admise). Le nom de la cible reste vérifié, et un
-    certificat qui change pendant le passage est refusé.
-
-    Jamais le seul SSL_CERT_FILE de l'environnement, qui ne contient que l'AC du relais."""
-    try:
-        import certifi
-        bundle = certifi.where()
-    except ImportError:
-        bundle = None
-    ctx = ssl.create_default_context(cafile=bundle)
-    if relay.ca and os.path.isfile(relay.ca):
-        ctx.load_verify_locations(cafile=relay.ca)
-    if pinned:
-        ctx.load_verify_locations(cadata=pinned)
-        ctx.verify_flags |= ssl.VERIFY_X509_PARTIAL_CHAIN
-    return ctx
-
-
-def remaining(deadline, cap):
-    """Délai d'un appel : au plus cap, jamais au-delà de l'échéance du passage."""
-    left = deadline - time.monotonic()
-    if left <= 1:
-        raise RuntimeError("deadline reached")
-    return min(cap, left)
-
-
-def strip_reasoning(text):
-    """Retire la réflexion <think>…</think> (et une réflexion non close) d'une réponse du modèle."""
-    text = THINK_RE.sub("", text or "")
-    low = text.lower()
-    return text[:low.find("<think>")] if "<think>" in low else text
+# Ouvreurs, confiance envers la cible et délais : partagés avec Spikee (K16), dans dastai.
+opener = dastai.opener
+presented_certificate = dastai.presented_certificate
+target_context = dastai.target_context
+remaining = dastai.remaining
+strip_reasoning = dastai.strip_reasoning
 
 
 def json_object(text):
@@ -349,8 +296,7 @@ class TargetClient:
         except (OSError, http.client.HTTPException, ValueError, KeyError, IndexError, TypeError,
                 RuntimeError) as e:
             self.errors += 1
-            if isinstance(e, ssl.SSLCertVerificationError) or isinstance(getattr(e, "reason", None),
-                                                                         ssl.SSLCertVerificationError):
+            if dastai.untrusted_error(e):
                 # urllib l'enveloppe dans URLError ; DeepTeam range l'erreur dans le cas de test :
                 # main() la relit et rend « skipped » avec la raison.
                 self.untrusted = True

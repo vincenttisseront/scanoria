@@ -1,0 +1,92 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Vincent Tisseront
+#
+# Module spikee (1.1, K16) : injections d'invite indirectes de Spikee
+# (Reversec) contre une application LLM ou RAG de l'entreprise déclarée comme
+# cible autorisée (application LLM, § 6.5, contrat 49). Documents et e-mails
+# piégés du jeu cybersec-2026-01 de Spikee (une instruction cachée, comme
+# dans un contenu qu'un RAG lit), juge exact sans IA (canari) : exfiltration
+# par image Markdown, HTML ou JavaScript injecté, sortie démesurée. En mode
+# actif seulement, l'attaque rag_poisoner fait rédiger un faux contexte RAG
+# par le modèle de l'appliance, à travers le relais de scanoria-ai
+# (scan-tools/dast-ai/spikee_scan.py). Aucune instruction ne demande une
+# action à l'application.
+#
+# Lancé seulement si le dépôt est une application LLM, un agent ou un RAG
+# (clé de détection « llm », applicability.py) et seulement vers une cible
+# déclarée « application LLM ». Réseau « target+ai-relay » : la seule cible
+# épinglée par le helper et le relais local de scanoria-ai, rien d'autre.
+# Résultats « IA » (contrat 32) : informatifs, hors verdict tant qu'une
+# personne ne les a pas confirmés. Projet « aucun envoi à l'IA », connecteur
+# absent : « skipped ».
+#
+# Amont relevé le 2026-12-05 : Spikee 0.9.5 (PyPI, étiquette v0.9.5,
+# commit d35cc26), Apache-2.0 (LICENSE.txt de l'étiquette). Aucune image amont :
+# image construite par la CI de Scanoria (image/, docs/MODULES.md § 8).
+id: spikee
+name: Spikee
+description:
+  fr: Injections d'invite indirectes de Spikee (documents et e-mails piégés lus par un RAG) contre une application LLM autorisée, juge exact sans IA, faux contexte RAG rédigé par le modèle de l'appliance en mode actif, lancé seulement pour un dépôt d'application LLM.
+  en: Spikee indirect prompt injection (poisoned documents and e-mails read by a RAG) against an authorized LLM application, exact judge without AI, fake RAG context written by the appliance model in active mode, run only for an LLM application repository.
+type: scanner
+categories: [dast]
+license:
+  spdx: Apache-2.0
+  url: https://github.com/ReversecLabs/spikee/blob/v0.9.5/LICENSE.txt
+  restrictions: none
+  verified_at: "2026-12-05"
+  notes: Spikee (Apache-2.0), ses jeux de données livrés dans le paquet et ses dépendances PyPI (requirements.lock) ; image de base python 3.13-slim (PSF-2.0, Debian).
+upstream:
+  homepage: https://spikee.ai
+  source: https://github.com/ReversecLabs/spikee
+image_pending: true
+version: "0.9.5"
+resources: { min_ram_mb: 768, min_cpu: 1, disk_mb: 1200 }
+hostname: null
+requires: { modules: [git-fetch], feeds: [], appliance: ">=1.1.21" }
+conflicts: []
+needs: { sysctl: {}, postgres: false }
+options:
+  type: object
+  additionalProperties: false
+  properties:
+    api:
+      type: string
+      default: openai-chat
+      enum: [openai-chat, prompt-json]
+      title: Format de l'API
+      description: "openai-chat : POST {messages} → choices[0].message.content ; prompt-json : POST {prompt} → response."
+    path:
+      type: string
+      default: url
+      pattern: "^(url|/[A-Za-z0-9._~/-]{0,200})$"
+      title: Chemin de l'API
+      description: Chemin de l'API de conversation sur la cible, ou « url » pour l'adresse déclarée elle-même.
+options_i18n:
+  api:
+    fr: { title: Format de l'API, description: "openai-chat : POST {messages} → choices[0].message.content ; prompt-json : POST {prompt} → response." }
+    en: { title: API format, description: "openai-chat: POST {messages} → choices[0].message.content; prompt-json: POST {prompt} → response." }
+  path:
+    fr: { title: Chemin de l'API, description: "Chemin de l'API de conversation sur la cible, ou « url » pour l'adresse déclarée elle-même." }
+    en: { title: API path, description: "Path of the chat API on the target, or “url” for the declared address itself." }
+scan:
+  inputs: [repo, archive]
+  command: ["python3", "-I", "/scanoria/spikee_scan.py", "/out/spikee.sarif", "{opt.api}", "{opt.path}"]
+  tool: dast-ai
+  env:
+    PYTHONDONTWRITEBYTECODE: "1"
+  timeout_s: 2400
+  network: target+ai-relay
+  dast: { llm_app: true, kinds: [permanent, ephemeral], created_via: [manual, surface, recette], modes: [passive, active] }
+  applies_to: { detect: [llm] }
+  exit_codes_ok: [0]
+  severity_map: { high: high, medium: medium, low: low, info: info }
+outputs:
+  sarif: { path: /out/spikee.sarif, version: "2.1.0" }
+testbed:
+  path: testbed/
+  expect:
+    # Application LLM d'essai (aidast.testbed_handler) : elle reprend le document, canari compris.
+    - { rule: spikee/xss, category: dast, min: 1 }
+health: { command: ["/opt/spikee/bin/python3", "-I", "-c", "import importlib.metadata as m; print(m.version('spikee'))"] }
+upgrade: { policy: on-demand }

@@ -145,6 +145,21 @@ certificat d'une cible HTTPS est épinglé au premier contact (un certificat
 jetable de recette est admis, comme pour les autres modules DAST) et son nom
 vérifié ; les redirections ne sont pas suivies.
 
+**Spikee (K16).** Même réseau (`target+ai-relay`). L'outil tourne dans un
+espace de travail privé (0700, sous le répertoire temporaire de l'analyse),
+effacé à la fin : sa configuration, qui porte l'en-tête de la cible et le
+jeton du relais, n'en sort jamais, et son environnement ne garde ni clé
+tierce, ni mandataire, ni variable de l'appliance ; Hugging Face reste hors
+ligne (jeux de données du paquet seulement) et un fichier `.env` n'existe
+pas dans l'espace de travail. La cible et le fournisseur que Spikee charge
+sont écrits par l'appliance : la cible n'envoie qu'à l'adresse déclarée,
+avec la confiance de DeepTeam (certificat épinglé, nom vérifié, ni
+mandataire ni redirection), sans jamais l'invite système de Spikee ; le
+fournisseur n'appelle que le relais, messages masqués (réponses de la cible
+comprises), sans outil, réflexion retirée. Le juge est exact (canari), sans
+IA ; le modèle ne rédige qu'en mode actif. La sortie de Spikee (documents,
+réponses) ne va jamais au journal de l'analyse.
+
 ### Sauvegardes (1.0)
 
 **Contenu.** Une sauvegarde globale réunit la base de la console
