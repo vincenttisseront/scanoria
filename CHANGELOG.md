@@ -10,6 +10,18 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.1.23 — non publiée
+
+### Ajouté
+
+- **Piloter Dependency-Track depuis la console** : le détail du module Dependency-Track, dans le Catalogue, montre tout ce qu'il faut sans ouvrir son interface. Santé du service et raisons claires (API muette, mot de passe admin changé à la main, clé d'analyse invalide, droits manquants, état ancien, nettoyage incomplet), version, mesures du portefeuille (composants, vulnérabilités par gravité, violations de politique par type, score de risque), projets créés par Scanoria rattachés à leur projet avec leurs versions, leur dernier SBOM et leurs mesures, projets orphelins signalés, autres projets comptés, politiques, droits de la clé d'analyse et dernier nettoyage. Un lien ouvre chaque projet dans Dependency-Track.
+- **Entretien de Dependency-Track** : toutes les heures, l'appliance remet l'équipe d'analyse à ses droits et sa clé en état, marque du tag « scanoria » les projets Dependency-Track de ses projets, puis rafraîchit l'état affiché. Un administrateur peut nettoyer, après confirmation dans une modale (jamais automatiquement) : les projets marqués dont le projet Scanoria a été supprimé sont retirés, et seules les 20 versions datées les plus récentes de chaque projet sont gardées. Un projet non marqué, créé à la main, n'est jamais touché, même avec un nom de la forme `scanoria-…` ; la liste des projets Scanoria est relue en base par le service root, jamais reçue de la console, et un nettoyage est refusé si la console ne compte aucun projet (base vide ou restaurée) (demande `manage-dtrack`, migration 033).
+- **Lecture des vulnérabilités et des violations de politique** : l'équipe d'analyse de Dependency-Track reçoit les droits `VIEW_VULNERABILITY` et `VIEW_POLICY_VIOLATION`, posés automatiquement à la prochaine synchronisation, pour que les analyses puissent en rapporter les résultats.
+
+### Corrigé
+
+- **Accès à l'interface de Dependency-Track** : la carte « Accès administrateur » dit clairement que le mot de passe n'est jamais affiché et que « Réinitialiser » en donne un nouveau, montré une seule fois. La documentation de la demande `reset-service-admin` et de l'API cite Dependency-Track et DefectDojo à côté de SonarQube, et la fiche du module ne dit plus que Dependency-Track a besoin d'Internet (ses miroirs sont servis par l'appliance depuis la 0.6).
+
 ## 1.1.22 — non publiée
 
 ### Modifié

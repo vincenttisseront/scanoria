@@ -86,6 +86,8 @@ REQUEST_TYPES = (
     "run-backup", "restore-backup", "test-backup-destination",
     # 1.0 (B, contrat 56) : connexion unique des modules.
     "configure-service-sso",
+    # 1.1 : pilotage de Dependency-Track depuis la console.
+    "manage-dtrack",
 )
 REJECT_CODES = frozenset((
     "E_INVALID_NAME", "E_NOT_REGULAR_FILE", "E_BAD_OWNER", "E_TOO_LARGE", "E_INVALID_JSON",

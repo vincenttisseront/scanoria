@@ -184,6 +184,11 @@ s "version avec suffixe → E_SCHEMA" apply-update '{"source": "github", "versio
 s "version avec option → E_SCHEMA" apply-update '{"source": "github", "version": "--help"}' E_SCHEMA
 s "upload_id avec chemin → E_SCHEMA" apply-update '{"source": "upload", "upload_id": "../../../../etc"}' E_SCHEMA
 s "source inconnue → E_SCHEMA" apply-update '{"source": "file", "version": "1.2.3"}' E_SCHEMA
+# 1.1 : pilotage de Dependency-Track ; jamais une liste de projets venue de la console.
+s "manage-dtrack action inconnue → E_SCHEMA" manage-dtrack '{"action": "drop"}' E_SCHEMA
+s "manage-dtrack liste de projets fournie → E_SCHEMA" manage-dtrack '{"action": "cleanup", "projects": ["scanoria-aaaaaaaaaaaa"]}' E_SCHEMA
+s "manage-dtrack keep_versions nul → E_SCHEMA" manage-dtrack '{"action": "cleanup", "keep_versions": 0}' E_SCHEMA
+s "manage-dtrack keep_versions en texte → E_SCHEMA" manage-dtrack '{"action": "sync", "keep_versions": "20"}' E_SCHEMA
 # En-têtes de clé privée factices construits à l'exécution : aucune clé, même
 # fausse, n'apparaît en clair dans le dépôt (gitleaks, check-repo).
 PKB="-----BEGIN PRIVATE"" KEY-----"

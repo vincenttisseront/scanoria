@@ -365,6 +365,11 @@ const testbedDetails = computed(() => {
         :is-admin="isAdmin"
       />
 
+      <DtrackPanel
+        v-if="id === 'dependency-track' && inst"
+        :is-admin="isAdmin"
+      />
+
       <ModuleSso
         v-if="inst?.type === 'service'"
         :module-id="id"

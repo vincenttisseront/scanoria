@@ -39,6 +39,8 @@ export interface ConsoleConfig {
   bundlesDir?: string
   /** 1.0 (B, contrat 56) : état de la connexion unique des modules publié par le helper. */
   ssoStatusFile?: string
+  /** 1.1 : état de Dependency-Track publié par le helper (manage-dtrack). */
+  dtrackStatusFile?: string
 }
 
 function bool(value: string | undefined, fallback: boolean): boolean {
@@ -70,6 +72,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ConsoleConfig 
     offlineStatusFile: env.NUXT_OFFLINE_STATUS_FILE || '/var/lib/scanoria/offline/status.json',
     bundlesDir: env.NUXT_BUNDLES_DIR || '/var/lib/scanoria/bundles',
     ssoStatusFile: env.NUXT_SSO_STATUS_FILE || '/var/lib/scanoria/sso/status.json',
+    dtrackStatusFile: env.NUXT_DTRACK_STATUS_FILE || '/var/lib/scanoria/dtrack/status.json',
   }
 }
 
