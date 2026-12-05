@@ -1,0 +1,44 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Vincent Tisseront
+#
+# Image du module deepteam (1.1, K15) : DeepTeam 1.0.9 de Confident AI
+# (Apache-2.0) et DeepEval, installés depuis PyPI par empreintes, roues
+# seulement (requirements.lock, en-tête du fichier). L'enveloppe de
+# l'appliance (scan-tools/dast-ai/deepteam_scan.py) importe la bibliothèque
+# et lui donne pour attaquant et pour juge le modèle de l'appliance, à
+# travers le relais IA : aucun fournisseur tiers, aucune clé.
+#
+# Télémétrie (posthog, Sentry, Confident AI) désactivée par l'environnement
+# de l'image et, de nouveau, par l'enveloppe ; aucun réseau à l'exécution
+# hors de la cible déclarée et du relais (contrats 31 et 50). Fichiers .env
+# jamais lus (DEEPEVAL_DISABLE_DOTENV).
+#
+# Base : python 3.13.18-slim (même empreinte que les modules garak, fraim et
+# pr-agent).
+ARG SOURCE_DATE_EPOCH=0
+FROM docker.io/library/python@sha256:7249d5587b78209a006dc4a3b5340678f84ea729239193aa559962cd8c1fce50
+ARG SOURCE_DATE_EPOCH
+ENV DEEPTEAM_TELEMETRY_OPT_OUT=YES \
+    DEEPEVAL_TELEMETRY_OPT_OUT=1 \
+    TELEMETRY_OPT_OUT=1 \
+    DEEPEVAL_UPDATE_WARNING_OPT_OUT=YES \
+    DEEPEVAL_DISABLE_DOTENV=1 \
+    ERROR_REPORTING=NO
+COPY requirements.lock /tmp/
+RUN python3 -m venv /opt/deepteam \
+ && /opt/deepteam/bin/pip install --no-cache-dir --no-compile --require-hashes --no-deps --only-binary :all: \
+      -r /tmp/requirements.lock \
+ && rm -f /tmp/requirements.lock \
+ && cd /tmp \
+ && HOME=/tmp /opt/deepteam/bin/python3 -I -c "import deepteam, deepeval.models, deepteam.red_teamer, deepteam.vulnerabilities, deepteam.attacks.single_turn; from deepeval.models import DeepEvalBaseLLM; assert deepteam.__version__ == '1.0.9'" \
+ && test -z "$(ls -A /tmp)"
+ENV PATH=/opt/deepteam/bin:/usr/local/bin:/usr/bin:/bin \
+    HOME=/tmp \
+    PYTHONDONTWRITEBYTECODE=1
+LABEL org.opencontainers.image.source="https://github.com/confident-ai/deepteam" \
+      org.opencontainers.image.revision="v1.0.9" \
+      org.opencontainers.image.version="1.0.9" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.description="DeepTeam for Scanoria (declared LLM target and AI relay only, telemetry disabled)" \
+      io.scanoria.module="deepteam"
+USER 65534:65534

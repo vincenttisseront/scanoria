@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Vincent Tisseront
+# Application LLM d’essai : SDK déclaré pour la détection « llm » (V6).
+openai>=1.0

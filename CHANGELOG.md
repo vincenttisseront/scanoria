@@ -10,6 +10,12 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.1.20 — non publiée
+
+### Ajouté
+
+- **DeepTeam (K15), red team d'une application LLM ou d'un agent** : nouveau module du catalogue (catalogue 44). DeepTeam (Confident AI, Apache-2.0) fait rédiger des attaques par un modèle, les envoie à une application LLM de l'entreprise déclarée comme cible autorisée, puis fait noter chaque réponse par un juge. Ici, l'attaquant et le juge sont le modèle de l'appliance, à travers le relais du connecteur Ollama, quel qu'il soit : sorties imposées par schéma JSON et revalidées, réflexion retirée, jamais une réponse devinée. En mode passif : fuite de l'invite système, fuite de données personnelles, instructions cachées dans un document ou un contenu récupéré (RAG) ; en mode actif seulement : agentivité excessive, injections de commandes et SQL, SSRF. Attaques à un tour (injection d'invite, Base64), environ 80 appels au modèle en passif. Comme Augustus, il ne tourne que pour un dépôt d'application LLM, d'agent ou de RAG, et seulement vers une cible déclarée « application LLM ». Télémétrie, plateforme Confident AI et fichiers `.env` désactivés ; tout ce qui part au relais est masqué. Résultats marqués « IA », hors verdict tant qu'une personne ne les a pas confirmés. L'image est construite par la CI de Scanoria ; le module entre dans l'index du catalogue à sa première publication.
+
 ## 1.1.19 — non publiée
 
 ### Ajouté
