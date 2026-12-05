@@ -12,9 +12,19 @@ rattaché au seul réseau interne du service Dependency-Track (contrat 12 de la
   4. relit le projet (api/v1/project/lookup) et son inventaire
      (api/v1/bom/cyclonedx/project/<uuid>), puis écrit un CycloneDX 1.6 borné
      qui porte l'identifiant du projet (propriété scanoria:dtrack:project),
-     pour le lien de la console.
+     pour le lien de la console ;
+  5. (1.1.24) relit les vulnérabilités (api/v1/finding/project/<uuid>, analyses
+     supprimées comprises : une suppression faite dans Dependency-Track n'est
+     jamais une acceptation, J15) et les violations de politique
+     (api/v1/violation/project/<uuid>), puis écrit un SARIF 2.1.0 :
+     - une vulnérabilité = un résultat, règle = identifiant de Dependency-Track
+       (CVE, GHSA…), alias en propriété, purl du composant : la console la
+       recoupe (F16) avec celle de Grype, Trivy ou OSV-Scanner sur le même
+       avis et le même paquet, sans double compte dans le quality gate ;
+     - une violation = un résultat « dtrack-policy-<politique> », gravité
+       selon l'état de la politique (FAIL haute, WARN moyenne, INFO basse).
 
-Usage : dtrack_upload.py /sbom/sbom.cdx.json /out/<fichier>.cdx.json
+Usage : dtrack_upload.py /sbom/sbom.cdx.json /out/dtrack.cdx.json /out/dtrack.sarif
 La clé d'API arrive par un secret Podman monté en fichier, jamais en argument
 ni dans la sortie. Codes de sortie : 0 succès, 2 usage, 3 service
 indisponible, 4 envoi refusé ou traitement inachevé, 5 relecture impossible,
@@ -43,6 +53,14 @@ TOKEN_RE = re.compile(r"[A-Za-z0-9_]{10,200}\Z")
 MAX_SBOM = 64 << 20
 MAX_RESPONSE = 64 << 20
 MAX_COMPONENTS = 50_000
+MAX_RESULTS = 20_000
+PAGE = 500
+SEVERITIES = {"CRITICAL": "critical", "HIGH": "high", "MEDIUM": "medium", "LOW": "low", "INFO": "info",
+              "UNASSIGNED": "medium"}
+LEVELS = {"critical": "error", "high": "error", "medium": "warning", "low": "note", "info": "note"}
+POLICY_SEVERITY = {"FAIL": "high", "WARN": "medium", "INFO": "low"}
+VULN_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{1,99}\Z")
+SARIF_SCHEMA = "https://json.schemastore.org/sarif-2.1.0.json"
 HTTP_TIMEOUT = 60
 TEXT_MAX = 512
 
@@ -192,12 +210,146 @@ def inventory(doc, project_uuid, version):
             "components": comps}
 
 
+def _alias_ids(vuln):
+    out = []
+    for a in vuln.get("aliases") or []:
+        if not isinstance(a, dict):
+            continue
+        for k in ("cveId", "ghsaId", "osvId", "gsdId", "snykId", "sonatypeId", "vulnDbId"):
+            v = a.get(k)
+            if isinstance(v, str) and VULN_ID_RE.match(v) and v not in out:
+                out.append(v)
+    return out[:20]
+
+
+def _component(c):
+    c = c if isinstance(c, dict) else {}
+    name = _text(c.get("name"), 200) or "?"
+    group = _text(c.get("group"), 200)
+    return {"name": ("%s/%s" % (group, name)) if group else name, "version": _text(c.get("version"), 100),
+            "purl": _text(c.get("purl"), 1024)}
+
+
+def _slug(name):
+    s = re.sub(r"[^a-z0-9]+", "-", (name or "").lower()).strip("-")
+    return (s or "policy")[:60]
+
+
+def vulnerability_results(findings, rules):
+    """Résultats SARIF des vulnérabilités ; une seule par couple (avis, composant)."""
+    out, seen = [], set()
+    for f in findings:
+        if len(out) >= MAX_RESULTS or not isinstance(f, dict):
+            break
+        vuln = f.get("vulnerability") if isinstance(f.get("vulnerability"), dict) else {}
+        vid = vuln.get("vulnId")
+        if not isinstance(vid, str) or not VULN_ID_RE.match(vid):
+            continue
+        comp = _component(f.get("component"))
+        key = (vid, comp["purl"] or comp["name"], comp["version"])
+        if key in seen:
+            continue
+        seen.add(key)
+        sev = SEVERITIES.get(str(vuln.get("severity") or "").upper(), "medium")
+        title = _text(vuln.get("title"), 300) or _text(vuln.get("description"), 300)
+        rules.setdefault(vid, {"id": vid, "name": vid, "shortDescription": {"text": title or vid},
+                               "helpUri": None, "properties": {"tags": ["security", "sca"]}})
+        analysis = f.get("analysis") if isinstance(f.get("analysis"), dict) else {}
+        props = {"severity": sev, "aliases": _alias_ids(vuln), "vulnerabilityId": vid,
+                 "dtrackSource": _text(vuln.get("source"), 20)}
+        if comp["purl"]:
+            props["purl"] = comp["purl"]
+        state = _text(analysis.get("state"), 30)
+        if state and state != "NOT_SET":
+            props["dtrackAnalysis"] = state
+        if analysis.get("isSuppressed") is True:
+            props["dtrackSuppressed"] = True
+        cwes = [c.get("cweId") for c in vuln.get("cwes") or [] if isinstance(c, dict) and isinstance(c.get("cweId"), int)]
+        if cwes:
+            props["cwe"] = ["CWE-%d" % c for c in cwes[:10]]
+        msg = "%s %s: %s%s" % (comp["name"], comp["version"] or "", vid, (" (%s)" % title) if title else "")
+        out.append({"ruleId": vid, "level": LEVELS[sev], "message": {"text": msg[:1000]}, "properties": props})
+    return out
+
+
+def violation_results(violations, rules):
+    """Résultats SARIF des violations de politique de Dependency-Track."""
+    out, seen = [], set()
+    for v in violations if isinstance(violations, list) else []:
+        if len(out) >= MAX_RESULTS or not isinstance(v, dict):
+            break
+        cond = v.get("policyCondition") if isinstance(v.get("policyCondition"), dict) else {}
+        pol = cond.get("policy") if isinstance(cond.get("policy"), dict) else {}
+        pname = _text(pol.get("name"), 200) or "policy"
+        rid = "dtrack-policy-" + _slug(pname)
+        comp = _component(v.get("component"))
+        key = (rid, comp["purl"] or comp["name"], comp["version"], _text(cond.get("subject"), 40), _text(cond.get("value"), 200))
+        if key in seen:
+            continue
+        seen.add(key)
+        sev = POLICY_SEVERITY.get(str(pol.get("violationState") or "").upper(), "medium")
+        vtype = _text(v.get("type"), 20) or "OPERATIONAL"
+        rules.setdefault(rid, {"id": rid, "name": pname, "shortDescription": {"text": "Dependency-Track policy: %s" % pname},
+                               "properties": {"tags": ["policy", vtype.lower()]}})
+        detail = " ".join(x for x in (_text(cond.get("subject"), 40), _text(cond.get("operator"), 20),
+                                      _text(cond.get("value"), 200)) if x)
+        props = {"severity": sev, "dtrackPolicy": pname, "dtrackViolationType": vtype}
+        if comp["purl"]:
+            props["purl"] = comp["purl"]
+        analysis = v.get("analysis") if isinstance(v.get("analysis"), dict) else {}
+        if analysis.get("isSuppressed") is True:
+            props["dtrackSuppressed"] = True
+        msg = "%s %s violates the Dependency-Track policy \u00ab %s \u00bb (%s%s)" % (
+            comp["name"], comp["version"] or "", pname, vtype, (": " + detail) if detail else "")
+        out.append({"ruleId": rid, "level": LEVELS[sev], "message": {"text": msg[:1000]}, "properties": props})
+    return out
+
+
+def sarif(results, rules, version, project_uuid):
+    for r in rules.values():
+        r.pop("helpUri", None)
+    return {"$schema": SARIF_SCHEMA, "version": "2.1.0",
+            "runs": [{"tool": {"driver": {"name": "Dependency-Track", "version": version or "unknown",
+                                          "informationUri": "https://dependencytrack.org",
+                                          "rules": list(rules.values())}},
+                      "properties": {"scanoria:dtrack:project": project_uuid},
+                      "results": results}]}
+
+
+def fetch_all(api, path):
+    """Liste paginée (pageSize/pageNumber) lue jusqu'à une page incomplète, bornée.
+
+    Une API qui ignore la pagination rend deux fois la même page : arrêt, sans doublon."""
+    out, page, previous = [], 1, None
+    while len(out) < MAX_RESULTS:
+        rows = api.call("GET", path, {"suppressed": "true", "pageSize": str(PAGE), "pageNumber": str(page)}, fail=3)
+        if not isinstance(rows, list):
+            raise Failure(5, "%s did not return a list" % path.split("/")[2])
+        if rows and rows == previous:
+            break
+        out.extend(rows)
+        if len(rows) < PAGE:
+            break
+        previous, page = rows, page + 1
+    if len(out) > MAX_RESULTS:
+        log("%s: only the first %d entries are kept" % (path.split("/")[2], MAX_RESULTS))
+    return out[:MAX_RESULTS]
+
+
+def write_json(path, doc):
+    tmp = os.path.join(os.path.dirname(path), "." + os.path.basename(path) + ".tmp")
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(doc, f, ensure_ascii=False)
+    os.replace(tmp, path)
+
+
 def main(argv):
     # Chemins fixes : les arguments sont seulement comparés, jamais utilisés tels quels.
     sbom_path = os.path.join(SBOM_DIR, "sbom.cdx.json")
     out_path = os.path.join(OUT_DIR, "dtrack.cdx.json")
-    if argv != [sbom_path, out_path]:
-        log("usage: dtrack_upload.py %s %s" % (sbom_path, out_path))
+    sarif_path = os.path.join(OUT_DIR, "dtrack.sarif")
+    if argv != [sbom_path, out_path, sarif_path]:
+        log("usage: dtrack_upload.py %s %s %s" % (sbom_path, out_path, sarif_path))
         return 2
     host = os.environ.get("SCANORIA_SERVICE_URL", "")
     key = os.environ.get("SCANORIA_PROJECT_KEY", "")
@@ -233,11 +385,15 @@ def main(argv):
                        # Seul type rendu par cet export (application/json : HTTP 406).
                        accept="application/vnd.cyclonedx+json")
         out = inventory(doc, uuid, version)
-        tmp = os.path.join(OUT_DIR, ".dtrack.tmp")
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(out, f, ensure_ascii=False)
-        os.replace(tmp, out_path)
-        log("%d component(s) in Dependency-Track project %s" % (len(out["components"]), uuid))
+        # Droits absents (clé d'avant la 1.1.23, rendus à la synchronisation) : code 3,
+        # module « skipped » par le runner, jamais un résultat vide silencieux.
+        findings = fetch_all(api, "api/v1/finding/project/" + uuid)
+        violations = fetch_all(api, "api/v1/violation/project/" + uuid)
+        rules = {}
+        results = vulnerability_results(findings, rules) + violation_results(violations, rules)
+        write_json(out_path, out)
+        write_json(sarif_path, sarif(results[:MAX_RESULTS], rules, version, uuid))
+        log("%d component(s), %d finding(s) in Dependency-Track project %s" % (len(out["components"]), len(results), uuid))
         return 0
     except Failure as f:
         log(str(f))

@@ -232,6 +232,13 @@ expect "dtrack-upload : projet $PKEY, version archive, dans Dependency-Track" \
 	"$(curl -s -H "$KEYH" "$API/api/v1/project/lookup?name=$PKEY&version=archive" | jq -r .uuid)" "$DUUID"
 expect "Dependency-Track : composants du SBOM rangés" \
 	"$(curl -s -H "$KEYH" "$API/api/v1/component/project/$DUUID?pageSize=100" | jq -r '[.[].name] | map(select(. == "minimist" or . == "six")) | unique | join(",")')" "minimist,six"
+DTS="$RES/$(jq -r '.modules[] | select(.id == "dtrack-upload") | .outputs.sarif' <<< "$R")"
+expect "dtrack-upload : SARIF 2.1.0 des résultats du vrai service, rattaché au projet" \
+	"$(jq -r '[.version, .runs[0].tool.driver.name, .runs[0].properties["scanoria:dtrack:project"], (.runs[0].results | type)] | join("|")' "$DTS" 2> /dev/null)" \
+	"2.1.0|Dependency-Track|$DUUID|array"
+# Les vulnérabilités dépendent des sources que le service a déjà reçues (miroirs en cours
+# au premier démarrage) : leur nombre est affiché, leur format vérifié par b19-sbom.
+echo "     (Dependency-Track : $(jq '.runs[0].results | length' "$DTS" 2> /dev/null) résultat(s) importé(s))"
 grep -rqF -- "$(cat "$SEC/scan-token")" "$RES" && ko "clé d'API dans les résultats" || ok "clé d'API absente des résultats et des journaux"
 expect "aucun conteneur ni secret laissé" "$(podman ps -a --format '{{.Names}}' | grep -c '^scanoria-scan-' || true)/$(podman secret ls --format '{{.Name}}' | grep -c '^scanoria-scan-' || true)" 0/0
 expect "espace de travail supprimé" "$(find "$SCANS/workspaces" -mindepth 1 | wc -l)" 0

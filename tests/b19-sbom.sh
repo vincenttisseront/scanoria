@@ -390,13 +390,19 @@ C="$TMP/c"
 KEY=$(tr -d '\n' < "$SEC/scan-token")   # clé courante de l'équipe d'analyse
 mkdir -p "$C/out" "$C/sbom" "$C/secrets"
 cp "$ROOT/modules/dtrack-upload/testbed/sbom.cdx.json" "$C/sbom/sbom.cdx.json"
+# Vulnérabilités (une supprimée dans Dependency-Track, une en double) et violation de politique.
+jq '.findings = [
+  {component: {name: "minimist", version: "1.2.5", purl: "pkg:npm/minimist@1.2.5"}, vulnerability: {vulnId: "GHSA-xvch-5gv4-984h", source: "GITHUB", severity: "CRITICAL", title: "Prototype Pollution", aliases: [{cveId: "CVE-2021-44906", ghsaId: "GHSA-xvch-5gv4-984h"}], cwes: [{cweId: 1321}]}, analysis: {state: "NOT_SET"}},
+  {component: {name: "minimist", version: "1.2.5", purl: "pkg:npm/minimist@1.2.5"}, vulnerability: {vulnId: "GHSA-xvch-5gv4-984h", source: "GITHUB", severity: "CRITICAL"}},
+  {component: {name: "minimist", version: "1.2.5", purl: "pkg:npm/minimist@1.2.5"}, vulnerability: {vulnId: "GHSA-vh95-rmgr-6w4m", source: "GITHUB", severity: "LOW", aliases: [{cveId: "CVE-2020-7598"}]}, analysis: {state: "NOT_AFFECTED", isSuppressed: true}}
+] | .violations = [{type: "LICENSE", component: {name: "minimist", version: "1.2.5", purl: "pkg:npm/minimist@1.2.5"}, policyCondition: {subject: "LICENSE", operator: "IS", value: "x", policy: {name: "Licences interdites", violationState: "FAIL"}}}]' "$STATE" > "$STATE.n" && mv "$STATE.n" "$STATE"
 printf '%s\n' "$KEY" > "$C/secrets/scan-token"
 up() { # code libellé [env…]
 	local want=$1 label=$2 rc=0
 	shift 2
 	env SCANORIA_SERVICE_URL="http://127.0.0.1:$DPORT" SCANORIA_PROJECT_KEY="scanoria-testbed" SCANORIA_REF="main" \
 		SCANORIA_TOKEN_FILE="$C/secrets/scan-token" SCANORIA_OUT_DIR="$C/out" SCANORIA_SBOM_DIR="$C/sbom" SCANORIA_BUDGET_S=60 "$@" \
-		python3 -I "$TOOL/dtrack_upload.py" "$C/sbom/sbom.cdx.json" "$C/out/dtrack.cdx.json" > "$C/stdout" 2> "$C/stderr" || rc=$?
+		python3 -I "$TOOL/dtrack_upload.py" "$C/sbom/sbom.cdx.json" "$C/out/dtrack.cdx.json" "$C/out/dtrack.sarif" > "$C/stdout" 2> "$C/stderr" || rc=$?
 	expect "dtrack_upload : $label (code $want)" "$rc" "$want"
 }
 : > "$TMP/dt.log"
@@ -409,7 +415,43 @@ expect "dtrack_upload : composant relu (attente du banc d'essai)" "$(python3 "$M
 expect "dtrack_upload : traitement attendu (jeton interrogé jusqu'à la fin)" "$(grep -c '"p": "api/v1/event/token/' "$TMP/dt.log")" 3
 expect "dtrack_upload : clé par en-tête X-Api-Key à chaque appel authentifié" "$(jq -s '[.[] | select(.p != "api/version") | .key_header] | all' "$TMP/dt.log")" true
 grep -qF -- "$KEY" "$C/stdout" "$C/stderr" "$C/out/dtrack.cdx.json" && ko "dtrack_upload : clé affichée" || ok "dtrack_upload : clé jamais affichée ni écrite"
-[[ ! -e "$C/out/.dtrack.tmp" ]] && ok "dtrack_upload : aucun fichier temporaire laissé" || ko "dtrack_upload : fichier temporaire laissé"
+[[ ! -e "$C/out/.dtrack.cdx.json.tmp" ]] && ok "dtrack_upload : aucun fichier temporaire laissé" || ko "dtrack_upload : fichier temporaire laissé"
+# 1.1.24 : vulnérabilités et violations de politique rapportées en SARIF.
+expect "dtrack_upload : SARIF 2.1.0 du même projet" "$(jq -r '.version + " " + .runs[0].properties["scanoria:dtrack:project"]' "$C/out/dtrack.sarif")" "2.1.0 $PUUID"
+expect "dtrack_upload : une vulnérabilité par (avis, composant), suppression comprise" \
+	"$(jq -c '[.runs[0].results[] | select(.ruleId | startswith("dtrack-policy") | not) | [.ruleId, .level, .properties.severity, .properties.purl, (.properties.aliases | join(",")), (.properties.dtrackSuppressed // false)]]' "$C/out/dtrack.sarif")" \
+	'[["GHSA-xvch-5gv4-984h","error","critical","pkg:npm/minimist@1.2.5","CVE-2021-44906,GHSA-xvch-5gv4-984h",false],["GHSA-vh95-rmgr-6w4m","note","low","pkg:npm/minimist@1.2.5","CVE-2020-7598",true]]'
+expect "dtrack_upload : violation de politique (état FAIL → haute)" \
+	"$(jq -c '[.runs[0].results[] | select(.ruleId | startswith("dtrack-policy")) | [.ruleId, .properties.severity, .properties.dtrackViolationType]]' "$C/out/dtrack.sarif")" \
+	'[["dtrack-policy-licences-interdites","high","LICENSE"]]'
+expect "dtrack_upload : règles décrites, CWE repris" "$(jq -c '[(.runs[0].tool.driver.rules | length), .runs[0].results[0].properties.cwe]' "$C/out/dtrack.sarif")" '[3,["CWE-1321"]]'
+expect "dtrack_upload : violations lues page par page, analyses supprimées comprises" "$(jq -r 'select(.p | startswith("api/v1/violation/") or startswith("api/v1/finding/")) | .q.suppressed' "$TMP/dt.log" | sort -u)" true
+grep -qF -- "$KEY" "$C/out/dtrack.sarif" && ko "dtrack_upload : clé dans le SARIF" || ok "dtrack_upload : clé absente du SARIF"
+[[ ! -e "$C/out/.dtrack.sarif.tmp" ]] && ok "dtrack_upload : aucun SARIF temporaire laissé" || ko "dtrack_upload : SARIF temporaire laissé"
+R=$(python3 -c 'import json, sys; sys.path.insert(0, sys.argv[1]); from scanoria import testbed
+print(len(testbed.sarif_results(json.load(open(sys.argv[2])))))' "$PYLIB" "$C/out/dtrack.sarif" 2>&1)
+expect "dtrack_upload : SARIF accepté par le contrat de sortie du runner (G2)" "$R" 3
+# Clé d'avant la 1.1.23 (sans VIEW_VULNERABILITY) : code 3 (module « skipped »), aucune sortie partielle.
+jq '.teams |= map(if .name == "Scanoria (analyses)" then .permissions |= map(select(.name != "VIEW_VULNERABILITY")) else . end)' "$STATE" > "$STATE.n" && mv "$STATE.n" "$STATE"
+rm -f "$C/out/dtrack.cdx.json" "$C/out/dtrack.sarif"
+up 3 "droit de lecture des vulnérabilités absent"
+[[ ! -e "$C/out/dtrack.cdx.json" && ! -e "$C/out/dtrack.sarif" ]] && ok "dtrack_upload : droit absent → aucune sortie partielle" || ko "dtrack_upload : sortie partielle sans droit"
+jq '.teams |= map(if .name == "Scanoria (analyses)" then .permissions += [{name: "VIEW_VULNERABILITY"}] else . end)' "$STATE" > "$STATE.n" && mv "$STATE.n" "$STATE"
+R=$(python3 - "$TOOL" <<-'PY'
+	import sys
+	sys.path.insert(0, sys.argv[1])
+	import dtrack_upload as d
+	rules = {}
+	f = [{"component": {"name": "x", "version": "1"}, "vulnerability": {"vulnId": "bad id; rm", "severity": "HIGH"}},
+	     {"component": {"name": "x", "version": "1", "purl": "pkg:npm/x@1"}, "vulnerability": {"vulnId": "CVE-2026-0001", "severity": "UNASSIGNED"}},
+	     {"component": {"name": "x", "version": "1", "purl": "pkg:npm/x@1"}, "vulnerability": {"vulnId": "CVE-2026-0001", "severity": "HIGH"}},
+	     "x", {"vulnerability": None}]
+	r = d.vulnerability_results(f, rules)
+	v = d.violation_results([{"policyCondition": {"policy": {"name": "  Éé!! ", "violationState": "INFO"}}, "type": "SECURITY"}, 3], rules)
+	print(len(r), r[0]["properties"]["severity"], v[0]["ruleId"], v[0]["properties"]["severity"])
+	PY
+)
+expect "dtrack_upload : identifiant hostile écarté, doublon fusionné, sans gravité → moyenne, nom de politique nettoyé" "$R" "1 medium dtrack-policy-policy low"
 rm -f "$C/out/dtrack.cdx.json"
 jq '.reject_bom = true' "$STATE" > "$STATE.n" && mv "$STATE.n" "$STATE"
 up 4 "envoi refusé"
@@ -499,7 +541,12 @@ if name == "syft":
 elif name == "grype":
     open(out + "/result.sarif", "w").write(open("$ROOT/modules/grype/tests/recorded.sarif").read())
 else:
+    if os.path.exists("$TMP/dtrack-down"):
+        sys.stderr.write("dtrack-upload: Dependency-Track is not available\\n"); sys.exit(3)
+    if os.path.exists("$TMP/dtrack-oom"):
+        sys.exit(137)
     open(out + "/dtrack.cdx.json", "w").write(open("$ROOT/modules/dtrack-upload/tests/recorded.cdx.json").read())
+    open(out + "/dtrack.sarif", "w").write(open("$ROOT/modules/dtrack-upload/tests/recorded.sarif").read())
 sys.exit(0)
 EOF
 printf '#!/bin/sh\ncat > /dev/null\nexit 0\n' > "$STUBS/nft"
@@ -559,7 +606,7 @@ grep -qx "SCANORIA_REF=v1.2.0" "$TMP/up-args.txt" && ok "chaîne : version Depen
 grep -qx -- "--network=scanoria-mod-dependency-track_scan" "$TMP/up-args.txt" && ok "chaîne : dtrack-upload sur le seul réseau interne du service" || ko "chaîne : réseau du service absent"
 grep -qE ":/scanoria:ro$" "$TMP/up-args.txt" && ok "chaîne : outil de l'appliance monté en lecture seule" || ko "chaîne : outil non monté"
 grep -qF -- "$RTOK" "$TMP/rpodman.log" && ko "chaîne : clé d'API dans les arguments de podman" || ok "chaîne : clé d'API jamais en argument"
-expect "chaîne : sorties publiées" "$(res "$id" | jq -r '[.modules[] | .outputs | to_entries[] | .value] | join(" ")')" "grype/result.sarif dtrack-upload/dtrack.cdx.json syft/sbom.cdx.json"
+expect "chaîne : sorties publiées" "$(res "$id" | jq -r '[.modules[] | .outputs | to_entries[] | .value] | join(" ")')" "grype/result.sarif dtrack-upload/dtrack.cdx.json dtrack-upload/dtrack.sarif syft/sbom.cdx.json"
 expect "chaîne : SBOM de l'espace de travail supprimé avec lui" "$(find "$SCANS/workspaces" -mindepth 1 | wc -l)" 0
 
 : > "$TMP/runs.jsonl"
@@ -572,6 +619,25 @@ touch "$TMP/syft-broken"
 id=$(uuid); drop "$id" "$(job "$id" "$(mods '["syft", "grype"]')")"; run_runner
 expect "SBOM invalide (G2) : Syft non concluant, jamais transmis à Grype" "$(statuses "$id")/$(jq -r 'select(.module == "grype") | .cmd[1]' "$TMP/runs.jsonl")" "syft=invalid-output:E_INVALID_OUTPUT grype=ok/dir:/src"
 rm -f "$TMP/syft-broken"
+
+# 1.1.24 : Dependency-Track tombé pendant l'analyse → dtrack-upload « skipped », le reste réussit.
+touch "$TMP/dtrack-down"
+id=$(uuid); drop "$id" "$(job "$id" "$(mods '["syft", "dtrack-upload", "grype"]')")"; run_runner
+expect "Dependency-Track muet pendant l'analyse : dtrack-upload skipped, jamais non concluant" "$(statuses "$id")" "syft=ok dtrack-upload=skipped:E_TOOL_EXIT grype=ok"
+expect "Dependency-Track muet : raison lisible" "$(res "$id" | jq -r '.modules[] | select(.id == "dtrack-upload") | .error.message' | cut -c1-48)" "optional service module, outside the verdict: mo"
+check "Dependency-Track muet : résultat conforme au schéma" valid "$id"
+rm -f "$TMP/dtrack-down"
+# Mémoire ou délai dépassés : skipped de classe « tool », jamais « infra » qui relancerait l'analyse (G12).
+touch "$TMP/dtrack-oom"
+id=$(uuid); drop "$id" "$(job "$id" "$(mods '["syft", "dtrack-upload", "grype"]')")"; run_runner
+expect "dtrack-upload à court de mémoire : skipped, classe tool (aucune relance)" \
+	"$(statuses "$id")/$(res "$id" | jq -r '.modules[] | select(.id == "dtrack-upload") | .error.class')" "syft=ok dtrack-upload=skipped:E_MODULE_OOM grype=ok/tool"
+rm -f "$TMP/dtrack-oom"
+# Clé d'analyse absente : service optionnel → skipped (E_SERVICE_TOKEN), plus « missing » (G13).
+mv "$DSEC/scan-token" "$DSEC/scan-token.off"
+id=$(uuid); drop "$id" "$(job "$id" "$(mods '["syft", "dtrack-upload"]')")"; run_runner
+expect "clé d'analyse absente : dtrack-upload skipped, sans effet sur le verdict" "$(statuses "$id")" "syft=ok dtrack-upload=skipped:E_SERVICE_TOKEN"
+mv "$DSEC/scan-token.off" "$DSEC/scan-token"
 
 registry failed
 : > "$TMP/runs.jsonl"
