@@ -141,7 +141,8 @@ clé tierce, aucun mandataire, ni le jeton du relais ni l'en-tête de la
 cible), coupe la télémétrie (posthog, Sentry) et la lecture des fichiers
 `.env`, et place le répertoire courant, `HOME` et le cache dans un
 répertoire privé ; la plateforme Confident AI n'est jamais appelée. Le
-certificat d'une cible HTTPS est vérifié contre les AC du système, et les
+certificat d'une cible HTTPS est vérifié contre les AC publiques et l'AC
+interne de l'appliance, et les
 redirections ne sont pas suivies.
 
 ### Sauvegardes (1.0)

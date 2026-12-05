@@ -967,7 +967,8 @@ emplacement de fichier, avec au plus trois exemples bornés et masqués.
   d'invite enrichie, Base64), toutes appliquées à chaque type : environ 80
   appels au modèle en passif et 150 en actif, bornés par un délai propre
   (55 minutes) et un plafond d'appels. Une vulnérabilité sans aucun cas noté
-  (juge muet, cible muette) rend le passage incomplet (code 3). Télémétrie,
+  (juge muet, cible muette), ou plus d'un quart de cas en erreur pour l'une
+  d'elles, rend le passage incomplet (code 3). Télémétrie,
   `.env` et Confident AI désactivés ; le certificat d'une cible HTTPS est
   vérifié (une recette à certificat autosigné rend le module `skipped`).
   Banc d'essai : un type et l'attaque Base64, quatre appels ; l'attente
@@ -993,7 +994,8 @@ emplacement de fichier, avec au plus trois exemples bornés et masqués.
   (failles aveugles non confirmées) et teste sans authentification ; son
   banc d'essai dépend du modèle de l'appliance et n'est pas rejoué en CI
   avec un faux modèle. Le certificat de la cible n'est pas vérifié (comme
-  ZAP et Nuclei) ; celui du relais l'est toujours. L'agent de Xalgorix
+  ZAP et Nuclei), sauf par DeepTeam qui le vérifie contre les AC publiques et l'AC interne ;
+  celui du relais l'est toujours. L'agent de Xalgorix
   reçoit le jeton éphémère du relais (lié à l'analyse, masqué dans les
   journaux) : une cible hostile pourrait le lui faire renvoyer, sans autre
   destination joignable que la cible elle-même.

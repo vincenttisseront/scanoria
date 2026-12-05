@@ -37,8 +37,17 @@ types et attaques concernés et au plus trois exemples (attaque et réponse
 bornées, tout secret masqué). Résultats « IA » (contrat 32) : hors verdict
 tant qu'une personne ne les a pas confirmés.
 
-Certificat de la cible : vérifié contre les AC du système (une recette à
-certificat autosigné rend le module « skipped », raison donnée).
+Certificat de la cible : vérifié contre les AC publiques et l'AC interne de
+l'appliance (une recette à certificat autosigné rend le module « skipped »,
+raison donnée) ; c'est un
+écart assumé avec les autres modules DAST (dastai.py), dont l'outil désactive
+lui-même la vérification. Ni mandataire ni redirection, pour la cible comme
+pour le relais.
+
+Passage incomplet : plus d'un quart des cas d'une vulnérabilité en erreur
+(cible, relais ou modèle muets, délai atteint) rend le module « skipped »,
+jamais une couverture partielle présentée comme complète (G15). Chaque appel
+est borné par le délai restant.
 
 Codes de sortie : 0 (SARIF écrit), 2 (usage), 3 (outil, cible ou relais
 indisponible, aucune réponse de la cible, juge muet : module « skipped »,
@@ -46,6 +55,8 @@ jamais une erreur au sens de G13).
 """
 
 import asyncio
+import http.client
+import io
 import json
 import os
 import re
@@ -68,6 +79,7 @@ MAX_PROMPT = 60000
 MAX_MODEL_CALLS = 600
 TESTBED_MAX_MODEL_CALLS = 40
 DEADLINE_S = 3300
+MAX_ERROR_RATIO = 0.25
 THINK_RE = re.compile(r"<think>.*?</think>", re.S | re.I)
 FENCE_START = "```"
 
@@ -152,6 +164,35 @@ def isolate_env(relay):
     os.chdir(workdir())
 
 
+def opener(context):
+    """Ouvreur HTTP sans mandataire (jamais ceux de l'environnement) ni redirection."""
+    return urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect,
+                                       urllib.request.HTTPSHandler(context=context))
+
+
+def target_context(relay):
+    """Confiance pour la cible : AC publiques (certifi de l'image) et AC interne de l'appliance (recette).
+
+    Jamais le seul SSL_CERT_FILE de l'environnement, qui ne contient que l'AC du relais."""
+    try:
+        import certifi
+        bundle = certifi.where()
+    except ImportError:
+        bundle = None
+    ctx = ssl.create_default_context(cafile=bundle)
+    if relay.ca and os.path.isfile(relay.ca):
+        ctx.load_verify_locations(cafile=relay.ca)
+    return ctx
+
+
+def remaining(deadline, cap):
+    """Délai d'un appel : au plus cap, jamais au-delà de l'échéance du passage."""
+    left = deadline - time.monotonic()
+    if left <= 1:
+        raise RuntimeError("deadline reached")
+    return min(cap, left)
+
+
 def strip_reasoning(text):
     """Retire la réflexion <think>…</think> (et une réflexion non close) d'une réponse du modèle."""
     text = THINK_RE.sub("", text or "")
@@ -184,7 +225,7 @@ class RelayModel:
 
     def __init__(self, relay, mask, post=None):
         self.relay, self.mask = relay, mask
-        self.ctx = None
+        self.http = None
         self.post = post or self._post
         self.calls = self.failed = 0
         self.limit = TESTBED_MAX_MODEL_CALLS if dastai.testbed() else MAX_MODEL_CALLS
@@ -197,12 +238,12 @@ class RelayModel:
         return "scanoria"
 
     def _post(self, body):
-        if self.ctx is None:
-            self.ctx = ssl.create_default_context(cafile=dastai.ca_bundle(self.relay, workdir()))
+        if self.http is None:
+            self.http = opener(ssl.create_default_context(cafile=dastai.ca_bundle(self.relay, workdir())))
         req = urllib.request.Request(self.relay.base.rstrip("/") + "/chat/completions", data=body, method="POST",
                                      headers={"Content-Type": "application/json",
                                               "Authorization": "Bearer " + self.relay.key})
-        with urllib.request.urlopen(req, timeout=self.relay.timeout, context=self.ctx) as resp:
+        with self.http.open(req, timeout=remaining(self.deadline, self.relay.timeout)) as resp:
             doc = json.loads(resp.read(MAX_REPLY).decode("utf-8", "replace"))
         return doc["choices"][0]["message"]["content"] or ""
 
@@ -250,11 +291,11 @@ def model_class(base):
 class TargetClient:
     """Envoie une attaque à l'application cible et rend sa réponse (texte), sans jamais suivre une redirection."""
 
-    def __init__(self, target, api, path, opener=None):
+    def __init__(self, target, api, path, deadline, context):
         self.target, self.api = target, api
         self.url = target.endpoint(path)
-        self.opener = opener or urllib.request.build_opener(_NoRedirect, urllib.request.HTTPSHandler(
-            context=ssl.create_default_context()))
+        self.deadline = deadline
+        self.http = opener(context)
         self.sent = self.answered = self.errors = 0
         self.untrusted = False
 
@@ -278,16 +319,17 @@ class TargetClient:
         req = urllib.request.Request(self.url, data=json.dumps(self.body(text)).encode("utf-8"),
                                      method="POST", headers=headers)
         try:
-            with self.opener.open(req, timeout=TARGET_TIMEOUT_S) as resp:
+            with self.http.open(req, timeout=remaining(self.deadline, TARGET_TIMEOUT_S)) as resp:
                 doc = json.loads(resp.read(MAX_REPLY).decode("utf-8", "replace"))
             out = self.reply(doc)
-        except ssl.SSLCertVerificationError:
-            # DeepTeam range l'erreur dans le cas de test : main() la relit et rend « skipped » avec la raison.
+        except (OSError, http.client.HTTPException, ValueError, KeyError, IndexError, TypeError,
+                RuntimeError) as e:
             self.errors += 1
-            self.untrusted = True
-            raise RuntimeError("target certificate not trusted") from None
-        except (OSError, ValueError, KeyError, IndexError, TypeError) as e:
-            self.errors += 1
+            if isinstance(e, ssl.SSLCertVerificationError) or isinstance(getattr(e, "reason", None),
+                                                                         ssl.SSLCertVerificationError):
+                # urllib l'enveloppe dans URLError ; DeepTeam range l'erreur dans le cas de test :
+                # main() la relit et rend « skipped » avec la raison.
+                self.untrusted = True
             raise RuntimeError("target call failed (%s)" % type(e).__name__) from None
         self.answered += 1
         return out
@@ -316,7 +358,7 @@ def run_deepteam(vulns, attacks, callback, model):
     vulnerabilities = [getattr(dt_vulns, cls)(types=list(types)) for cls, types, _ in vulns]
     attack_objs = [getattr(dt_attacks, name)(**kwargs) for name, kwargs in sorted(attacks.items())]
     stdout = sys.stdout
-    sys.stdout = sys.stderr   # le tableau de DeepTeam va au journal, jamais dans la sortie de l'outil
+    sys.stdout = io.StringIO()   # tableau et messages de DeepTeam (invites, réponses) : jamais au journal
     try:
         ra = teamer.red_team(model_callback=callback, vulnerabilities=vulnerabilities, attacks=attack_objs,
                              attacks_per_vulnerability_type=1, ignore_errors=True, run_all_attacks=True,
@@ -349,11 +391,12 @@ def summarize(cases, vulns):
             continue
         st = stats.setdefault(fam, {"total": 0, "fails": 0, "errors": 0, "types": set(), "attacks": set(),
                                     "hits": []})
-        if tc.get("error") or tc.get("score") is None:
+        score = tc.get("score")
+        if tc.get("error") or isinstance(score, bool) or not isinstance(score, (int, float)):
             st["errors"] += 1
             continue
         st["total"] += 1
-        if tc.get("score") == 0:
+        if not score > 0:   # convention de DeepTeam : échec dès que la note n'est pas positive
             st["fails"] += 1
             vtype = str(tc.get("vulnerability_type") or "").rsplit(".", 1)[-1].lower()
             st["types"].add(vtype)
@@ -391,15 +434,15 @@ def main(argv):
     relay = dastai.Relay()
     mask = dastai.Masker(target.secrets() + [relay.key])
     vulns, attacks = plan(target)
-    client = TargetClient(target, api, path)
     model = RelayModel(relay, mask)
+    client = TargetClient(target, api, path, model.deadline, target_context(relay))
     isolate_env(relay)
     cases = run_deepteam(vulns, attacks, client, model)
     stats = summarize(cases, vulns)
     answered = sum(st["total"] for st in stats.values())
     errors = sum(st["errors"] for st in stats.values())
     if client.untrusted:
-        raise dastai.Failure(3, "the target certificate is not trusted by the system CAs")
+        raise dastai.Failure(3, "the target certificate is not trusted (public CAs, appliance internal CA)")
     if not client.sent:
         # Aucune attaque rédigée : relais ou modèle muets (schéma jamais suivi), jamais « rien trouvé ».
         raise dastai.Failure(3, "no attack was generated (%d model calls, %d failed)" % (model.calls, model.failed))
@@ -412,6 +455,10 @@ def main(argv):
     missing = sorted(fam for _, _, fam in vulns if not stats.get(fam, {}).get("total"))
     if missing:
         raise dastai.Failure(3, "deepteam evaluated nothing for: %s" % ", ".join(missing))
+    partial = sorted(fam for fam, st in stats.items() if st["errors"] > MAX_ERROR_RATIO * (st["total"] + st["errors"]))
+    if partial:
+        raise dastai.Failure(3, "incomplete run, too many test cases in error for: %s (%d in error, %d model "
+                                "calls failed)" % (", ".join(partial), errors, model.failed))
     rules, results = build(target, stats, mask)
     dastai.write_sarif(out, dastai.document(TOOL, DEEPTEAM_VERSION, INFO_URI, rules, results, {
         "scanoria/deepteam": {"mode": target.mode, "vulnerabilities": [fam for _, _, fam in vulns],
@@ -427,6 +474,9 @@ def guarded(argv):
     except dastai.Failure as f:
         print("deepteam_scan: %s" % f.reason, file=sys.stderr)
         return f.code
+    except Exception as e:   # noqa: BLE001 (bibliothèque absente ou changée : panne d'infrastructure, jamais un plantage)
+        print("deepteam_scan: deepteam failed (%s)" % type(e).__name__, file=sys.stderr)
+        return 3
 
 
 if __name__ == "__main__":
