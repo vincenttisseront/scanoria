@@ -637,10 +637,11 @@ arrière restent ceux du § 4.3. Un échec ou un report est notifié
 **Mise à jour automatique et gel (1.1).** Politique dans
 `/etc/scanoria/module-update.json`, écrite par la demande
 `set-module-update-policy` (page « Mises à jour des modules ») ; sans fichier,
-les défauts s'appliquent : scanners et bases (`feed`) mis à jour d'office,
-services et runners à la main, chaque nuit de 03:00 à 05:00 (heure de
-l'appliance). Le mode `all` ajoute les services (sauvegarde et retour arrière
-automatiques), après confirmation dans la console ; `off` arrête tout. Le timer
+les défauts s'appliquent : tous les modules mis à jour d'office, services et
+runners compris (sauvegarde et retour arrière automatiques), chaque nuit de
+03:00 à 05:00 (heure de l'appliance). Le mode `scanners` se limite aux
+scanners et aux bases (`feed`), les services restant à la main ; repasser en
+`all` depuis la console demande une confirmation ; `off` arrête tout. Le timer
 `scanoria-module-update.timer` (toutes les 15 min) ne fait rien hors de la
 fenêtre ; dedans, il actualise l'index s'il a plus de 6 h (au mieux : hors
 ligne, l'index en place sert, lot ou miroir compris), puis dépose une demande

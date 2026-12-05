@@ -10,7 +10,7 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
-## 1.1.22 — non publiée
+## 1.1.23 — non publiée
 
 ### Ajouté
 
@@ -21,6 +21,12 @@ jamais reconstruits : une version rejetée est remplacée par la suivante.
 ### Corrigé
 
 - **Accès à l'interface de Dependency-Track** : la carte « Accès administrateur » dit clairement que le mot de passe n'est jamais affiché et que « Réinitialiser » en donne un nouveau, montré une seule fois. La documentation de la demande `reset-service-admin` et de l'API cite Dependency-Track et DefectDojo à côté de SonarQube, et la fiche du module ne dit plus que Dependency-Track a besoin d'Internet (ses miroirs sont servis par l'appliance depuis la 0.6).
+
+## 1.1.22 — non publiée
+
+### Modifié
+
+- **Mise à jour automatique des modules : tout automatique par défaut** : sans réglage, tous les modules installés se mettent à jour d'eux-mêmes chaque nuit entre 03:00 et 05:00, services compris (SonarQube, Dependency-Track…), avec la sauvegarde préalable et le retour automatique à la version précédente si la nouvelle ne redevient pas saine. Ce qui demande une personne attend toujours un clic (licence changée, rupture annoncée, nouveau réglage système, dépendance absente). Le mode « scanners et bases » reste disponible sur la page Modules › Mises à jour des modules, et un module peut toujours être gelé à sa version. Une politique déjà enregistrée n'est pas modifiée.
 
 ## 1.1.21 — non publiée
 

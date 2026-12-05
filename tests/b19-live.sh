@@ -236,7 +236,7 @@ grep -rqF -- "$(cat "$SEC/scan-token")" "$RES" && ko "clé d'API dans les résul
 expect "aucun conteneur ni secret laissé" "$(podman ps -a --format '{{.Names}}' | grep -c '^scanoria-scan-' || true)/$(podman secret ls --format '{{.Name}}' | grep -c '^scanoria-scan-' || true)" 0/0
 expect "espace de travail supprimé" "$(find "$SCANS/workspaces" -mindepth 1 | wc -l)" 0
 
-# --- 3 bis. Pilotage (manage-dtrack, 1.1.22) contre le vrai service ------------------------
+# --- 3 bis. Pilotage (manage-dtrack, 1.1.23) contre le vrai service ------------------------
 # Liste des projets Scanoria imposée (pas de base de console ici) ; le reste est réel.
 dta() { # action keep live… → « OK résumé » ou « code »
 	python3 - "$ROOT/src/rootfs/usr/lib/scanoria/py" "$PORT" "$SEC" "$@" <<-'PY' 2>> "$TMP/dta.err" || true

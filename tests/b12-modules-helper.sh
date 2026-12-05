@@ -642,7 +642,7 @@ GL3=$(module gitleaks 8.2.0 scanner)
 SVC3=$(jq -c '.version = "1.2.0"' <<< "$SVC2")
 publish 9 "$(jq -c --argjson a "[$GL3,$SVC3]" '. + $a' <<< "$ALL")"
 hx refresh-catalog '{}'
-expect "politique par défaut publiée (scanners, nuit, aucun gel)" "$(jq -c '.policy | [.auto, .window_default, .window.start, .frozen, .last_run]' "$STATE")" '["scanners",true,"03:00",[],null]'
+expect "politique par défaut publiée (tout automatique, nuit, aucun gel)" "$(jq -c '.policy | [.auto, .window_default, .window.start, .frozen, .last_run]' "$STATE")" '["all",true,"03:00",[],null]'
 hx set-module-update-policy '{"auto": "scanners", "window": null, "frozen": ["absent"]}'
 expect "gel d'un module non installé refusé" "$(code)" E_NOT_FOUND
 hx set-module-update-policy '{"auto": "scanners", "window": null, "frozen": ["gitleaks"]}'

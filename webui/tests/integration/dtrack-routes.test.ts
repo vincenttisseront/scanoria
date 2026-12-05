@@ -83,7 +83,7 @@ describe.skipIf(!DATABASE_URL)('pilotage de Dependency-Track (PostgreSQL réel)'
     db = await createTestDatabase()
     root = await mkdtemp(join(tmpdir(), 'scanoria-dtrack-'))
     for (const d of ['requests/incoming', 'requests/tmp', 'uploads', 'catalog']) await mkdir(join(root, d), { recursive: true })
-    await writeFile(join(root, 'VERSION'), '1.1.22\n')
+    await writeFile(join(root, 'VERSION'), '1.1.23\n')
     await writeFile(join(root, 'catalog/catalog-index.json'), JSON.stringify({ schema: 1, version: 40, generated_at: '2026-12-04T08:00:00Z', packs: [], modules: [] }))
     await writeModules([{ id: 'dependency-track' }])
     cfg = loadConfig({
