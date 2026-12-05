@@ -107,7 +107,7 @@ cat > "$STUBS/podman" <<-EOF
 	case "\$1" in
 	pull) [[ -e "$FIX/podman-fail-pull" ]] && exit 125; exit 0 ;;
 	# Image absente du stockage quand le registre la refuse (repli hors ligne, 0.6).
-	image) [[ "\$2" == exists && -e "$FIX/podman-fail-pull" ]] && exit 1; exit 0 ;;
+	image) [[ "\$2" == exists && ( -e "$FIX/podman-fail-pull" || -e "$FIX/podman-fail-exists" ) ]] && exit 1; exit 0 ;;
 	run)
 		out=""
 		prev=""
@@ -398,6 +398,10 @@ expect "install gitleaks : banc d'essai passé" "$(jq -r '.modules[] | select(.i
 expect "install gitleaks : image tirée par empreinte" "$(called "\"pull\",\"--quiet\",\"$(img gitleaks)\"")" 1
 expect "state.json conforme à son schéma" "$(state_valid)" ok
 expect "state.json : droits 0640" "$(stat -c %a "$STATE")" 640
+# 1.1 (mises à jour des modules) : empreinte en service et ce que l'installation a posé.
+expect "state.json : empreinte de l'image en service" "$(jq -r '.modules[] | select(.id=="gitleaks") | .image_digest | test("^sha256:[0-9a-f]{64}$")' "$STATE")" true
+expect "state.json : empreinte d'installation (licence, sysctl, dépendances)" \
+	"$(jq -c '.modules[] | select(.id=="gitleaks") | .footprint | [.license != null, .sysctl, .postgres, .requires, (.resources | type)]' "$STATE")" '[true,{},false,[],"object"]'
 expect "state.json : opération terminée" "$(jq -r '.operations[-1] | .kind + "/" + .result + "/" + (.progress|tostring)' "$STATE")" install/ok/100
 expect "state.json : suivi par module" "$(jq -r '.operations[-1].items | map(.id + "/" + .state + "/" + (.finished_at != null | tostring)) | join(",")' "$STATE")" gitleaks/ok/true
 expect "state.json : journal des étapes" "$(jq -r '[.operations[-1].log[] | select(.module == "gitleaks") | .event] | join(",")' "$STATE")" pull,health,testbed,ok
@@ -602,8 +606,133 @@ expect "update svc" "$(code)/$(mstate svc)" OK/healthy/true/1.1.0
 expect "update : sysctl retiré (plus exigé)" "$([[ -e "$T/etc/sysctl.d/60-scanoria-svc.conf" ]] && echo présent || echo retiré)" retiré
 hx update-module '{"id": "svc", "version": "1.0.0"}'
 expect "update vers une version plus ancienne refusée" "$(code)" E_VERSION
+# 1.1 : aucune analyse interrompue. Une analyse en cours qui utilise le module
+# (marqueur du runner) fait différer la mise à jour, sans rien changer.
+WORKD="$T/var/lib/scanoria/scans/jobs/work"
+mkdir -p "$WORKD"
+MK="$WORKD/$(cat /proc/sys/kernel/random/uuid).running"
+echo '{"id": "x", "modules": ["gitleaks"]}' > "$MK"
+: > "$CALLS"
+export SCANORIA_MAINT_IDLE_WAIT_S=1 SCANORIA_MAINT_POLL_S=0.2
+hx update-module '{"id": "gitleaks", "version": "8.1.0"}'
+expect "update pendant une analyse qui utilise le module : différée, rien changé" "$(code)/$(mstate gitleaks)/$(called '"pull"')" E_MODULE_BUSY/healthy/true/8.0.0/0
+expect "update différée : opération en échec, étape d'attente" "$(jq -r '.operations[-1] | .kind + "/" + .result + "/" + .step' "$STATE")" update/failed/wait-scans
+expect "update différée : marque de maintenance retirée" "$(find "$T/run/scanoria/maintenance" -mindepth 1 2> /dev/null | wc -l)" 0
+# Tâche en attente (modules pas encore publiés) ou analyse d'un autre module : aucun effet.
+echo '{"id": "x", "modules": []}' > "$MK"
+echo '{"id": "y", "modules": ["trivy"]}' > "$WORKD/$(cat /proc/sys/kernel/random/uuid).running"
+# Image tirée absente sous sa référence épinglée : refusée avant tout changement.
+touch "$FIX/podman-fail-exists"
+hx update-module '{"id": "gitleaks", "version": "8.1.0"}'
+expect "update : image sans l'empreinte du catalogue refusée, rien changé" "$(code)/$(mstate gitleaks)/$(jq -r '.operations[-1].step' "$STATE")" E_DIGEST/healthy/true/8.0.0/pull
+rm "$FIX/podman-fail-exists"
+# Index installé dont la signature ne vérifie plus : aucun tirage.
+cp "$T/var/lib/scanoria/catalog/SHA256SUMS.sig" "$TMP/sig.bak"
+head -c 64 /dev/zero > "$T/var/lib/scanoria/catalog/SHA256SUMS.sig"
+: > "$CALLS"
+hx update-module '{"id": "gitleaks", "version": "8.1.0"}'
+expect "update : signature de l'index revérifiée avant le tirage" "$(code)/$(called '"pull"')" E_SIGNATURE/0
+cp "$TMP/sig.bak" "$T/var/lib/scanoria/catalog/SHA256SUMS.sig"
+rm -f "$WORKD"/*.running
 hx update-module '{"id": "gitleaks", "version": "8.1.0"}'
 expect "update d'un scanner (banc d'essai rejoué)" "$(code)/$(mstate gitleaks)" OK/healthy/true/8.1.0
+
+# 1.1 : mise à jour automatique dans la fenêtre, gel d'un module à sa version.
+GL3=$(module gitleaks 8.2.0 scanner)
+SVC3=$(jq -c '.version = "1.2.0"' <<< "$SVC2")
+publish 9 "$(jq -c --argjson a "[$GL3,$SVC3]" '. + $a' <<< "$ALL")"
+hx refresh-catalog '{}'
+expect "politique par défaut publiée (scanners, nuit, aucun gel)" "$(jq -c '.policy | [.auto, .window_default, .window.start, .frozen, .last_run]' "$STATE")" '["scanners",true,"03:00",[],null]'
+hx set-module-update-policy '{"auto": "scanners", "window": null, "frozen": ["absent"]}'
+expect "gel d'un module non installé refusé" "$(code)" E_NOT_FOUND
+hx set-module-update-policy '{"auto": "scanners", "window": null, "frozen": ["gitleaks"]}'
+expect "gel de gitleaks" "$(code)/$(jq -c .policy.frozen "$STATE")" 'OK/["gitleaks"]'
+hx update-module '{"id": "gitleaks", "version": "8.2.0"}'
+expect "module gelé : mise à jour à la main refusée" "$(code)/$(mstate gitleaks)" E_PRECONDITION/healthy/true/8.1.0
+# Fenêtre ouverte maintenant (heure locale de la machine de test, tous les jours).
+WIN=$(jq -cn --arg s "$(date -d '-1 min' +%H:%M)" '{days: ["mon","tue","wed","thu","fri","sat","sun"], start: $s, duration_minutes: 30}')
+hx set-module-update-policy "$(jq -cn --argjson w "$WIN" '{auto: "scanners", window: $w, frozen: ["gitleaks"]}')"
+"$HELPER" scheduled module-update > /dev/null 2> "$TMP/helper.err" || true
+expect "passage automatique : gelé et service différés, rien changé" \
+	"$(jq -c '[.policy.last_run.updated, (.policy.last_run.deferred | map(.id + ":" + .reason))]' "$STATE")/$(mstate gitleaks)/$(mstate svc)" \
+	'[[],["gitleaks:frozen","svc:manual"]]/healthy/true/8.1.0/healthy/true/1.1.0'
+expect "état conforme avec la politique" "$(state_valid)" ok
+hx set-module-update-policy "$(jq -cn --argjson w "$WIN" '{auto: "scanners", window: $w, frozen: []}')"
+"$HELPER" scheduled module-update > /dev/null 2> "$TMP/helper.err" || true
+expect "passage automatique : scanner mis à jour, service laissé à la main" \
+	"$(jq -c '[.policy.last_run.updated[].id, (.policy.last_run.deferred | map(.id + ":" + .reason))]' "$STATE")/$(mstate gitleaks)/$(mstate svc)" \
+	'["gitleaks",["svc:manual"]]/healthy/true/8.2.0/healthy/true/1.1.0'
+expect "mise à jour automatique : opération ordinaire (origine timer)" "$(jq -r '.operations[-1] | .kind + "/" + .module + "/" + .result' "$STATE")" update/gitleaks/ok
+# Hors fenêtre, ou mode arrêté : rien n'est tenté.
+hx set-module-update-policy '{"auto": "off", "window": null, "frozen": []}'
+: > "$CALLS"
+"$HELPER" scheduled module-update > /dev/null 2> "$TMP/helper.err" || true
+expect "mode arrêté : aucun passage" "$(called '"pull"')/$(jq -r .policy.last_run.at "$STATE" | cut -c1-4)" "0/$(date -u +%Y)"
+OUT=$(jq -cn --arg s "$(date -d '+3 hours' +%H:%M)" '{auto: "all", window: {days: ["mon","tue","wed","thu","fri","sat","sun"], start: $s, duration_minutes: 30}, frozen: []}')
+hx set-module-update-policy "$OUT"
+"$HELPER" scheduled module-update > /dev/null 2> "$TMP/helper.err" || true
+expect "hors fenêtre : service non mis à jour" "$(code)/$(mstate svc)" OK/healthy/true/1.1.0
+hx set-module-update-policy '{"auto": "all", "window": {"days": ["mon"], "start": "25:00", "duration_minutes": 30}, "frozen": []}'
+expect "fenêtre invalide refusée par le schéma" "$(code)" E_SCHEMA
+# Fichier de politique invalide (édité à la main) : échec fermé, jamais un gel perdu.
+printf '{"auto": "all", "window": null, "frozen": ["gitleaks"],' > "$T/etc/scanoria/module-update.json"
+hx update-module '{"id": "svc", "version": "1.2.0"}'
+expect "politique invalide : mise à jour à la main refusée" "$(code)/$(mstate svc)" E_PRECONDITION/healthy/true/1.1.0
+hx refresh-catalog '{}'
+expect "politique invalide : publiée en erreur, rien d'office" "$(jq -c '.policy | [.auto, .error]' "$STATE")" '["off",true]'
+hx set-module-update-policy '{"auto": "scanners", "window": null, "frozen": ["svc"]}'
+expect "politique réenregistrée depuis la console" "$(code)/$(jq -c '.policy | [.auto, .error, .frozen]' "$STATE")" 'OK/["scanners",false,["svc"]]'
+# Un passage interrompu par le verrou, une précondition ou une mise à jour déjà
+# faite à la main n'est jamais noté comme un échec de la version.
+expect "passage : verrou occupé, déjà fait, fin de fenêtre" "$(python3 -I - "$PYLIB" <<-'PY'
+	import sys
+	sys.path.insert(0, sys.argv[1])
+	from scanoria import autoupdate, common, modules
+	reg = {"modules": {m: {"manifest": {"id": m, "type": "scanner", "version": "1.0.0", "license": {"spdx": "MIT", "restrictions": "none"}},
+	                       "status": "healthy", "enabled": True} for m in ("ma", "mb", "mc")}}
+	cat = [dict(e["manifest"], version="1.1.0") for e in reg["modules"].values()]
+	modules.load_registry = lambda: reg
+	modules.catalog = lambda: cat
+	autoupdate._catalog_stale = lambda: False
+	autoupdate.load_policy = lambda: {"auto": "scanners", "window": None, "frozen": [], "error": False}
+	ends = iter([1, 1, 1, None])
+	autoupdate.window_end = lambda w, n: next(ends)
+	def run(t, p):
+	    if p["id"] == "ma":
+	        raise common.Fail("E_PRECONDITION", "helper busy")
+	    return {"code": "E_VERSION"}
+	autoupdate.scheduled(run, lambda: None)
+	last = autoupdate.load_last()
+	print([(i["id"], i["reason"]) for i in last["deferred"]], last["failed"],
+	      autoupdate.deferral(reg["modules"]["ma"], cat[0], autoupdate.load_policy(), last["attempts"]))
+	PY
+)" "[('ma', 'busy'), ('mc', 'window')] [] None"
+hx set-module-update-policy '{"auto": "scanners", "window": null, "frozen": []}'
+# Ce qui demande une personne n'est jamais appliqué d'office.
+expect "raisons de report" "$(python3 -I - "$PYLIB" <<-'PY'
+	import sys
+	sys.path.insert(0, sys.argv[1])
+	from scanoria import autoupdate
+	old = {"id": "m", "type": "scanner", "version": "1.0.0", "license": {"spdx": "MIT", "restrictions": "none"}, "needs": {"sysctl": {}, "postgres": False}}
+	e = {"manifest": old, "status": "healthy", "enabled": True}
+	pol = {"auto": "scanners", "window": None, "frozen": []}
+	def new(**kw):
+	    m = dict(old, version="1.1.0")
+	    m.update(kw)
+	    return m
+	out = [autoupdate.deferral(e, new(), pol, {}),
+	       autoupdate.deferral(e, new(license={"spdx": "AGPL-3.0", "restrictions": "none"}), pol, {}),
+	       autoupdate.deferral(e, new(upgrade={"notes": {"risk": "high"}}), pol, {}),
+	       autoupdate.deferral(e, new(upgrade={"notes": {"risk": "low", "breaking": True}}), pol, {}),
+	       autoupdate.deferral(e, new(needs={"sysctl": {"vm.max_map_count": 1}, "postgres": False}), pol, {}),
+	       autoupdate.deferral(e, new(), pol, {"m": {"version": "1.1.0", "code": "E_TESTBED"}}),
+	       autoupdate.deferral(e, new(), pol, {"m": {"version": "1.1.0", "code": "E_MODULE_BUSY"}}),
+	       autoupdate.deferral(e, new(), pol, {"m": {"version": "1.0.5", "code": "E_TESTBED"}}),
+	       autoupdate.deferral(dict(e, status="failed"), new(), pol, {}),
+	       autoupdate.deferral(e, new(), dict(pol, auto="off"), {})]
+	print(" ".join(str(x) for x in out))
+	PY
+)" "None license breaking breaking system failed None None status manual"
 hx uninstall-module '{"id": "svc", "keep_data": true}'
 expect "uninstall svc en gardant les données" "$(code)/$(mstate svc)" OK/absent
 expect "données gardées : mot de passe conservé" "$([[ -f "$SECRET" ]] && echo oui)" oui
@@ -649,8 +778,41 @@ expect "arrêt brutal : modules en cours en échec, en attente non tentés" "$(j
 expect "arrêt brutal : state.json conforme" "$(state_valid)" ok
 expect "journal gardé pour les 3 dernières opérations" "$(jq '[.operations[:-3][] | select(has("log"))] | length' "$STATE")" 0
 
+# 1.1 : côté runner, une tâche attend la fin de la maintenance d'un module
+# qu'elle utilise, même indirectement (module requis), avant de publier ses modules.
+expect "runner : tâche retenue pendant la mise à jour d'un module requis" "$(python3 -I - "$PYLIB" <<-'PY'
+	import sys, threading, time
+	sys.path.insert(0, sys.argv[1])
+	from scanoria import maintenance
+	maintenance.POLL_S = 0.05
+	reg = {"modules": {"scan": {"manifest": {"requires": {"modules": ["svc"]}}}, "svc": {"manifest": {}}}}
+	seen = []
+	maintenance.begin("svc")
+	t = threading.Timer(0.3, maintenance.end, ["svc"])
+	t.start()
+	t0 = time.monotonic()
+	maintenance.hold(["scan"], reg, seen.append)
+	held = time.monotonic() - t0 >= 0.25
+	# Tâche sans rapport : aucune attente ; marques orphelines retirées au démarrage du helper.
+	maintenance.begin("autre")
+	t1 = time.monotonic()
+	maintenance.hold(["scan"], reg, seen.append)
+	quick = time.monotonic() - t1 < 0.2
+	# Maintenance trop longue : la tâche n'est jamais lancée, elle est rendue (E_MODULE_BUSY).
+	maintenance.HOLD_MAX_S = 0.1
+	maintenance.begin("svc")
+	try:
+	    maintenance.hold(["svc"], reg, seen.append)
+	    late = "lancée"
+	except maintenance.common.Fail as f:
+	    late = f.code
+	maintenance.clear_all()
+	print(held, quick, late, seen, sorted(maintenance.closure(reg, ["scan"])), maintenance.active())
+	PY
+)" "True True E_MODULE_BUSY [['scan'], ['scan']] ['scan', 'svc'] set()"
+
 # === 7. Fichiers livrés ======================================================
-for f in refresh-catalog install-modules uninstall-module set-module-state update-module; do
+for f in refresh-catalog install-modules uninstall-module set-module-state update-module set-module-update-policy; do
 	expect "schéma de demande $f présent et chargeable" "$(python3 -I -c '
 import sys
 sys.path.insert(0, sys.argv[1])

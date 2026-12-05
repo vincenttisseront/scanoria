@@ -10,11 +10,12 @@
 
 import { readFile } from 'node:fs/promises'
 import { z } from 'zod'
-import { BACKUP_ID_RE, MODULE_ID_RE, MODULE_VERSION_RE, TIMESTAMP_RE } from '#shared/schemas'
+import { BACKUP_ID_RE, MODULE_ID_RE, MODULE_VERSION_RE, TIMESTAMP_RE, maintenanceWindowSchema } from '#shared/schemas'
 import { mergeModules, readPrivateView } from '../catalog-private/view'
 
 export const MODULE_TYPES = ['scanner', 'service', 'feed', 'runner'] as const
 export const RESTRICTIONS = ['none', 'private-code-forbidden', 'no-redistribution', 'other'] as const
+export const UPDATE_RISKS = ['low', 'medium', 'high'] as const
 export const MODULE_STATUSES = ['installing', 'testing', 'healthy', 'failed', 'disabled', 'removing'] as const
 
 const id = z.string().regex(MODULE_ID_RE)
@@ -74,6 +75,15 @@ const moduleSchema = z.object({
   origin: z.string().regex(/^private:[a-z0-9][a-z0-9-]{0,39}$/).optional(),
   // 0.9 (D, § 8) : forge desservie par un module runner.
   runner: z.object({ forge: z.enum(['forgejo', 'github']) }).passthrough().nullable().optional(),
+  // 1.1 (mises à jour des modules) : notes de la version publiée ; illisibles = ignorées.
+  upgrade: z.object({
+    notes: z.object({
+      risk: z.enum(UPDATE_RISKS),
+      summary: localizedText,
+      breaking: z.boolean().default(false),
+      url: httpsUrl.optional(),
+    }).optional().catch(undefined),
+  }).partial().optional().catch(undefined),
 })
 export type CatalogModule = z.infer<typeof moduleSchema>
 
@@ -123,6 +133,18 @@ const installedSchema = z.object({
     code: z.enum(['disabled', 'incompatible', 'unavailable']).nullable().optional(),
     reason: text(500).nullable(),
   })).optional(),
+  // 1.1 (mises à jour des modules) : image en service et ce que l'installation a posé.
+  image_digest: z.string().regex(/^sha256:[0-9a-f]{64}$/).nullable().optional(),
+  footprint: z.object({
+    license: text(128).nullable(),
+    restrictions: text(64).nullable(),
+    resources: z.object({ min_ram_mb: z.number().min(0), min_cpu: z.number().min(0), disk_mb: z.number().min(0) }).partial(),
+    sysctl: z.record(z.string().max(128), z.string().max(64)),
+    postgres: z.boolean(),
+    requires: ids,
+    feeds: ids,
+    hostname: text(64).nullable(),
+  }).optional().catch(undefined),
   // Modules permanents (0.4) : sauvegardes complètes, la plus récente en premier.
   backups: z.array(z.object({
     id: z.string().regex(BACKUP_ID_RE),
@@ -184,11 +206,30 @@ const feedStatusSchema = z.object({
 })
 export type FeedStatus = z.infer<typeof feedStatusSchema>
 
+// 1.1 : politique de mise à jour automatique des modules (modules-state.schema.json, policy).
+const autoItemSchema = z.object({ id, version: text(64), reason: text(64).nullable() })
+const moduleUpdatePolicySchema = z.object({
+  auto: z.enum(['off', 'scanners', 'all']),
+  window: maintenanceWindowSchema,
+  window_default: z.boolean(),
+  frozen: z.array(id).max(200),
+  /** Fichier de politique invalide (édité à la main) : aucune mise à jour, ni automatique ni à la main. */
+  error: z.boolean().optional(),
+  last_run: z.object({
+    at: z.string().regex(TIMESTAMP_RE),
+    updated: z.array(autoItemSchema).max(100),
+    failed: z.array(autoItemSchema).max(100),
+    deferred: z.array(autoItemSchema).max(100),
+  }).nullable(),
+})
+export type ModuleUpdatePolicy = z.infer<typeof moduleUpdatePolicySchema>
+
 export interface ModulesState {
   available: boolean
   modules: InstalledModule[]
   operations: ModuleOperation[]
   feeds: FeedStatus[]
+  policy?: ModuleUpdatePolicy | null
 }
 
 const dnsRecordSchema = z.object({
@@ -260,13 +301,15 @@ export async function readCatalogIndex(path: string): Promise<CatalogIndex | nul
 
 export async function readModulesState(path: string): Promise<ModulesState> {
   const raw = await readJson(path, 2 * 1024 * 1024)
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { available: false, modules: [], operations: [], feeds: [] }
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { available: false, modules: [], operations: [], feeds: [], policy: null }
   const doc = raw as Record<string, unknown>
+  const policy = moduleUpdatePolicySchema.safeParse(doc.policy)
   return {
     available: true,
     modules: keepValid(installedSchema, doc.modules).ok,
     operations: keepValid(operationSchema, doc.operations).ok,
     feeds: keepValid(feedStatusSchema, doc.feeds).ok,
+    policy: policy.success ? policy.data : null,
   }
 }
 

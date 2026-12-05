@@ -44,6 +44,7 @@ export const REQUEST_TYPES = [
   'uninstall-module',
   'set-module-state',
   'update-module',
+  'set-module-update-policy',
   'set-ai-endpoint',
   'refresh-feeds',
   'backup-module',
@@ -84,7 +85,7 @@ export const RESULT_CODES = [
   'E_PRECONDITION', 'E_LOCKOUT', 'E_NETWORK', 'E_NOT_FOUND', 'E_SIGNATURE', 'E_CHECKSUM',
   'E_ARCHIVE', 'E_VERSION', 'E_DISK_SPACE', 'E_CERT_INVALID', 'E_CERT_NAMES',
   'E_CERT_KEY_MISMATCH', 'E_CERT_EXPIRED', 'E_NO_PREVIOUS', 'E_HEALTH_ROLLED_BACK',
-  'E_ROLLBACK_FAILED', 'E_TIMEOUT', 'E_INTERNAL',
+  'E_ROLLBACK_FAILED', 'E_TIMEOUT', 'E_INTERNAL', 'E_MODULE_BUSY', 'E_DIGEST',
   'E_RESOURCES', 'E_DEPENDENCY', 'E_CONFLICT', 'E_LICENSE', 'E_TESTBED',
   'E_AI_URL', 'E_AI_UNRESOLVED', 'E_AI_FORBIDDEN_ADDRESS', 'E_AI_CA',
   'E_FEED_UNAVAILABLE',
@@ -226,6 +227,12 @@ export const requestParamSchemas = {
   'uninstall-module': z.strictObject({ id: z.string().regex(MODULE_ID_RE), keep_data: z.boolean() }),
   'set-module-state': z.strictObject({ id: z.string().regex(MODULE_ID_RE), enabled: z.boolean() }),
   'update-module': z.strictObject({ id: z.string().regex(MODULE_ID_RE), version: z.string().regex(MODULE_VERSION_RE) }),
+  // 1.1 : mise à jour automatique des modules (off, scanners et bases, tous), fenêtre (null = nuit, 03:00, 2 h), modules gelés.
+  'set-module-update-policy': z.strictObject({
+    auto: z.enum(['off', 'scanners', 'all']),
+    window: maintenanceWindowSchema.nullable(),
+    frozen: z.array(z.string().regex(MODULE_ID_RE)).max(200).refine(unique, { message: 'duplicate' }),
+  }),
   'set-ai-endpoint': z.union([
     z.strictObject({
       enabled: z.literal(true),

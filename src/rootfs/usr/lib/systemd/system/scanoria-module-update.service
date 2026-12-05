@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Vincent Tisseront
+[Unit]
+Description=Scanoria module auto-update (policy and maintenance window of the modules)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/scanoria-helper scheduled module-update
+# Aucune mise à jour lancée après la fin de fenêtre (8 h au plus), chacune bornée à 55 min.
+TimeoutStartSec=9h
+# Arrêt : le helper finit proprement la demande en cours (comme scanoria-helper.service).
+KillMode=mixed
+UMask=0027
+PrivateTmp=yes
+ProtectHome=read-only
+# 1.0 (E, docs/SECURITE.md H02) : socle de durcissement des services root.
+ProtectKernelLogs=yes
+ProtectClock=yes
+RestrictRealtime=yes

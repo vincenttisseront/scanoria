@@ -46,7 +46,7 @@ image_pending: true
 version: "0.1.0+9143061"
 resources: { min_ram_mb: 1024, min_cpu: 1, disk_mb: 1500 }
 hostname: null
-requires: { modules: [git-fetch], feeds: [], appliance: ">=1.1.15" }
+requires: { modules: [git-fetch], feeds: [], appliance: ">=1.1.18" }
 conflicts: []
 needs: { sysctl: {}, postgres: false }
 options:

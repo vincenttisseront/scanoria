@@ -111,7 +111,7 @@ describe('lecture des fichiers publiés', () => {
     expect(state.modules.map(m => m.id)).toEqual(['gitleaks', 'trivy-db', 'trivy', 'ancien'])
     expect(state.operations).toHaveLength(2)
     expect(state.feeds).toEqual([expect.objectContaining({ id: 'trivy-db', status: 'ok', size_mb: 1732.8 })])
-    expect(await readModulesState(join(tmp, 'absent.json'))).toEqual({ available: false, modules: [], operations: [], feeds: [] })
+    expect(await readModulesState(join(tmp, 'absent.json'))).toEqual({ available: false, modules: [], operations: [], feeds: [], policy: null })
   })
 
   // Contrat 4 : le jeu d'essai suit les schémas des chantiers B et C dès qu'ils sont fusionnés

@@ -4,7 +4,7 @@
 
   scanoria-helper run
   scanoria-helper exec --origin timer|firstboot|cli --type <type> --params '<json>'
-  scanoria-helper scheduled update-check|update-apply|update-watch|cert-renew|bundle-export
+  scanoria-helper scheduled update-check|update-apply|update-watch|module-update|cert-renew|bundle-export
 
 Choix de Python 3 (bibliothèque standard) plutôt que bash pour ce service :
 validation JSON Schema réelle (liste fermée, additionalProperties: false),
@@ -31,6 +31,8 @@ from . import aiendpoint, bundle, common, mirror, modules, netutil, offline, pkg
 from . import dns as dnscheck
 from . import rulesets
 from . import attest
+from . import maintenance
+from . import autoupdate
 from . import release
 from . import runners
 from . import dast
@@ -51,6 +53,7 @@ TIMEOUTS = {
     "set-hostname": 300, "set-admin-networks": 60, "issue-certificate": 120,
     "import-certificate": 120, "check-update": 120, "apply-update": 3300,
     "rollback-update": 3300, "set-update-policy": 30, "run-selftest": 300,
+    "set-module-update-policy": 30,
     "check-dns": 180,
     "refresh-catalog": 300, "install-modules": 3300, "uninstall-module": 900,
     "set-module-state": 1200, "update-module": 3300,
@@ -539,6 +542,7 @@ ACTIONS = {
     "uninstall-module": modules.act_uninstall_module,
     "set-module-state": modules.act_set_module_state,
     "update-module": modules.act_update_module,
+    "set-module-update-policy": autoupdate.act_set_policy,
     "set-ai-endpoint": aiendpoint.act_set_ai_endpoint,
     "refresh-feeds": modules.act_refresh_feeds,
     "backup-module": modules.act_backup_module,
@@ -664,6 +668,7 @@ def cmd_run():
         except Exception as e:  # noqa: BLE001 — sans effet sur le traitement des demandes
             common.log("cannot close interrupted module operations: %r" % e)
         provision.purge_oneshot()   # valeurs à lecture unique échues (mot de passe admin d'un service)
+        maintenance.clear_all()     # 1.1 : marques de maintenance d'une mise à jour interrompue
         ensure_appliance_key()
         for _ in range(10000):
             names = sorted(os.listdir(os.path.join(common.REQ, "incoming")))
@@ -691,6 +696,13 @@ def ensure_appliance_key():
 
 
 def cmd_exec(origin, rtype, params_text):
+    res = exec_request(origin, rtype, params_text)
+    sys.stdout.write(common.dumps(res))
+    return 0 if res["status"] == "ok" else 1
+
+
+def exec_request(origin, rtype, params_text):
+    """Exécute une demande locale (timer, premier démarrage, CLI) ; rend son résultat."""
     received = common.now()
     rid = str(uuid.uuid4())
     name = "%s-%s.json" % (received.strftime("%Y%m%dT%H%M%SZ"), rid)
@@ -710,8 +722,7 @@ def cmd_exec(origin, rtype, params_text):
                 res = execute(req, origin, received)
     common.publish_state()
     write_result(name, res)
-    sys.stdout.write(common.dumps(res))
-    return 0 if res["status"] == "ok" else 1
+    return res
 
 
 # --------------------------------------------------------------------------
@@ -826,6 +837,13 @@ def cmd_scheduled(job):
             if e.code != "E_PRECONDITION":  # helper ou mise à jour occupés : minute suivante
                 common.log("update watch failed: %s" % e.message)
             return 0
+    if job == "module-update":
+        # 1.1 : mises à jour automatiques des modules dans leur fenêtre ; une
+        # demande update-module par module, verrou pris et relâché pour chacune.
+        def publish_modules():
+            with Lock(wait=600):
+                modules.publish(modules.load_registry())
+        return autoupdate.scheduled(lambda t, p: exec_request("timer", t, common.dumps(p)), publish_modules)
     if job == "backup":
         # 1.0 (C) : sauvegarde quotidienne de chaque destination active, puis
         # restauration d'essai mensuelle ; rien sans destination.
@@ -836,7 +854,7 @@ def cmd_scheduled(job):
 
 USAGE = """usage: scanoria-helper run
        scanoria-helper exec --origin timer|firstboot|cli --type TYPE --params JSON
-       scanoria-helper scheduled update-check|update-apply|update-watch|cert-renew|bundle-export|backup
+       scanoria-helper scheduled update-check|update-apply|update-watch|module-update|cert-renew|bundle-export|backup
 """
 
 

@@ -211,6 +211,8 @@
                 "E_NO_PREVIOUS",
                 "E_HEALTH_ROLLED_BACK",
                 "E_ROLLBACK_FAILED",
+                "E_MODULE_BUSY",
+                "E_DIGEST",
                 "E_TIMEOUT",
                 "E_INTERNAL"
               ]

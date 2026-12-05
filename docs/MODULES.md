@@ -101,7 +101,7 @@ convertisseur n'est nécessaire.
 | `service` | `service` | `{port, health_path, units, volumes, env, secrets, backup}` (§ 4.3) |
 | `feed` | `feed` | `{format, mount, max_age_days, source: {kind: oci\|https, ref}, schedule}` |
 | `health` | non | commande de santé dans l'image |
-| `upgrade` | non | `{policy: on-demand}` : mise à jour détectée, appliquée à la demande, sauvegarde préalable |
+| `upgrade` | non | `{policy: on-demand}` : mise à jour détectée, appliquée à la demande, sauvegarde préalable. `notes` facultatif : `{risk: low\|medium\|high, summary: {fr, en}, breaking?, url?}`, notes de la version publiée affichées par la page « Mises à jour des modules » (le risque affiché est le plus élevé entre celui-ci et celui déduit des changements du manifeste) |
 
 Tout champ inconnu est refusé, à tous les niveaux.
 
@@ -594,6 +594,46 @@ la console et bloque l'activation tant que l'administrateur ne l'a pas acceptée
    conformité au schéma SARIF 2.1.0 officiel, les attentes et l'absence de
    valeur de secret dans la sortie.
 5. Le catalogue (`catalog/`) reprend le module à sa prochaine publication.
+6. Facultatif : `upgrade.notes` résume la nouvelle version (risque, rupture,
+   lien vers les notes amont) pour la page « Mises à jour des modules ».
+
+**Mise à jour d'un module installé (`update-module`, 1.1).** Le helper
+revérifie l'index officiel installé (signature par la clé épinglée, empreinte
+de l'index), pose une marque de maintenance (`/run/scanoria/maintenance/<id>`)
+et attend qu'aucune analyse en cours n'utilise le module, même indirectement
+(module requis, ex. le scanner de SonarQube) ; au-delà de 90 secondes (il
+tient son verrou global), la mise à jour est différée sans rien changer
+(`E_MODULE_BUSY`). Pendant ce temps,
+`scanoria-runner` retient toute nouvelle tâche qui utilise le module : elle
+attend la fin de la maintenance avant de lire le registre, puis publie ses
+modules dans son marqueur `jobs/work/<id>.running` ; retenue plus d'une heure,
+elle est rendue en erreur d'infrastructure (relancée). L'image est tirée par
+son empreinte (registre, lot hors ligne ou miroir) puis contrôlée sous sa
+référence épinglée (`E_DIGEST`), avant la sauvegarde et l'arrêt du service. Sauvegarde, santé, banc d'essai et retour
+arrière restent ceux du § 4.3. Un échec ou un report est notifié
+(`module.update-failed`, administrateurs abonnés par défaut).
+
+**Mise à jour automatique et gel (1.1).** Politique dans
+`/etc/scanoria/module-update.json`, écrite par la demande
+`set-module-update-policy` (page « Mises à jour des modules ») ; sans fichier,
+les défauts s'appliquent : scanners et bases (`feed`) mis à jour d'office,
+services et runners à la main, chaque nuit de 03:00 à 05:00 (heure de
+l'appliance). Le mode `all` ajoute les services (sauvegarde et retour arrière
+automatiques), après confirmation dans la console ; `off` arrête tout. Le timer
+`scanoria-module-update.timer` (toutes les 15 min) ne fait rien hors de la
+fenêtre ; dedans, il actualise l'index s'il a plus de 6 h (au mieux : hors
+ligne, l'index en place sert, lot ou miroir compris), puis dépose une demande
+`update-module` ordinaire (origine `timer`) par module à jour de retard. Restent
+à la main, avec leur raison dans le dernier passage : module gelé, type exclu
+par le mode, module désactivé ou en mauvaise santé, licence ou restrictions
+changées, rupture annoncée ou risque `high` dans `upgrade.notes`, nouveau
+réglage système (sysctl, base PostgreSQL, type), dépendance absente, version
+déjà en échec automatique (jamais retentée d'office). Un module occupé par une
+analyse (`E_MODULE_BUSY`) est repris au passage suivant. Un module **gelé**
+garde sa version : le helper refuse aussi sa mise à jour à la main
+(`E_PRECONDITION`) tant qu'il n'est pas dégelé. La politique en vigueur et le
+dernier passage (`modules/auto-update.json`) sont publiés dans
+`modules/state.json` (`policy`).
 
 ## 8. Images d'outils construites par la CI de Scanoria (0.7)
 

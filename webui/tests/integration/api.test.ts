@@ -574,6 +574,11 @@ describe.skipIf(!DATABASE_URL)('API de la console (h3 dans le processus, Postgre
       expect((await call('/api/catalog/feeds/refresh', { method: 'POST', client: admin, json: { ids: ['trivy-db'] } })).status).toBe(202)
       expect(code(await call('/api/catalog/feeds/refresh', { method: 'POST', client: admin, json: { ids: [] } }))).toBe('E_VALIDATION')
       expect(code(await call('/api/catalog/feeds/refresh', { method: 'POST', client: viewer, json: {} }))).toBe('E_FORBIDDEN')
+      // 1.1 : politique de mise à jour automatique des modules (admin).
+      const pol = { auto: 'scanners', window: { days: ['sun'], start: '02:00', duration_minutes: 60 }, frozen: ['trivy'] }
+      expect((await call('/api/catalog/updates/policy', { method: 'POST', client: admin, json: pol })).status).toBe(202)
+      expect(code(await call('/api/catalog/updates/policy', { method: 'POST', client: admin, json: { ...pol, window: { ...pol.window, start: '25:00' } } }))).toBe('E_VALIDATION')
+      expect(code(await call('/api/catalog/updates/policy', { method: 'POST', client: viewer, json: pol }))).toBe('E_FORBIDDEN')
       expect((await call('/api/catalog/modules/trivy-db', { client: viewer })).data.feed).toMatchObject({ id: 'trivy-db', status: 'ok' })
       expect(code(await call('/api/dns/check', { method: 'POST', client: viewer, json: {} }))).toBe('E_FORBIDDEN')
       expect(code(await call('/api/dns/check', { method: 'POST', client: viewer, json: { x: 1 } }))).toBe('E_FORBIDDEN')

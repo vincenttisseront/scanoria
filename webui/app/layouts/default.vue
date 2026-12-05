@@ -55,6 +55,8 @@ const serviceApps = ref<{ id: string, name: string, url: string }[]>([])
 // Installation de modules en cours : avancement « n/N » sur l'entrée Catalogue,
 // relu toutes les 5 s tant qu'elle dure, où que l'on soit dans la console.
 const installBadge = ref<string | undefined>(undefined)
+// Mises à jour de modules disponibles (catalogue signé plus récent que la version installée).
+const updatesBadge = ref<string | undefined>(undefined)
 let installTimer: ReturnType<typeof setTimeout> | undefined
 const DONE_STATES = new Set(['ok', 'failed', 'set_aside', 'rolled_back', 'cancelled'])
 function trackInstall(view: CatalogView) {
@@ -72,6 +74,8 @@ async function loadServiceApps() {
   try {
     const view = await api<CatalogView>('/api/catalog')
     trackInstall(view)
+    const updates = view.modules.filter(m => m.installed && m.update_available).length
+    updatesBadge.value = updates ? String(updates) : undefined
     serviceApps.value = view.modules
       .filter(m => m.installed?.type === 'service' && m.installed.enabled && m.installed.status === 'healthy')
       .flatMap((m) => {
@@ -181,7 +185,8 @@ const navItems = computed<NavEntry[]>(() => {
     ]),
 
     title(t('nav.groups.modules')),
-    { label: t('nav.catalog'), icon: 'i-lucide-layout-grid', to: '/catalog', active: under('/catalog') || under('/modules'), badge: installBadge.value },
+    { label: t('nav.catalog'), icon: 'i-lucide-layout-grid', to: '/catalog', active: (under('/catalog') && !under('/catalog/updates')) || under('/modules'), badge: installBadge.value },
+    { label: t('moduleUpdates.nav'), icon: 'i-lucide-package-check', to: '/catalog/updates', active: under('/catalog/updates'), badge: updatesBadge.value },
     ...group('apps', t('nav.groups.apps'), 'i-lucide-app-window', serviceApps.value.map(app => ({ label: app.name, icon: 'i-lucide-app-window', to: app.url, target: '_blank' }))),
 
     title(t('nav.groups.admin')),

@@ -1346,6 +1346,26 @@
           "enum": [
             "on-demand"
           ]
+        },
+        "notes": {
+          "description": "Notes de la version publiée, affichées par la page des mises à jour des modules : résumé traduit, risque estimé par le mainteneur du catalogue, rupture de compatibilité, lien vers les notes amont.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["risk", "summary"],
+          "properties": {
+            "risk": { "enum": ["low", "medium", "high"] },
+            "summary": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["fr", "en"],
+              "properties": {
+                "fr": { "type": "string", "minLength": 1, "maxLength": 600 },
+                "en": { "type": "string", "minLength": 1, "maxLength": 600 }
+              }
+            },
+            "breaking": { "type": "boolean" },
+            "url": { "type": "string", "maxLength": 512, "pattern": "^https://[^\\s\"<>]+$" }
+          }
         }
       }
     }

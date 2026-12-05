@@ -28,7 +28,7 @@ import shutil
 import time
 import uuid
 
-from . import backup, catalogverify, common, feeds, pgadmin, quadlet, runners, schema, services, testbed, variants, vigilance
+from . import backup, catalogverify, common, feeds, maintenance, pgadmin, quadlet, runners, schema, services, testbed, variants, vigilance
 from .common import Fail
 
 MODULES_DIR = common.VARLIB + "/modules"
@@ -113,6 +113,36 @@ def save_registry(reg):
     publish(reg)
 
 
+def image_digest(image):
+    """« sha256:<hex> » d'une image épinglée, sinon None (feed déclaratif)."""
+    if isinstance(image, str):
+        d = image.rsplit("@", 1)[-1]
+        if len(d) == 71 and d.startswith("sha256:") and all(ch in "0123456789abcdef" for ch in d[7:]):
+            return d
+    return None
+
+
+def footprint(m):
+    """Ce qu'une mise à jour peut changer de l'installation : licence, ressources,
+    réglages noyau, base PostgreSQL, dépendances et nom d'accès. Rien de secret."""
+    lic = m.get("license") or {}
+    res = m.get("resources") or {}
+    needs = m.get("needs") or {}
+    req = m.get("requires") or {}
+    return {
+        "license": lic.get("spdx") if isinstance(lic.get("spdx"), str) else None,
+        "restrictions": lic.get("restrictions") if isinstance(lic.get("restrictions"), str) else None,
+        "resources": {k: res[k] for k in ("min_ram_mb", "min_cpu", "disk_mb")
+                      if isinstance(res.get(k), (int, float)) and not isinstance(res.get(k), bool)},
+        "sysctl": {str(k): str(v) for k, v in sorted((needs.get("sysctl") or {}).items())},
+        "postgres": bool(needs.get("postgres")),
+        "requires": sorted(set(x for x in (req.get("modules") or []) if isinstance(x, str))),
+        "feeds": sorted(set(x for x in list(req.get("feeds") or []) + list(needs.get("feeds") or [])
+                            if isinstance(x, str))),
+        "hostname": m.get("hostname") if isinstance(m.get("hostname"), str) else None,
+    }
+
+
 def public_entry(mid, e):
     m = e["manifest"]
     out = {"id": mid, "version": m["version"], "type": m["type"], "status": e["status"],
@@ -120,6 +150,10 @@ def public_entry(mid, e):
            "testbed": e.get("testbed"), "route": e.get("route"), "last_error": e.get("last_error")}
     if isinstance(m.get("origin"), str):
         out["origin"] = m["origin"]   # 0.10 (F15) : « private:<nom> »
+    # 1.1 (mises à jour des modules) : empreinte de l'image en service et ce que
+    # l'installation a posé, comparés par la console à la version disponible.
+    out["image_digest"] = image_digest(m.get("image"))
+    out["footprint"] = footprint(m)
     if m["type"] in ("service", "runner"):
         out["backups"] = backup.list_backups(mid)
     if m["type"] == "service":
@@ -139,6 +173,9 @@ def publish(reg):
           "operations": reg["operations"][-MAX_OPERATIONS:],
           "feeds": [feeds.public_status(k) for k in sorted(reg["modules"])
                     if feeds.is_declarative(reg["modules"][k]["manifest"])]}
+    # 1.1 : politique de mise à jour automatique et dernier passage.
+    from . import autoupdate
+    st["policy"] = autoupdate.public(reg)
     v = schema.load("schemas", "modules-state")
     errs = v.errors(st)
     if errs:
@@ -446,8 +483,12 @@ def pull(m, timeout):
 
 def _pull_one(m, timeout):
     """Image épinglée par empreinte : registre, sinon image déjà chargée
-    (lot hors ligne importé), sinon miroir déclaré (F17)."""
+    (lot hors ligne importé), sinon miroir déclaré (F17). Jamais une étiquette ;
+    l'image obtenue est contrôlée par son empreinte (verify_pulled)."""
+    if not re.search(r"@sha256:[0-9a-f]{64}$", m.get("image") or ""):
+        raise Fail("E_DIGEST", "image of %s is not pinned by digest" % m.get("id"))
     if podman("pull", "--quiet", m["image"], timeout=timeout) == 0:
+        verify_pulled(m)
         return
     if podman("image", "exists", m["image"], timeout=60) == 0:
         common.log("%s: registry unreachable, using the image loaded from an offline bundle" % m["id"])
@@ -459,6 +500,13 @@ def _pull_one(m, timeout):
     except Fail as f:
         raise Fail("E_NETWORK", "cannot pull the image of %s, and the mirror failed (%s)" % (m["id"], f.message))
     raise Fail("E_NETWORK", "cannot pull the image of %s (import an offline bundle that contains it)" % m["id"])
+
+
+def verify_pulled(m):
+    """1.1 : l'image tirée doit exister localement sous sa référence épinglée
+    (repo@sha256:…), c'est-à-dire avec exactement l'empreinte du catalogue signé."""
+    if podman("image", "exists", m["image"], timeout=60) != 0:
+        raise Fail("E_DIGEST", "image of %s does not match its pinned digest" % m.get("id"))
 
 
 def remove_images(reg, m):
@@ -1104,6 +1152,8 @@ def act_uninstall_module(c):
         elif os.path.exists(os.path.join(quadlet.MODULE_ETC, mid, "env")):
             os.unlink(os.path.join(quadlet.MODULE_ETC, mid, "env"))
         del reg["modules"][mid]
+        from . import autoupdate
+        autoupdate.forget(mid)  # un module réinstallé ne reste pas gelé à son insu
         if uses_db(m):
             pgadmin.apply_access(reg)
         op.step("image", 70)
@@ -1293,6 +1343,9 @@ def act_update_module(c):
     e = get_entry(reg, mid)
     if e["status"] not in ("healthy", "disabled"):
         raise Fail("E_PRECONDITION", "module %s is %s" % (mid, e["status"]))
+    from . import autoupdate
+    if autoupdate.is_frozen(mid):
+        raise Fail("E_PRECONDITION", "module %s is frozen at %s: unfreeze it first" % (mid, e["manifest"]["version"]))
     old = e["manifest"]
     new = lookup(catalog(), mid, version)
     props = (new.get("options") or {}).get("properties") or {}
@@ -1331,22 +1384,65 @@ def act_update_module(c):
         check_permanent(new)
 
     op = Op(reg, "update", mid, c.req["id"])
+    # 1.1 : aucune analyse interrompue. Le runner ne lance plus de tâche qui utilise
+    # le module ; la mise à jour attend brièvement la fin de celles en cours (le
+    # verrou du helper est tenu : jamais longtemps), sinon elle est différée.
+    maintenance.begin(mid, c.req["id"])
+    try:
+        try:
+            op.step("wait-scans", 5)
+            waited = maintenance.wait_idle(mid, reg, _runner_work_dir(), c.left)
+            # Index officiel revérifié (signature épinglée, empreintes) juste avant le tirage.
+            if not isinstance(new.get("origin"), str):
+                catalogverify.verify_installed()
+        except Fail as f:
+            e["last_error"] = ("update to %s not applied: %s" % (version, f.message))[:2000]
+            op.finish(False, f.message, f.code)
+            raise
+        out = _apply_update(c, reg, e, old, new, options, version, is_svc, same_variant_change, op)
+        out["waited_s"] = int(waited)
+        return out
+    finally:
+        maintenance.end(mid)
+
+
+def _runner_work_dir():
+    from . import runner
+    return runner.WORK
+
+
+def _apply_update(c, reg, e, old, new, options, version, is_svc, same_variant_change, op):
+    mid = old["id"]
     snap = quadlet.snapshot(mid) if is_svc else {}
     stamp = None
     log = []
+    declarative = new["type"] == "feed" and not new.get("image")
+    if not declarative:
+        # 1.1 : tirage et contrôle d'empreinte avant tout changement ; un échec ici
+        # ne touche ni au service ni à ses données (aucun retour arrière à faire).
+        op.step("pull", 10)
+        try:
+            pull(new, c.left())
+        except Exception as exc:  # noqa: BLE001
+            err = as_fail(exc, "update-module")
+            try:
+                remove_images(reg, new)
+            except Exception as rm:  # noqa: BLE001
+                common.log("update of %s: new images not removed: %r" % (mid, rm))
+            e["last_error"] = ("update to %s failed: %s" % (version, err.message))[:2000]
+            op.finish(False, err.message, err.code)
+            save_registry(reg)
+            raise Fail(err.code, "update of %s to %s not applied, nothing changed: %s" % (mid, version, err.message),
+                       err.output)
+        log.append("pulled %s" % new.get("image"))
     try:
         # Un runner n'a pas de données de module : ses enregistrements (utilisateur,
         # identité .runner) restent en place pendant la mise à jour (runners.py).
         if is_svc and new["type"] != "runner":
-            # Sauvegarde toujours faite avant tout changement (contrat 10).
-            op.step("backup", 10)
+            # Sauvegarde toujours faite avant tout changement (contrat 10), juste avant l'arrêt.
+            op.step("backup", 25)
             stamp = take_backup(c, e, "update")
             log.append("backup %s" % stamp)
-        declarative = new["type"] == "feed" and not new.get("image")
-        if not declarative:
-            op.step("pull", 25)
-            pull(new, c.left())
-            log.append("pulled %s" % new.get("image"))
         if declarative:
             op.step("download", 30)
             feeds.refresh(new, options, timeout=c.left())
