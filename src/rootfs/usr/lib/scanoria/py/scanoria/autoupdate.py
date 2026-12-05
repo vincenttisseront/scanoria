@@ -6,10 +6,10 @@ Politique /etc/scanoria/module-update.json, écrite par la demande
 set-module-update-policy ; sans fichier, les défauts sûrs s'appliquent
 (principe 8) :
 
-- auto : « scanners » (défaut) met à jour d'office les modules scanner et feed,
-  sans état à perdre et vérifiés par leur banc d'essai ; « all » y ajoute les
-  services et runners (sauvegarde et retour arrière automatique) ; « off » ne
-  fait rien ;
+- auto : « all » (défaut, choix de Vincent le 2026-12-05) met à jour d'office
+  tous les modules, services et runners compris (sauvegarde et retour arrière
+  automatiques) ; « scanners » se limite aux modules scanner et feed ; « off »
+  ne fait rien ;
 - window : fenêtre de maintenance des modules ; null = chaque nuit 03:00, 2 h ;
 - frozen : modules gelés à leur version, jamais mis à jour (ni d'office, ni à
   la demande) tant qu'un administrateur ne les dégèle pas.
@@ -85,7 +85,7 @@ def load_policy():
     aucune mise à jour automatique et aucune mise à jour à la main (un gel ne
     disparaît jamais sur une erreur de saisie) ; error est publié."""
     if not os.path.lexists(POLICY_FILE):
-        return {"auto": "scanners", "window": None, "frozen": [], "error": False}
+        return {"auto": "all", "window": None, "frozen": [], "error": False}
     raw = _read(POLICY_FILE, None)
     if not _valid_policy(raw):
         return {"auto": "off", "window": None, "frozen": [], "error": True}

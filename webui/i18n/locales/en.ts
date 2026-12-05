@@ -806,7 +806,7 @@ export default {
       title: 'Automatic updates',
       help: 'An automatic update takes the same path as a manual one: signature and digest checked, running scans awaited, testbed, rollback. Anything that needs a person always waits for your click: changed license, announced breaking change, new system setting.',
       mode: 'Modules updated automatically',
-      modes: { scanners: 'Scanners and databases (recommended)', all: 'All, services included', off: 'None' },
+      modes: { scanners: 'Scanners and databases', all: 'All, services included (recommended)', off: 'None' },
       summary: {
         scanners: 'Scanners and databases update themselves; services wait for your click.',
         all: 'All modules update themselves, services included (automatic backup and rollback).',
