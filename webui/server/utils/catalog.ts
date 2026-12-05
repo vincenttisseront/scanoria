@@ -10,7 +10,7 @@
 
 import { readFile } from 'node:fs/promises'
 import { z } from 'zod'
-import { BACKUP_ID_RE, MODULE_ID_RE, MODULE_VERSION_RE, TIMESTAMP_RE } from '#shared/schemas'
+import { BACKUP_ID_RE, MODULE_ID_RE, MODULE_VERSION_RE, TIMESTAMP_RE, maintenanceWindowSchema } from '#shared/schemas'
 import { mergeModules, readPrivateView } from '../catalog-private/view'
 
 export const MODULE_TYPES = ['scanner', 'service', 'feed', 'runner'] as const
@@ -206,11 +206,30 @@ const feedStatusSchema = z.object({
 })
 export type FeedStatus = z.infer<typeof feedStatusSchema>
 
+// 1.1 : politique de mise à jour automatique des modules (modules-state.schema.json, policy).
+const autoItemSchema = z.object({ id, version: text(64), reason: text(64).nullable() })
+const moduleUpdatePolicySchema = z.object({
+  auto: z.enum(['off', 'scanners', 'all']),
+  window: maintenanceWindowSchema,
+  window_default: z.boolean(),
+  frozen: z.array(id).max(200),
+  /** Fichier de politique invalide (édité à la main) : aucune mise à jour, ni automatique ni à la main. */
+  error: z.boolean().optional(),
+  last_run: z.object({
+    at: z.string().regex(TIMESTAMP_RE),
+    updated: z.array(autoItemSchema).max(100),
+    failed: z.array(autoItemSchema).max(100),
+    deferred: z.array(autoItemSchema).max(100),
+  }).nullable(),
+})
+export type ModuleUpdatePolicy = z.infer<typeof moduleUpdatePolicySchema>
+
 export interface ModulesState {
   available: boolean
   modules: InstalledModule[]
   operations: ModuleOperation[]
   feeds: FeedStatus[]
+  policy?: ModuleUpdatePolicy | null
 }
 
 const dnsRecordSchema = z.object({
@@ -282,13 +301,15 @@ export async function readCatalogIndex(path: string): Promise<CatalogIndex | nul
 
 export async function readModulesState(path: string): Promise<ModulesState> {
   const raw = await readJson(path, 2 * 1024 * 1024)
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { available: false, modules: [], operations: [], feeds: [] }
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { available: false, modules: [], operations: [], feeds: [], policy: null }
   const doc = raw as Record<string, unknown>
+  const policy = moduleUpdatePolicySchema.safeParse(doc.policy)
   return {
     available: true,
     modules: keepValid(installedSchema, doc.modules).ok,
     operations: keepValid(operationSchema, doc.operations).ok,
     feeds: keepValid(feedStatusSchema, doc.feeds).ok,
+    policy: policy.success ? policy.data : null,
   }
 }
 

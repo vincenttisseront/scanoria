@@ -66,7 +66,7 @@ REQUEST_TYPES = (
     "check-update", "apply-update", "rollback-update", "set-update-policy", "run-selftest",
     "check-dns",
     "refresh-catalog", "install-modules", "uninstall-module", "set-module-state", "update-module",
-    "set-ai-endpoint", "refresh-feeds",
+    "set-ai-endpoint", "refresh-feeds", "set-module-update-policy",
     "backup-module", "restore-module",
     "reset-service-admin",
     "package-dates",

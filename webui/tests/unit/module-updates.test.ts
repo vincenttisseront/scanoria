@@ -194,4 +194,47 @@ describe('contrôle et vue', () => {
     expect(none.count).toBe(0)
     expect(none.modules.every(m => !m.in_catalog)).toBe(true)
   })
+
+  it('politique automatique : gel bloquant, couverture par type, politique rendue', () => {
+    const policy = {
+      auto: 'scanners' as const, window: { days: ['sun' as const], start: '03:00', duration_minutes: 120 }, window_default: false,
+      frozen: ['trivy'], last_run: null,
+    }
+    const v = buildModuleUpdates(ctx({ policy }))
+    const byId = Object.fromEntries(v.modules.map(m => [m.id, m]))
+    expect(v.policy).toEqual(policy)
+    expect(byId.trivy!.frozen).toBe(true)
+    expect(byId.trivy!.auto).toBe(false)
+    expect(byId.trivy!.blockers).toContainEqual({ code: 'E_FROZEN', module: 'trivy', other: byId.trivy!.installed.version })
+    expect(v.ready).not.toContain('trivy')
+    expect(byId.gitleaks!.frozen).toBe(false)
+    expect(byId.gitleaks!.auto).toBe(true)
+    const svc = buildModuleUpdates(ctx({ policy, installed: [inst({ type: 'service' })] })).modules[0]!
+    expect(svc.auto).toBe(false)
+    expect(buildModuleUpdates(ctx({ policy: { ...policy, auto: 'all' }, installed: [inst({ type: 'service' })] })).modules[0]!.auto).toBe(true)
+    expect(buildModuleUpdates(ctx({ policy: { ...policy, auto: 'off' } })).modules.every(m => m.auto === false)).toBe(true)
+    // Sans politique publiée (helper antérieur) : rien n'est affirmé.
+    const none = buildModuleUpdates(ctx())
+    expect(none.policy).toBeNull()
+    expect(none.modules.every(m => m.auto === null && !m.frozen)).toBe(true)
+  })
+
+  it('lit la politique publiée dans l’état des modules, et l’ignore si elle est invalide', async () => {
+    const { mkdtemp, writeFile } = await import('node:fs/promises')
+    const { tmpdir } = await import('node:os')
+    const dir = await mkdtemp(join(tmpdir(), 'scanoria-mu-'))
+    const good = {
+      version: 1, updated_at: '2026-12-04T03:00:00Z', modules: [], operations: [],
+      policy: {
+        auto: 'all', window: { days: ['mon', 'tue'], start: '02:00', duration_minutes: 60 }, window_default: false, frozen: ['sonarqube'],
+        last_run: { at: '2026-12-04T03:05:00Z', updated: [{ id: 'trivy', version: '0.60.0', reason: null }], failed: [], deferred: [{ id: 'sonarqube', version: '26.1.0', reason: 'frozen' }] },
+      },
+    }
+    await writeFile(join(dir, 'good.json'), JSON.stringify(good))
+    expect((await readModulesState(join(dir, 'good.json'))).policy).toEqual(good.policy)
+    await writeFile(join(dir, 'bad.json'), JSON.stringify({ ...good, policy: { ...good.policy, auto: 'always' } }))
+    const bad = await readModulesState(join(dir, 'bad.json'))
+    expect(bad.available).toBe(true)
+    expect(bad.policy).toBeNull()
+  })
 })

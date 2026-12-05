@@ -55,6 +55,7 @@
             "uninstall-module",
             "set-module-state",
             "update-module",
+            "set-module-update-policy",
             "set-ai-endpoint",
             "refresh-feeds",
             "backup-module",

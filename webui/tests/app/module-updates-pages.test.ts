@@ -197,4 +197,81 @@ describe('mises à jour des modules', () => {
     await settle()
     expect(toastAdd).toHaveBeenCalled()
   })
+
+  it('lecteur : politique automatique, dernier passage, gel et couverture affichés', async () => {
+    setUser('viewer')
+    const policy = {
+      auto: 'scanners', window: { days: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'], start: '03:00', duration_minutes: 120 }, window_default: true, frozen: ['trivy'],
+      last_run: {
+        at: '2026-12-04T02:05:00Z', updated: [{ id: 'osv-scanner', version: '2.2.0', reason: null }],
+        failed: [{ id: 'shellcheck', version: '0.11.0', reason: 'E_TESTBED' }],
+        deferred: [{ id: 'sonarqube', version: '26.1.0', reason: 'manual' }, { id: 'trivy', version: '0.67.2', reason: 'frozen' }, { id: 'x', version: '1', reason: 'inconnue' }],
+      },
+    }
+    route('GET', '/api/catalog/updates', () => view({ policy, modules: [{ ...gitleaks, auto: true }, { ...sonar, auto: false }, { ...trivy, frozen: true, auto: false }, { ...osv, frozen: true }] }))
+    await mountIn(ModuleUpdatesPage)
+    await settle()
+    const txt = bodyText()
+    expect(txt).toContain('Les scanners et les bases se mettent à jour d’eux-mêmes')
+    expect(txt).toContain('Fenêtre : chaque jour, à partir de 03:00, pendant 2 h.')
+    expect(txt).toContain('1 mis à jour, 1 en échec, 3 en attente')
+    expect(txt).toContain('shellcheck 0.11.0 : échec (E_TESTBED)')
+    expect(txt).toContain('SonarQube 26.1.0 : mise à jour à la main pour ce type de module')
+    expect(txt).toContain('Trivy 0.67.2 : gelé à sa version')
+    expect(txt).toContain('x 1 : inconnue')
+    expect(txt).toContain('Automatique')
+    expect(txt).toContain('À la main')
+    expect(txt).toContain('Gelé')
+    expect(buttons('Geler')).toHaveLength(0)
+    expect(buttons('Enregistrer')).toHaveLength(0)
+  })
+
+  it('administrateur : gel, dégel, fenêtre personnalisée, services d’office après confirmation', async () => {
+    setUser('admin')
+    const policy = { auto: 'scanners', window: { days: ['sun'], start: '02:00', duration_minutes: 60 }, window_default: false, frozen: ['trivy'], last_run: null }
+    route('GET', '/api/catalog/updates', () => view({ policy, modules: [{ ...gitleaks, auto: true, frozen: false }, { ...trivy, frozen: true, auto: false }, { ...osv, frozen: false, auto: true }] }))
+    helperRoute('/api/catalog/updates/policy', 'p1')
+    await mountIn(ModuleUpdatesPage)
+    await settle()
+    fakeClock()
+    expect(bodyText()).toContain('Fenêtre : dim., à partir de 02:00, pendant 1 h.')
+    await click(document.body.querySelector('[data-testid="freeze-gitleaks"]')!)
+    await drive()
+    expect(callsTo('POST', '/api/catalog/updates/policy')[0]!.body).toEqual({
+      auto: 'scanners', window: { days: ['sun'], start: '02:00', duration_minutes: 60 }, frozen: ['gitleaks', 'trivy'],
+    })
+    await click(document.body.querySelector('[data-testid="freeze-trivy"]')!)
+    await drive()
+    expect(callsTo('POST', '/api/catalog/updates/policy')[1]!.body).toMatchObject({ frozen: [] })
+    await click(document.body.querySelector('[data-testid="freeze-osv-scanner"]')!)
+    await drive()
+    expect(callsTo('POST', '/api/catalog/updates/policy')[2]!.body).toMatchObject({ frozen: ['osv-scanner', 'trivy'] })
+    // Tous les modules, services compris : modale de confirmation avant l'envoi.
+    const all = Array.from(document.body.querySelectorAll('[data-testid="auto-policy"] [role="radio"]'))[1] as HTMLElement
+    await click(all)
+    await click(document.body.querySelector('[data-testid="auto-save"]')!)
+    expect(callsTo('POST', '/api/catalog/updates/policy')).toHaveLength(3)
+    expect(bodyText()).toContain('Mettre à jour les services d’office')
+    const confirm = buttons('Enregistrer').pop()!
+    confirm.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await drive()
+    expect(callsTo('POST', '/api/catalog/updates/policy')[3]!.body).toMatchObject({ auto: 'all', window: { days: ['sun'], start: '02:00', duration_minutes: 60 } })
+  })
+
+  it('administrateur : retour à la fenêtre par défaut et arrêt des mises à jour automatiques', async () => {
+    setUser('admin')
+    const policy = { auto: 'all', window: { days: ['sun'], start: '02:00', duration_minutes: 60 }, window_default: false, frozen: [], last_run: null }
+    route('GET', '/api/catalog/updates', () => view({ policy, modules: [{ ...gitleaks, auto: true, frozen: false }] }))
+    helperRoute('/api/catalog/updates/policy', 'p2')
+    await mountIn(ModuleUpdatesPage)
+    await settle()
+    fakeClock()
+    expect(bodyText()).toContain('services compris (sauvegarde et retour arrière automatiques)')
+    const radios = Array.from(document.body.querySelectorAll('[data-testid="auto-policy"] [role="radio"]')) as HTMLElement[]
+    await click(radios[2]!)
+    await click(document.body.querySelector('[data-testid="auto-policy"] [role="switch"]')!)
+    await click(document.body.querySelector('[data-testid="auto-save"]')!)
+    await drive()
+    expect(callsTo('POST', '/api/catalog/updates/policy')[0]!.body).toEqual({ auto: 'off', window: null, frozen: [] })
+  })
 })

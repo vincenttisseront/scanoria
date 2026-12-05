@@ -124,6 +124,19 @@ const CASES: Record<RequestType, { valid: unknown[], invalid: unknown[] }> = {
     valid: [{}],
     invalid: [{ force: true }, { fqdn: 'analyse.exemple.test' }],
   },
+  'set-module-update-policy': {
+    valid: [
+      { auto: 'scanners', window: null, frozen: [] },
+      { auto: 'all', window: { days: ['sat'], start: '02:30', duration_minutes: 60 }, frozen: ['trivy', 'sonarqube'] },
+      { auto: 'off', window: null, frozen: ['gitleaks'] },
+    ],
+    invalid: [
+      {}, { auto: 'always', window: null, frozen: [] }, { auto: 'off', frozen: [] },
+      { auto: 'off', window: null, frozen: ['trivy', 'trivy'] }, { auto: 'off', window: null, frozen: ['../x'] },
+      { auto: 'off', window: { days: [], start: '02:30', duration_minutes: 60 }, frozen: [] },
+      { auto: 'off', window: null, frozen: [], extra: true },
+    ],
+  },
   'refresh-catalog': {
     valid: [{}],
     invalid: [{ force: true }],

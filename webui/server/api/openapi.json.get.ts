@@ -80,6 +80,7 @@ const OPS: Record<string, Record<string, Op>> = {
   '/api/system/offline/mirror': { post: { summary: 'Request set-mirror (declare or remove the mirror appliance, F17)', role: 'admin', body: 'set-mirror', status: 202 } },
   '/api/system/offline/bundles/{name}': { get: { summary: 'Download an exported bundle', role: 'admin' } },
   '/api/catalog': { get: { summary: 'Catalog modules, install state, compatibility, packs, dependency graph, recommended selection, operations', role: 'viewer' } },
+  '/api/catalog/updates/policy': { post: { summary: 'Request set-module-update-policy (automatic module updates: off, scanners and feeds, or all; maintenance window; frozen modules)', role: 'admin', body: 'set-module-update-policy', status: 202 } },
   '/api/catalog/feeds/refresh': { post: { summary: 'Request refresh-feeds (download the vulnerability databases of installed feeds now)', role: 'admin', body: 'refresh-feeds', status: 202 } },
   '/api/catalog/refresh': { post: { summary: 'Request refresh-catalog (download and verify the signed index)', role: 'admin', body: 'refresh-catalog', status: 202 } },
   '/api/catalog/updates': { get: { summary: 'Module updates: installed version and digest against the signed catalogue, computed changes, release notes, risk, blockers, database age', role: 'viewer' } },
@@ -268,7 +269,7 @@ const OPS: Record<string, Record<string, Op>> = {
 const HELPER_BODIES = [
   'set-hostname', 'set-admin-networks', 'issue-certificate', 'import-certificate', 'check-update',
   'apply-update', 'rollback-update', 'set-update-policy', 'run-selftest', 'refresh-catalog', 'check-dns',
-  'refresh-feeds',
+  'refresh-feeds', 'set-module-update-policy',
 ]
 
 const PLAN_PROPERTIES = {

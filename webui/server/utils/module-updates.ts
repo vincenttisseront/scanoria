@@ -8,7 +8,7 @@
 // risque estimé et blocages. Le contrôle est celui d'une installation
 // (buildInstallPlan) : la route de mise à jour et cette vue partagent updatePlan.
 
-import type { UPDATE_RISKS, CatalogModule, InstalledModule } from './catalog'
+import type { UPDATE_RISKS, CatalogModule, InstalledModule, ModuleUpdatePolicy } from './catalog'
 import { latestModules } from './catalog'
 import { updateAvailable, variantPending, type CatalogContext } from './catalog-view'
 import { buildInstallPlan, type PlanIssue } from './module-plan'
@@ -153,6 +153,10 @@ export function updatePlan(ctx: CatalogContext, installed: InstalledModule, targ
   if (installed.status !== 'healthy' && installed.status !== 'disabled') {
     blockers.push({ code: 'E_PRECONDITION', module: installed.id, other: installed.status })
   }
+  // Module gelé à sa version : le helper refuse toute mise à jour tant qu'il n'est pas dégelé.
+  if (ctx.policy?.frozen.includes(installed.id)) {
+    blockers.push({ code: 'E_FROZEN', module: installed.id, other: installed.version })
+  }
   return { plan, blockers }
 }
 
@@ -160,6 +164,19 @@ export function updatePlan(ctx: CatalogContext, installed: InstalledModule, targ
 function busyWith(ctx: CatalogContext, id: string): string | null {
   const op = (ctx.operations ?? []).find(o => !o.finished_at && (o.module === id || (o.items ?? []).some(i => i.id === id)))
   return op ? op.kind : null
+}
+
+/** Types mis à jour d'office selon le mode (mêmes règles que autoupdate.py). */
+const AUTO_TYPES: Record<ModuleUpdatePolicy['auto'], readonly string[]> = {
+  off: [],
+  scanners: ['scanner', 'feed'],
+  all: ['scanner', 'feed', 'service', 'runner'],
+}
+
+/** Le module entre-t-il dans la mise à jour automatique (hors gel) ? null sans politique publiée. */
+function autoCovered(policy: ModuleUpdatePolicy | null | undefined, installed: InstalledModule): boolean | null {
+  if (!policy) return null
+  return AUTO_TYPES[policy.auto].includes(installed.type) && !policy.frozen.includes(installed.id)
 }
 
 export function buildModuleUpdates(ctx: CatalogContext) {
@@ -177,6 +194,8 @@ export function buildModuleUpdates(ctx: CatalogContext) {
         origin: installed.origin ?? 'official',
         installed: { version: installed.version, digest: installed.image_digest ?? null },
         busy: busyWith(ctx, installed.id),
+        frozen: !!ctx.policy?.frozen.includes(installed.id),
+        auto: autoCovered(ctx.policy, installed),
         last_error: installed.last_error ?? null,
         last_backup: installed.backups?.[0] ?? null,
       }
@@ -215,6 +234,7 @@ export function buildModuleUpdates(ctx: CatalogContext) {
     state_available: ctx.stateAvailable,
     count: pending.length,
     ready: pending.filter(m => !m.blockers.length && !m.busy).map(m => m.id),
+    policy: ctx.policy ?? null,
     modules,
     feeds: (ctx.feeds ?? []).map(f => ({ id: f.id, updated_at: f.updated_at ?? null, size_mb: f.size_mb, status: f.status })),
   }
