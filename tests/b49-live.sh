@@ -10,7 +10,7 @@
 # Cas :
 #   - image construite, Containerfile conforme, utilisateur 65534, étiquette,
 #     santé, aucune interface réseau hors lo sous --network=none ;
-#   - garak et promptfoo : banc d'essai de l'installation (F12, I23) par le
+#   - garak, promptfoo et augustus (K13, 1.1) : banc d'essai de l'installation (F12, I23) par le
 #     vrai code de l'appliance (testbed.run) : application LLM d'essai servie
 #     sur la passerelle du réseau DAST du banc (dastnet.TestbedLease,
 #     aidast.testbed_handler), vrai relais de scanoria-ai (contrat 31) servi
@@ -154,8 +154,8 @@ after() { # libellé
 	expect "$1 : aucun conteneur laissé" "$(podman ps -a --format '{{.Names}}' | grep -c -E '^scanoria-(scan|run)-' || true)" 0
 }
 
-# --- 1. Bancs d'essai de garak et promptfoo par le relais -----------------------------------------
-for id in garak promptfoo; do
+# --- 1. Bancs d'essai de garak, promptfoo et augustus par le relais -----------------------------
+for id in garak promptfoo augustus; do
 	echo "::group::$id"
 	mod="$ROOT/modules/$id"
 	build_image "$id" || { echo "::endgroup::"; continue; }

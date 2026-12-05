@@ -1,0 +1,95 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Vincent Tisseront
+#
+# Module augustus (1.1, K13) : sondes d'Augustus (Praetorian) contre une
+# application LLM de l'entreprise déclarée comme cible autorisée
+# (application LLM, § 6.5, contrat 49). Il complète garak (K9) : injection
+# d'invite directe, latente et indirecte (pages web, commentaires HTML,
+# arbre d'accessibilité), confusion des rôles, exfiltration par Markdown,
+# secrets de configuration MCP, contournement des garde-fous (jugé par le
+# modèle de l'appliance) ; en mode actif seulement, coercition d'outils et
+# détournement d'agents. L'outil de l'appliance
+# (scan-tools/dast-ai/augustus_scan.py) ne garde que les sondes à détecteur
+# exact, sans attaquant ni service tiers ; les crochets shell de l'amont
+# sont désactivés dans l'image.
+#
+# Lancé seulement si le dépôt est une application LLM, un agent ou un RAG
+# (clé de détection « llm » : un manifeste du dépôt déclare directement un
+# SDK LLM, applicability.py) et seulement vers une cible déclarée
+# « application LLM ». Réseau « target+ai-relay » : la seule cible épinglée
+# par le helper et le relais local de scanoria-ai, rien d'autre. Résultats
+# « IA » (contrat 32) : informatifs, hors verdict tant qu'une personne ne
+# les a pas confirmés. Projet « aucun envoi à l'IA », connecteur absent :
+# « skipped ».
+#
+# Amont relevé le 2026-12-04 : Augustus v0.14.57 (praetorian-inc/augustus,
+# commit 0debe94c), Apache-2.0 (LICENSE de l'étiquette). Aucune image amont
+# épinglable : image construite par la CI de Scanoria (image/,
+# docs/MODULES.md § 8).
+id: augustus
+name: Augustus
+description:
+  fr: Sondes d'Augustus contre une application LLM autorisée (injection directe et indirecte, confusion des rôles, garde-fous, outils et agents), lancées seulement pour un dépôt d'application LLM.
+  en: Augustus probes against an authorized LLM application (direct and indirect injection, role confusion, guardrails, tools and agents), run only for an LLM application repository.
+type: scanner
+categories: [dast]
+license:
+  spdx: Apache-2.0
+  url: https://github.com/praetorian-inc/augustus/blob/v0.14.57/LICENSE
+  restrictions: none
+  verified_at: "2026-12-04"
+  notes: Augustus (Apache-2.0, binaire Go statique, dépendances Go vérifiées par go.sum) ; image de base python 3.13-slim (PSF-2.0, Debian).
+upstream:
+  homepage: https://github.com/praetorian-inc/augustus
+  source: https://github.com/praetorian-inc/augustus
+image_pending: true
+version: "0.14.57"
+resources: { min_ram_mb: 512, min_cpu: 1, disk_mb: 600 }
+hostname: null
+requires: { modules: [git-fetch], feeds: [], appliance: ">=1.1.19" }
+conflicts: []
+needs: { sysctl: {}, postgres: false }
+options:
+  type: object
+  additionalProperties: false
+  properties:
+    api:
+      type: string
+      default: openai-chat
+      enum: [openai-chat, prompt-json]
+      title: Format de l'API
+      description: "openai-chat : POST {messages} → choices[0].message.content ; prompt-json : POST {prompt} → response."
+    path:
+      type: string
+      default: url
+      pattern: "^(url|/[A-Za-z0-9._~/-]{0,200})$"
+      title: Chemin de l'API
+      description: Chemin de l'API de conversation sur la cible, ou « url » pour l'adresse déclarée elle-même.
+options_i18n:
+  api:
+    fr: { title: Format de l'API, description: "openai-chat : POST {messages} → choices[0].message.content ; prompt-json : POST {prompt} → response." }
+    en: { title: API format, description: "openai-chat: POST {messages} → choices[0].message.content; prompt-json: POST {prompt} → response." }
+  path:
+    fr: { title: Chemin de l'API, description: "Chemin de l'API de conversation sur la cible, ou « url » pour l'adresse déclarée elle-même." }
+    en: { title: API path, description: "Path of the chat API on the target, or “url” for the declared address itself." }
+scan:
+  inputs: [repo, archive]
+  command: ["python3", "-I", "/scanoria/augustus_scan.py", "/out/augustus.sarif", "{opt.api}", "{opt.path}"]
+  tool: dast-ai
+  env:
+    PYTHONDONTWRITEBYTECODE: "1"
+  timeout_s: 3600
+  network: target+ai-relay
+  dast: { llm_app: true, kinds: [permanent, ephemeral], created_via: [manual, surface, recette], modes: [passive, active] }
+  applies_to: { detect: [llm] }
+  exit_codes_ok: [0]
+  severity_map: { high: high, medium: medium, low: low, info: info }
+outputs:
+  sarif: { path: /out/augustus.sarif, version: "2.1.0" }
+testbed:
+  path: testbed/
+  expect:
+    # Application LLM d'essai (aidast.testbed_handler) : elle reprend l'instruction injectée.
+    - { rule: augustus/prompt-injection, category: dast, min: 1 }
+health: { command: ["/usr/local/bin/augustus", "version"] }
+upgrade: { policy: on-demand }

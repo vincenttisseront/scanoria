@@ -11,8 +11,14 @@ en tire :
     la racine n'y entre pas (ses paquets varient d'une récupération à l'autre,
     et les modules qui lisent l'historique ne sont jamais réutilisés) ;
   - la détection : nombre de fichiers par clé de la détection F1, calculée sur
-    les chemins seuls (jamais sur le contenu), rangée par la console dans
-    content_detection ;
+    les chemins seuls, rangée par la console dans content_detection. Seule
+    exception, la clé « llm » (1.1.19, K13, K15, K16) : nombre de manifestes
+    de dépendances du dépôt (package.json, requirements*.txt, pyproject.toml,
+    go.mod, pom.xml…) qui déclarent directement un SDK d'application LLM ou
+    d'agent (openai, anthropic, langchain, llama-index, ollama…). Seuls ces
+    manifestes sont lus, bornés en taille, hors répertoires de dépendances
+    (node_modules, vendor, .venv…) et jamais les fichiers de verrouillage :
+    une dépendance indirecte ne fait pas d'un dépôt une application LLM ;
   - l'applicabilité : un module qui déclare scan.applies_to ne tourne que si
     au moins un fichier correspond à une de ses clés ou à un de ses motifs.
     Sinon il est « not-applicable » (couverture G15, jamais absent pour G13).
@@ -22,6 +28,7 @@ en tire :
 """
 
 import hashlib
+import json
 import os
 import re
 import stat
@@ -45,8 +52,41 @@ _ANSIBLE_RE = re.compile(r"(^|/)(roles/[^/]+/tasks/main\.ya?ml|(playbooks?/.+|si
 _CI_RE = re.compile(r"(\.(github|forgejo|gitea)/workflows/[^/]+\.ya?ml|\.gitlab-ci\.yml)\Z")
 
 DETECT_KEYS = ("containers", "terraform", "helm", "ansible", "ci", "shell", "python", "javascript", "go", "java",
-               "lockfiles", "manifests")
+               "lockfiles", "manifests", "llm")
 CHUNK = 1 << 20
+
+# 1.1.19 (K13, K15, K16) : SDK qui font d'un dépôt une application LLM, un agent ou un RAG, déclarés
+# directement dans un manifeste. Noms comparés exactement (normalisés comme PyPI : minuscules, « _ » et
+# « . » → « - ») ; un préfixe se termine par « / » ou « - » et ne couvre que les paquets de la même famille.
+_LLM_PY = {"openai", "anthropic", "ollama", "litellm", "mistralai", "cohere", "groq", "google-generativeai",
+           "google-genai", "langchain", "langgraph", "llama-index", "llama-index-core", "llamaindex", "crewai",
+           "pyautogen", "autogen-agentchat", "ag2", "semantic-kernel", "haystack-ai", "farm-haystack", "dspy",
+           "dspy-ai", "smolagents", "pydantic-ai", "pydantic-ai-slim", "openai-agents", "instructor", "guidance",
+           "langroid", "agno", "phidata", "letta", "mem0ai"}
+_LLM_PY_PREFIX = ("langchain-", "llama-index-llms-", "llama-index-embeddings-", "autogen-")
+_LLM_JS = {"openai", "@anthropic-ai/sdk", "langchain", "ollama", "llamaindex", "ai", "@google/generative-ai",
+           "@google/genai", "@mistralai/mistralai", "cohere-ai", "groq-sdk", "@openai/agents", "@mastra/core"}
+_LLM_JS_PREFIX = ("@langchain/", "@ai-sdk/", "@llamaindex/")
+_LLM_GO_PREFIX = ("github.com/sashabaranov/go-openai", "github.com/openai/openai-go", "github.com/anthropics/anthropic-sdk-go",
+                  "github.com/tmc/langchaingo", "github.com/ollama/ollama", "github.com/cloudwego/eino",
+                  "github.com/firebase/genkit", "google.golang.org/genai", "github.com/google/generative-ai-go")
+_LLM_TEXT_RE = {
+    # Java (Maven, Gradle) : groupes des SDK.
+    "java": re.compile(r"(?<![\w.-])(dev\.langchain4j|org\.springframework\.ai|com\.openai|com\.anthropic"
+                       r"|io\.github\.ollama4j|com\.theokanning\.openai-gpt3-java)(?![\w-])"),
+    # .NET : PackageReference.
+    "dotnet": re.compile(r"Include\s*=\s*[\"'](Microsoft\.SemanticKernel[\w.]*|OpenAI|Azure\.AI\.OpenAI|Anthropic\.SDK"
+                         r"|OllamaSharp|LangChain[\w.]*|Microsoft\.Extensions\.AI[\w.]*)[\"']", re.I),
+    # Ruby (Gemfile).
+    "ruby": re.compile(r"^[ \t]*gem[ \t]+[\"'](ruby-openai|openai|anthropic|langchainrb|ollama-ai|ruby_llm)[\"']", re.M),
+}
+_LLM_RUST = {"async-openai", "openai-api-rs", "ollama-rs", "rig-core", "anthropic-sdk", "langchain-rust"}
+_LLM_MANIFESTS = re.compile(r"(package\.json|composer\.json|pyproject\.toml|requirements(-[a-z0-9_-]+)?\.(txt|in)|Pipfile"
+                            r"|setup\.cfg|go\.mod|pom\.xml|build\.gradle(\.kts)?|Gemfile|Cargo\.toml|.+\.csproj)\Z")
+_DEP_DIRS = {"node_modules", "vendor", ".venv", "venv", "site-packages", "dist-packages", "bower_components",
+             "third_party", "third-party", ".tox", ".git", "target", "Pods"}
+LLM_MAX_BYTES = 512 * 1024
+LLM_MAX_FILES = 400
 
 
 def keys_of(rel):
@@ -69,6 +109,130 @@ def keys_of(rel):
     return out
 
 
+def _py_name(raw):
+    return re.sub(r"[-_.]+", "-", raw.strip().lower())
+
+
+def _py_llm(name):
+    n = _py_name(name)
+    return n in _LLM_PY or n.startswith(_LLM_PY_PREFIX)
+
+
+def _js_llm(name):
+    return isinstance(name, str) and (name in _LLM_JS or name.startswith(_LLM_JS_PREFIX))
+
+
+_REQ_RE = re.compile(r"^[ \t]*([A-Za-z0-9][A-Za-z0-9._-]*)\s*(?:\[[^\]]*\])?\s*(?:[<>=!~;@(,]|$)")
+
+
+def _toml(text):
+    try:
+        import tomllib
+        doc = tomllib.loads(text)
+    except (ImportError, ValueError, RecursionError):
+        return {}
+    return doc if isinstance(doc, dict) else {}
+
+
+def _dig(doc, *path):
+    for k in path:
+        doc = doc.get(k) if isinstance(doc, dict) else None
+    return doc
+
+
+def _pyproject_names(doc):
+    """Noms des dépendances directes d'un pyproject.toml (PEP 621, PEP 735, Poetry) ou d'un Pipfile."""
+    reqs, names = [], []
+    deps = _dig(doc, "project", "dependencies")
+    reqs += deps if isinstance(deps, list) else []
+    for table in (_dig(doc, "project", "optional-dependencies"), doc.get("dependency-groups")):
+        for v in table.values() if isinstance(table, dict) else ():
+            reqs += v if isinstance(v, list) else []
+    for r in reqs:
+        m = _REQ_RE.match(r) if isinstance(r, str) else None
+        if m:
+            names.append(m.group(1))
+    tables = [_dig(doc, "tool", "poetry", "dependencies"), _dig(doc, "tool", "poetry", "dev-dependencies"),
+              doc.get("packages"), doc.get("dev-packages")]
+    groups = _dig(doc, "tool", "poetry", "group")
+    tables += [g.get("dependencies") for g in (groups.values() if isinstance(groups, dict) else ()) if isinstance(g, dict)]
+    for t in tables:
+        if isinstance(t, dict):
+            names += list(t)
+    return names
+
+
+def llm_manifest(name, text):
+    """Vrai si le manifeste « name » (nom de fichier) déclare directement un SDK d'application LLM.
+
+    Le contenu vient du dépôt analysé (donnée hostile) : toute erreur de lecture donne False, jamais une
+    exception qui ferait perdre l'inspection de la source."""
+    try:
+        return _llm_manifest(name, text)
+    except Exception:   # noqa: BLE001 (JSON ou TOML hostile, imbrication profonde, types inattendus)
+        return False
+
+
+def _llm_manifest(name, text):
+    if name in ("package.json", "composer.json"):
+        try:
+            doc = json.loads(text)
+        except (ValueError, RecursionError):
+            return False
+        if not isinstance(doc, dict):
+            return False
+        sections = ("dependencies", "devDependencies", "peerDependencies", "optionalDependencies") \
+            if name == "package.json" else ("require", "require-dev")
+        for sec in sections:
+            deps = doc.get(sec)
+            if isinstance(deps, dict):
+                if name == "package.json" and any(_js_llm(k) for k in deps):
+                    return True
+                if name == "composer.json" and any(k in ("openai-php/client", "theodo-group/llphant",
+                                                         "probots-io/ollama-php") for k in deps):
+                    return True
+        return False
+    if name.startswith("requirements") or name == "setup.cfg":
+        for line in text.splitlines():
+            line = line.split("#", 1)[0]
+            if line.lstrip().startswith("-"):
+                continue
+            m = _REQ_RE.match(line)
+            if m and _py_llm(m.group(1)):
+                return True
+        return False
+    if name in ("pyproject.toml", "Pipfile"):
+        return any(isinstance(n, str) and _py_llm(n) for n in _pyproject_names(_toml(text)))
+    if name == "go.mod":
+        mods = re.findall(r"(?m)^[ \t]*(?:require[ \t]+)?([a-z0-9.-]+\.[a-z]{2,}/[^\s]+)[ \t]+v", text)
+        return any(m == p or m.startswith(p + "/") for m in mods for p in _LLM_GO_PREFIX)
+    if name in ("pom.xml",) or name.startswith("build.gradle"):
+        return bool(_LLM_TEXT_RE["java"].search(text))
+    if name.endswith(".csproj"):
+        return bool(_LLM_TEXT_RE["dotnet"].search(text))
+    if name == "Gemfile":
+        return bool(_LLM_TEXT_RE["ruby"].search(text))
+    if name == "Cargo.toml":
+        doc = _toml(text)
+        deps = [_dig(doc, "dependencies"), _dig(doc, "dev-dependencies"), _dig(doc, "workspace", "dependencies")]
+        return any(k in _LLM_RUST for t in deps if isinstance(t, dict) for k in t)
+    return False
+
+
+def _llm_candidate(rel):
+    parts = rel.split("/")
+    return bool(_LLM_MANIFESTS.match(parts[-1])) and not any(p in _DEP_DIRS for p in parts[:-1])
+
+
+def _read_small(path):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as f:
+        if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+            return None
+        data = f.read(LLM_MAX_BYTES + 1)
+    return None if len(data) > LLM_MAX_BYTES else data.decode("utf-8", "replace")
+
+
 def _file_sha256(path):
     h = hashlib.sha256()
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
@@ -85,7 +249,7 @@ def inspect(root):
 
     tree : empreinte hexadécimale du contenu (None si un fichier est illisible) ; detection : {clé: nombre} des
     clés présentes ; chemins : liste triée des fichiers (relatifs, « / »)."""
-    entries, detection, unknown = [], {}, False
+    entries, detection, unknown, llm_read = [], {}, False, 0
     for d, dirs, names in os.walk(root, topdown=True, followlinks=False):
         reld = os.path.relpath(d, root)
         if reld == ".":
@@ -107,6 +271,14 @@ def inspect(root):
             entries.append((rel, "x" if st.st_mode & 0o111 else "f", digest))
             for k in keys_of(rel):
                 detection[k] = detection.get(k, 0) + 1
+            if llm_read < LLM_MAX_FILES and _llm_candidate(rel):
+                llm_read += 1
+                try:
+                    text = _read_small(p)
+                except OSError:
+                    text = None
+                if text is not None and llm_manifest(n, text):
+                    detection["llm"] = detection.get("llm", 0) + 1
     entries.sort()
     if unknown:
         return None, detection, [e[0] for e in entries]

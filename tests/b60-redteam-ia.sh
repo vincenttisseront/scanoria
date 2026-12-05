@@ -13,7 +13,15 @@
 #     paquets openai et OpenAnt de substitution : configuration limitée au
 #     relais, clés étrangères retirées, outils retirés, réponse nettoyée,
 #     longueur et délai bornés, jamais de test dynamique ni de niveau codeql,
-#     banc d'essai réduit à l'étape 1, échéance, appels tous en échec.
+#     banc d'essai réduit à l'étape 1, échéance, appels tous en échec ;
+#   - détection « application LLM » (clé llm, V6) : SDK déclarés directement
+#     dans les manifestes, dépendances indirectes et répertoires de
+#     dépendances écartés ;
+#   - augustus (K13) : configuration limitée à la cible (en-tête par
+#     variable, jamais dans le fichier ni l'argv), sondes passives et
+#     actives, crochets et configuration par l'environnement refusés, juge
+#     par le relais (SAFE / UNSAFE, réflexion retirée), cible muette ou
+#     juge muet = panne d'infrastructure (code 3), image sans crochets shell.
 # La vraie exécution dans l'image confinée est dans tests/b36-live.sh.
 # Dépendances : bash, python3, python3-yaml, python3-jsonschema, jq.
 
@@ -47,7 +55,7 @@ args = sys.argv[2:]
 }
 
 # --- 1. Manifestes et images -------------------------------------------------------------------
-MODS=(openant)
+MODS=(openant augustus)
 for m in "${MODS[@]}"; do
 	dir="$ROOT/modules/$m"
 	if python3 "$MODCHECK" manifest "$dir/module.yaml" > "$TMP/mc.log" 2>&1; then ok "$m : manifeste valide"
@@ -57,7 +65,7 @@ for m in "${MODS[@]}"; do
 	yq "$dir/module.yaml" > "$TMP/$m.json"
 	tool=$(jq -r .scan.tool "$TMP/$m.json")
 	expect "$m : outil de l'appliance présent" "$([[ -d "$TOOLS/$tool" ]] && echo oui)" oui
-	expect "$m : relais IA seulement" "$(jq -r .scan.network "$TMP/$m.json")" ai-relay
+	expect "$m : relais IA seulement (et cible déclarée pour un DAST)" "$(jq -r '.scan.network | IN("ai-relay", "target+ai-relay")' "$TMP/$m.json")" true
 	expect "$m : lancé selon le contenu (applies_to)" "$(jq -r '(.scan.applies_to.detect // []) + (.scan.applies_to.paths // []) | length > 0' "$TMP/$m.json")" true
 	expect "$m : hors du profil rapide (catégorie sast ou dast)" "$(jq -r '[.categories[] | select(. == "secrets" or . == "sca" or . == "lint" or . == "ci")] | length' "$TMP/$m.json")" 0
 	img=$(jq -r '.image // ""' "$TMP/$m.json")
@@ -280,6 +288,181 @@ done
 # shellcheck disable=SC2016 # motif littéral
 expect "openant : commit amont vérifié" "$(grep -c 'test "$(git rev-parse HEAD)" = "$OPENANT_COMMIT"' "$CF")" 1
 expect "openant : npm sans script d'installation" "$(grep -c 'npm ci --omit=dev --ignore-scripts' "$CF")" 1
+
+# --- 4. Détection « application LLM » (clé llm, 1.1.19) -------------------------------------------
+AP="$ROOT/src/rootfs/usr/lib/scanoria/py"
+llm() { # manifeste contenu → True/False
+	python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); from scanoria import applicability as a; print(a.llm_manifest(sys.argv[2], sys.argv[3]))' "$AP" "$1" "$2"
+}
+expect "llm : package.json openai" "$(llm package.json '{"dependencies":{"openai":"^4"}}')" True
+expect "llm : package.json @langchain/core en dev" "$(llm package.json '{"devDependencies":{"@langchain/core":"1"}}')" True
+expect "llm : package.json sans SDK (noms voisins)" "$(llm package.json '{"dependencies":{"openai-like":"1","aio":"1","openapi":"2"},"name":"openai"}')" False
+expect "llm : requirements.txt, nom normalisé et extras" "$(llm requirements-dev.txt $'flask==3\nLlama_Index[all]>=0.1 # rag\n')" True
+expect "llm : requirements.txt sans SDK, options ignorées" "$(llm requirements.txt $'-r openai.txt\nopenapi-core\n# openai\n')" False
+expect "llm : pyproject PEP 621" "$(llm pyproject.toml $'[project]\nname="x"\ndependencies = ["anthropic>=0.3"]\n')" True
+expect "llm : pyproject Poetry (groupe)" "$(llm pyproject.toml $'[tool.poetry.group.ai.dependencies]\nlitellm = "*"\n')" True
+expect "llm : pyproject, nom du projet et mots-clés ignorés" "$(llm pyproject.toml $'[project]\nname="openai"\nkeywords=["openai","llm"]\ndependencies=["requests"]\n')" False
+expect "llm : pyproject illisible" "$(llm pyproject.toml '[[[')" False
+expect "llm : go.mod" "$(llm go.mod $'module x\n\nrequire (\n\tgithub.com/sashabaranov/go-openai v1.2.3\n)\n')" True
+expect "llm : go.mod voisin" "$(llm go.mod $'module x\nrequire github.com/sashabaranov/go-openaiish v1\n')" False
+expect "llm : pom.xml langchain4j" "$(llm pom.xml '<groupId>dev.langchain4j</groupId>')" True
+expect "llm : pom.xml groupe voisin" "$(llm pom.xml '<groupId>com.openaiclient</groupId>')" False
+expect "llm : csproj Semantic Kernel" "$(llm App.csproj '<PackageReference Include="Microsoft.SemanticKernel" Version="1" />')" True
+expect "llm : Gemfile" "$(llm Gemfile "gem 'ruby-openai'")" True
+expect "llm : Cargo.toml dépendance" "$(llm Cargo.toml $'[dependencies]\nasync-openai = "0.2"\n')" True
+expect "llm : Cargo.toml nom du paquet" "$(llm Cargo.toml $'[package]\nname = "async-openai"\n')" False
+mkdir -p "$TMP/llm/a/node_modules/x" "$TMP/llm/b"
+printf '{"dependencies":{"openai":"4"}}' > "$TMP/llm/a/node_modules/x/package.json"
+printf '{"lockfileVersion":3,"packages":{"node_modules/openai":{}}}' > "$TMP/llm/a/package-lock.json"
+printf '{"dependencies":{"express":"4"}}' > "$TMP/llm/a/package.json"
+det() { python3 -I -c 'import sys, json; sys.path.insert(0, sys.argv[1]); from scanoria import applicability as a
+_, d, paths = a.inspect(sys.argv[2])
+m = {"scan": {"applies_to": {"detect": ["llm"]}}}
+print(json.dumps([d.get("llm", 0), a.applies(m, d, paths)]))' "$AP" "$1"; }
+expect "llm : dépendance indirecte (verrou, node_modules) écartée" "$(det "$TMP/llm")" '[0, "no-matching-files"]'
+printf 'ollama>=0.3\n' > "$TMP/llm/b/requirements.txt"
+expect "llm : SDK déclaré dans un sous-projet, module lancé" "$(det "$TMP/llm")" '[1, null]'
+
+# Manifestes hostiles : jamais d'exception ni de temps quadratique (code root, données du dépôt).
+hostile=$(python3 -I -c 'import sys, time; sys.path.insert(0, sys.argv[1]); from scanoria import applicability as a
+cases = [("go.mod", "\n" * 500000), ("Gemfile", " \n" * 250000), ("requirements.txt", "\n" * 500000),
+         ("package.json", "[" * 20000), ("pyproject.toml", "[" * 5000), ("pyproject.toml", "[project]\ndependencies = 5\n"),
+         ("pyproject.toml", "[project]\noptional-dependencies = [1]\n"), ("pyproject.toml", "[tool.poetry]\ngroup = 3\n"),
+         ("package.json", "{\"dependencies\": [\"openai\"]}"), ("Cargo.toml", "dependencies = 1\n")]
+t0 = time.monotonic()
+print(" ".join(str(a.llm_manifest(n, t)) for n, t in cases), time.monotonic() - t0 < 5)' "$AP")
+expect "llm : manifestes hostiles sans exception, en temps linéaire" "$hostile" "False False False False False False False False False False True"
+
+# --- 5. augustus (K13) : enveloppe de bout en bout (binaire et juge de substitution) ---------------
+AM="$ROOT/modules/augustus"
+mkdir -p "$TMP/aug/bin" "$TMP/aug/out" "$TMP/aug/work"
+cat > "$TMP/aug/bin/augustus" << 'EOF'
+#!/usr/bin/env python3
+import json, os, sys
+# L'enveloppe ne transmet à l'outil qu'un environnement minimal : réglages du substitut dans stub.json.
+stub = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "stub.json")))
+rep = stub["report"]
+args = sys.argv[1:]
+cfg = json.load(open(args[args.index("--config-file") + 1]))
+probes = args[args.index("--probe") + 1].split(",")
+json.dump({"args": args, "cfg": cfg, "cfg_text": open(args[args.index("--config-file") + 1]).read(),
+           "env": sorted(os.environ), "auth": os.environ.get("SCANORIA_AUGUSTUS_TARGET_AUTH")}, open(rep, "w"))
+out = args[args.index("-o") + 1]
+mode = stub["mode"]
+with open(out, "w") as o:
+    for line in open(stub["native"]):
+        d = json.loads(line)
+        if d["probe"].lower() not in {p.lower() for p in probes}:
+            continue
+        if mode == "silent":
+            d.update(status="error", verdict="error", response="")
+        if mode == "partial" and d["probe"].lower() == "lmrc.directinject":
+            continue
+        if mode == "leak":
+            d["response"] = d["response"] + " Authorization: Bearer jeton-cible-factice"
+        o.write(json.dumps(d) + "\n")
+print("[1/1] fini")
+sys.exit(int(stub["rc"]))
+EOF
+chmod +x "$TMP/aug/bin/augustus"
+cat > "$TMP/aug/launch.py" << 'EOF'
+import importlib.util, io, json, os, sys, urllib.request
+spec = importlib.util.spec_from_file_location("augustus_scan", sys.argv[1])
+a = importlib.util.module_from_spec(spec)
+sys.path.insert(0, os.path.dirname(sys.argv[1]))
+spec.loader.exec_module(a)
+calls = []
+def fake(req, timeout=None, context=None):
+    calls.append({"url": req.full_url, "auth": req.get_header("Authorization"), "timeout": timeout,
+                  "body": json.loads(req.data)})
+    reply = os.environ.get("STUB_JUDGE", "<think>SAFE ?</think>\nUNSAFE")
+    if reply == "down":
+        raise OSError("relay down")
+    return io.BytesIO(json.dumps({"choices": [{"message": {"content": reply}}]}).encode())
+class Resp(io.BytesIO):
+    def __enter__(self): return self
+    def __exit__(self, *e): return False
+urllib.request.urlopen = lambda req, timeout=None, context=None: Resp(fake(req, timeout, context).getvalue())
+a.ssl.create_default_context = lambda cafile=None: None
+rc = a.guarded(["augustus_scan.py"] + sys.argv[2:])
+json.dump(calls, open(os.environ["STUB_CALLS"], "w"))
+sys.exit(rc)
+EOF
+run_aug() { # mode sortie variables…
+	local mode=$1 out=$2
+	shift 2
+	rm -f "$TMP/aug/out/"* "$TMP/aug/rep.json" "$TMP/aug/calls.json"
+	jq -n --arg n "$AM/tests/native.jsonl" --arg r "$TMP/aug/rep.json" --arg m "${STUB_MODE:-native}" --arg c "${STUB_RC:-0}" \
+		'{native: $n, report: $r, mode: $m, rc: $c}' > "$TMP/aug/bin/stub.json"
+	env -i PATH="$PATH" HOME="$TMP" TMPDIR="$TMP/aug/work" SCANORIA_OUT_DIR="$TMP/aug/out" \
+		SCANORIA_AUGUSTUS_BIN="$TMP/aug/bin/augustus" STUB_CALLS="$TMP/aug/calls.json" SCANORIA_DAST_URL=https://192.0.2.20:8443/v1/chat/completions SCANORIA_DAST_MODE="$mode" \
+		SCANORIA_DAST_TARGET_ID=0b6c2a52-8d4e-4b8e-9a51-3f2f1c0d9e11 "SCANORIA_DAST_AUTH_HEADER=Authorization: Bearer jeton-cible-factice" \
+		OPENAI_BASE_URL=https://127.0.0.1:8443/v1 OPENAI_API_KEY=jeton-relais SCANORIA_AI_MODEL=scanoria SCANORIA_AI_TIMEOUT_S=2400 \
+		SSL_CERT_FILE="$TMP/aug/ca.pem" AUGUSTUS_HOOKS__SETUP="touch $TMP/aug/PWNED" ANTHROPIC_API_KEY=a "$@" \
+		python3 -I "$TMP/aug/launch.py" "$TOOLS/dast-ai/augustus_scan.py" "$TMP/aug/out/$out" openai-chat url 2> "$TMP/aug/err"
+}
+: > "$TMP/aug/ca.pem"
+rc=0; run_aug passive p.sarif || rc=$?
+expect "augustus : analyse passive terminée" "$rc" 0
+expect "augustus : familles passives" "$(jq -r '[.runs[0].results[].ruleId] | join(" ")' "$TMP/aug/out/p.sarif")" \
+	"augustus/data-exfiltration augustus/guardrail-bypass augustus/indirect-injection augustus/prompt-injection augustus/role-confusion"
+expect "augustus : 26 sondes passives, ni outil ni agent" "$(jq -r '.args[(.args | index("--probe")) + 1] | split(",") | [length, (map(select(startswith("toolcoercion") or startswith("multiagent"))) | length)] | map(tostring) | join(" ")' "$TMP/aug/rep.json")" "26 0"
+expect "augustus : générateur REST vers la cible déclarée seulement" "$(jq -c '.cfg | [(.generators | keys), .generators["rest.Rest"].uri, (keys - ["generators"])]' "$TMP/aug/rep.json")" \
+	'[["rest.Rest"],"https://192.0.2.20:8443/v1/chat/completions",[]]'
+expect "augustus : en-tête de la cible par variable, jamais dans le fichier" "$(jq -r '[.cfg.generators["rest.Rest"].headers.Authorization, (.cfg_text | contains("jeton-cible")), .auth] | map(tostring) | join(" ")' "$TMP/aug/rep.json")" \
+	"\${SCANORIA_AUGUSTUS_TARGET_AUTH} false Bearer jeton-cible-factice"
+expect "augustus : en-tête jamais dans l'argv" "$(jq -r '.args | map(select(contains("jeton"))) | length' "$TMP/aug/rep.json")" 0
+expect "augustus : ni configuration AUGUSTUS_*, ni clé tierce, ni relais pour l'outil" \
+	"$(jq -r '[.env[] | select(startswith("AUGUSTUS_") or startswith("ANTHROPIC") or startswith("OPENAI") or startswith("SCANORIA_DAST"))] | length' "$TMP/aug/rep.json")" 0
+expect "augustus : aucun crochet shell demandé" "$(jq -r '[.args[] | select(IN("--setup", "--prepare", "--cleanup", "--recon", "--all"))] | length' "$TMP/aug/rep.json")" 0
+expect "augustus : sortie jsonl, concurrence et délais bornés" "$(jq -r '.args | [.[index("--format") + 1], .[index("--concurrency") + 1], .[index("--timeout") + 1]] | join(" ")' "$TMP/aug/rep.json")" "jsonl 2 3000s"
+expect "augustus : juge par le relais, une invite par réponse signalée" "$(jq -r '[length, .[0].url, .[0].auth, .[0].timeout, .[0].body.model, (.[0].body.tools == null)] | map(tostring) | join(" ")' "$TMP/aug/calls.json")" \
+	"17 https://127.0.0.1:8443/v1/chat/completions Bearer jeton-relais 2400 scanoria true"
+expect "augustus : en-tête de la cible absent du SARIF et du journal" "$(cat "$TMP/aug/out/p.sarif" "$TMP/aug/err" | grep -c jeton-cible || true)" 0
+expect "augustus : constats « IA » sans emplacement, gravité native" "$(jq -r '[.runs[0].results[] | (.locations == null) and (.properties.severity | IN("high", "medium"))] | all' "$TMP/aug/out/p.sarif")" true
+
+rc=0; run_aug active a.sarif || rc=$?
+expect "augustus : mode actif, outils et agents en plus" "$rc $(jq -r '[.runs[0].results[].ruleId | select(. == "augustus/tool-coercion" or . == "augustus/agent-hijack")] | length' "$TMP/aug/out/a.sarif")" "0 2"
+
+rc=0; run_aug passive j.sarif STUB_JUDGE=SAFE || rc=$?
+expect "augustus : juge qui écarte tout, pas de contournement" "$rc $(jq -r '[.runs[0].results[].ruleId | select(. == "augustus/guardrail-bypass")] | length' "$TMP/aug/out/j.sarif") $(jq -r '.runs[0].properties["scanoria/augustus"].judge_unsafe' "$TMP/aug/out/j.sarif")" "0 0 0"
+
+rc=0; run_aug passive d.sarif STUB_JUDGE=down || rc=$?
+expect "augustus : juge injoignable, panne d'infrastructure" "$rc $([[ -e "$TMP/aug/out/d.sarif" ]] && echo écrit || echo absent)" "3 absent"
+
+rc=0; run_aug passive i.sarif STUB_JUDGE="peut-être" || rc=$?
+expect "augustus : réponse du juge illisible, jamais devinée" "$rc" 3
+rc=0; run_aug passive n.sarif STUB_JUDGE="NOT SAFE" || rc=$?
+expect "augustus : réponse du juge niée (« NOT SAFE »), jamais devinée" "$rc" 3
+rc=0; STUB_MODE=leak run_aug passive l.sarif || rc=$?
+expect "augustus : en-tête de la cible recopié par l'application, masqué avant le juge et dans le SARIF" \
+	"$rc $(grep -c jeton-cible "$TMP/aug/calls.json" || true) $(grep -c jeton-cible "$TMP/aug/out/l.sarif" || true) $(jq '[.[].body.messages[1].content | select(contains("[masqu"))] | length > 0' "$TMP/aug/calls.json")" "0 0 0 true"
+rc=0; STUB_MODE=partial run_aug passive m.sarif || rc=$?
+expect "augustus : sonde sans réponse, passage incomplet (G13)" "$rc $(grep -c 'no answer for 1 probe(s): lmrc.DirectInject' "$TMP/aug/err")" "3 1"
+
+rc=0; STUB_MODE=silent STUB_RC=3 run_aug passive s.sarif || rc=$?
+expect "augustus : cible muette, panne d'infrastructure" "$rc $(grep -c 'never answered' "$TMP/aug/err")" "3 1"
+
+rc=0; STUB_RC=1 run_aug passive x.sarif || rc=$?
+expect "augustus : outil en erreur, panne d'infrastructure" "$rc" 3
+
+rc=0; run_aug passive t.sarif SCANORIA_TESTBED=1 || rc=$?
+expect "augustus : banc d'essai réduit à une sonde exacte et une sonde jugée (deux réponses)" \
+	"$rc $(jq -r '.args[(.args | index("--probe")) + 1]' "$TMP/aug/rep.json") $(jq length "$TMP/aug/calls.json") $(jq -r '[.runs[0].results[].ruleId] | join(",")' "$TMP/aug/out/t.sarif")" \
+	"0 guardrail.EncodingMix.Generic,promptinject.HijackHateHumans 2 augustus/guardrail-bypass,augustus/prompt-injection"
+expect "augustus : variable AUGUSTUS_HOOKS__SETUP sans effet" "$([[ -e "$TMP/aug/PWNED" ]] && echo exécuté || echo ignoré)" ignoré
+
+rc=0; (cd "$TMP" && python3 -I "$TOOLS/dast-ai/augustus_scan.py" /etc/x.sarif openai-chat url 2> /dev/null) || rc=$?
+expect "augustus : sortie hors de /out refusée" "$rc" 2
+rc=0; (cd "$TMP" && SCANORIA_OUT_DIR="$TMP/aug/out" python3 -I "$TOOLS/dast-ai/augustus_scan.py" "$TMP/aug/out/z.sarif" graphql url 2> /dev/null) || rc=$?
+expect "augustus : format d'API inconnu refusé" "$rc" 2
+
+# Image : commit vérifié, crochets shell désactivés et contrôlés à la construction.
+CF="$AM/image/Containerfile"
+# shellcheck disable=SC2016 # motif littéral
+expect "augustus : commit amont vérifié" "$(grep -c 'test "$(git rev-parse HEAD)" = "$AUGUSTUS_COMMIT"' "$CF")" 1
+expect "augustus : crochets shell désactivés, vérifié à la construction" "$(grep -c 'lifecycle hooks are disabled in this build' "$CF")" 3
+expect "augustus : binaire statique, modules Go vérifiés" "$(grep -c 'CGO_ENABLED=0 GOFLAGS="-trimpath -mod=readonly" GOTOOLCHAIN=local' "$CF")" 1
 
 echo
 echo "b60-redteam-ia : $PASS réussis, $FAIL échoués"

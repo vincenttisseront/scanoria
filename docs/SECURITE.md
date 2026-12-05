@@ -120,6 +120,18 @@ retirés de l'image, et l'enveloppe ne passe que des arguments fixes (niveau
 sans le compiler. Seul son adaptateur « openai » est installé, pointé sur le
 relais ; les clés d'autres fournisseurs sont retirées de l'environnement.
 
+**Augustus (K13).** Comme garak, il ne joint que la cible déclarée
+« application LLM » et le relais (`target+ai-relay`). Ses crochets de cycle
+de vie, qui lanceraient une commande shell (`--setup`, `--prepare`,
+`--cleanup`, ou leur équivalent en configuration ou en variable
+`AUGUSTUS_HOOKS__*`), sont désactivés dans le binaire de l'image et vérifiés
+à sa construction ; l'enveloppe n'écrit qu'une configuration fixe (générateur
+REST vers la cible, sans juge ni classifieur tiers) et retire toute variable
+`AUGUSTUS_*`. L'en-tête d'authentification de la cible passe par une
+variable que seul le processus d'Augustus reçoit, jamais par son argv ni sa
+configuration. La détection « application LLM » du runner lit le contenu des
+seuls manifestes de dépendances, bornés, sans rien exécuter.
+
 ### Sauvegardes (1.0)
 
 **Contenu.** Une sauvegarde globale réunit la base de la console

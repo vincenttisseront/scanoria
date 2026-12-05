@@ -10,6 +10,13 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.1.19 — non publiée
+
+### Ajouté
+
+- **Augustus (K13), sondes de sécurité d'une application LLM** : nouveau module du catalogue (catalogue 43). Augustus (Praetorian, Apache-2.0) attaque une application LLM de l'entreprise déclarée comme cible autorisée, en complément de garak : injection d'invite directe, latente et indirecte (instructions cachées dans une page web, un commentaire HTML, une feuille de style ou l'arbre d'accessibilité), confusion des rôles, exfiltration par Markdown, secrets de configuration MCP recopiés, contournement des garde-fous ; en mode actif seulement, coercition d'outils et détournement d'agents. Seules les sondes à détecteur exact sont lancées, sans attaquant ni service tiers ; le contournement des garde-fous est confirmé par le modèle de l'appliance à travers le relais, quel qu'il soit. Les crochets de l'amont qui lanceraient une commande shell sont désactivés dans l'image et vérifiés à sa construction ; l'en-tête d'authentification de la cible n'est jamais écrit dans la configuration de l'outil. Résultats marqués « IA », hors verdict tant qu'une personne ne les a pas confirmés. L'image est construite par la CI de Scanoria ; le module entre dans l'index du catalogue à sa première publication.
+- **Dépôt d'application LLM détecté** : le runner reconnaît un dépôt d'application LLM, d'agent ou de RAG quand un de ses manifestes de dépendances (`package.json`, `requirements*.txt`, `pyproject.toml`, `go.mod`, `pom.xml`, `Cargo.toml`, `*.csproj`…) déclare directement un SDK comme openai, anthropic, ollama, litellm, langchain, llama-index, crewai, autogen ou semantic-kernel (clé de détection `llm`). Les verrous et les répertoires de dépendances ne sont jamais lus : une dépendance indirecte ne déclenche rien. Augustus ne tourne que pour ces dépôts (et seulement vers une cible déclarée « application LLM ») ; DeepTeam et Spikee suivront la même règle.
+
 ## 1.1.18 — non publiée
 
 ### Ajouté
