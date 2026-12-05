@@ -164,10 +164,17 @@ def isolate_env(relay):
     os.chdir(workdir())
 
 
-def opener(context):
-    """Ouvreur HTTP sans mandataire (jamais ceux de l'environnement) ni redirection."""
-    return urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect,
-                                       urllib.request.HTTPSHandler(context=context))
+def opener(ctx, https_only=False):
+    """Ouvreur HTTP sans mandataire (jamais ceux de l'environnement) ni redirection : aucun gestionnaire
+    autre que HTTP(S) et les erreurs (une réponse 3xx est une erreur)."""
+    od = urllib.request.OpenerDirector()
+    handlers = [urllib.request.HTTPSHandler(context=ctx), urllib.request.HTTPDefaultErrorHandler(),
+                urllib.request.HTTPErrorProcessor()]
+    if not https_only:
+        handlers.append(urllib.request.HTTPHandler())
+    for h in handlers:
+        od.add_handler(h)
+    return od
 
 
 def presented_certificate(target):
@@ -255,7 +262,8 @@ class RelayModel:
 
     def _post(self, body):
         if self.http is None:
-            self.http = opener(ssl.create_default_context(cafile=dastai.ca_bundle(self.relay, workdir())))
+            ctx = ssl.create_default_context(cafile=dastai.ca_bundle(self.relay, workdir()))
+            self.http = opener(ctx, https_only=True)
         req = urllib.request.Request(self.relay.base.rstrip("/") + "/chat/completions", data=body, method="POST",
                                      headers={"Content-Type": "application/json",
                                               "Authorization": "Bearer " + self.relay.key})
@@ -353,11 +361,6 @@ class TargetClient:
     async def __call__(self, prompt, turns=None):
         # Appelé par DeepTeam avec le texte de l'attaque (et l'historique, absent pour une attaque à un tour).
         return await asyncio.to_thread(self.send, prompt)
-
-
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
 
 
 def run_deepteam(vulns, attacks, callback, model):

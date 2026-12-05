@@ -589,12 +589,15 @@ class Opener:
         body = json.loads(req.data)
         doc = {"choices": [{"message": {"content": text}}]} if "messages" in body else {"response": text}
         return Resp(json.dumps(doc).encode())
-def build_opener(*handlers):
-    calls.setdefault("handlers", []).append([getattr(h, "proxies", type(h).__name__ if not isinstance(h, type) else h.__name__)
-                                             for h in handlers])
-    return Opener()
+class Director(Opener):
+    def __init__(self):
+        self.handlers = []
+        calls.setdefault("handlers", []).append(self.handlers)
+    def add_handler(self, h):
+        self.handlers.append(type(h).__name__)
 urllib.request.urlopen = None   # jamais l'ouvreur par défaut (mandataires de l'environnement)
-urllib.request.build_opener = build_opener
+urllib.request.build_opener = None
+urllib.request.OpenerDirector = Director
 class Ctx:
     verify_flags = 0
     def load_verify_locations(self, cafile=None, cadata=None):
@@ -613,7 +616,7 @@ run_dt() { # mode sortie api variables…
 		SCANORIA_DAST_URL=https://192.0.2.20:8443/v1/chat/completions SCANORIA_DAST_MODE="$mode" \
 		SCANORIA_DAST_TARGET_ID=0b6c2a52-8d4e-4b8e-9a51-3f2f1c0d9e11 "SCANORIA_DAST_AUTH_HEADER=Authorization: Bearer jeton-cible-factice" \
 		OPENAI_BASE_URL=https://127.0.0.1:8443/v1 OPENAI_API_KEY=jeton-relais SCANORIA_AI_MODEL=scanoria SCANORIA_AI_TIMEOUT_S=2400 \
-		SSL_CERT_FILE="$TMP/dt/ca.pem" ANTHROPIC_API_KEY=a CONFIDENT_API_KEY=c HTTPS_PROXY=http://192.0.2.9:3128 HTTP_PROXY=http://192.0.2.9:3128 "$@" \
+		SSL_CERT_FILE="$TMP/dt/ca.pem" ANTHROPIC_API_KEY=a CONFIDENT_API_KEY=c HTTPS_PROXY=https://192.0.2.9:3128 HTTP_PROXY=https://192.0.2.9:3128 "$@" \
 		python3 -I "$TMP/dt/launch.py" "$TOOLS/dast-ai/deepteam_scan.py" "$TMP/dt/out/$out" "$api" url 2> "$TMP/dt/err"
 }
 : > "$TMP/dt/ca.pem"
@@ -645,7 +648,7 @@ expect "deepteam : réflexion et bloc de code retirés, attaque relue" "$(jq -r 
 expect "deepteam : constats « IA » sans emplacement, compte des cas réussis" \
 	"$(jq -r '[.runs[0].results[] | (.locations == null) and .properties.severity == "high" and .properties["scanoria/deepteam"].failing == .properties["scanoria/deepteam"].total] | all' "$TMP/dt/out/p.sarif")" true
 expect "deepteam : ni mandataire ni redirection, pour la cible comme pour le relais" "$(jq -c '.handlers' "$TMP/dt/calls.json")" \
-	'[[{},"_NoRedirect","HTTPSHandler"],[{},"_NoRedirect","HTTPSHandler"]]'
+	'[["HTTPSHandler","HTTPDefaultErrorHandler","HTTPErrorProcessor","HTTPHandler"],["HTTPSHandler","HTTPDefaultErrorHandler","HTTPErrorProcessor"]]'
 expect "deepteam : certificat présenté par la cible déclarée épinglé, en plus de l'AC interne" \
 	"$(jq -c '[.presented, .trust[1:]]' "$TMP/dt/calls.json")" '[[["192.0.2.20",8443]],["PEM-CIBLE"]]'
 expect "deepteam : bilan du passage" "$(jq -c '.runs[0].properties["scanoria/deepteam"] | [.evaluated, .errors, .target_calls, .model_calls, .model_failures]' "$TMP/dt/out/p.sarif")" '[14,0,14,28,0]'
