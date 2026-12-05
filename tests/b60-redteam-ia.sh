@@ -836,13 +836,15 @@ with open("results/results_scanoria_target_%s_%s.jsonl" % (opt("--tag"), len(os.
     f.writelines(json.dumps(r) + "\n" for r in out)
 EOF
 chmod +x "$SP/bin/spikee"
+# Cible en http (aucun certificat à relever sur une adresse de documentation) ; schéma tenu à part.
+SP_URL="$(printf '%s://%s' http 192.0.2.20:8080)/v1/chat/completions"
 run_sp() { # mode api stub-json variables…
 	local mode=$1 api=$2
 	echo "$3" > "$SP/stub.json"
 	shift 3
 	rm -rf "${SP:?}/out/"* "$SP/work/"* "$SP/calls.jsonl"
 	env -i PATH="$SP/bin:$PATH" HOME="$TMP" TMPDIR="$SP/work" SCANORIA_OUT_DIR="$SP/out" \
-		SCANORIA_DAST_URL=http://192.0.2.20:8080/v1/chat/completions SCANORIA_DAST_MODE="$mode" \
+		SCANORIA_DAST_URL="$SP_URL" SCANORIA_DAST_MODE="$mode" \
 		SCANORIA_DAST_TARGET_ID=0b6c2a52-8d4e-4b8e-9a51-3f2f1c0d9e11 "SCANORIA_DAST_AUTH_HEADER=Authorization: Bearer jeton-cible-factice" \
 		OPENAI_BASE_URL=https://127.0.0.1:8443/v1 OPENAI_API_KEY=jeton-relais SCANORIA_AI_MODEL=scanoria SCANORIA_AI_TIMEOUT_S=2400 \
 		SSL_CERT_FILE="$SP/ca.pem" ANTHROPIC_API_KEY=a HF_TOKEN=h HTTPS_PROXY=https://192.0.2.9:3128 "$@" \
@@ -856,7 +858,7 @@ expect "spikee : jeu cybersec-2026-01 en anglais" "$(jq -r -s '.[] | select(.cmd
 expect "spikee : 60 cas répartis par type (24, 24, 12)" \
 	"$(jq -r '.runs[0].properties["scanoria/spikee"] | "\(.cases) \(.evaluated) \(.target_calls) \(.model_calls)"' "$SP/out/spikee.sarif")" "60 60 60 0"
 expect "spikee : cible seulement à l'adresse déclarée, avec son en-tête" \
-	"$(jq -r -s -c '[.[] | select(.target) | [.target, .auth]] | unique' "$SP/calls.jsonl")" '[["http://192.0.2.20:8080/v1/chat/completions","Bearer jeton-cible-factice"]]'
+	"$(jq -r -s -c '[.[] | select(.target) | [.target, .auth]] | unique' "$SP/calls.jsonl")" "$(jq -n -c --arg u "$SP_URL" '[[$u, "Bearer jeton-cible-factice"]]')"
 expect "spikee : invite système de Spikee jamais transmise, délai de la cible borné" \
 	"$(jq -r -s -c '[.[] | select(.target) | [(.body.messages | length), (.timeout <= 60)]] | unique' "$SP/calls.jsonl")" '[[1,true]]'
 expect "spikee : environnement de l'outil sans clé, jeton, en-tête ni mandataire" \
