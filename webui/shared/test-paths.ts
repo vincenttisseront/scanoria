@@ -6,15 +6,18 @@
 // visibles dans la console et le rapport (« N résultats déclassés car dans les
 // tests »), mais ne comptent pas dans le verdict. La règle du gate
 // count_test_paths les y remet (réglage par projet, réversible).
+// 1.1.26 : ces mêmes résultats sont aussi masqués par défaut de la liste des
+// résultats, des exports et des compteurs (« N résultats de tests masqués »,
+// affichables d'un clic) ; un projet dont le gate compte les tests les voit.
 // Ne sont jamais déclassés : les secrets des modules de secrets (un vrai secret
 // dans un test reste un vrai secret), les dépendances vulnérables et les
 // paquets malveillants.
 
 /** Dossiers de tests usuels, à n'importe quelle profondeur. */
-const TEST_DIR_RE = /(?:^|\/)(?:tests?|__tests__|__mocks__|testdata|test-data|test_data|testing\/fixtures)\//i
+export const TEST_DIR_RE = /(?:^|\/)(?:tests?|__tests__|__mocks__|testdata|test-data|test_data|testing\/fixtures)\//i
 
 /** Fichiers de tests usuels (Python, Go, Ruby, Elixir, JS/TS, Java/Kotlin/C#/Scala). */
-const TEST_FILE_RE = /(?:^|\/)(?:test_[^/]*\.py|[^/]*_test\.(?:py|go|rb|exs?)|conftest\.py|[^/]*\.(?:test|spec)\.[cm]?[jt]sx?|[^/]*Tests?\.(?:java|kt|cs|scala))$/
+export const TEST_FILE_RE = /(?:^|\/)(?:test_[^/]*\.py|[^/]*_test\.(?:py|go|rb|exs?)|conftest\.py|[^/]*\.(?:test|spec)\.[cm]?[jt]sx?|[^/]*Tests?\.(?:java|kt|cs|scala))$/
 
 /** Libellé court des motifs, affiché dans la console et le rapport. */
 export const TEST_PATH_PATTERNS = ['tests/', 'test/', '__tests__/', 'testdata/', 'test_*.py', '*_test.py|go', '*.test.js|ts', '*.spec.js|ts', '*Test.java']
@@ -27,14 +30,16 @@ export function isTestPath(path: string | null | undefined): boolean {
 }
 
 /** Catégories de résultats que le déclassement des tests peut écarter du verdict. */
-const DECLASSABLE = new Set(['sast', 'ci', 'iac', 'quality', 'lint'])
+export const DECLASSABLE_CATEGORIES = ['sast', 'ci', 'iac', 'quality', 'lint'] as const
+const DECLASSABLE = new Set<string>(DECLASSABLE_CATEGORIES)
 
 /**
  * Gravités déclassables : un résultat critique ou élevé compte toujours, même
  * dans un test (le chemin est choisi par l'auteur d'une PR : il ne suffit jamais
  * à faire passer un problème grave).
  */
-const DECLASSABLE_SEVERITIES = new Set(['medium', 'low', 'info'])
+export const DECLASSABLE_TEST_SEVERITIES = ['medium', 'low', 'info'] as const
+const DECLASSABLE_SEVERITIES = new Set<string>(DECLASSABLE_TEST_SEVERITIES)
 
 /** Résultat déclassable : analyse de code de gravité moyenne ou moins dans un test, jamais un secret, une dépendance ou un paquet malveillant. */
 export function declassableInTests(f: { category: string, severity: string, path: string | null, malicious?: boolean, secret_type?: string | null }): boolean {

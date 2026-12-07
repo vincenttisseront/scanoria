@@ -2156,6 +2156,15 @@ export default {
     },
     title: 'Résultats',
     total: '{total} résultat(s)',
+    tests: {
+      hidden: '{count} résultat(s) de tests masqué(s)',
+      show: 'Afficher',
+      help: 'Analyse de code de gravité moyenne ou moins dans les fichiers de tests (assert, mots de passe factices…) : masquée par défaut et hors verdict. Les secrets, les dépendances et les résultats critiques ou élevés restent affichés. Un projet peut compter les tests dans son quality gate.',
+      chip: {
+        show: 'Tests compris',
+        only: 'Résultats de tests seulement',
+      },
+    },
     clickHint: 'cliquez sur une ligne pour le détail',
     refresh: 'Actualiser',
     exceptionsLink: 'Exceptions',
@@ -2699,7 +2708,7 @@ export default {
       quarantine_days: 'Quarantaine des nouvelles versions (jours)',
       quarantine_days_help: 'Une dépendance publiée depuis moins longtemps bloque en release. 0 : pas de quarantaine.',
       count_test_paths: 'Compter les résultats des tests',
-      count_test_paths_help: 'Désactivé par défaut : les résultats SAST, IaC et qualité de gravité moyenne ou moins trouvés dans les tests (tests/, test_*.py, *.spec.ts…) sont déclassés, affichés à part et hors verdict. Les résultats critiques ou élevés, les secrets et les dépendances comptent toujours.',
+      count_test_paths_help: 'Désactivé par défaut : les résultats SAST, IaC et qualité de gravité moyenne ou moins trouvés dans les tests (tests/, test_*.py, *.spec.ts…) sont déclassés, masqués par défaut de la liste des résultats et des exports (affichables d’un clic) et hors verdict. Activé, ces résultats sont affichés et comptent dans le verdict. Les résultats critiques ou élevés, les secrets et les dépendances comptent toujours.',
     },
     severities: {
       critical: 'critique',

@@ -2156,6 +2156,15 @@ export default {
     },
     title: 'Findings',
     total: '{total} finding(s)',
+    tests: {
+      hidden: '{count} test finding(s) hidden',
+      show: 'Show',
+      help: 'Medium or lower code analysis findings in test files (assert, dummy passwords…): hidden by default and left out of the verdict. Secrets, dependencies and critical or high findings are always shown. A project can count tests in its quality gate.',
+      chip: {
+        show: 'Tests included',
+        only: 'Test findings only',
+      },
+    },
     clickHint: 'click a row for details',
     refresh: 'Refresh',
     exceptionsLink: 'Exceptions',
@@ -2699,7 +2708,7 @@ export default {
       quarantine_days: 'New version quarantine (days)',
       quarantine_days_help: 'A dependency published more recently blocks a release. 0: no quarantine.',
       count_test_paths: 'Count findings in tests',
-      count_test_paths_help: 'Off by default: medium or lower SAST, IaC and quality findings in tests (tests/, test_*.py, *.spec.ts…) are downgraded, shown apart and left out of the verdict. Critical and high findings, secrets and dependencies always count.',
+      count_test_paths_help: 'Off by default: medium or lower SAST, IaC and quality findings in tests (tests/, test_*.py, *.spec.ts…) are downgraded, hidden by default from the findings list and exports (one click shows them) and left out of the verdict. When on, they are shown and count in the verdict. Critical and high findings, secrets and dependencies always count.',
     },
     severities: {
       critical: 'critical',

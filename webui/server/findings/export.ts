@@ -28,11 +28,13 @@ export interface FindingsExport {
   items: FindingRow[]
   total: number
   truncated: boolean
+  /** 1.1.26 : résultats de tests masqués (non exportés) sous les mêmes filtres. */
+  tests_hidden?: number
 }
 
 export async function collectExport(db: Queryable, filter: Omit<FindingFilter, 'limit' | 'offset'>, max = MAX_EXPORT_ROWS): Promise<FindingsExport> {
   const res = await listFindings(db, { ...filter, limit: max + 1, offset: 0 })
-  return { items: res.items.slice(0, max), total: res.total, truncated: res.items.length > max }
+  return { items: res.items.slice(0, max), total: res.total, truncated: res.items.length > max, tests_hidden: res.tests_hidden }
 }
 
 /** Outils d'une ligne : ceux du groupe recoupé en vue consolidée, sinon l'outil lui-même. */
@@ -101,6 +103,7 @@ export function findingsJson(exp: FindingsExport, ctx: { grouped: boolean, scan:
     scan: ctx.scan ? { id: ctx.scan.id, number: ctx.scan.number, project: ctx.scan.project_slug } : null,
     total: exp.total,
     truncated: exp.truncated,
+    tests_hidden: exp.tests_hidden ?? 0,
     items: exp.items.map(r => ({
       id: r.id,
       project: r.project_slug,

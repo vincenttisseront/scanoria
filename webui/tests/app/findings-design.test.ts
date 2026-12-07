@@ -7,6 +7,7 @@
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { enableAutoUnmount } from '@vue/test-utils'
+import { getQuery } from 'h3'
 import { apiFail, bodyText, callsTo, clearBody, click, mountIn, resetApi, route, setLocale, settle, setUser } from './helpers'
 import FindingsPage from '~/pages/findings/index.vue'
 
@@ -165,6 +166,24 @@ describe('page Résultats (1.1.7)', () => {
     await click(autre)
     await waitDebounce()
     expect((w.vm as unknown as Vm).filters.project_id).toBe(P2)
+  })
+
+  it('1.1.26 : résultats de tests masqués comptés, affichés d’un clic, puce pour revenir', async () => {
+    setUser('viewer')
+    routes()
+    route('GET', '/api/findings', event => (getQuery(event).tests === 'only' ? { items: [ROW], total: 1, tests_hidden: 0 } : { items: [ROW], total: 1, tests_hidden: 9044 }))
+    const w = await mountIn(FindingsPage)
+    await settle()
+    expect(callsTo('GET', '/api/findings').at(-1)!.query).not.toHaveProperty('tests')
+    expect(q('[data-testid="tests-hidden"]')!.textContent).toContain('9044 résultat(s) de tests masqué(s)')
+    await click(q('[data-testid="tests-show"]')!)
+    await waitDebounce()
+    expect(callsTo('GET', '/api/findings').at(-1)!.query).toMatchObject({ tests: 'only' })
+    expect(q('[data-testid="tests-hidden"]')).toBeNull()
+    expect(q('[data-testid="chip-tests"]')!.textContent).toContain('Résultats de tests seulement')
+    await click(q('[data-testid="chip-tests"] button') ?? q('[data-testid="chip-tests"]')!)
+    await waitDebounce()
+    expect((w.vm as unknown as Vm).filters.tests).toBe('hide')
   })
 })
 
