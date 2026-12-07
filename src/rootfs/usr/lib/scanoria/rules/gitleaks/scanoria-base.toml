@@ -29,11 +29,3 @@ regexes = [
     # Remplissage : xxxxx, *****.
     '''(?i)x{5,}|\*{4,}''',
 ]
-
-[[allowlists]]
-description = "Scanoria : en-tête curl fait seulement de mots (comme generic-api-key par défaut)"
-targetRules = ["curl-auth-header"]
-regexTarget = "secret"
-regexes = [
-    '''^[A-Za-z]+(?:[-_.][A-Za-z]+)*$''',
-]

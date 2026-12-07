@@ -533,8 +533,7 @@ revérifier la licence, remplir le gabarit commenté de
   aux règles génériques `generic-api-key` et `curl-auth-header`, évaluées par
   gitleaks sur la valeur elle-même (jamais sortie du conteneur) : mot qui dit
   la valeur factice (`demo`, `example`, `changeme`, `dummy`…), valeur « à
-  remplacer » (`your-…`), remplissage (`xxxxx`, `****`), et pour un en-tête
-  curl une valeur faite seulement de mots. Les règles d'un fournisseur (clé
+  remplacer » (`your-…`), remplissage (`xxxxx`, `****`). Les règles d'un fournisseur (clé
   AWS, jeton GitHub, clé privée…) ne sont jamais concernées. Un
   `.gitleaks.toml` du dépôt analysé prime (gitleaks le lit lui-même) ; un jeu
   rattaché remplace le jeu de base. Le banc d'essai (F12, G14) tourne avec ce

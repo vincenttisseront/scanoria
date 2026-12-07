@@ -1172,7 +1172,7 @@ def run_module(job, entry, spec, ws, rdir, reg, secrets, ctx=None):
     if rc in (125, 126, 127):
         return finish("error", _err("E_PODMAN", "infra", "container of module %s could not start (exit %d)"
                                     % (mid, rc)), rc)
-    if rc == 3 and rulesets_mod.spec_of(m) is not None and spec.get("rulesets"):
+    if rc == 3 and rulesets_mod.spec_of(m) is not None and any(not x.get("builtin") for x in spec.get("rulesets") or []):
         # Contrat 34 : jeu de règles refusé par le moteur, jamais un résultat vide silencieux.
         return finish("error", _err(rulesets_mod.E_INVALID, "input", "module %s rejected its rulesets (exit 3)" % mid), rc)
     if oom or rc == OOM_RC or (sampler.oom_kills and rc not in (scan.get("exit_codes_ok") or testbed.SCANNER_OK_RC)):

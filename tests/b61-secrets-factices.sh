@@ -36,8 +36,8 @@ report() {
 	done
 }
 
-head -3 "$BASE" | grep -q 'AGPL-3.0-or-later' && ok "jeu de base : en-tête SPDX AGPL" || ko "jeu de base : en-tête SPDX absent"
-grep -q '^useDefault = true' "$BASE" && ok "jeu de base : reprend les règles par défaut de gitleaks" || ko "jeu de base : useDefault absent"
+if head -3 "$BASE" | grep -q 'AGPL-3.0-or-later'; then ok "jeu de base : en-tête SPDX AGPL"; else ko "jeu de base : en-tête SPDX absent"; fi
+if grep -q '^useDefault = true' "$BASE"; then ok "jeu de base : reprend les règles par défaut de gitleaks"; else ko "jeu de base : useDefault absent"; fi
 
 python3 -I -B - "$PYLIB" "$ROOT" << 'PYEOF' | report || ko "bloc Python interrompu"
 import hashlib, os, sys, tempfile
@@ -96,7 +96,7 @@ if command -v gitleaks > /dev/null && command -v jq > /dev/null; then
 	fake() { sed 's/@@//g' > "$1"; }
 	fake "$TMP/scan/README.md" <<-'EOF'
 	cu@@rl -H "Authorization: Bearer demo-token-lot4" https://api.exemple.test/v1
-	cu@@rl -H "Authorization: Bearer local-dev-token" https://api.exemple.test/v1
+	cu@@rl -H "Authorization: Bearer ProductionSecretWord" https://api.exemple.test/v1
 	cu@@rl -H "X-Api-Key: your-api-key-here" https://api.exemple.test/v1
 	cu@@rl -H "Authorization: Bearer 8f3kQ2zP@@7vX9mL4tR6wY1bN5cJ0hG" https://api.exemple.test/v1
 	EOF
@@ -110,17 +110,18 @@ if command -v gitleaks > /dev/null && command -v jq > /dev/null; then
 	run "$TMP/default.json"
 	GITLEAKS_CONFIG="$BASE" run "$TMP/base.json"
 	key() { jq -r '[.[] | "\(.RuleID) \(.File | sub(".*/scan/"; "")):\(.StartLine)"] | sort | join(",")' "$1"; }
-	[[ $(jq length "$TMP/default.json") -ge 6 ]] && ok "gitleaks par défaut : les valeurs de démo sont signalées (point de départ)" \
-		|| ko "gitleaks par défaut : $(key "$TMP/default.json")"
+	if [[ $(jq length "$TMP/default.json") -ge 6 ]]; then ok "gitleaks par défaut : les valeurs de démo sont signalées (point de départ)"
+	else ko "gitleaks par défaut : $(key "$TMP/default.json")"; fi
 	got=$(key "$TMP/base.json")
-	want="curl-auth-header README.md:4,curl-auth-header scripts/demo.sh:1,generic-api-key .env.example:3,github-pat scripts/demo.sh:1"
-	[[ $got == "$want" ]] && ok "scanoria-base : démo, exemple et remplissage écartés ; jeton aléatoire et jeton GitHub trouvés" \
-		|| ko "scanoria-base : attendu $want, obtenu $got"
-	jq -e 'all(.[]; .Secret == "REDACTED")' "$TMP/base.json" > /dev/null && ok "sortie --redact : aucune valeur" || ko "valeur présente dans la sortie"
+	want="curl-auth-header README.md:2,curl-auth-header README.md:4,curl-auth-header scripts/demo.sh:1,generic-api-key .env.example:3,github-pat scripts/demo.sh:1"
+	if [[ $got == "$want" ]]; then ok "scanoria-base : démo, exemple et remplissage écartés ; jeton aléatoire, jeton de mots et jeton GitHub trouvés"
+	else ko "scanoria-base : attendu $want, obtenu $got"; fi
+	if jq -e 'all(.[]; .Secret == "REDACTED")' "$TMP/base.json" > /dev/null; then ok "sortie --redact : aucune valeur"; else ko "valeur présente dans la sortie"; fi
 	GITLEAKS_CONFIG="$BASE" gitleaks dir "$ROOT/modules/gitleaks/testbed" --no-banner --redact --exit-code 0 --report-format json \
 		--report-path "$TMP/tb.json" > /dev/null 2>&1
-	[[ $(jq '[.[] | select(.RuleID == "generic-api-key")] | length' "$TMP/tb.json") -ge 2 && $(jq '[.[] | select(.RuleID == "jwt")] | length' "$TMP/tb.json") -ge 1 ]] \
-		&& ok "banc d'essai F12 avec scanoria-base : attentes du manifeste tenues" || ko "banc d'essai : $(key "$TMP/tb.json")"
+	if [[ $(jq '[.[] | select(.RuleID == "generic-api-key")] | length' "$TMP/tb.json") -ge 2 && $(jq '[.[] | select(.RuleID == "jwt")] | length' "$TMP/tb.json") -ge 1 ]]; then
+		ok "banc d'essai F12 avec scanoria-base : attentes du manifeste tenues"
+	else ko "banc d'essai : $(key "$TMP/tb.json")"; fi
 else
 	printf 'ignoré gitleaks absent : contrôle du jeu de base par le vrai moteur non lancé\n'
 fi

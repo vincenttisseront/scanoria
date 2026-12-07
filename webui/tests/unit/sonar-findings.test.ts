@@ -157,3 +157,29 @@ describe('1.1.25 : règles secrets:* de SonarQube', () => {
     expect(g!.severityCap).toBeUndefined()
   })
 })
+
+describe('1.1.25 : relecture (échec fermé, portée du plafond, masquage)', () => {
+  const sarif = (rule: { id: string, name?: string, tags?: string[] }, level = 'error', cwe?: string[]) => ({
+    version: '2.1.0',
+    runs: [{
+      tool: { driver: { name: 'x', rules: [{ id: rule.id, ...(rule.name ? { name: rule.name } : {}), properties: { tags: rule.tags ?? [], ...(cwe ? { cwe } : {}) } }] } },
+      results: [{ ruleId: rule.id, level, message: { text: 'm' }, locations: [{ physicalLocation: { artifactLocation: { uri: 'a.py' }, region: { startLine: 1 } } }] }],
+    }],
+  })
+  it('document externe (J6) étiqueté « secret » : reste un secret, sans plafond', () => {
+    const [f] = parseSarif(sarif({ id: 'rule-7431', tags: ['secret'] }), { moduleId: 'ext-outil', moduleCategories: ['sast'], external: true }).findings
+    expect(f!.category).toBe('secrets')
+    expect(f!.severityCap).toBeUndefined()
+  })
+  it('CWE-798 d\'un analyseur de code : SAST, gravité gardée (aucun plafond)', () => {
+    const [f] = parseSarif(sarif({ id: 'hardcoded-password' }, 'error', ['CWE-798']), { moduleId: 'semgrep', moduleCategories: ['sast'] }).findings
+    expect(f!.category).toBe('sast')
+    expect(f!.severityCap).toBeUndefined()
+  })
+  it('identifiant de règle qui porte une valeur : type de secret et titre masqués', () => {
+    const [f] = parseSarif(sarif({ id: 'password=HunterTwoLong99' }), { moduleId: 'ext-outil', moduleCategories: ['sast'], external: true }).findings
+    expect(f!.category).toBe('secrets')
+    expect(f!.secretType).not.toContain('HunterTwoLong99')
+    expect(f!.title).not.toContain('HunterTwoLong99')
+  })
+})
