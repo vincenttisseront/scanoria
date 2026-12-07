@@ -147,7 +147,7 @@ export function consoleLines(scan: ActivityScan, runnerLines: ActivityLine[]): A
     // 1.1.27 : « Terminée » veut dire que le runner a fini, pas que tout a marché.
     // La ligne de fin nomme le verdict et les modules en échec de la dernière
     // tentative (un module en erreur rend le verdict non concluant, G13).
-    const last = attempts.length ? attempts[attempts.length - 1] : scan.attempt
+    const last = scan.attempt
     const failed = [...new Set(runnerLines
       .filter(l => l.ev === 'module.end' && l.lvl === 'error' && (l.attempt ?? last) === last && l.mod)
       .map(l => l.mod as string))]

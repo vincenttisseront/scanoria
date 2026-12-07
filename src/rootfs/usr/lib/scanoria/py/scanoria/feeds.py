@@ -218,11 +218,20 @@ def _expect_200(code, what):
 # Source https : OSV par écosystème
 # --------------------------------------------------------------------------
 
+# Défauts d'osv-db des versions précédentes. L'installation enregistre la liste
+# résolue : une liste restée identique à un ancien défaut (jamais modifiée par
+# l'administrateur) suit le défaut actuel du manifeste (1.1.27 : GitHub Actions).
+OLD_DEFAULT_ECOSYSTEMS = (
+    ["npm", "PyPI", "Go", "Maven", "crates.io", "NuGet", "RubyGems", "Packagist"],
+)
+
+
 def ecosystems_of(m, options):
     ecos = (options or {}).get("ecosystems")
-    if ecos is None:
-        props = (m.get("options") or {}).get("properties") or {}
-        ecos = (props.get("ecosystems") or {}).get("default")
+    props = (m.get("options") or {}).get("properties") or {}
+    default = (props.get("ecosystems") or {}).get("default")
+    if ecos is None or (ecos in OLD_DEFAULT_ECOSYSTEMS and isinstance(default, list)):
+        ecos = default
     if not isinstance(ecos, list) or not ecos or len(ecos) > 64:
         raise Fail("E_INVALID_PARAM", "feed %s: no ecosystem to download" % m["id"])
     out = []
