@@ -24,7 +24,7 @@
     "test:e2e": "vitest run --config vitest.e2e.config.ts"
   },
   "dependencies": {
-    "@iconify-json/lucide": "1.2.158",
+    "@iconify-json/lucide": "1.2.164",
     "@nuxt/ui": "4.13.0",
     "@nuxtjs/i18n": "10.6.0",
     "h3": "1.15.11",
