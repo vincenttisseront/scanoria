@@ -601,6 +601,64 @@
           },
           "description": "argv lancé à la place de command quand la source est un SBOM (entrée « sbom », re-corrélation de la 0.5, contrat 16) : le runner écrit le CycloneDX dans /src/sbom.cdx.json (lecture seule). Sans ce champ, le module est ignoré (skipped) pour une source SBOM."
         },
+        "resolution": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["command", "hosts"],
+          "description": "1.1.29 : résolution en ligne des dépendances transitives d'un manifeste sans fichier de verrouillage (OSV-Scanner et deps.dev, décision du 2026-12-07). Si un fichier de /src correspond à paths, le runner ouvre la sortie vers les seuls hôtes (port 443, adresses épinglées, ou le proxy HTTPS de l'appliance) pour la durée du module et lance command à la place de command hors ligne. Hôte injoignable : command hors ligne, noté dans la couverture (G15). Jamais pour l'historique ni un SBOM ; résultat jamais repris (V4). L'option booléenne « online_resolution » à false la désactive.",
+          "properties": {
+            "command": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 64,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              }
+            },
+            "hosts": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 4,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 253,
+                "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$"
+              }
+            },
+            "paths": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 32,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "pattern": "^[A-Za-z0-9._*?/{},\\[\\]-]+$",
+                "not": {
+                  "pattern": "(^/|\\.\\.)"
+                }
+              }
+            },
+            "lockfiles": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 32,
+              "uniqueItems": true,
+              "description": "Noms de fichiers de verrouillage : un fichier de paths dont le répertoire en contient un n'est pas résolu en ligne.",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100,
+                "pattern": "^[A-Za-z0-9._*?{},-]+$"
+              }
+            }
+          }
+        },
         "image_command": {
           "type": "array",
           "minItems": 1,

@@ -212,6 +212,7 @@ export const scanResultSchema = z.strictObject({
     cache_key: cacheKey.optional(),
     reused_from: cacheKey.optional(),
     input: z.enum(['src', 'sbom']).optional(),
+    resolution: z.enum(['online', 'offline', 'failed']).optional(),
     sbom_fallback: z.boolean().optional(),
     // 0.7 (A, contrat 34) : jeux de règles montés sous /rules.
     rulesets: z.array(resultRuleset).max(16).optional(),

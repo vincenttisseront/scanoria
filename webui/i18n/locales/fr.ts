@@ -1826,6 +1826,8 @@ export default {
       module: 'Module {module} non utilisé : {reason}.',
       notApplicable: 'Module {module} non lancé : aucun fichier du dépôt ne le concerne (décidé automatiquement, jamais compté comme absent).',
       sbomFallback: 'Module {module} : SBOM de l’analyse absent ou invalide, le dépôt a été analysé directement.',
+      transitiveOffline: 'Module {module} : service de résolution des dépendances injoignable, seules les dépendances déclarées ont été vérifiées (ajoutez un fichier de verrouillage pour couvrir tout l’arbre).',
+      transitiveFailed: 'Module {module} : résolution des dépendances transitives en échec, seules les dépendances déclarées ont été vérifiées.',
       aiModuleFailed: 'Module d’analyse par IA {module} en échec ({code}) : ses résultats manquent, sans effet sur le verdict.',
       dastNotApplicable: 'DAST non lancé : aucune cible autorisée n’est rattachée au projet (non applicable, jamais compté comme absent).',
       language: 'Langage {language} ({files} fichier(s)) : aucun module d’analyse de code installé n’a abouti. Modules qui le couvriraient : {modules}.',
@@ -1855,6 +1857,7 @@ export default {
       'package-dates-unknown': 'Dates de publication inconnues (quarantaine non vérifiée)',
       'not-applicable': 'Non applicable',
       'sbom-fallback': 'SBOM absent, dépôt analysé',
+      'transitive-unresolved': 'Dépendances transitives non résolues',
       'ai-module-failed': 'Module d’IA en échec',
     },
     gapReason: {
@@ -1971,6 +1974,7 @@ export default {
         dast: 'cible DAST seulement',
         forge: 'forge seulement',
         service: 'service local',
+        resolver: 'résolution des dépendances seulement',
       },
       wait: {
         queue: 'une place libre du runner',
@@ -2014,6 +2018,8 @@ export default {
         module_prepare: '{mod} : préparation (version {version}, image {image})',
         module_reused: '{mod} : sortie reprise d’une analyse identique (même arbre, mêmes bases), module non relancé',
         module_relay: '{mod} : relais IA obtenu pour ce module',
+        module_resolution_offline: '{mod} : service de résolution des dépendances injoignable ({reason}) : seules les dépendances déclarées sont vérifiées, hors ligne',
+        module_resolution_failed: '{mod} : résolution des dépendances transitives en échec : seules les dépendances déclarées sont vérifiées',
         module_run: '{command}   ⟶ {mod}, image {image}, entrée {input}, réseau {network}, {memory_mb} Mo, {cpus} CPU, délai {timeout_s} s',
         module_end: '{mod} : {status} en {duration}{extra}',
         out_skipped: '{lines} ligne(s) de sortie non reprises (débit trop élevé)',

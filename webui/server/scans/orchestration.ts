@@ -8,7 +8,8 @@
 // - V6 : détection du contenu rangée par arbre (content_detection) ; module
 //   « not-applicable » noté dans la couverture (G15) ;
 // - V3 : module qui préfère le SBOM de l'analyse mais a dû lire le dépôt,
-//   noté dans la couverture.
+//   noté dans la couverture ;
+// - 1.1.29 : dépendances transitives non résolues en ligne, notées dans la couverture.
 
 import type { Queryable } from '../utils/db'
 import { mergeCoverageGaps, type CoverageGap } from '../findings/coverage'
@@ -46,6 +47,10 @@ export function orchestrationGaps(result: ScanResult): CoverageGap[] {
     else if (m.ai_relay && m.status === 'skipped' && m.error && m.error.class !== 'input') {
       gaps.push({ kind: 'ai-module-failed', module: m.id, code: m.error.code })
     }
+    // 1.1.29 : résolution transitive en ligne impossible ou en échec (deps.dev), indépendante du reste.
+    if (m.resolution === 'offline' || m.resolution === 'failed') {
+      gaps.push({ kind: 'transitive-unresolved', module: m.id, reason: m.resolution })
+    }
   }
   return gaps
 }
@@ -61,7 +66,7 @@ export async function recordOrchestration(db: Queryable, result: ScanResult, inp
        ON CONFLICT (tree_sha) DO UPDATE SET detected = EXCLUDED.detected, computed_at = now()`,
       [result.source.tree, JSON.stringify({ v: 1, keys: detectionOf(result.source.detection), files: result.source.files })])
   }
-  await mergeCoverageGaps(db, input.scanId, orchestrationGaps(result), ['not-applicable', 'sbom-fallback', 'ai-module-failed'])
+  await mergeCoverageGaps(db, input.scanId, orchestrationGaps(result), ['not-applicable', 'sbom-fallback', 'ai-module-failed', 'transitive-unresolved'])
   const rows = await db.query<{ module_id: string, status: string, image_digest: string | null, results_count: number | null, duration_ms: number | null }>(
     'SELECT module_id, status, image_digest, results_count, duration_ms FROM scan_modules WHERE scan_id = $1', [input.scanId])
   const byId = new Map(rows.rows.map(r => [r.module_id, r]))

@@ -267,8 +267,8 @@ def cli_flag_errors(module_dir, manifest):
         errs.append(f"tests/cli-flags.json relevé sur {ref.get('version')!r}, "
                     f"module en {manifest.get('version')!r} : à réenregistrer")
     subs = ref.get("subcommands") or {}
-    for key in ("command", "history_command", "sbom_command", "image_command"):
-        cmd = scan.get(key) or []
+    for key in ("command", "history_command", "sbom_command", "image_command", "resolution.command"):
+        cmd = ((scan.get("resolution") or {}).get("command") if key == "resolution.command" else scan.get(key)) or []
         if not cmd:
             continue
         sub = next((a for a in cmd[1:] if not a.startswith("-")), None)

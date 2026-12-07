@@ -38,7 +38,7 @@ import contextlib
 
 from . import airelay, applicability, catalogverify, codeowners, common, feeds, fetch, forgenet, gitmirror, modules, resultcache, \
     sbom, schedule, schema, svcnet, testbed, vigilance, workspace
-from . import activity, aidast, dastnet, imagesrc, maintenance
+from . import activity, aidast, dastnet, imagesrc, maintenance, resolvenet
 from . import patch as patch_mod
 from .common import Fail
 from . import rulesets as rulesets_mod
@@ -537,8 +537,19 @@ def plan(reg, job):
         if skip is not None:
             out.append((skip, None))
             continue
+        # 1.1.29 : résolution transitive en ligne (scan.resolution), source lue dans /src
+        # seulement, sauf si l'option « online_resolution » du module la coupe.
+        res = resolvenet.spec_of(m)
+        resolution_cmd = None
+        if res and kind in ("git", "archive") and not history and options.get("online_resolution") is not False:
+            try:
+                resolution_cmd = testbed.render_command(res["command"], options)
+            except Fail as f:
+                out.append((_module_entry(mid, ver, "error", _err("E_OPTIONS_INVALID", "input", f.message), m), None))
+                continue
         spec = {"manifest": m, "options": options, "command": command, "history": history,
-                "service": svc, "mounts": mounts, "sbom_command": sbom_cmd, "rulesets": rsets}
+                "service": svc, "mounts": mounts, "sbom_command": sbom_cmd, "rulesets": rsets,
+                "resolution_command": resolution_cmd}
         out.append((_module_entry(mid, ver, "ok", None, m), spec))
     return out
 
@@ -679,7 +690,50 @@ REASON_SOURCES = {"sast_run", "sonar-scan", "dtrack-upload", "pr-agent"}
 # (renovate_scan, pont du relais IA) : panne d'image, donc d'infrastructure.
 PODMAN_START_RE = re.compile(r"^Error: (crun|runc|conmon|OCI runtime)\b|OCI runtime (error|attempted to invoke)|"
                              r"^renovate_scan: .{1,200} could not start|^ai-relay bridge: cannot start the tool")
-ERROR_LINE_RE = re.compile(r"\b(error|fatal|failed)\b", re.IGNORECASE)
+ERROR_LINE_RE = re.compile(r"\b(error|fatal|failed|panic|cannot|unable|denied|invalid)\b|no such file", re.IGNORECASE)
+
+
+# 1.1.29 : échec de la résolution transitive en ligne (OSV-Scanner : « failed resolution for … »).
+RESOLUTION_FAILED_RE = re.compile(r"failed resolution for ")
+RESOLUTION_FAILED_RC = 127
+
+
+def resolution_needed(m, paths):
+    """Vrai si un fichier de /src correspond à scan.resolution.paths (tous les fichiers sans motif)
+    et qu'aucun fichier de verrouillage (scan.resolution.lockfiles) n'est dans son répertoire :
+    rien n'est envoyé quand un verrou couvre déjà le manifeste."""
+    spec = resolvenet.spec_of(m) or {}
+    pats = spec.get("paths") or []
+    try:
+        res = [applicability.glob_re(p) for p in pats]
+        locks = [applicability.glob_re(p) for p in spec.get("lockfiles") or []]
+    except (re.error, ValueError):
+        return False
+    paths = list(paths or [])
+    locked = {os.path.dirname(p) for p in paths if any(r.match(os.path.basename(p)) for r in locks)}
+    for p in paths:
+        if (not res or any(r.match(p) for r in res)) and os.path.dirname(p) not in locked:
+            return True
+    return False
+
+
+def resolution_failed(log_path):
+    return any(RESOLUTION_FAILED_RE.search(ln) for ln in _log_lines(log_path))
+
+
+def only_resolution_errors(log_path):
+    """Toutes les lignes d'erreur du journal entier (borné) viennent de la résolution en ligne."""
+    errs = [ln for ln in _log_lines(log_path) if ERROR_LINE_RE.search(ln)]
+    return bool(errs) and all(RESOLUTION_FAILED_RE.search(ln) for ln in errs)
+
+
+def _log_lines(log_path):
+    try:
+        with open(log_path, "rb") as f:
+            text = f.read(fetch.MAX_LOG).decode("utf-8", "replace")
+    except OSError:
+        return []
+    return [re.sub(r"[\x00-\x1f\x7f]", "", ln).strip() for ln in text.splitlines()]
 
 
 def _log_tail(log_path, count=40):
@@ -1052,7 +1106,10 @@ def run_module(job, entry, spec, ws, rdir, reg, secrets, ctx=None):
     if cache:
         mounts.append((cache, "/cache", "rw"))
     relay = ai_relay
-    if relay or dastnet.uses_target(m):
+    # 1.1.29 : dépendances transitives résolues en ligne (deps.dev) : le résultat
+    # dépend du service au moment de l'analyse, il n'est jamais repris (V4).
+    resolve = bool(spec.get("resolution_command")) and not use_sbom
+    if relay or dastnet.uses_target(m) or resolve:
         # 0.7 (contrat 31) : une sortie d'IA dépend du modèle du moment ; jamais reprise (V4).
         # 0.10 (A) : un DAST dépend de l'application qui tourne, pas du commit : jamais repris.
         entry.pop("cache_key", None)
@@ -1082,6 +1139,18 @@ def run_module(job, entry, spec, ws, rdir, reg, secrets, ctx=None):
         args = fl.args(args)
         forge_env = fl.secret_env()
         secrets = list(secrets or []) + fl.secrets()
+    if resolve:
+        try:
+            rl = stack.enter_context(resolvenet.Lease(m))
+        except (resolvenet.Unavailable, Fail, OSError) as u:
+            # Appliance hors ligne, hôte ou proxy introuvable : commande hors ligne, notée (G15).
+            resolve = False
+            entry["resolution"] = "offline"
+            journal.emit("module.resolution_offline", level="warn", mod=mid,
+                         message=getattr(u, "message", type(u).__name__)[:300])
+        else:
+            args = rl.args(args)
+            entry["resolution"] = "online"
     dast_ai = aidast.uses(m)
     lease = None
     if dast_ai:
@@ -1161,6 +1230,8 @@ def run_module(job, entry, spec, ws, rdir, reg, secrets, ctx=None):
         cmd = spec["command"]
         if use_sbom:
             cmd = spec["sbom_command"]
+        elif resolve:
+            cmd = spec["resolution_command"]
         if relay:
             try:
                 cmd = lease.wrap(cmd)
@@ -1171,7 +1242,8 @@ def run_module(job, entry, spec, ws, rdir, reg, secrets, ctx=None):
         sampler = Sampler(name)
         mem_mb, cpus = schedule.need(m)
         net = "relay" if relay else ("dast" if dastnet.uses_target(m) else ("forge" if forge_env is not None and forgenet.uses_forge(m)
-                                                                        else ("service" if svc else "none")))
+                                                                        else ("service" if svc else ("resolver" if resolve
+                                                                                                     else "none"))))
         journal.add_secrets(secrets)
         # Commande du manifeste seulement : jamais l'argv de podman (variables d'environnement).
         journal.emit("module.run", mod=mid, image=fetch._short_image(m["image"]), command=" ".join(str(c) for c in cmd)[:400],
@@ -1203,6 +1275,14 @@ def run_module(job, entry, spec, ws, rdir, reg, secrets, ctx=None):
         stats["cpu_ms"] = int(sampler.cpu_us // 1000)
     if timed_out:
         return finish("timeout", _err("E_MODULE_TIMEOUT", "infra", "module %s exceeded %d s" % (mid, timeout)))
+    if resolve and resolution_failed(log_tmp):
+        # 1.1.29 : service de résolution injoignable ou en erreur. Les dépendances déclarées
+        # sont tout de même vérifiées ; OSV-Scanner sort alors en 127 s'il n'a trouvé
+        # aucune vulnérabilité. Seule erreur du journal : la résolution → résultat gardé, noté (G15).
+        entry["resolution"] = "failed"
+        journal.emit("module.resolution_failed", level="warn", mod=mid)
+        if rc == RESOLUTION_FAILED_RC and only_resolution_errors(log_tmp):
+            rc = 0
     if rc == 125 or (rc in (126, 127) and podman_start_failure(log_tmp)):
         return finish("error", _err("E_PODMAN", "infra", "container of module %s could not start (exit %d)"
                                     % (mid, rc)), rc)
@@ -1313,6 +1393,8 @@ def inspect_source(job, ws, source, runnable):
         spec["tree"] = tree
         if spec.get("history"):
             spec["commit"] = source.get("commit")     # V4 : clé d'un module qui lit l'historique
+        if spec.get("resolution_command") and not resolution_needed(spec["manifest"], paths):
+            spec["resolution_command"] = None         # 1.1.29 : rien à résoudre, aucun réseau
         kept.append((ent, spec))
     return kept
 

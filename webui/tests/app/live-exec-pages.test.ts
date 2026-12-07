@@ -138,6 +138,9 @@ describe('trous de couverture détaillés', () => {
           { kind: 'output-error', module: 'semgrep', code: 'invalid-json' },
           { kind: 'profile-category', category: 'licenses', module: null, reason: 'no-module' },
           { kind: 'profile-category', category: 'iac', module: null, reason: 'no-module' },
+          // 1.1.29 : dépendances transitives non résolues en ligne.
+          { kind: 'transitive-unresolved', module: 'osv-scanner', reason: 'offline' },
+          { kind: 'transitive-unresolved', module: 'osv-b', reason: 'failed' },
         ],
       },
       gap_hints: { licenses: ['dependency-track', 'syft'], iac: [] },
@@ -154,6 +157,8 @@ describe('trous de couverture détaillés', () => {
     expect(text).toContain('Sortie du module trivy tronquée')
     expect(text).toContain('Sortie du module semgrep illisible (invalid-json)')
     expect(text).toContain('un module qui produit un SBOM (Syft) suffit. À installer depuis le Catalogue : dependency-track, syft.')
+    expect(text).toContain('Module osv-scanner : service de résolution des dépendances injoignable, seules les dépendances déclarées ont été vérifiées')
+    expect(text).toContain('Module osv-b : résolution des dépendances transitives en échec')
     expect(text).not.toContain('Langage sans module')
   })
 })

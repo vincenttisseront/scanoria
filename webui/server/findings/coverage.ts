@@ -23,6 +23,8 @@ export type CoverageGap
     // 0.6 (chantier D) : module sans fichier concerné (V6, contrat 23) ; SBOM attendu, dépôt lu (V3).
     | { kind: 'not-applicable', code: 'not-applicable', module: string, reason: 'no-matching-files' }
     | { kind: 'sbom-fallback', module: string }
+    // 1.1.29 : dépendances transitives non résolues (service injoignable ou en échec) : déclarées seulement.
+    | { kind: 'transitive-unresolved', module: string, reason: 'offline' | 'failed' }
     // 0.7 (§ 3.5) : module d'analyse par IA en échec (relais, modèle, sortie) : hors verdict, mais signalé (G15).
     | { kind: 'ai-module-failed', module: string, code: string }
 
