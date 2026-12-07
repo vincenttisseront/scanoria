@@ -553,7 +553,8 @@ def plan_rulesets(item, m, mid, ver):
     if spec and spec.get("required") and not rsets:
         return _module_entry(mid, ver, "skipped", _err(rulesets_mod.E_NONE, "input",
                              "module %s needs a %s ruleset attached to the profile" % (mid, spec["engine"])), m), None
-    return None, rsets
+    # 1.1.25 : sans jeu rattaché, le jeu de base de l'appliance (gitleaks).
+    return None, rulesets_mod.with_builtin(m, rsets)
 
 
 def ruleset_mount(ws, m, spec):
@@ -562,6 +563,8 @@ def ruleset_mount(ws, m, spec):
         return [], {}
     dest = os.path.join(ws, "rules", m["id"])
     os.makedirs(os.path.dirname(dest), mode=0o755, exist_ok=True)
+    # La configuration propre du dépôt (.gitleaks.toml) prime sur le jeu de base.
+    spec["rulesets"] = rulesets_mod.drop_builtin_for_repo(m, spec.get("rulesets") or [], os.path.join(ws, "src"))
     rulesets_mod.stage(spec.get("rulesets") or [], dest)
     return [(dest, "/rules", "ro")], rulesets_mod.env_of(m, spec.get("rulesets") or [])
 
@@ -1169,7 +1172,7 @@ def run_module(job, entry, spec, ws, rdir, reg, secrets, ctx=None):
     if rc in (125, 126, 127):
         return finish("error", _err("E_PODMAN", "infra", "container of module %s could not start (exit %d)"
                                     % (mid, rc)), rc)
-    if rc == 3 and rulesets_mod.spec_of(m) is not None and spec.get("rulesets"):
+    if rc == 3 and rulesets_mod.spec_of(m) is not None and any(not x.get("builtin") for x in spec.get("rulesets") or []):
         # Contrat 34 : jeu de règles refusé par le moteur, jamais un résultat vide silencieux.
         return finish("error", _err(rulesets_mod.E_INVALID, "input", "module %s rejected its rulesets (exit 3)" % mid), rc)
     if oom or rc == OOM_RC or (sampler.oom_kills and rc not in (scan.get("exit_codes_ok") or testbed.SCANNER_OK_RC)):

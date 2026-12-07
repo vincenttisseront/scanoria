@@ -44,6 +44,12 @@ KICS_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}\Z")
 GITLEAKS_EXTEND_RE = re.compile(r"(?m)^[ \t]*\[[ \t]*extend[ \t]*\][ \t]*$")
 GITLEAKS_INCLUDE_RE = re.compile(r"(?m)^[ \t]*(path|url)[ \t]*=")
 RESERVED = ("scanoria-base",)
+# 1.1.25 : jeu de base livré avec l'appliance, retenu quand aucun jeu n'est
+# rattaché (gitleaks : valeurs factices écartées des règles génériques).
+RULES_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "rules")
+BUILTIN = {"gitleaks": ("scanoria-base", 1, os.path.join("gitleaks", "scanoria-base.toml"))}
+# gitleaks lit <source>/.gitleaks.toml quand GITLEAKS_CONFIG n'est pas posée.
+REPO_CONFIG = {"gitleaks": ".gitleaks.toml"}
 
 E_INVALID = "E_RULESET_INVALID"
 E_MISSING = "E_RULESET_MISSING"
@@ -190,6 +196,44 @@ def load(item, manifest, base):
     if spec.get("env") and len(out) > 1:
         raise Fail(E_INVALID, "%s reads a single configuration: attach one %s ruleset only" % (manifest.get("id"), spec["engine"]))
     return out
+
+
+def builtin(manifest):
+    """Jeu de base de l'appliance pour le moteur du module ([] si aucun ou illisible)."""
+    spec = spec_of(manifest)
+    if spec is None or spec["engine"] not in BUILTIN:
+        return []
+    slug, ver, rel = BUILTIN[spec["engine"]]
+    try:
+        with open(os.path.join(RULES_DIR, rel), "rb") as f:
+            data = f.read(MAX_BYTES + 1)
+        check_content(spec["engine"], data)
+    except (OSError, Fail):
+        return []
+    return [{"slug": slug, "engine": spec["engine"], "version": ver,
+             "sha256": hashlib.sha256(data).hexdigest(), "data": data, "builtin": True}]
+
+
+def with_builtin(manifest, rulesets):
+    """Jeux rattachés, sinon le jeu de base de l'appliance."""
+    return rulesets if rulesets else builtin(manifest)
+
+
+def drop_builtin_for_repo(manifest, rulesets, src):
+    """Le dépôt a sa propre configuration du moteur : elle prime sur le jeu de base.
+
+    Seul le jeu de base est retiré, jamais un jeu rattaché au profil. Toute
+    entrée à ce nom (même un lien) compte : l'outil décide alors, comme avant.
+    """
+    spec = spec_of(manifest)
+    name = REPO_CONFIG.get(spec["engine"]) if spec else None
+    if not name or not rulesets or not all(r.get("builtin") for r in rulesets):
+        return rulesets
+    try:
+        os.lstat(os.path.join(src, name))
+    except OSError:
+        return rulesets
+    return []
 
 
 def _write(path, data):

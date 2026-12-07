@@ -37,3 +37,19 @@ reason = "nuxt 4.6.4 = dernière version ; OSV la donne comme version corrigée 
 id = "GHSA-vjh5-4x84-xrqp"
 ignoreUntil = 2026-12-31
 reason = "nuxt 4.6.4 = dernière version publiée, aucun correctif en amont ; npm audit ne la signale pas ; console sur 127.0.0.1 derrière nginx"
+
+# vue-i18n 11.4.26 (console) : l'avis GHSA-mp7h-j8pr-w35w (2026-12-04) donne
+# 11.4.14 comme version corrigée de la branche 11 ; osv-scanner retient pourtant
+# 12.0.0-alpha.5 et signale 11.4.26. À revoir quand OSV corrige ses intervalles.
+[[IgnoredVulns]]
+id = "GHSA-mp7h-j8pr-w35w"
+ignoreUntil = 2027-01-31
+reason = "vue-i18n 11.4.26 installé ; l'avis donne 11.4.14 comme version corrigée de la branche 11 ; intervalle OSV erroné"
+
+# minimatch 11.0.9 dans l'image du module promptfoo seulement (la console est en
+# 11.0.10) : image épinglée par empreinte, conteneur sans réseau hors relais et
+# cible déclarée ; corrigé à la prochaine reconstruction de l'image du module.
+[[IgnoredVulns]]
+id = "GHSA-3924-r96c-gp9w"
+ignoreUntil = 2027-01-31
+reason = "minimatch 11.0.9 de l'image promptfoo épinglée (CVSS 3.7) ; console déjà en 11.0.10 ; corrigé à la reconstruction de l'image"
