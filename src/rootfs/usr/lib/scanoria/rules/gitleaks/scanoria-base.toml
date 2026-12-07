@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Vincent Tisseront
+#
+# Configuration gitleaks de base de Scanoria (1.1.25), jeu réservé « scanoria-base ».
+# Reprend toutes les règles par défaut de gitleaks, et n'écarte que des valeurs
+# visiblement factices pour les deux règles génériques (generic-api-key,
+# curl-auth-header) : jetons de démonstration ou d'exemple d'un README, d'un
+# script de démo ou d'un .env.example. Les règles d'un fournisseur (clé AWS,
+# jeton GitHub, clé privée…) ne sont jamais concernées : un vrai jeton collé
+# dans un exemple reste trouvé par sa propre règle.
+#
+# Utilisée seulement quand aucun jeu gitleaks n'est rattaché au profil (G4) et
+# que le dépôt n'a pas son propre .gitleaks.toml. La valeur du secret ne quitte
+# jamais le conteneur : gitleaks l'évalue lui-même, la sortie reste --redact.
+title = "scanoria-base"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Scanoria : valeurs de démonstration, d'exemple ou à remplacer"
+targetRules = ["generic-api-key", "curl-auth-header"]
+regexTarget = "secret"
+regexes = [
+    # Un mot qui dit que la valeur est factice, où qu'il soit dans la valeur.
+    '''(?i)(?:change[-_.]?(?:me|it)|placeholder|example|sample|dummy|fake|demo|redacted|mock|lorem|not[-_.]?a[-_.]?real|replace[-_.]?me)''',
+    # « your-api-key », « insert_token_here »…
+    '''(?i)^(?:your|insert|replace|enter|put)[-_.]''',
+    # Remplissage : xxxxx, *****.
+    '''(?i)x{5,}|\*{4,}''',
+]

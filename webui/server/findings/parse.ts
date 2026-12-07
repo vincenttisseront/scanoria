@@ -44,6 +44,13 @@ export interface ParsedFinding {
   originCommit: string | null
   /** Empreinte d'avant un changement de lecture (G19), pour reprendre le tri. */
   legacyFingerprint?: string
+  /**
+   * 1.1.25 : gravité plafonnée après la table G5. Un « secret » deviné par un
+   * analyseur de code (mot « password » ou « token » près d'une valeur) est un
+   * résultat SAST d'au plus « medium » : les modules de secrets (gitleaks, Trivy)
+   * gardent seuls le pouvoir de bloquer pour un secret.
+   */
+  severityCap?: 'medium'
 }
 
 export interface ParseIssue {
@@ -123,6 +130,8 @@ interface Draft {
 }
 
 const COMMIT_RE = /^[0-9a-f]{7,40}$/i
+// 1.1.25 : forme d'un identifiant de règle (« secrets:S6698 », « generic-api-key ») : jamais une valeur.
+const RULE_ID_SHAPE_RE = /^[A-Za-z][A-Za-z0-9_.-]*(?::[A-Za-z][A-Za-z0-9_.-]*)?$/
 
 function finish(ctx: ParseContext, d: Draft): ParsedFinding {
   const vulnId = primaryVulnId(d.vulnIds) ?? (d.pkg ? d.ruleId : null)
@@ -135,17 +144,22 @@ function finish(ctx: ParseContext, d: Draft): ParsedFinding {
     cwe,
   })
   // Document externe (J6) : échec fermé, un identifiant codé en dur (CWE) ou une règle qui évoque un secret reste un secret.
-  const category = ctx.external && !d.pkg && (SECRET_HINT_RE.test(`${d.ruleId} ${d.title}`) || cwe.some(c => SECRET_CWES.has(c))) ? 'secrets' : inferred
+  const secretTagged = d.tags.some(t => /^secrets?$/i.test(t))
+  const category = ctx.external && !d.pkg && (secretTagged || SECRET_HINT_RE.test(`${d.ruleId} ${d.title}`) || cwe.some(c => SECRET_CWES.has(c))) ? 'secrets' : inferred
   const secret = category === 'secrets'
   // 1.1.11 : un identifiant codé en dur vu par un analyseur de code n'est plus un
   // secret (normalize.ts), mais il est masqué comme tel : son extrait peut citer
   // une vraie valeur, et son empreinte (G19) reste celle d'avant le reclassement.
-  const secretLike = secret || cwe.some(c => SECRET_CWES.has(c))
+  // 1.1.25 : de même pour une règle étiquetée « secret » d'un analyseur de code
+  // (SonarQube secrets:S6698…), reclassée par inferCategory.
+  const secretLike = secret || cwe.some(c => SECRET_CWES.has(c)) || secretTagged
   // Secrets : masquage agressif (toute chaîne aléatoire), jamais la valeur ;
   // l'extrait d'un secret n'est jamais gardé, seulement sa forme. Document externe : agressif partout.
   const mask = (s: string) => redact(s, { aggressive: secretLike || !!ctx.external })
   const snippet = !d.snippet ? '' : secretLike ? maskToken('snippet', d.snippet.length) : mask(d.snippet)
-  const title = mask(d.title || d.ruleId)
+  // 1.1.25 : un titre qui n'est que l'identifiant de la règle (SonarQube : « secrets:S6698 »)
+  // n'est jamais masqué : rule_id est gardé tel quel, et « secrets:S6698 » n'est pas une affectation.
+  const title = (!d.title || d.title === d.ruleId) && RULE_ID_SHAPE_RE.test(d.ruleId) ? d.ruleId : mask(d.title || d.ruleId)
   const message = mask(d.message)
   const ruleId = cleanText(d.ruleId, 255) || 'unknown'
   // G19 : l'empreinte garde le masquage de la 0.3 (figé), jamais le masquage
@@ -172,9 +186,11 @@ function finish(ctx: ParseContext, d: Draft): ParsedFinding {
     vulnIds: d.vulnIds,
     package: d.pkg,
     malicious: d.vulnIds.some(i => i.startsWith('MAL-')),
-    secretType: secret ? cleanText(redact(d.secretHint ?? ruleId, { aggressive: true }), 64) : null,
+    secretType: secret ? cleanText(!d.secretHint && RULE_ID_SHAPE_RE.test(ruleId) ? ruleId : redact(d.secretHint ?? ruleId, { aggressive: true }), 64) : null,
     historical: d.historical,
     originCommit: d.originCommit,
+    // Seulement l'étiquette « secret » : un CWE-798 d'Opengrep ou de Semgrep garde sa gravité (1.1.11).
+    ...(secretTagged && !secret ? { severityCap: 'medium' as const } : {}),
   }
 }
 
