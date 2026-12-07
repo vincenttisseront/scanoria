@@ -39,7 +39,7 @@ SCANS="$T/var/lib/scanoria/scans"
 mkdir -p "$T/var/lib/scanoria/modules" "$T/var/lib/scanoria/uploads" "$T/run/scanoria" "$T/proc" \
 	"$T/sys/fs/cgroup/fake.scope/container" "$T/etc/ssl/certs" "$STUBS"
 export SCANORIA_TEST_ROOT="$T" SCANORIA_TEST_BIN="$STUBS"
-export SCANORIA_TEST_RESOLVE="forge.exemple.test=192.0.2.10;boucle.exemple.test=127.0.0.1;meta.exemple.test=169.254.169.254"
+export SCANORIA_TEST_RESOLVE="forge.exemple.test=192.0.2.10;deps.exemple.test=192.0.2.20;boucle.exemple.test=127.0.0.1;meta.exemple.test=169.254.169.254"
 unset SCANORIA_TEST_OWNER_UID SCANORIA_SCANS_DIR SCANORIA_RUNNER_STATE
 printf 'MemTotal:       16384000 kB\n' > "$T/proc/meminfo"
 for i in 0 1 2 3; do printf 'processor\t: %d\n' "$i"; done > "$T/proc/cpuinfo"
@@ -97,6 +97,10 @@ if ep == ["/bin/sh"]:   # git-fetch
     open(src + "/.git", "w").write("gitdir: /git\n")
     open(src + "/README.md", "w").write("projet\n")
     open(src + "/lib/app.py", "w").write("print(1)\n")
+    if scen.startswith("resol"):
+        open(src + "/requirements-outils.txt", "w").write("six>=1.16\n")
+    if scen == "resol-lock":
+        open(src + "/uv.lock", "w").write("version = 1\n")
     with open(src + "/gros.bin", "wb") as f:
         f.truncate(101 << 20)
     os.mkfifo(src + "/tube")
@@ -113,6 +117,21 @@ if os.path.isfile(vols.get("/src", "") + "/sbom.cdx.json"):
 if scen == "scan-exit3":
     sys.stderr.write("sast_run: shellcheck exited with code 3\nsuite sans préfixe\n")
     sys.exit(3)
+if scen == "resol-failed" and rest[:1] == ["resolve"]:
+    # 1.1.29 : service de résolution injoignable ; OSV-Scanner écrit le SARIF puis sort en 127.
+    print("failed resolution for src/requirements-outils.txt: max retries exhausted: dns lookup error", file=sys.stderr)
+    print("Error during extraction: (extracting as transitivedependency/requirements) failed resolution for src/requirements-outils.txt: max retries exhausted", file=sys.stderr)
+    open(out + "/result.sarif", "w").write(json.dumps({"version": "2.1.0", "runs": [{"tool": {"driver": {"name": "faux"}}, "results": []}]}))
+    sys.exit(127)
+if scen == "resol-nokw127" and rest[:1] == ["resolve"]:
+    print("failed resolution for src/requirements-outils.txt: max retries exhausted", file=sys.stderr)
+    print("panic: runtime: out of range", file=sys.stderr)
+    open(out + "/result.sarif", "w").write(json.dumps({"version": "2.1.0", "runs": [{"tool": {"driver": {"name": "faux"}}, "results": []}]}))
+    sys.exit(127)
+if scen == "resol-other127" and rest[:1] == ["resolve"]:
+    print("failed resolution for src/requirements-outils.txt: max retries exhausted", file=sys.stderr)
+    print("Error: cannot read the database", file=sys.stderr)
+    sys.exit(127)
 if scen == "scan-exit127":
     # 1.1.28 : OSV-Scanner sort en 127 de lui-même (erreur générale), conteneur bien démarré.
     print("Error during extraction: failed resolution for src/requirements.txt: lookup deps.exemple.test: connection refused", file=sys.stderr)
@@ -181,7 +200,14 @@ reg = {"modules": {
     "git-fetch": m("git-fetch", gimg, cats=("system",)),
     # 0.5 (contrat 16) : re-corrélation d'un SBOM.
     "sca-sbom": m("sca-sbom", img, {"inputs": ["repo", "sbom"], "sbom_command": ["faux", "sbom", "/src/sbom.cdx.json", "--out", "/out/result.sarif"]}, cats=("sca",)),
+    # 1.1.29 : résolution transitive en ligne (scan.resolution), hôte joignable ou adresse interdite.
+    "resol": m("resol", img, {"resolution": {"command": ["faux", "resolve", "/src", "--out", "/out/result.sarif"],
+                                             "hosts": ["deps.exemple.test"], "paths": ["**/requirements*.txt"],
+                                             "lockfiles": ["uv.lock", "pylock*.toml"]}}, cats=("sca",)),
+    "resol-boucle": m("resol-boucle", img, {"resolution": {"command": ["faux", "resolve", "/src", "--out", "/out/result.sarif"],
+                                                           "hosts": ["boucle.exemple.test"]}}, cats=("sca",)),
 }, "operations": []}
+reg["modules"]["resol"]["manifest"]["options"]["properties"]["online_resolution"] = {"type": "boolean", "default": True}
 reg["modules"]["git-fetch"]["manifest"]["requires"]["modules"] = []
 json.dump(reg, open(path, "w"))
 EOF
@@ -564,6 +590,70 @@ for bad in '{"kind": "sbom", "scan_id": "'"$(uuid)"'", "components": []}' \
 	id=$(uuid); drop "$id" "$(job "$id" "$bad" '[{"id": "sca-sbom", "version": "1.0.0"}]')"; run_runner
 	expect "sbom hostile refusée : $(jq -c .components <<< "$bad" | cut -c1-40)" "$(res "$id" | jq -r .error.code)" E_JOB_INVALID
 done
+
+# --- 11. Résolution transitive en ligne (1.1.29, scan.resolution) -------------------------
+resol_case() { # scénario modules-json
+	echo "$1" > "$SCEN"
+	: > "$TMP/podman.log"; : > "$TMP/nft.log"
+	local id; id=$(uuid)
+	drop "$id" "$(job "$id" "" "$2")"
+	run_runner
+	echo ok > "$SCEN"
+	echo "$id"
+}
+id=$(resol_case resol '[{"id": "resol", "version": "1.0.0"}]')
+R=$(res "$id")
+expect "résolution : commande en ligne lancée" "$(jq -c . "$TMP/last-cmd")" '["faux","resolve","/src","--out","/out/result.sarif"]'
+expect "résolution : module ok, mode en ligne" "$(jq -r '.modules[0] | .status + "/" + .resolution' <<< "$R")" ok/online
+grep '"--name", "scanoria-scan-' "$TMP/podman.log" | head -n 1 | jq -e 'index("--network=none") == null and (index("--dns=none") != null) and (index("--add-host") as $i | .[$i + 1] == "deps.exemple.test:192.0.2.20")' > /dev/null \
+	&& ok "résolution : réseau de récupération, hôte épinglé, sans DNS" || ko "résolution : arguments réseau inattendus"
+grep -q '"add", "element", "inet", "scanoria_fetch", "allow4", "{ 10.89.250.[0-9]* . 192.0.2.20 . 443 }"' "$TMP/nft.log" \
+	&& ok "résolution : sortie ouverte vers le seul service (443)" || ko "résolution : élément nftables non ajouté"
+grep -q '"delete", "element", "inet", "scanoria_fetch", "allow4", "{ 10.89.250.[0-9]* . 192.0.2.20 . 443 }"' "$TMP/nft.log" \
+	&& ok "résolution : sortie refermée après le module" || ko "résolution : élément nftables non retiré"
+expect "résolution : résultat jamais repris (V4)" "$(jq -r '.modules[0].cache_key // "aucune"' <<< "$R")" aucune
+valid "$id" > /dev/null && ok "résolution : résultat conforme" || ko "résolution : résultat non conforme ($(valid "$id"))"
+id=$(resol_case resol '[{"id": "resol", "version": "1.0.0", "options": {"online_resolution": false}}]')
+expect "résolution : option coupée → commande hors ligne" "$(jq -r '.[1]' "$TMP/last-cmd")" dir
+expect "résolution : option coupée → aucun mode noté" "$(res "$id" | jq -r '.modules[0].resolution // "aucun"')" aucun
+id=$(resol_case ok '[{"id": "resol", "version": "1.0.0"}]')
+expect "résolution : sans requirements*.txt → hors ligne, aucun réseau" "$(jq -r '.[1]' "$TMP/last-cmd")" dir
+grep -q '192.0.2.20' "$TMP/nft.log" && ko "résolution : sortie ouverte sans fichier à résoudre" || ok "résolution : aucune sortie sans fichier à résoudre"
+id=$(resol_case resol '[{"id": "resol-boucle", "version": "1.0.0"}]')
+expect "résolution : adresse interdite → hors ligne, noté" "$(res "$id" | jq -r '.modules[0] | .status + "/" + .resolution')" ok/offline
+expect "résolution : adresse interdite → commande hors ligne" "$(jq -r '.[1]' "$TMP/last-cmd")" dir
+id=$(resol_case resol-failed '[{"id": "resol", "version": "1.0.0"}]')
+expect "résolution : service en échec, 127 de l'outil → ok, noté" "$(res "$id" | jq -r '.modules[0] | .status + "/" + .resolution')" ok/failed
+valid "$id" > /dev/null && ok "résolution en échec : résultat conforme" || ko "résolution en échec : résultat non conforme ($(valid "$id"))"
+id=$(resol_case resol-other127 '[{"id": "resol", "version": "1.0.0"}]')
+expect "résolution : autre erreur en 127 → E_TOOL_EXIT" "$(res "$id" | jq -r '.modules[0] | .status + "/" + .error.code')" error/E_TOOL_EXIT
+
+# Proxy HTTPS de l'appliance (/etc/environment) : le proxy relaierait n'importe où, donc hors ligne.
+mkdir -p "$T/etc"
+printf 'https_proxy="http://agent:mot-de-passe-proxy@proxy.exemple.test:3128"\nno_proxy=localhost\n' > "$T/etc/environment"
+id=$(resol_case resol '[{"id": "resol", "version": "1.0.0"}]')
+expect "résolution derrière un proxy → hors ligne, noté" "$(res "$id" | jq -r '.modules[0] | .status + "/" + .resolution')" ok/offline
+grep -q '192.0.2.20 . 443' "$TMP/nft.log" && ko "résolution derrière un proxy : sortie ouverte" || ok "résolution derrière un proxy : aucune sortie ouverte"
+printf 'https_proxy=http://proxy.exemple.test:3128\nno_proxy=.exemple.test\n' > "$T/etc/environment"
+id=$(resol_case resol '[{"id": "resol", "version": "1.0.0"}]')
+grep -q '192.0.2.20 . 443' "$TMP/nft.log" && ok "résolution : hôte dans no_proxy → sortie directe" || ko "résolution : no_proxy ignoré"
+rm -f "$T/etc/environment"
+# Verrou à côté du manifeste : rien n'est envoyé.
+id=$(resol_case resol-lock '[{"id": "resol", "version": "1.0.0"}]')
+expect "résolution : verrou présent → commande hors ligne" "$(jq -r '.[1]' "$TMP/last-cmd")" dir
+grep -q '192.0.2.20 . 443' "$TMP/nft.log" && ko "résolution : sortie ouverte malgré le verrou" || ok "résolution : aucune sortie avec un verrou"
+# Hôte résolu vers une adresse de l'appliance : jamais joint, même sur 443.
+export SCANORIA_TEST_LOCAL_ADDRS=192.0.2.20
+id=$(resol_case resol '[{"id": "resol", "version": "1.0.0"}]')
+unset SCANORIA_TEST_LOCAL_ADDRS
+expect "résolution : hôte = appliance → hors ligne" "$(res "$id" | jq -r '.modules[0].resolution')" offline
+# Erreur sans mot-clé connu à côté de l'échec de résolution : jamais masquée.
+id=$(resol_case resol-nokw127 '[{"id": "resol", "version": "1.0.0"}]')
+expect "résolution : autre erreur sans « error » en 127 → E_TOOL_EXIT" "$(res "$id" | jq -r '.modules[0] | .status + "/" + .error.code')" error/E_TOOL_EXIT
+python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); from scanoria import resolvenet
+try:
+    resolvenet.Lease({"scan": {"resolution": {"command": ["x"], "hosts": ["192.0.2.20"]}}}); sys.exit(1)
+except resolvenet.Unavailable: pass' "$PYLIB" && ok "résolution : adresse IP littérale refusée" || ko "résolution : adresse IP littérale acceptée"
 
 # E_RUNNER_INTERNAL lisible : type de l'exception et lieu dans le runner, jamais son texte.
 msg=$(cd "$ROOT/src/rootfs/usr/lib/scanoria/py" && python3 -c '

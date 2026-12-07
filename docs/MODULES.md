@@ -168,6 +168,29 @@ le reste en arguments. Le moteur lance le conteneur ainsi :
   commande après mise à jour, aucune fusion, configuration du dépôt ignorée.
   Forge ou registre injoignable : le module est indisponible, rien d'autre ne
   change (b43-remediation, b43-live) ;
+- `scan.resolution` (1.1.29, OSV-Scanner seulement, décision du 2026-12-07) :
+  `{command, hosts, paths, lockfiles}`. Quand un fichier de `/src` correspond
+  à `paths` (`requirements*.txt`) sans fichier de `lockfiles` dans le même
+  répertoire (`poetry.lock`, `uv.lock`… : rien n'est alors envoyé), le runner
+  lance `resolution.command`, qui complète les dépendances transitives par le
+  service de résolution `hosts` (deps.dev), au lieu de `command` (hors ligne,
+  `--no-resolve`). Le conteneur reçoit le réseau `scanoria-fetch` et les seuls
+  triplets nftables vers ces hôtes (port 443, adresses résolues par le runner
+  et épinglées par `--add-host`, sans DNS ; jamais une IP littérale ni une
+  adresse de l'appliance), pour la durée du module (`scanoria/resolvenet.py`).
+  Une appliance qui sort par un proxy HTTPS (`https_proxy`) ne résout pas en
+  ligne : ouvrir le proxy laisserait le conteneur joindre tout ce qu'il
+  relaie. Sortent les noms et versions des paquets déclarés, jamais le code ;
+  les vulnérabilités restent lues dans la base locale. Hôte introuvable ou
+  interdit (appliance sans Internet, proxy) : la commande hors ligne tourne et
+  l'entrée du module porte `resolution: offline` ; service en échec pendant
+  l'exécution : `resolution: failed` (le code 127 d'OSV-Scanner n'est alors
+  pas une erreur si toutes les lignes d'erreur du journal viennent de la
+  résolution). Les deux sont notés dans la couverture
+  (`transitive-unresolved`, G15), sans rendre le verdict non concluant : les
+  dépendances déclarées sont vérifiées comme en 1.1.28, la résolution ne fait
+  qu'ajouter les transitives. Résultat jamais repris (V4). L'option
+  `online_resolution: false` du module la coupe (b14-runner) ;
 - tâche de vérification (0.9, I4, contrat 46 : `verify: true`, `patch`) : un
   seul module, sans cache, source Git ; le runner revalide le diff
   (`scanoria/patch.py`, mêmes règles que la console) puis l'applique au commit
@@ -190,7 +213,8 @@ root avant usage (principe 4).
 `scan.exit_codes_ok` liste les codes de sortie normaux (OSV-Scanner sort en 1
 quand il trouve des vulnérabilités). Les chemins de `outputs` doivent figurer
 dans la commande. Aucun appel réseau : les outils sont lancés en mode hors
-ligne (`--offline-vulnerabilities`, `--skip-db-update`…), et gitleaks masque
+ligne (`--offline-vulnerabilities`, `--skip-db-update`…), seule exception la
+résolution transitive de `scan.resolution` ci-dessus, et gitleaks masque
 les secrets (`--redact`) pour que **leur valeur n'apparaisse jamais** dans la
 sortie (§ 6.3).
 

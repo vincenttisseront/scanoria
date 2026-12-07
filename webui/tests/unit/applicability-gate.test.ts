@@ -50,11 +50,20 @@ describe('not-applicable (V6)', () => {
         { ...base, id: 'hadolint', status: 'not-applicable' },
         { ...base, id: 'grype', status: 'ok', input: 'src', sbom_fallback: true },
         { ...base, id: 'trivy', status: 'ok', input: 'src' },
+        // 1.1.29 : résolution transitive en ligne réussie, impossible ou en échec.
+        { ...base, id: 'osv-a', status: 'ok', input: 'src', resolution: 'online' },
+        { ...base, id: 'osv-b', status: 'ok', input: 'src', resolution: 'offline' },
+        { ...base, id: 'osv-c', status: 'ok', input: 'src', resolution: 'failed' },
+        // Repli SBOM et module IA « skipped » : un seul trou, celui du SBOM (chaîne else-if intacte).
+        { ...base, id: 'ia-sbom', status: 'skipped', input: 'src', sbom_fallback: true, ai_relay: true, error: { code: 'E_X', class: 'tool', message: 'm' } },
       ],
     })
     expect(orchestrationGaps(result)).toEqual([
       { kind: 'not-applicable', code: 'not-applicable', module: 'hadolint', reason: 'no-matching-files' },
       { kind: 'sbom-fallback', module: 'grype' },
+      { kind: 'transitive-unresolved', module: 'osv-b', reason: 'offline' },
+      { kind: 'transitive-unresolved', module: 'osv-c', reason: 'failed' },
+      { kind: 'sbom-fallback', module: 'ia-sbom' },
     ])
   })
 
@@ -69,6 +78,9 @@ describe('not-applicable (V6)', () => {
       expect(l.scans.moduleStatus!['not-applicable']).toBeTruthy()
       expect(l.scans.gapKind!['not-applicable']).toBeTruthy()
       expect(l.scans.gapKind!['sbom-fallback']).toBeTruthy()
+      expect(l.scans.gapKind!['transitive-unresolved']).toBeTruthy()
+      expect(l.scans.gaps!.transitiveOffline).toContain('{module}')
+      expect(l.scans.gaps!.transitiveFailed).toContain('{module}')
       expect(l.scans.gaps!.notApplicable).toContain('{module}')
       expect(l.scans.reusedFrom as unknown as string).toContain('{number}')
     }

@@ -1826,6 +1826,8 @@ export default {
       module: 'Module {module} not used: {reason}.',
       notApplicable: 'Module {module} not run: no file of the repository concerns it (decided automatically, never counted as missing).',
       sbomFallback: 'Module {module}: the SBOM of the scan is missing or invalid, the repository was scanned directly.',
+      transitiveOffline: 'Module {module}: the dependency resolution service was unreachable, only declared dependencies were checked (add a lockfile to cover the whole tree).',
+      transitiveFailed: 'Module {module}: transitive dependency resolution failed, only declared dependencies were checked.',
       aiModuleFailed: 'AI analysis module {module} failed ({code}): its findings are missing, with no effect on the verdict.',
       dastNotApplicable: 'DAST not run: no authorized target is attached to the project (not applicable, never counted as missing).',
       language: 'Language {language} ({files} file(s)): no installed code analysis module completed. Modules that would cover it: {modules}.',
@@ -1855,6 +1857,7 @@ export default {
       'package-dates-unknown': 'Unknown publication dates (quarantine not checked)',
       'not-applicable': 'Not applicable',
       'sbom-fallback': 'SBOM missing, repository scanned',
+      'transitive-unresolved': 'Transitive dependencies not resolved',
       'ai-module-failed': 'AI module failed',
     },
     gapReason: {
@@ -1971,6 +1974,7 @@ export default {
         dast: 'DAST target only',
         forge: 'forge only',
         service: 'local service',
+        resolver: 'dependency resolution only',
       },
       wait: {
         queue: 'a free runner slot',
@@ -2014,6 +2018,8 @@ export default {
         module_prepare: '{mod}: preparing (version {version}, image {image})',
         module_reused: '{mod}: output reused from an identical scan (same tree, same databases), module not run again',
         module_relay: '{mod}: AI relay granted for this module',
+        module_resolution_offline: '{mod}: dependency resolution service unreachable ({reason}): only declared dependencies are checked, offline',
+        module_resolution_failed: '{mod}: transitive dependency resolution failed: only declared dependencies are checked',
         module_run: '{command}   ⟶ {mod}, image {image}, input {input}, network {network}, {memory_mb} MB, {cpus} CPU, timeout {timeout_s} s',
         module_end: '{mod}: {status} in {duration}{extra}',
         out_skipped: '{lines} output line(s) not kept (rate too high)',

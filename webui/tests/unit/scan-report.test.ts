@@ -164,6 +164,7 @@ describe('rapport complet : raisons, failles exploitées, trous, liste partielle
       { kind: 'skipped-files', count: 4 }, { kind: 'output-truncated', module: 'trivy' }, { kind: 'output-error', module: 'trivy' },
       { kind: 'ai-module-failed', module: 'vulnhuntr' }, { kind: 'sbom-fallback', module: 'grype' }, { kind: 'language-without-module' },
       { kind: 'lockfile-missing' }, { kind: 'skipped-files' }, { kind: 'output-truncated' },
+      { kind: 'transitive-unresolved', module: 'osv-scanner', reason: 'offline' },
     ]
     for (const l of ['fr', 'en'] as const) {
       const lines = kinds.map(g => gapLine(g, l))
@@ -174,6 +175,8 @@ describe('rapport complet : raisons, failles exploitées, trous, liste partielle
     }
     expect(gapLine({ kind: 'skipped-files', count: 4 }, 'fr')).toBe('4 fichier(s) non analysé(s) (taille, binaires, exclusions)')
     expect(gapLine({ kind: 'sbom-fallback', module: 'grype' }, 'en')).toBe('grype read the repository for lack of an SBOM')
+    expect(gapLine({ kind: 'transitive-unresolved', module: 'osv-scanner', reason: 'failed' }, 'fr'))
+      .toBe('osv-scanner : dépendances transitives non résolues (résolution en échec), dépendances déclarées seulement')
     expect(gapLine('texte', 'fr')).toBeNull()
   })
 })

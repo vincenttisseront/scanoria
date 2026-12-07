@@ -8,8 +8,8 @@
 id: osv-scanner
 name: OSV-Scanner
 description:
-  fr: Vulnérabilités connues des dépendances (fichiers de verrouillage), d'après la base OSV hors ligne.
-  en: Known vulnerabilities in dependencies (lockfiles), from the offline OSV database.
+  fr: Vulnérabilités connues des dépendances (fichiers de verrouillage), d'après la base OSV hors ligne ; un requirements.txt sans verrouillage est complété par deps.dev quand l'appliance a Internet.
+  en: Known vulnerabilities in dependencies (lockfiles), from the offline OSV database; a requirements.txt without lockfile is completed by deps.dev when the appliance has Internet.
 type: scanner
 categories: [sca]
 license:
@@ -39,10 +39,18 @@ options:
       default: true
       title: Parcourir les sous-répertoires
       description: Cherche les fichiers de verrouillage dans toute l'arborescence (appliqué par le worker d'analyses, 0.3).
+    online_resolution:
+      type: boolean
+      default: true
+      title: Résoudre les dépendances transitives en ligne (deps.dev)
+      description: Complète un requirements.txt sans fichier de verrouillage en envoyant les noms et versions des paquets déclarés au service deps.dev (1.1.29). Désactivée, seules les dépendances déclarées sont vérifiées, hors ligne.
 options_i18n:
   recursive:
     fr: { title: Parcourir les sous-répertoires, description: Cherche les fichiers de verrouillage dans toute l'arborescence. }
     en: { title: Scan subdirectories, description: Looks for lockfiles in the whole tree. }
+  online_resolution:
+    fr: { title: Résoudre les dépendances transitives en ligne (deps.dev), description: "Complète un requirements.txt sans fichier de verrouillage : les noms et versions des paquets déclarés sont envoyés à deps.dev (Google), jamais le code. Désactivée, ou appliance sans Internet : dépendances déclarées seulement, signalé dans la couverture." }
+    en: { title: Resolve transitive dependencies online (deps.dev), description: "Completes a requirements.txt without lockfile: names and versions of declared packages are sent to deps.dev (Google), never the code. Disabled, or appliance without Internet: declared dependencies only, flagged in the coverage." }
 scan:
   inputs: [repo, archive, sbom]
   # Aucune requête réseau : --offline-vulnerabilities lit la base locale
@@ -58,6 +66,20 @@ scan:
   # nom en *.cdx.json est celui qu'OSV-Scanner reconnaît avec -L.
   sbom_command: ["/osv-scanner", "scan", "source", "--offline-vulnerabilities", "--no-resolve",
                  "--format", "sarif", "--output-file", "/out/result.sarif", "-L", "/src/sbom.cdx.json"]
+  # 1.1.29 (décision du 2026-12-07) : un requirements*.txt sans fichier de
+  # verrouillage est complété par la résolution transitive de deps.dev. Le
+  # runner ouvre la sortie vers api.deps.dev:443 seulement (adresses épinglées,
+  # ou proxy HTTPS de l'appliance) pour la durée du module ; sans Internet, il
+  # lance « command » (--no-resolve) et le note dans la couverture. Sortent les
+  # noms et versions des paquets déclarés, jamais le code. Les vulnérabilités
+  # restent lues dans la base locale (--offline-vulnerabilities).
+  resolution:
+    command: ["/osv-scanner", "scan", "source", "--recursive", "--offline-vulnerabilities",
+              "--format", "sarif", "--output-file", "/out/result.sarif", "/src"]
+    hosts: [api.deps.dev]
+    paths: ["**/requirements*.txt"]
+    # Verrou à côté du manifeste : il suffit, rien n'est envoyé.
+    lockfiles: [poetry.lock, uv.lock, pdm.lock, Pipfile.lock, "pylock*.toml"]
   env:
     OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY: /feeds/osv-db
   timeout_s: 900

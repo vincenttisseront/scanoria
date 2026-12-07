@@ -105,12 +105,18 @@ assert any("réenregistrer" in e for e in modcheck.cli_flag_errors(sys.argv[2], 
 ' "$ROOT/tests/lib" "$ROOT/modules/trivy"
 # « osv-scanner scan source » (sous-commande en deux mots, 1.1.28) : --no-resolve garde
 # l'analyse hors ligne (sinon api.deps.dev, puis sortie en 127 sans réseau).
-check "osv-scanner : options de « scan source » acceptées, résolution en ligne coupée" python3 -c '
+check "osv-scanner : options de « scan source » acceptées, hors ligne par défaut, résolution limitée à deps.dev" python3 -c '
 import sys, yaml; sys.path.insert(0, sys.argv[1]); import modcheck
 m = yaml.safe_load(open(sys.argv[2] + "/module.yaml", encoding="utf-8"))
 assert not modcheck.cli_flag_errors(sys.argv[2], m)
 for key in ("command", "sbom_command"):
     assert "--no-resolve" in m["scan"][key] and "--offline-vulnerabilities" in m["scan"][key], key
+# 1.1.29 : résolution en ligne vers deps.dev seulement, vulnérabilités toujours lues hors ligne.
+r = m["scan"]["resolution"]
+assert r["hosts"] == ["api.deps.dev"] and "--no-resolve" not in r["command"] and "--offline-vulnerabilities" in r["command"], r
+assert m["options"]["properties"]["online_resolution"]["default"] is True
+bad = dict(m, scan=dict(m["scan"], resolution=dict(r, command=r["command"] + ["--skip-db-update"])))
+assert modcheck.cli_flag_errors(sys.argv[2], bad) == ["scan.resolution.command: option --skip-db-update refusée par « scan source »"]
 bad = dict(m, scan=dict(m["scan"], command=m["scan"]["command"][:3] + ["--skip-db-update"] + m["scan"]["command"][3:]))
 assert modcheck.cli_flag_errors(sys.argv[2], bad) == ["scan.command: option --skip-db-update refusée par « scan source »"]
 ' "$ROOT/tests/lib" "$ROOT/modules/osv-scanner"

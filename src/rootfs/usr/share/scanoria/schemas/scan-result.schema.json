@@ -401,6 +401,14 @@
             ],
             "description": "0.6 (V3) : entrée réellement lue par le module."
           },
+          "resolution": {
+            "enum": [
+              "online",
+              "offline",
+              "failed"
+            ],
+            "description": "1.1.29 : dépendances transitives résolues en ligne (online), service injoignable et commande hors ligne (offline), ou résolution en échec pendant l'exécution (failed) ; offline et failed sont notés dans la couverture (G15)."
+          },
           "sbom_fallback": {
             "type": "boolean",
             "description": "0.6 (V3) : le module préfère le SBOM de l'analyse, absent ou invalide ; il a lu le dépôt."

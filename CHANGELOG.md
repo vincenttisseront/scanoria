@@ -10,7 +10,12 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
-## 1.1.28 — non publiée
+## 1.1.29 — non publiée
+
+### Ajouté
+
+- **OSV-Scanner complète les `requirements*.txt` sans fichier de verrouillage** (décision du 2026-12-07) : depuis la 1.1.28, seules les dépendances déclarées étaient vérifiées. Quand le dépôt contient un `requirements*.txt` et que l'appliance a Internet, OSV-Scanner résout désormais les dépendances transitives auprès de deps.dev : le runner lui ouvre la sortie vers `api.deps.dev:443` seulement (adresses résolues et épinglées par l'appliance, sans DNS dans le conteneur, jamais une adresse de l'appliance), pour la durée du module, puis la referme. Rien n'est envoyé si un fichier de verrouillage Python (`poetry.lock`, `uv.lock`, `pdm.lock`, `Pipfile.lock`, `pylock*.toml`) est à côté du manifeste. Une appliance qui sort par un proxy HTTPS ne résout pas en ligne : le proxy relaierait vers n'importe quelle destination. Sortent les noms et versions des paquets déclarés, jamais le code ; les vulnérabilités restent lues dans la base OSV locale. Sur une appliance sans Internet ou derrière un proxy, ou si le service échoue, l'analyse continue avec les dépendances déclarées et la couverture l'indique (« Dépendances transitives non résolues »), sans rendre le verdict non concluant. L'option « Résoudre les dépendances transitives en ligne (deps.dev) » du module (activée par défaut) permet de couper cet envoi. Un tel résultat n'est jamais repris du cache (V4). Catalogue 49.
+
 
 ### Corrigé
 
