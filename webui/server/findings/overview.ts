@@ -10,6 +10,7 @@
 import type { Queryable } from '../utils/db'
 import { intelJoin } from '../intel/lookup'
 import { findingsWhere, type FindingFilter } from './triage'
+import { testNoiseSql } from './test-noise'
 
 export const GROUP_BY = ['file', 'tool', 'severity'] as const
 export type GroupBy = typeof GROUP_BY[number]
@@ -91,6 +92,7 @@ export async function findingTrends(db: Queryable, days: number): Promise<{ days
          ON f.project_id = p.id
         AND f.severity <> 'info'
         AND f.created_at < d.day + 1
+        AND NOT ${testNoiseSql()}
         AND (f.status IN ('new', 'confirmed')
              OR (f.status = 'accepted' AND f.status_until < current_date)
              OR COALESCE(f.status_at, f.updated_at) >= d.day + 1)

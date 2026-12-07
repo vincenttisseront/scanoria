@@ -360,7 +360,8 @@ export async function buildScanReport(db: Queryable, scanId: string, locale: 'fr
             s.started_at, s.finished_at, p.slug, p.name, p.ai_opt_out
        FROM scans s JOIN projects p ON p.id = s.project_id JOIN profiles pr ON pr.id = s.profile_id WHERE s.id = $1`, [scanId])).rows[0]
   if (!s) return null
-  const exp = await collectExport(db, { scan_id: scanId, grouped: true })
+  // 1.1.26 : tests compris, le rapport les déclasse lui-même selon la règle figée du verdict.
+  const exp = await collectExport(db, { scan_id: scanId, grouped: true, tests: 'show' })
   const rows = await admissibleRows(db, exp.items)
   // 1.1.11 : même déclassement des tests que le verdict de l'analyse (règle figée
   // count_test_paths) ; un verdict d'avant la 1.1.11 n'a pas la règle : rien n'est déclassé.

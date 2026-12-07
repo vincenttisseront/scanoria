@@ -10,6 +10,7 @@ import { redact } from './redact'
 import { INTEL_COLUMNS, intelJoin } from '../intel/lookup'
 import { groupsFor, type FindingGroup } from './correlation'
 import { mineClause } from './owners'
+import { testNoiseSql, testsClause, type TestsFilter } from './test-noise'
 
 /** Statut effectif : une acceptation échue redevient « nouveau » d'elle-même. */
 export const EFFECTIVE_STATUS = `CASE WHEN f.status = 'accepted' AND f.status_until < current_date THEN 'new' ELSE f.status END`
@@ -39,6 +40,8 @@ export interface FindingFilter {
   owner?: string
   /** F6 (0.7) : « Mes résultats », compte et ses formes directes (ownerAliases). */
   mine?: { userId: number, aliases: string[] }
+  /** 1.1.26 : bruit des tests (analyse de code déclassée par le gate), masqué par défaut. */
+  tests?: TestsFilter
   limit: number
   offset: number
 }
@@ -113,6 +116,8 @@ export function findingsWhere(f: Omit<FindingFilter, 'limit' | 'offset'>, params
     params.push(f.mine.userId, f.mine.aliases)
     clauses.push(mineClause(`$${params.length - 1}`, `$${params.length}`))
   }
+  const tests = testsClause(f.tests)
+  if (tests) clauses.push(tests)
   if (f.q) {
     const like = `%${f.q.replace(/[\\%_]/g, m => `\\${m}`)}%`
     add('(f.title ILIKE ? OR f.rule_id ILIKE $X OR f.path ILIKE $X OR array_to_string(f.vuln_ids, \' \') ILIKE $X OR f.package->>\'name\' ILIKE $X)'.replace(/\$X/g, `$${params.length + 1}`), like)
@@ -142,7 +147,7 @@ function orderBy(): string {
   return 'ORDER BY x.malicious DESC, x.kev DESC, x.priority DESC, x.sev_rank DESC, x.updated_at DESC, x.id'
 }
 
-export async function listFindings(db: Queryable, filter: FindingFilter): Promise<{ items: FindingRow[], total: number }> {
+export async function listFindings(db: Queryable, filter: FindingFilter): Promise<{ items: FindingRow[], total: number, tests_hidden: number }> {
   const params: unknown[] = []
   const clause = findingsWhere(filter, params)
   const from = `FROM findings f JOIN projects p ON p.id = f.project_id ${intelJoin('f')} ${clause}`
@@ -167,7 +172,32 @@ export async function listFindings(db: Queryable, filter: FindingFilter): Promis
   )
   const items = rows.rows.map(({ sev_rank: _s, grp_rn: _g, priority: _p, ...r }) => r as FindingRow)
   await attachGroups(db, items)
-  return { items, total: Number(total.rows[0]?.n ?? 0) }
+  return { items, total: Number(total.rows[0]?.n ?? 0), tests_hidden: await countHiddenTests(db, filter) }
+}
+
+/**
+ * 1.1.26 : résultats de tests masqués sous les mêmes filtres (0 quand ils sont
+ * affichés), pour le compteur « N résultats de tests masqués ».
+ */
+export async function countHiddenTests(db: Queryable, filter: Omit<FindingFilter, 'limit' | 'offset'>): Promise<number> {
+  if (filter.tests === 'show' || filter.tests === 'only') return 0
+  const params: unknown[] = []
+  if (filter.grouped) {
+    // Un groupe recoupé n'est masqué que si aucun de ses membres n'est affiché.
+    const clause = findingsWhere({ ...filter, tests: 'show' }, params)
+    const r = await db.query<{ n: string }>(
+      `SELECT count(*) AS n FROM (SELECT 1 FROM findings f JOIN projects p ON p.id = f.project_id ${intelJoin('f')} ${clause}
+         GROUP BY f.project_id, COALESCE(f.correlation_key, f.id::text) HAVING bool_and(${testNoiseSql()})) g`,
+      params,
+    )
+    return Number(r.rows[0]?.n ?? 0)
+  }
+  const clause = findingsWhere({ ...filter, tests: 'only' }, params)
+  const r = await db.query<{ n: string }>(
+    `SELECT count(*) AS n FROM findings f JOIN projects p ON p.id = f.project_id ${intelJoin('f')} ${clause}`,
+    params,
+  )
+  return Number(r.rows[0]?.n ?? 0)
 }
 
 /** « Confirmé par N outils » : groupe de chaque résultat qui a une clé de recoupement. */
@@ -234,6 +264,8 @@ export interface SummaryRow {
   info: number
   secrets_to_revoke: number
   malicious: number
+  /** 1.1.26 : résultats ouverts de tests, masqués et hors des compteurs ci-dessus. */
+  tests_hidden: number
 }
 
 /** Synthèse par projet des résultats ouverts (nouveau ou confirmé). */
@@ -247,10 +279,12 @@ export async function findingsSummary(db: Queryable): Promise<SummaryRow[]> {
             count(f.id) FILTER (WHERE o.open AND f.severity = 'low')::int AS low,
             count(f.id) FILTER (WHERE o.open AND f.severity = 'info')::int AS info,
             count(f.id) FILTER (WHERE f.secret_state = 'to-revoke')::int AS secrets_to_revoke,
-            count(f.id) FILTER (WHERE f.malicious AND f.status <> 'fixed')::int AS malicious
+            count(f.id) FILTER (WHERE f.malicious AND f.status <> 'fixed')::int AS malicious,
+            count(f.id) FILTER (WHERE o.open_all AND o.noise)::int AS tests_hidden
        FROM projects p
        LEFT JOIN findings f ON f.project_id = p.id
-       LEFT JOIN LATERAL (SELECT (${EFFECTIVE_STATUS}) IN ('new', 'confirmed') AS open) o ON true
+       LEFT JOIN LATERAL (SELECT (${EFFECTIVE_STATUS}) IN ('new', 'confirmed') AS open_all, ${testNoiseSql()} AS noise) o0 ON true
+       LEFT JOIN LATERAL (SELECT o0.open_all, o0.noise, o0.open_all AND NOT COALESCE(o0.noise, false) AS open) o ON true
       WHERE p.archived_at IS NULL
       GROUP BY p.id ORDER BY p.name`,
   )

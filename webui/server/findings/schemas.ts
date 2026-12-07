@@ -39,6 +39,8 @@ export const findingQuerySchema = z.strictObject({
   // 0.7 (F6) : responsable CODEOWNERS, et « Mes résultats ».
   owner: z.string().trim().min(1).max(255).optional(),
   mine: bool.optional(),
+  // 1.1.26 : bruit des tests (analyse de code déclassée par le gate) : masqué par défaut.
+  tests: z.enum(['hide', 'show', 'only']).optional(),
 })
 
 // 1.1 : regroupement (fichier, module, gravité) sous les filtres de la liste.

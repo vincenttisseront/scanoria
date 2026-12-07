@@ -116,6 +116,8 @@ const filters = reactive({
   // F6 (0.7) : « Mes résultats » et responsable CODEOWNERS.
   mine: q.mine === 'true',
   owner: str(q.owner).slice(0, 255),
+  // 1.1.26 : bruit des tests (analyse de code déclassée par le gate) masqué par défaut.
+  tests: (['show', 'only'] as const).find(v => v === q.tests) ?? 'hide' as 'hide' | 'show' | 'only',
 })
 // 1.1 : vue regroupée (fichier, module, gravité) ; un groupe choisi filtre la liste.
 type GroupBy = 'none' | 'file' | 'tool' | 'severity'
@@ -133,6 +135,7 @@ function pickGroup(by: Exclude<GroupBy, 'none'>, key: string) {
 }
 const items = ref<FindingRow[]>([])
 const total = ref(0)
+const testsHidden = ref(0)
 const loading = ref(false)
 const summary = ref<SummaryRow[]>([])
 // Synthèse pas encore lue (squelette) ou en échec (tirets au lieu de zéros).
@@ -169,6 +172,7 @@ function query(): Record<string, unknown> {
   if (filters.origin !== 'all') out.origin = filters.origin
   if (filters.mine) out.mine = 'true'
   if (filters.owner.trim()) out.owner = filters.owner.trim()
+  if (filters.tests !== 'hide') out.tests = filters.tests
   return out
 }
 
@@ -178,10 +182,11 @@ async function load() {
   const seq = ++loadSeq
   loading.value = true
   try {
-    const res = await api<{ items: FindingRow[], total: number }>('/api/findings', { query: query() })
+    const res = await api<{ items: FindingRow[], total: number, tests_hidden?: number }>('/api/findings', { query: query() })
     if (seq !== loadSeq) return
     items.value = res.items
     total.value = res.total
+    testsHidden.value = res.tests_hidden ?? 0
     void loadSuggestions(res.items)
   }
   catch (err) {
@@ -232,7 +237,7 @@ watch(filters, () => {
 onBeforeUnmount(() => clearTimeout(debounce))
 
 function resetFilters() {
-  Object.assign(filters, { project_id: 'all', scan_id: '', tool: '', severity: 'all', category: 'all', status: 'open', q: '', is_new: false, secret: false, malicious: false, epss_min: 'all', kev: false, grouped: true, origin: 'all', mine: false, owner: '' })
+  Object.assign(filters, { project_id: 'all', scan_id: '', tool: '', severity: 'all', category: 'all', status: 'open', q: '', is_new: false, secret: false, malicious: false, epss_min: 'all', kev: false, grouped: true, origin: 'all', mine: false, owner: '', tests: 'hide' })
 }
 
 /**
@@ -420,6 +425,7 @@ const chips = computed<Chip[]>(() => {
   if (filters.epss_min !== 'all') add('epss_min', `${t('intel.epss')} ${t('intel.filters.epssFrom', { pct: `${Number(filters.epss_min) * 100} %` })}`, () => (filters.epss_min = 'all'))
   if (filters.kev) add('kev', t('intel.kev'), () => (filters.kev = false))
   if (!filters.grouped) add('grouped', t('findings.chips.ungrouped'), () => (filters.grouped = true))
+  if (filters.tests !== 'hide') add('tests', t(`findings.tests.chip.${filters.tests}`), () => (filters.tests = 'hide'))
   return out
 })
 
@@ -864,6 +870,31 @@ const setSecret = (state: 'to-revoke' | 'false-positive') => post('secret', { st
         >
           <strong class="font-semibold text-highlighted tabular-nums">{{ t('findings.total', { total }) }}</strong>
           <span class="hidden text-muted sm:inline"> · {{ t('findings.clickHint') }}</span>
+          <!-- 1.1.26 : résultats de tests masqués (hors verdict) : compteur et affichage d'un clic. -->
+          <template v-if="testsHidden > 0">
+            <span class="text-muted"> · </span>
+            <span
+              class="text-muted tabular-nums"
+              :title="t('findings.tests.help')"
+              data-testid="tests-hidden"
+            >{{ t('findings.tests.hidden', { count: testsHidden }) }}</span>
+            <UButton
+              size="xs"
+              variant="link"
+              color="neutral"
+              :label="t('findings.tests.show')"
+              data-testid="tests-show"
+              @click="filters.tests = 'show'"
+            />
+            <UButton
+              size="xs"
+              variant="link"
+              color="neutral"
+              :label="t('findings.tests.only')"
+              data-testid="tests-only"
+              @click="filters.tests = 'only'"
+            />
+          </template>
         </p>
         <div class="flex flex-wrap items-center gap-3">
           <div class="flex items-center gap-2">

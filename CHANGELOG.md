@@ -10,6 +10,16 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.1.26 — non publiée
+
+### Modifié
+
+- **Le bruit des fichiers de tests est masqué par défaut** : les résultats d'analyse de code (SAST, IaC, CI, qualité, lint) de gravité moyenne ou moins trouvés dans les fichiers de tests (`tests/`, `test_*.py`, `conftest.py`, `*_test.go`, `*.spec.ts`, `*Test.java`…), comme les milliers d'`assert` de Bandit (B101), étaient déjà hors verdict depuis la 1.1.11 mais encombraient la liste. Ils disparaissent désormais par défaut de la page Résultats, des exports CSV, JSON et SARIF, des regroupements, de la synthèse par gravité et de la tendance. Le rapport hebdomadaire suit la même règle ; le rapport d'une analyse garde sa section « déclassés car dans les tests ». L'en-tête de la liste affiche « N résultats de tests masqués », avec « Afficher » (tout voir) et « Voir seulement ceux-là » ; une puce permet de revenir. Ne sont jamais masqués : les secrets des modules de secrets, les dépendances vulnérables, les paquets malveillants et les résultats critiques ou élevés, même dans un test. Un projet dont le quality gate compte les tests (« Compter les résultats des tests ») les voit d'office et les compte dans son verdict. L'API accepte `tests=hide|show|only` (`hide` par défaut) et renvoie `tests_hidden`. Aucune migration : rien n'est supprimé, le masquage est réversible à tout moment.
+
+### Corrigé
+
+- **Une branche ou une PR ne corrige plus un résultat encore présent sur la branche par défaut** : un résultat est une ligne partagée par toutes les branches d'un projet. Une analyse de branche qui ne le voyait plus le passait « corrigé » alors qu'il restait sur la branche par défaut, puis l'analyse suivante de celle-ci le rouvrait en « nouveau ». La correction automatique reste inchangée sur la branche par défaut, et sur une branche pour un résultat que la branche par défaut n'a pas (la comparaison se fait avec la dernière analyse de la branche par défaut où l'outil du résultat a tourné).
+
 ## 1.1.25 — non publiée
 
 ### Corrigé
