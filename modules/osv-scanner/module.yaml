@@ -46,12 +46,17 @@ options_i18n:
 scan:
   inputs: [repo, archive, sbom]
   # Aucune requête réseau : --offline-vulnerabilities lit la base locale
-  # (<répertoire>/osv-scalibr/<écosystème>/all.zip) sans la télécharger.
-  command: ["/osv-scanner", "scan", "source", "--recursive", "--offline-vulnerabilities",
+  # (<répertoire>/osv-scalibr/<écosystème>/all.zip) sans la télécharger, et
+  # --no-resolve coupe la résolution des dépendances transitives des manifestes
+  # (requirements.txt, pom.xml), qui interroge api.deps.dev. Sans elle, la
+  # résolution échoue faute de réseau et OSV-Scanner sort en 127 dès qu'aucune
+  # vulnérabilité n'est trouvée (1.1.28) ; les fichiers de verrouillage ne sont
+  # pas concernés.
+  command: ["/osv-scanner", "scan", "source", "--recursive", "--offline-vulnerabilities", "--no-resolve",
             "--format", "sarif", "--output-file", "/out/result.sarif", "/src"]
   # Re-corrélation (0.5, contrat 16) : SBOM CycloneDX écrit par le runner ; le
   # nom en *.cdx.json est celui qu'OSV-Scanner reconnaît avec -L.
-  sbom_command: ["/osv-scanner", "scan", "source", "--offline-vulnerabilities",
+  sbom_command: ["/osv-scanner", "scan", "source", "--offline-vulnerabilities", "--no-resolve",
                  "--format", "sarif", "--output-file", "/out/result.sarif", "-L", "/src/sbom.cdx.json"]
   env:
     OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY: /feeds/osv-db

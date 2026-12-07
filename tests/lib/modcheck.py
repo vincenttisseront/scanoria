@@ -272,6 +272,9 @@ def cli_flag_errors(module_dir, manifest):
         if not cmd:
             continue
         sub = next((a for a in cmd[1:] if not a.startswith("-")), None)
+        # Sous-commande en deux mots (« osv-scanner scan source », 1.1.28).
+        if len(cmd) > 2 and not cmd[2].startswith("-") and " ".join(cmd[1:3]) in subs:
+            sub = " ".join(cmd[1:3])
         if sub not in subs:
             errs.append(f"scan.{key}: sous-commande {sub!r} absente de tests/cli-flags.json")
             continue
