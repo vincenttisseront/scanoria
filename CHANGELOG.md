@@ -20,7 +20,7 @@ jamais reconstruits : une version rejetée est remplacée par la suivante.
 
 ### Sécurité
 
-- Dépendances de la console : `vue-i18n` 11.4.26 (GHSA-mp7h-j8pr-w35w) et `minimatch` 11.0.10 (GHSA-3924-r96c-gp9w, aussi dans l'image du module promptfoo).
+- Dépendances de la console : `vue-i18n` 11.4.26 (GHSA-mp7h-j8pr-w35w) et `minimatch` 11.0.10 (GHSA-3924-r96c-gp9w). Exceptions datées (31 janvier 2027) : l'intervalle OSV de GHSA-mp7h-j8pr-w35w qui signale encore vue-i18n 11.4.26, et minimatch 11.0.9 de l'image promptfoo, corrigé à sa prochaine reconstruction.
 
 ## 1.1.24 — non publiée
 
