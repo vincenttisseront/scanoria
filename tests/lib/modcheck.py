@@ -247,6 +247,40 @@ def image_errors(module_dir, manifest):
     return errs + containerfile_errors(cf, mid)
 
 
+def cli_flag_errors(module_dir, manifest):
+    """Options de ligne de commande inconnues de l'outil (tests/cli-flags.json).
+
+    Le fichier, relevé par « <outil> <sous-commande> --help » sur la version
+    épinglée, liste les options longues acceptées par sous-commande. Chaque
+    option des commandes du manifeste doit y figurer pour sa sous-commande :
+    « trivy sbom » refuse par exemple --skip-check-update, que « trivy fs »
+    accepte (1.1.27). Une montée de version impose de réenregistrer le fichier.
+    """
+    path = os.path.join(module_dir, "tests", "cli-flags.json")
+    scan = manifest.get("scan") or {}
+    if not os.path.isfile(path) or not scan:
+        return []
+    with open(path, encoding="utf-8") as f:
+        ref = json.load(f)
+    errs = []
+    if ref.get("version") != manifest.get("version"):
+        errs.append(f"tests/cli-flags.json relevé sur {ref.get('version')!r}, "
+                    f"module en {manifest.get('version')!r} : à réenregistrer")
+    subs = ref.get("subcommands") or {}
+    for key in ("command", "history_command", "sbom_command", "image_command"):
+        cmd = scan.get(key) or []
+        if not cmd:
+            continue
+        sub = next((a for a in cmd[1:] if not a.startswith("-")), None)
+        if sub not in subs:
+            errs.append(f"scan.{key}: sous-commande {sub!r} absente de tests/cli-flags.json")
+            continue
+        for arg in cmd[1:]:
+            if arg.startswith("--") and arg.split("=", 1)[0] not in subs[sub]:
+                errs.append(f"scan.{key}: option {arg.split('=', 1)[0]} refusée par « {sub} »")
+    return errs
+
+
 def repo_errors(root):
     validators = load_schema()
     modules_dir = os.path.join(root, "modules")
@@ -273,6 +307,7 @@ def repo_errors(root):
         if isinstance(m, dict):
             errs += [f"{mid}: {e}" for e in testbed_errors(mdir, m)]
             errs += [f"{mid}: {e}" for e in image_errors(mdir, m)]
+            errs += [f"{mid}: {e}" for e in cli_flag_errors(mdir, m)]
             manifests[mid] = m
     for mid, m in manifests.items():
         req = m.get("requires", {})

@@ -41,7 +41,7 @@ expect() {
 T="$TMP/root"
 STUBS="$TMP/stubs"
 SRV="$TMP/srv"
-mkdir -p "$T/var/lib/scanoria" "$T/etc" "$STUBS" "$SRV/osv/npm" "$SRV/osv/PyPI"
+mkdir -p "$T/var/lib/scanoria" "$T/etc" "$STUBS" "$SRV/osv/npm" "$SRV/osv/PyPI" "$SRV/osv/GitHub Actions"
 export SCANORIA_TEST_ROOT="$T" SCANORIA_TEST_BIN="$STUBS"
 
 # AC et certificat jetables pour 127.0.0.1 ; curl réel qui leur fait confiance.
@@ -65,6 +65,7 @@ HOST="127.0.0.1:$PORT"
 mkzip() { python3 -c 'import sys, zipfile; z = zipfile.ZipFile(sys.argv[1], "w"); z.writestr("OSV-1.json", sys.argv[2]); z.close()' "$1" "$2"; }
 mkzip "$SRV/osv/npm/all.zip" '{"id": "OSV-1"}'
 mkzip "$SRV/osv/PyPI/all.zip" '{"id": "OSV-2"}'
+mkzip "$SRV/osv/GitHub Actions/all.zip" '{"id": "GHSA-3"}'
 
 # manifest LAYER_MODE [jq] : couche trivy-db et manifeste OCI qui la décrit
 manifest() {
@@ -77,7 +78,7 @@ manifest() {
 }
 
 OSV=$(jq -cn --arg ref "https://$HOST/osv/{ecosystem}/all.zip" '{id: "osv-db", type: "feed", resources: {disk_mb: 1},
-	options: {properties: {ecosystems: {default: ["npm", "PyPI"]}}}, feed: {source: {kind: "https", ref: $ref}}}')
+	options: {properties: {ecosystems: {default: ["npm", "PyPI", "GitHub Actions"]}}}, feed: {source: {kind: "https", ref: $ref}}}')
 TDB=$(jq -cn --arg ref "$HOST/aquasec/trivy-db:2" '{id: "trivy-db", type: "feed", resources: {disk_mb: 1},
 	feed: {source: {kind: "oci", ref: $ref}}}')
 SCANNER='{"id": "trivy", "type": "scanner", "requires": {"feeds": ["trivy-db"]}}'
@@ -110,6 +111,9 @@ refresh "$OSV"
 expect "osv-db : téléchargement" "${R%% *}" OK
 expect "osv-db : disposition OSV-Scanner (npm)" "$([[ -f "$FEEDS/osv-db/osv-scalibr/npm/all.zip" ]] && echo oui)" oui
 expect "osv-db : disposition OSV-Scanner (PyPI)" "$([[ -f "$FEEDS/osv-db/osv-scalibr/PyPI/all.zip" ]] && echo oui)" oui
+# 1.1.27 : nom d'écosystème avec une espace, URL encodée, répertoire au nom OSV exact.
+expect "osv-db : disposition OSV-Scanner (GitHub Actions)" "$([[ -f "$FEEDS/osv-db/osv-scalibr/GitHub Actions/all.zip" ]] && echo oui)" oui
+expect "osv-db : URL encodée pour GitHub Actions" "$(grep -c 'osv/GitHub%20Actions/all.zip' "$TMP/curl.log")" 1
 expect "osv-db : ancien répertoire remplacé par un lien" "$([[ -L "$FEEDS/osv-db" ]] && echo lien)" lien
 expect "osv-db : fichiers 0640 (groupe des conteneurs seulement)" "$(mode "$FEEDS/osv-db/osv-scalibr/npm/all.zip")" 640
 expect "osv-db : répertoires 0750" "$(mode "$FEEDS/osv-db/osv-scalibr/npm")/$(mode "$FEEDS/osv-db/")" 750/750

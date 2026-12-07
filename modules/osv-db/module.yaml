@@ -7,6 +7,8 @@
 # écosystème absent de la liste ne fait pas échouer OSV-Scanner : ses paquets
 # sont seulement ignorés (« could not load db for <écosystème> » au journal).
 # Disposition attendue : /feeds/osv-db/osv-scalibr/<écosystème>/all.zip.
+# « GitHub Actions » (1.1.27) : les SBOM de Syft listent les actions des
+# workflows ; sans cette base, OSV-Scanner les ignorait (avis GHSA d'actions).
 # Licence relevée le 2026-11-24.
 id: osv-db
 name: OSV DB
@@ -35,10 +37,10 @@ options:
   properties:
     ecosystems:
       type: array
-      default: [npm, PyPI, Go, Maven, crates.io, NuGet, RubyGems, Packagist]
+      default: [npm, PyPI, Go, Maven, crates.io, NuGet, RubyGems, Packagist, "GitHub Actions"]
       minItems: 1
       uniqueItems: true
-      items: { type: string, pattern: "^[A-Za-z0-9.:-]{1,40}$" }
+      items: { type: string, pattern: "^[A-Za-z0-9](?:[A-Za-z0-9.:-]| (?=[A-Za-z0-9])){0,39}$" }
       title: Écosystèmes
       description: Écosystèmes dont la base est téléchargée.
 options_i18n:

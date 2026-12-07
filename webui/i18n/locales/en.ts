@@ -1942,6 +1942,8 @@ export default {
       waitingFor: 'Waiting for:',
       since: 'for {time}',
       exitCode: 'exit code {code}',
+      verdict: 'verdict: {verdict}',
+      failedModules: 'failed module(s): {modules}',
       filters: {
         module: 'Module',
         level: 'Level',
@@ -2022,7 +2024,7 @@ export default {
         console_attempt: 'Attempt {attempt}: the scan starts over after an infrastructure error',
         console_dispatched: 'Task handed to the runner (attempt {attempt})',
         console_ingesting: 'Modules done: the console reads the results and computes the verdict',
-        console_finished: 'Scan finished: {status}',
+        console_finished: 'Scan finished: {status}{extra}',
       },
     },
     verdicts: {

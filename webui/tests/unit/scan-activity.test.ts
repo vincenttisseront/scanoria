@@ -123,6 +123,11 @@ const KEYS: Record<string, string> = {
   'scans.activity.ev.source_done': 'Source prête : {commit}, {size}, {mirror}',
   'scans.activity.mirror.hit': 'commit déjà présent',
   'scans.activity.exitCode': 'code {code}',
+  'scans.activity.ev.console_finished': 'Analyse terminée : {status}{extra}',
+  'scans.statuses.done': 'Terminée',
+  'scans.verdicts.inconclusive': 'Non concluant',
+  'scans.activity.verdict': 'verdict : {verdict}',
+  'scans.activity.failedModules': 'module(s) en échec : {modules}',
   'scans.results': '{count} résultat(s)',
   'scans.activity.wait.queuePosition': 'place libre (position {position})',
   'scans.activity.wait.retry': 'tentative à {at} ({reason})',
@@ -180,6 +185,21 @@ describe('mise en forme dans la console', () => {
     expect(merged.map(l => l.ev)).toEqual(['console.queued', 'console.dispatched', 'job.start', 'job.start', 'console.attempt'])
     const done = consoleLines(scan({ status: 'done', finished_at: '2026-12-03T14:30:00.000Z', verdict: 'passed' }), [])
     expect(done.map(l => l.ev)).toContain('console.finished')
+  })
+
+  it('fin d’analyse : verdict et modules en échec nommés, niveau avertissement (1.1.27)', () => {
+    const runner = [
+      L({ ev: 'module.end', mod: 'trivy', lvl: 'error', ts: '2026-12-03T14:02:00.000Z', data: { status: 'error', exit_code: 1, code: 'E_TOOL_EXIT' } }),
+      L({ ev: 'module.end', mod: 'grype', ts: '2026-12-03T14:03:00.000Z', data: { status: 'ok' } }),
+      // Échec d'une tentative précédente : déjà relancé, pas repris.
+      L({ ev: 'module.end', mod: 'osv-scanner', lvl: 'error', attempt: 0, data: { status: 'error' } }),
+    ]
+    const fin = consoleLines(scan({ status: 'done', finished_at: '2026-12-03T14:04:00.000Z', verdict: 'inconclusive' }), runner).find(l => l.ev === 'console.finished')!
+    expect(fin.lvl).toBe('warn')
+    expect(formatLine(x, fin)).toBe('Analyse terminée : Terminée · verdict : Non concluant · module(s) en échec : trivy')
+    const ok = consoleLines(scan({ status: 'done', finished_at: '2026-12-03T14:04:00.000Z', verdict: null }), [runner[1]!]).find(l => l.ev === 'console.finished')!
+    expect(ok.lvl).toBe('info')
+    expect(formatLine(x, ok)).toBe('Analyse terminée : Terminée')
   })
 
   it('texte brut : une ligne par étape, horodatée', () => {

@@ -84,7 +84,9 @@ GRYPE_SCHEMA_RE = re.compile(r"v?6\.[0-9]{1,4}\.[0-9]{1,4}\Z")
 HYDRATE_TIMEOUT = 1800
 MANIFEST_TYPES = ("application/vnd.oci.image.manifest.v1+json",
                   "application/vnd.docker.distribution.manifest.v2+json")
-ECOSYSTEM_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9.:-]{0,39}\Z")
+# Une espace seule entre deux mots est permise (« GitHub Actions », 1.1.27) :
+# le nom OSV devient tel quel un répertoire, l'URL est encodée (quote).
+ECOSYSTEM_RE = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9.:-]| (?=[A-Za-z0-9])){0,39}\Z")
 OCI_REF_RE = re.compile(
     r"(?P<host>[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?(:[0-9]{1,5})?)"
     r"/(?P<repo>[a-z0-9]+([._/-][a-z0-9]+){0,20})"
