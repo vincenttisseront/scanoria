@@ -31,7 +31,7 @@ export function projectCountsTestsSql(projectAlias = 'p'): string {
 /** Résultat masqué comme bruit de tests (f = findings, p = projects). */
 export function testNoiseSql(f = 'f', p = 'p'): string {
   return `(${testPathSql(`${f}.path`)} AND ${f}.category = ANY(${arr(DECLASSABLE_CATEGORIES)})
-    AND ${f}.severity = ANY(${arr(DECLASSABLE_TEST_SEVERITIES)}) AND ${f}.secret_type IS NULL AND NOT ${f}.malicious
+    AND ${f}.severity = ANY(${arr(DECLASSABLE_TEST_SEVERITIES)}) AND NULLIF(${f}.secret_type, '') IS NULL AND NOT ${f}.malicious
     AND NOT ${projectCountsTestsSql(p)})`
 }
 

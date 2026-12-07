@@ -2159,6 +2159,7 @@ export default {
     tests: {
       hidden: '{count} résultat(s) de tests masqué(s)',
       show: 'Afficher',
+      only: 'Voir seulement ceux-là',
       help: 'Analyse de code de gravité moyenne ou moins dans les fichiers de tests (assert, mots de passe factices…) : masquée par défaut et hors verdict. Les secrets, les dépendances et les résultats critiques ou élevés restent affichés. Un projet peut compter les tests dans son quality gate.',
       chip: {
         show: 'Tests compris',

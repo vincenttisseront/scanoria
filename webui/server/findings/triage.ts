@@ -182,12 +182,19 @@ export async function listFindings(db: Queryable, filter: FindingFilter): Promis
 export async function countHiddenTests(db: Queryable, filter: Omit<FindingFilter, 'limit' | 'offset'>): Promise<number> {
   if (filter.tests === 'show' || filter.tests === 'only') return 0
   const params: unknown[] = []
+  if (filter.grouped) {
+    // Un groupe recoupé n'est masqué que si aucun de ses membres n'est affiché.
+    const clause = findingsWhere({ ...filter, tests: 'show' }, params)
+    const r = await db.query<{ n: string }>(
+      `SELECT count(*) AS n FROM (SELECT 1 FROM findings f JOIN projects p ON p.id = f.project_id ${intelJoin('f')} ${clause}
+         GROUP BY f.project_id, COALESCE(f.correlation_key, f.id::text) HAVING bool_and(${testNoiseSql()})) g`,
+      params,
+    )
+    return Number(r.rows[0]?.n ?? 0)
+  }
   const clause = findingsWhere({ ...filter, tests: 'only' }, params)
-  const from = `FROM findings f JOIN projects p ON p.id = f.project_id ${intelJoin('f')} ${clause}`
   const r = await db.query<{ n: string }>(
-    filter.grouped
-      ? `SELECT count(*) AS n FROM (SELECT DISTINCT f.project_id, COALESCE(f.correlation_key, f.id::text) ${from}) g`
-      : `SELECT count(*) AS n ${from}`,
+    `SELECT count(*) AS n FROM findings f JOIN projects p ON p.id = f.project_id ${intelJoin('f')} ${clause}`,
     params,
   )
   return Number(r.rows[0]?.n ?? 0)

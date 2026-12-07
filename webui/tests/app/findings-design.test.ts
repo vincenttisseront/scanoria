@@ -178,6 +178,12 @@ describe('page Résultats (1.1.7)', () => {
     expect(q('[data-testid="tests-hidden"]')!.textContent).toContain('9044 résultat(s) de tests masqué(s)')
     await click(q('[data-testid="tests-show"]')!)
     await waitDebounce()
+    expect(callsTo('GET', '/api/findings').at(-1)!.query).toMatchObject({ tests: 'show' })
+    expect(q('[data-testid="chip-tests"]')!.textContent).toContain('Tests compris')
+    ;(w.vm as unknown as Vm).filters.tests = 'hide'
+    await waitDebounce()
+    await click(q('[data-testid="tests-only"]')!)
+    await waitDebounce()
     expect(callsTo('GET', '/api/findings').at(-1)!.query).toMatchObject({ tests: 'only' })
     expect(q('[data-testid="tests-hidden"]')).toBeNull()
     expect(q('[data-testid="chip-tests"]')!.textContent).toContain('Résultats de tests seulement')

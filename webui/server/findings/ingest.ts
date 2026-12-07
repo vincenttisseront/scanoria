@@ -421,12 +421,15 @@ export async function finalizeScanFindings(db: Db, scanId: string, opts: { compl
             -- 1.1.26 : une branche ou une PR qui ne voit plus un résultat ne le
             -- corrige pas s'il est encore dans la dernière analyse de la branche
             -- par défaut (la ligne est partagée : il oscillerait corrigé / nouveau).
+            -- Sans branche par défaut connue, rien à protéger : comportement d'avant.
             AND NOT EXISTS (
               SELECT 1 FROM projects pr
                CROSS JOIN LATERAL (
                  SELECT d.id FROM scans d
                   WHERE d.project_id = pr.id AND d.id <> $2 AND d.status = 'done' AND d.trigger NOT IN ('trial', 'external')
                     AND d.ref IN (pr.default_branch, 'refs/heads/' || pr.default_branch)
+                    -- dernière analyse de la branche par défaut où l'outil du résultat a tourné
+                    AND EXISTS (SELECT 1 FROM scan_modules dm WHERE dm.scan_id = d.id AND dm.module_id = f.tool AND dm.status = 'ok')
                   ORDER BY d.finished_at DESC NULLS LAST, d.queued_at DESC LIMIT 1) ld
                WHERE pr.id = $1 AND $4::text NOT IN (pr.default_branch, 'refs/heads/' || pr.default_branch)
                  AND EXISTS (SELECT 1 FROM scan_findings ds WHERE ds.scan_id = ld.id AND ds.finding_id = f.id))`,

@@ -2159,6 +2159,7 @@ export default {
     tests: {
       hidden: '{count} test finding(s) hidden',
       show: 'Show',
+      only: 'Only these',
       help: 'Medium or lower code analysis findings in test files (assert, dummy passwords…): hidden by default and left out of the verdict. Secrets, dependencies and critical or high findings are always shown. A project can count tests in its quality gate.',
       chip: {
         show: 'Tests included',

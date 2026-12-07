@@ -884,6 +884,14 @@ const setSecret = (state: 'to-revoke' | 'false-positive') => post('secret', { st
               color="neutral"
               :label="t('findings.tests.show')"
               data-testid="tests-show"
+              @click="filters.tests = 'show'"
+            />
+            <UButton
+              size="xs"
+              variant="link"
+              color="neutral"
+              :label="t('findings.tests.only')"
+              data-testid="tests-only"
               @click="filters.tests = 'only'"
             />
           </template>

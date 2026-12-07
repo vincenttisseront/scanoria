@@ -82,8 +82,13 @@ describe.skipIf(!DATABASE_URL)('bruit des tests (PostgreSQL réel)', () => {
     expect(only.total).toBe(6)
     expect(only.tests_hidden).toBe(0)
     expect((await listFindings(db.pool, { ...base, tests: 'show' })).total).toBe(10)
-    // Groupés (F16) : même compte, chaque résultat est seul.
+    // Groupés (F16) : un groupe recoupé n'est masqué que si tous ses membres sont du bruit.
     expect((await listFindings(db.pool, { ...base, grouped: true })).tests_hidden).toBe(6)
+    await finding(noisy, { path: 'tests/test_mix.py', correlation_key: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' })
+    await finding(noisy, { path: 'src/mix.py', tool: 'opengrep', correlation_key: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' })
+    const g = await listFindings(db.pool, { ...base, grouped: true })
+    expect([g.total, g.tests_hidden]).toEqual([5, 6])
+    await db.pool.query(`DELETE FROM findings WHERE correlation_key = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'`)
   })
 
   it('projet qui compte les tests : affichés d’office', async () => {
@@ -136,5 +141,19 @@ describe.skipIf(!DATABASE_URL)('bruit des tests (PostgreSQL réel)', () => {
     await finish(b2)
     const m2 = await scan('main')
     expect((await finalizeScanFindings(db.pool, m2, { complete: true })).fixedCount).toBe(1)
+    await finish(m2)
+    // La dernière analyse de main sans l'outil ne compte pas : on remonte à celle où il a tourné.
+    await db.pool.query(`UPDATE findings SET status = 'new' WHERE id = $1`, [onMain])
+    const m3 = await scan('main')
+    await see(m3, onMain)
+    await finish(m3)
+    const m4 = await scan('main')
+    await db.pool.query(`UPDATE scan_modules SET module_id = 'gitleaks' WHERE scan_id = $1`, [m4])
+    await finish(m4)
+    const b3 = await scan('feat/y')
+    await see(b3, onMain)
+    await finish(b3)
+    const b4 = await scan('feat/y')
+    expect((await finalizeScanFindings(db.pool, b4, { complete: true })).fixedCount).toBe(0)
   })
 })
