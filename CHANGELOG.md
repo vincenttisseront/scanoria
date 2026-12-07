@@ -10,6 +10,14 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.1.25 — non publiée
+
+### Corrigé
+
+- **Les règles de secrets de SonarQube ne sont plus des secrets « à révoquer »** : une règle `secrets:*` de SonarQube (S6698, mot de passe PostgreSQL…) arrivait en catégorie Secrets, gravité critique, à révoquer, même pour le mot de passe d'une base jetable de CI déjà marqué `gitleaks:allow`. Comme les identifiants codés en dur depuis la 1.1.11, seuls les modules de secrets (gitleaks, Trivy) produisent des secrets : ces résultats deviennent SAST, au plus `medium`, et leur extrait reste masqué. Un « secret » deviné par un analyseur de code (Bandit, Opengrep, SonarQube) ne bloque donc plus une release à lui seul ; un vrai secret reste trouvé et bloquant par gitleaks. Les résultats déjà en base sont reclassés si leur suivi n'a pas avancé (migration 034).
+- **Titre « secrets:[secret masqué : assignment, longueur 5] »** : le titre d'un résultat qui n'est que l'identifiant de sa règle n'est plus masqué, `secrets:S6698` ressemblait à une affectation. Il s'affiche tel quel.
+- **Jetons de démonstration des README et des scripts de démo** : sans jeu gitleaks rattaché, gitleaks tourne désormais avec le jeu de base de l'appliance `scanoria-base` : toutes ses règles par défaut, plus l'exclusion des valeurs visiblement factices pour les seules règles génériques `generic-api-key` et `curl-auth-header` (`Bearer demo-token`, `your-api-key-here`, `changeme`, `xxxxx`, en-tête curl fait seulement de mots). gitleaks évalue la valeur lui-même dans son conteneur, elle n'en sort toujours pas. Un jeton aléatoire reste signalé, et un jeton d'un fournisseur (GitHub, AWS, clé privée…) reste trouvé par sa propre règle même dans un exemple. Le `.gitleaks.toml` du dépôt analysé prime toujours, et un jeu rattaché au profil remplace le jeu de base.
+
 ## 1.1.24 — non publiée
 
 ### Ajouté

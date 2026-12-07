@@ -498,9 +498,13 @@ def run(manifest, timeout=None):
             mounts.append((src, "/sbom", "ro"))
         from . import rulesets
         if rulesets.spec_of(manifest) is not None:
-            # 0.7 (contrat 34) : /rules toujours monté ; vide au banc d'essai (règles par défaut).
-            mounts.append((rulesets.stage([], os.path.join(work, "rules")), "/rules", "ro"))
+            # 0.7 (contrat 34) : /rules toujours monté ; au banc d'essai, le seul jeu de
+            # base de l'appliance (1.1.25, gitleaks), celui des analyses sans jeu rattaché.
+            base = rulesets.builtin(manifest)
+            mounts.append((rulesets.stage(base, os.path.join(work, "rules")), "/rules", "ro"))
         env = dict(scan.get("env") or {})
+        if rulesets.spec_of(manifest) is not None:
+            env.update(rulesets.env_of(manifest, rulesets.builtin(manifest)))
         if _airelay.uses_relay(manifest):
             # L'outil sait qu'il est au banc d'essai : il peut se limiter à ce que le banc exige.
             env["SCANORIA_TESTBED"] = "1"

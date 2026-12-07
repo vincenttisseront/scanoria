@@ -526,6 +526,19 @@ revérifier la licence, remplir le gabarit commenté de
   `<id>/{metadata.json,query.rego}`. Un jeu invalide donne une erreur
   `E_RULESET_INVALID` de classe `input`, jamais un résultat vide. La clé de
   réutilisation (V4) inclut les empreintes des jeux.
+- **Jeu gitleaks de base (1.1.25)** : sans jeu gitleaks rattaché au profil, le
+  runner monte le jeu réservé `scanoria-base`
+  (`/usr/lib/scanoria/rules/gitleaks/scanoria-base.toml`) : toutes les règles
+  par défaut de gitleaks (`useDefault`), plus des listes d'exclusion limitées
+  aux règles génériques `generic-api-key` et `curl-auth-header`, évaluées par
+  gitleaks sur la valeur elle-même (jamais sortie du conteneur) : mot qui dit
+  la valeur factice (`demo`, `example`, `changeme`, `dummy`…), valeur « à
+  remplacer » (`your-…`), remplissage (`xxxxx`, `****`), et pour un en-tête
+  curl une valeur faite seulement de mots. Les règles d'un fournisseur (clé
+  AWS, jeton GitHub, clé privée…) ne sont jamais concernées. Un
+  `.gitleaks.toml` du dépôt analysé prime (gitleaks le lit lui-même) ; un jeu
+  rattaché remplace le jeu de base. Le banc d'essai (F12, G14) tourne avec ce
+  jeu, son empreinte entre dans la clé V4. Batterie `tests/b61-secrets-factices.sh`.
 - **Validation** : demande `validate-ruleset` (moteur, sha256, au plus 10
   exemples de 8 Kio) ; le helper lance le module du moteur, confiné, sur les
   seules règles du jeu (règles intégrées retirées quand l'outil le permet) et

@@ -34,7 +34,9 @@ describe('catégorie explicite', () => {
     expect(inferCategory({ ...base, moduleCategories: ['quality', 'sast'], tags: [`${EXPLICIT_CATEGORY_TAG}iac`] })).toBe('sast')
   })
   it('jamais au-dessus des secrets', () => {
-    expect(inferCategory({ ...base, moduleCategories: ['quality', 'sast'], tags: ['secret', `${EXPLICIT_CATEGORY_TAG}quality`] })).toBe('secrets')
+    expect(inferCategory({ ...base, moduleCategories: ['quality', 'secrets'], tags: ['secret', `${EXPLICIT_CATEGORY_TAG}quality`] })).toBe('secrets')
+    // 1.1.25 : étiquette « secret » d'un analyseur de code (SonarQube secrets:S6698) = heuristique SAST.
+    expect(inferCategory({ ...base, moduleCategories: ['quality', 'sast'], tags: ['secret', `${EXPLICIT_CATEGORY_TAG}sast`] })).toBe('sast')
     // 1.1.11 : CWE-798 d'un analyseur de code = heuristique, pas un secret (seuls les modules de secrets en produisent).
     expect(inferCategory({ ...base, moduleCategories: ['quality'], tags: [`${EXPLICIT_CATEGORY_TAG}quality`], cwe: ['CWE-798'] })).toBe('quality')
     expect(inferCategory({ ...base, moduleCategories: ['quality', 'secrets'], tags: [`${EXPLICIT_CATEGORY_TAG}quality`], cwe: ['CWE-798'] })).toBe('secrets')
@@ -117,5 +119,41 @@ describe('tâche du runner : champs facultatifs de la 0.4', () => {
   })
   it('refuse un projet qui n’est pas un uuid', () => {
     expect(scanJobSchema.safeParse(job({}, { project_id: '../x' })).success).toBe(false)
+  })
+})
+
+describe('1.1.25 : règles secrets:* de SonarQube', () => {
+  const m = manifest('sonar-scanner')
+  const doc = {
+    version: '2.1.0',
+    runs: [{
+      tool: { driver: { name: 'SonarQube', rules: [{ id: 'secrets:S6698', name: 'secrets:S6698', properties: { tags: ['secret', `${EXPLICIT_CATEGORY_TAG}sast`] } }] } },
+      results: [{
+        ruleId: 'secrets:S6698',
+        level: 'error',
+        message: { text: 'Make sure this PostgreSQL password gets changed and removed from the code.' },
+        properties: { 'scanoria/native-severity': 'blocker' },
+        locations: [{ physicalLocation: { artifactLocation: { uri: '.github/workflows/ci.yml' }, region: { startLine: 30, snippet: { text: 'POSTGRES_PASSWORD: ci-only # gitleaks:allow' } } } }],
+      }],
+    }],
+  }
+  const [f] = parseSarif(doc, { moduleId: 'sonar-scanner', moduleCategories: m.categories }).findings
+
+  it('SAST, jamais un secret à révoquer (seuls gitleaks et Trivy en produisent)', () => {
+    expect(f!.category).toBe('sast')
+    expect(f!.secretType).toBeNull()
+  })
+  it('gravité plafonnée à medium, extrait masqué comme un secret', () => {
+    expect(f!.severityCap).toBe('medium')
+    expect(f!.snippet).not.toContain('ci-only')
+  })
+  it('titre = identifiant de la règle, jamais masqué comme une affectation', () => {
+    expect(f!.title).toBe('secrets:S6698')
+  })
+  it('module de secrets : l\'étiquette garde le classement en secret, sans plafond', () => {
+    const [g] = parseSarif(doc, { moduleId: 'trivy', moduleCategories: ['sca', 'secrets'] }).findings
+    expect(g!.category).toBe('secrets')
+    expect(g!.secretType).toBe('secrets:S6698')
+    expect(g!.severityCap).toBeUndefined()
   })
 })

@@ -12,7 +12,7 @@
 import { lstat, readFile, realpath } from 'node:fs/promises'
 import { join, sep } from 'node:path'
 import type pg from 'pg'
-import { CATEGORIES } from '#shared/analysis'
+import { CATEGORIES, SEVERITY_RANK } from '#shared/analysis'
 import { enqueueFindingTasks } from '../ai/hooks'
 import type { Queryable } from '../utils/db'
 import { readModuleHints } from './manifest'
@@ -328,7 +328,11 @@ export async function ingestModuleOutputs(db: Db, input: IngestInput): Promise<I
     // 0.7 (contrat 32) : résultats d'un module relié au relais IA (d'après le runner,
     // ou le manifeste du catalogue), hors verdict jusqu'à confirmation.
     const origin = (input.aiRelay || hints.aiRelay) && !input.external ? 'ai' : 'module'
-    let withSeverity = unique.map(f => ({ ...f, severity: severities.get(f.nativeSeverity) ?? 'medium' }))
+    let withSeverity = unique.map((f) => {
+      const sev = severities.get(f.nativeSeverity) ?? 'medium'
+      // 1.1.25 : plafond d'un secret deviné par un analyseur de code (parse.ts).
+      return { ...f, severity: f.severityCap && ((SEVERITY_RANK as Record<string, number>)[sev] ?? 0) > SEVERITY_RANK[f.severityCap] ? f.severityCap : sev }
+    })
     if (origin === 'ai') withSeverity = await informationalUntilConfirmed(q, scan.project_id, withSeverity)
     const res = await upsert(q, scan, withSeverity, origin)
     // F16 (0.5, contrat 18) : clé de recoupement entre outils, sans toucher à l'empreinte G19.

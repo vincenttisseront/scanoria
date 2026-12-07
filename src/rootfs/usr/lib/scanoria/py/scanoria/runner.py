@@ -553,7 +553,8 @@ def plan_rulesets(item, m, mid, ver):
     if spec and spec.get("required") and not rsets:
         return _module_entry(mid, ver, "skipped", _err(rulesets_mod.E_NONE, "input",
                              "module %s needs a %s ruleset attached to the profile" % (mid, spec["engine"])), m), None
-    return None, rsets
+    # 1.1.25 : sans jeu rattaché, le jeu de base de l'appliance (gitleaks).
+    return None, rulesets_mod.with_builtin(m, rsets)
 
 
 def ruleset_mount(ws, m, spec):
@@ -562,6 +563,8 @@ def ruleset_mount(ws, m, spec):
         return [], {}
     dest = os.path.join(ws, "rules", m["id"])
     os.makedirs(os.path.dirname(dest), mode=0o755, exist_ok=True)
+    # La configuration propre du dépôt (.gitleaks.toml) prime sur le jeu de base.
+    spec["rulesets"] = rulesets_mod.drop_builtin_for_repo(m, spec.get("rulesets") or [], os.path.join(ws, "src"))
     rulesets_mod.stage(spec.get("rulesets") or [], dest)
     return [(dest, "/rules", "ro")], rulesets_mod.env_of(m, spec.get("rulesets") or [])
 

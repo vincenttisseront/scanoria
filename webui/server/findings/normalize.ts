@@ -232,7 +232,8 @@ export function inferCategory(opts: {
   // (Bandit B105–B107, Opengrep, SonarQube), c'est une heuristique sur des mots
   // comme « password » ou « token » : un résultat SAST, jamais un secret à révoquer.
   if (opts.cwe?.some(c => SECRET_CWES.has(c)) && mod.includes('secrets')) return 'secrets'
-  if (tags.some(t => t === 'secret' || t === 'secrets') || (mod.length && mod.every(c => c === 'secrets'))) return 'secrets'
+  // 1.1.25 : même règle pour une étiquette « secret » (règles secrets:* de SonarQube).
+  if ((tags.some(t => t === 'secret' || t === 'secrets') && mod.includes('secrets')) || (mod.length && mod.every(c => c === 'secrets'))) return 'secrets'
   // Catégorie explicite posée par un convertisseur (« scanoria-category:quality », SonarQube) :
   // retenue seulement si le module la déclare, jamais au-dessus des secrets.
   const explicit = tags.find(t => t.startsWith(EXPLICIT_CATEGORY_TAG))?.slice(EXPLICIT_CATEGORY_TAG.length)
