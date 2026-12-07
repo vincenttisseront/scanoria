@@ -672,6 +672,38 @@ def tool_reason(log_path):
 
 REASON_SOURCES = {"sast_run", "sonar-scan", "dtrack-upload", "pr-agent"}
 
+# Podman rend 126 ou 127 quand le conteneur ne démarre pas (commande introuvable ou
+# non exécutable) ; un outil peut aussi sortir en 127 de lui-même (OSV-Scanner :
+# erreur générale, 1.1.28). Seul le message du moteur de conteneurs les distingue.
+PODMAN_START_RE = re.compile(r"OCI runtime|OCI permission denied|executable file .{0,200} not found|"
+                             r"^Error: (crun|runc|conmon|container create failed)")
+ERROR_LINE_RE = re.compile(r"\b(error|fatal|failed)\b", re.IGNORECASE)
+
+
+def _log_tail(log_path, count=40):
+    try:
+        with open(log_path, "rb") as f:
+            f.seek(0, os.SEEK_END)
+            f.seek(max(0, f.tell() - REASON_TAIL))
+            lines = f.read().decode("utf-8", "replace").splitlines()
+    except OSError:
+        return []
+    return [re.sub(r"[\x00-\x1f\x7f]", "", ln).strip() for ln in lines[-count:]]
+
+
+def podman_start_failure(log_path):
+    """Vrai si la fin du journal porte l'erreur de démarrage du moteur de conteneurs."""
+    return any(PODMAN_START_RE.search(ln) for ln in _log_tail(log_path))
+
+
+def tool_error_line(log_path):
+    """Dernière ligne d'erreur écrite par l'outil lui-même (journal déjà masqué), ou None.
+    Repli quand le module n'a pas d'enveloppe Scanoria pour expliquer son code de sortie."""
+    for line in reversed(_log_tail(log_path)):
+        if ERROR_LINE_RE.search(line):
+            return line[:300]
+    return None
+
 
 def _out_name(kind, declared, used):
     """Nom de la copie (nom de base de la sortie, préfixé par son type s'il est déjà pris)."""
@@ -1169,7 +1201,7 @@ def run_module(job, entry, spec, ws, rdir, reg, secrets, ctx=None):
         stats["cpu_ms"] = int(sampler.cpu_us // 1000)
     if timed_out:
         return finish("timeout", _err("E_MODULE_TIMEOUT", "infra", "module %s exceeded %d s" % (mid, timeout)))
-    if rc in (125, 126, 127):
+    if rc == 125 or (rc in (126, 127) and podman_start_failure(log_tmp)):
         return finish("error", _err("E_PODMAN", "infra", "container of module %s could not start (exit %d)"
                                     % (mid, rc)), rc)
     if rc == 3 and rulesets_mod.spec_of(m) is not None and any(not x.get("builtin") for x in spec.get("rulesets") or []):
@@ -1180,7 +1212,7 @@ def run_module(job, entry, spec, ws, rdir, reg, secrets, ctx=None):
         return finish("oom", _err("E_MODULE_OOM", "infra", "module %s ran out of memory (limit %d MB)%s"
                                   % (mid, mem_mb, (": " + detail) if detail else "")), rc)
     if rc not in (scan.get("exit_codes_ok") or testbed.SCANNER_OK_RC):
-        detail = tool_reason(log_tmp)
+        detail = tool_reason(log_tmp) or tool_error_line(log_tmp)
         return finish("error", _err("E_TOOL_EXIT", "tool", "module %s exited with code %d%s"
                                     % (mid, rc, (": " + detail) if detail else "")), rc)
     outputs, used, found = {}, set(), 0

@@ -103,6 +103,17 @@ bad = dict(m, scan=dict(m["scan"], sbom_command=m["scan"]["sbom_command"][:2] + 
 assert modcheck.cli_flag_errors(sys.argv[2], bad) == ["scan.sbom_command: option --skip-check-update refusée par « sbom »"]
 assert any("réenregistrer" in e for e in modcheck.cli_flag_errors(sys.argv[2], dict(m, version="9.9.9")))
 ' "$ROOT/tests/lib" "$ROOT/modules/trivy"
+# « osv-scanner scan source » (sous-commande en deux mots, 1.1.28) : --no-resolve garde
+# l'analyse hors ligne (sinon api.deps.dev, puis sortie en 127 sans réseau).
+check "osv-scanner : options de « scan source » acceptées, résolution en ligne coupée" python3 -c '
+import sys, yaml; sys.path.insert(0, sys.argv[1]); import modcheck
+m = yaml.safe_load(open(sys.argv[2] + "/module.yaml", encoding="utf-8"))
+assert not modcheck.cli_flag_errors(sys.argv[2], m)
+for key in ("command", "sbom_command"):
+    assert "--no-resolve" in m["scan"][key] and "--offline-vulnerabilities" in m["scan"][key], key
+bad = dict(m, scan=dict(m["scan"], command=m["scan"]["command"][:3] + ["--skip-db-update"] + m["scan"]["command"][3:]))
+assert modcheck.cli_flag_errors(sys.argv[2], bad) == ["scan.command: option --skip-db-update refusée par « scan source »"]
+' "$ROOT/tests/lib" "$ROOT/modules/osv-scanner"
 
 # --- 3. Manifestes hostiles --------------------------------------------------------------
 # Chaque cas part du manifeste gitleaks (valide) et y applique une mutation.
