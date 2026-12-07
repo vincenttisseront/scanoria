@@ -122,7 +122,7 @@ expect "osv-db : aucun répertoire de travail laissé" "$(find "$FEEDS/.store/os
 first=$(readlink "$FEEDS/osv-db")
 
 refresh "$OSV" '{"ecosystems": ["npm", "PyPI", "Go", "Maven", "crates.io", "NuGet", "RubyGems", "Packagist"]}'
-expect "osv-db : liste enregistrée = ancien défaut → défaut actuel (GitHub Actions, 1.1.27)" "$(LC_ALL=C ls "$FEEDS/osv-db/osv-scalibr" | tr '\n' ',')" "GitHub Actions,PyPI,npm,"
+expect "osv-db : liste enregistrée = ancien défaut → défaut actuel (GitHub Actions, 1.1.27)" "$(find "$FEEDS/osv-db/osv-scalibr" -mindepth 1 -maxdepth 1 -printf '%f\n' | LC_ALL=C sort | tr '\n' ',')" "GitHub Actions,PyPI,npm,"
 refresh "$OSV" '{"ecosystems": ["npm"]}'
 expect "osv-db : option ecosystems appliquée" "${R%% *}/$(ls "$FEEDS/osv-db/osv-scalibr")" OK/npm
 second=$(readlink "$FEEDS/osv-db")
