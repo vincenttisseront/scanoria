@@ -115,10 +115,15 @@ if scen == "scan-exit3":
     sys.exit(3)
 if scen == "scan-exit127":
     # 1.1.28 : OSV-Scanner sort en 127 de lui-même (erreur générale), conteneur bien démarré.
-    print("Error during extraction: failed resolution for src/requirements.txt: lookup api.deps.dev: connection refused", file=sys.stderr)
+    print("Error during extraction: failed resolution for src/requirements.txt: lookup deps.exemple.test: connection refused", file=sys.stderr)
     sys.exit(127)
 if scen == "scan-noexec":
     print("Error: crun: executable file \`faux\` not found in \$PATH: No such file or directory: OCI runtime attempted to invoke a command that was not found", file=sys.stderr)
+    sys.exit(127)
+if scen == "scan-exit126":
+    sys.exit(126)
+if scen == "scan-wrapper127":
+    print("ai-relay bridge: cannot start the tool: FileNotFoundError", file=sys.stderr)
     sys.exit(127)
 if scen == "scan-oom-events":
     # 1.1.13 : un processus enfant tué par le noyau, le processus principal survit.
@@ -335,9 +340,12 @@ err_case scan-oom-flag "mémoire (OOMKilled)" faux oom E_MODULE_OOM infra
 err_case scan-exit3 "code de sortie inattendu, raison de l'enveloppe" faux error E_TOOL_EXIT tool \
 	"module faux exited with code 3: shellcheck exited with code 3"
 err_case scan-exit127 "code 127 de l'outil lui-même, raison lue dans son journal" faux error E_TOOL_EXIT tool \
-	"module faux exited with code 127: Error during extraction: failed resolution for src/requirements.txt: lookup api.deps.dev: connection refused"
+	"module faux exited with code 127: Error during extraction: failed resolution for src/requirements.txt: lookup deps.exemple.test: connection refused"
 err_case scan-noexec "conteneur non démarré (127 de Podman)" faux error E_PODMAN infra \
 	"container of module faux could not start (exit 127)"
+err_case scan-exit126 "code 126 sans erreur de Podman, aucune ligne d'erreur" faux error E_TOOL_EXIT tool \
+	"module faux exited with code 126"
+err_case scan-wrapper127 "enveloppe dont l'outil ne démarre pas (127)" faux error E_PODMAN infra
 err_case scan-oom-events "mémoire (oom_kill du cgroup, enfant tué)" faux oom E_MODULE_OOM infra \
 	"module faux ran out of memory (limit 256 MB)"
 rm -f "$T/sys/fs/cgroup/fake.scope/container/memory.events"

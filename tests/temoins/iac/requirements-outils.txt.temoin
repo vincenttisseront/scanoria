@@ -1,0 +1,4 @@
+# Outillage du dépôt témoin : une dépendance sans vulnérabilité connue et sans
+# fichier de verrouillage. OSV-Scanner doit l'analyser hors ligne et sortir
+# en 0 (1.1.28 : sans --no-resolve, il sortait en 127 faute de réseau).
+six>=1.16

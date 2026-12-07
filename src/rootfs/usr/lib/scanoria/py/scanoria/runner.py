@@ -674,9 +674,11 @@ REASON_SOURCES = {"sast_run", "sonar-scan", "dtrack-upload", "pr-agent"}
 
 # Podman rend 126 ou 127 quand le conteneur ne démarre pas (commande introuvable ou
 # non exécutable) ; un outil peut aussi sortir en 127 de lui-même (OSV-Scanner :
-# erreur générale, 1.1.28). Seul le message du moteur de conteneurs les distingue.
-PODMAN_START_RE = re.compile(r"OCI runtime|OCI permission denied|executable file .{0,200} not found|"
-                             r"^Error: (crun|runc|conmon|container create failed)")
+# erreur générale, 1.1.28). Seul le message du moteur de conteneurs les distingue,
+# ou celui des enveloppes Scanoria qui rendent 127 quand leur outil ne démarre pas
+# (renovate_scan, pont du relais IA) : panne d'image, donc d'infrastructure.
+PODMAN_START_RE = re.compile(r"^Error: (crun|runc|conmon|OCI runtime)\b|OCI runtime (error|attempted to invoke)|"
+                             r"^renovate_scan: .{1,200} could not start|^ai-relay bridge: cannot start the tool")
 ERROR_LINE_RE = re.compile(r"\b(error|fatal|failed)\b", re.IGNORECASE)
 
 

@@ -280,6 +280,13 @@ Classes d'erreur (G12) :
 |---|---|
 | `infra` (relancée par le worker) | `E_MODULE_TIMEOUT`, `E_MODULE_OOM`, `E_IMAGE_MISSING`, `E_PODMAN`, `E_RUNNER_RESTARTED`, `E_RUNNER_INTERNAL`, `E_SOURCE_NETWORK`, `E_SOURCE_TIMEOUT`, `E_SOURCE_RESOLVE`, `E_FETCH_NETWORK`, `E_DISK_FULL` |
 | `tool` | `E_TOOL_EXIT`, `E_INVALID_OUTPUT` |
+
+`E_PODMAN` n'est rendu pour un code 126 ou 127 que si le journal porte l'erreur
+de démarrage du moteur de conteneurs (crun, runc, « OCI runtime ») ou d'une
+enveloppe Scanoria dont l'outil ne démarre pas ; le code 125 l'est toujours.
+Sinon le code vient de l'outil lui-même (OSV-Scanner sort en 127 sur une erreur
+générale) : `E_TOOL_EXIT`, avec la raison de l'enveloppe ou, à défaut, la
+dernière ligne d'erreur de l'outil, sans relance (1.1.28).
 | `input` | `E_JOB_INVALID`, `E_MODULE_MISSING`, `E_MODULE_INVALID`, `E_OPTIONS_INVALID`, `E_INPUT_UNSUPPORTED`, `E_NETWORK_UNSUPPORTED`, `E_SOURCE_URL`, `E_SOURCE_REF`, `E_SOURCE_ADDRESS`, `E_SOURCE_AUTH`, `E_SOURCE_HOSTKEY`, `E_SOURCE_NOT_FOUND`, `E_SOURCE_FETCH`, `E_SOURCE_TOO_LARGE`, `E_FETCH_MODULE_MISSING`, `E_ARCHIVE_MISSING`, `E_ARCHIVE_INVALID`, `E_ARCHIVE_UNSAFE` |
 
 Capacité : `/run/scanoria/runner.json` `{slots, busy, updated_at}`, avec

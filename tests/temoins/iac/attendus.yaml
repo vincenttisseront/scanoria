@@ -27,6 +27,9 @@ modules:
   gitleaks:
     expect:
       - { rule: hashicorp-tf-password, min: 1 }   # mot de passe RDS en clair
+  # requirements-outils.txt sans fichier de verrouillage, aucune vulnérabilité :
+  # OSV-Scanner doit sortir en 0 sans réseau (1.1.28, --no-resolve).
+  osv-scanner: { empty: true, reason: "dépendance sans vulnérabilité connue, analysée hors ligne" }
   opengrep: { empty: true, reason: "aucun code applicatif" }
   semgrep: { empty: true, reason: "aucun code applicatif" }
   scorecard:
