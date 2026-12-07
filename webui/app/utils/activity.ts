@@ -80,6 +80,15 @@ export function formatLine(x: ActivityText, l: ActivityLine): string {
     if (d.code || d.message) extra.push(reasonText(x, d.code, d.message))
     p.extra = extra.length ? ` · ${extra.join(' · ')}` : ''
   }
+  if (l.ev === 'console.finished') {
+    const extra: string[] = []
+    const v = str(d.verdict)
+    if (v) extra.push(x.t('scans.activity.verdict', { verdict: x.te(`scans.verdicts.${v}`) ? x.t(`scans.verdicts.${v}`) : v }))
+    const failed = list(d.failed)
+    if (failed.length) extra.push(x.t('scans.activity.failedModules', { modules: failed.join(', ') }))
+    if (d.code || d.message) extra.push(p.reason as string)
+    p.extra = extra.length ? ` · ${extra.join(' · ')}` : ''
+  }
   if (l.ev === 'source.start') p.ref = str(d.ref) ? ` ${str(d.ref)}` : ''
   if (l.ev === 'source.workdir') p.where = x.t(`scans.activity.workdir.${str(d.workdir) === 'tmpfs' ? 'tmpfs' : 'disk'}`, { size: num(d.size_mb) ?? '?' })
   if (l.ev === 'source.mirror_ready' || l.ev === 'source.done') {
@@ -135,13 +144,20 @@ export function consoleLines(scan: ActivityScan, runnerLines: ActivityLine[]): A
     out.push({ key: 'c:ingesting', ts: end?.ts ?? new Date().toISOString(), lvl: 'info', ev: 'console.ingesting', console: true })
   }
   if (scan.finished_at && !['queued', 'dispatched', 'running', 'ingesting'].includes(scan.status)) {
+    // 1.1.27 : « Terminée » veut dire que le runner a fini, pas que tout a marché.
+    // La ligne de fin nomme le verdict et les modules en échec de la dernière
+    // tentative (un module en erreur rend le verdict non concluant, G13).
+    const last = scan.attempt
+    const failed = [...new Set(runnerLines
+      .filter(l => l.ev === 'module.end' && l.lvl === 'error' && (l.attempt ?? last) === last && l.mod)
+      .map(l => l.mod as string))]
     out.push({
       key: 'c:finished',
       ts: scan.finished_at,
-      lvl: scan.status === 'error' ? 'error' : 'info',
+      lvl: scan.status === 'error' ? 'error' : (failed.length || scan.verdict === 'inconclusive' || scan.verdict === 'failed') ? 'warn' : 'info',
       ev: 'console.finished',
       console: true,
-      data: { status: scan.status, verdict: scan.verdict, code: scan.error?.code ?? null, message: scan.error?.message ?? null },
+      data: { status: scan.status, verdict: scan.verdict, failed, code: scan.error?.code ?? null, message: scan.error?.message ?? null },
     })
   }
   return out

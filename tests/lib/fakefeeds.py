@@ -82,7 +82,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         p = self.path
         if p.startswith("/osv/"):
             parts = p.split("/")
-            if len(parts) == 4 and parts[3] == "all.zip" and ".." not in parts:
+            # Nom d'écosystème encodé comme le vrai serveur (« GitHub%20Actions »).
+            parts = [urllib.parse.unquote(x) for x in parts]
+            if len(parts) == 4 and parts[3] == "all.zip" and ".." not in parts and "/" not in parts[2]:
                 return self.file(os.path.join(d, "osv", parts[2], "all.zip"))
             return self.send(404)
         if p.startswith("/token?"):

@@ -85,6 +85,9 @@ DEFAULT_KEEP = 2
 BUNDLE_RE = re.compile(r"scanoria-bundle-([0-9]{8}T[0-9]{6}Z)\.tar\Z", re.ASCII)
 HEX_RE = re.compile(r"[0-9a-f]{64}\Z", re.ASCII)
 DIGEST_RE = re.compile(r"sha256:([0-9a-f]{64})\Z", re.ASCII)
+# Élément de chemin d'une base : une espace seule entre deux caractères permise
+# (écosystème OSV « GitHub Actions », 1.1.27), ni en tête ni en fin.
+FEED_PART_RE = re.compile(r"[A-Za-z0-9._+:-](?:[A-Za-z0-9._+:-]| (?=[A-Za-z0-9._+:-])){0,199}\Z", re.ASCII)
 CATALOG_FILES = ("catalog/SHA256SUMS", "catalog/SHA256SUMS.sig", "catalog/catalog-index.json")
 PATH_RES = (
     re.compile(r"catalog/(SHA256SUMS|SHA256SUMS\.sig|catalog-index\.json)\Z", re.ASCII),
@@ -479,7 +482,7 @@ def extract_feed(tar_path, dest, limit):
                     raise Fail("E_BUNDLE_FEED", "too many entries in a database archive")
                 parts = [x for x in mem.name.split("/") if x not in ("", ".")]
                 if not parts or mem.name.startswith("/") or ".." in parts \
-                        or any(not re.match(r"[A-Za-z0-9._+:-]{1,200}\Z", x) for x in parts):
+                        or any(not FEED_PART_RE.match(x) for x in parts):
                     raise Fail("E_BUNDLE_FEED", "unexpected path in a database archive: %r" % mem.name[:80])
                 target = safe_join(dest, os.path.join(*parts))
                 if mem.isdir():

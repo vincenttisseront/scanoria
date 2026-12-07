@@ -92,6 +92,18 @@ done
 leak=$(grep -rlE 'claude|/home/|/Users/' "$ROOT"/modules/*/tests/ 2> /dev/null || true)
 [[ -z "$leak" ]] && ok "sorties enregistrées sans chemin local" || ko "chemins locaux dans : $leak"
 
+# Options de ligne de commande relevées par sous-commande (tests/cli-flags.json, 1.1.27) :
+# « trivy sbom » refuse --skip-check-update, que « trivy fs » et « trivy image » acceptent.
+check "trivy : options de chaque sous-commande acceptées par la version épinglée" python3 -c '
+import sys, yaml; sys.path.insert(0, sys.argv[1]); import modcheck
+m = yaml.safe_load(open(sys.argv[2] + "/module.yaml", encoding="utf-8"))
+assert not modcheck.cli_flag_errors(sys.argv[2], m)
+assert "--skip-check-update" not in m["scan"]["sbom_command"]
+bad = dict(m, scan=dict(m["scan"], sbom_command=m["scan"]["sbom_command"][:2] + ["--skip-check-update"] + m["scan"]["sbom_command"][2:]))
+assert modcheck.cli_flag_errors(sys.argv[2], bad) == ["scan.sbom_command: option --skip-check-update refusée par « sbom »"]
+assert any("réenregistrer" in e for e in modcheck.cli_flag_errors(sys.argv[2], dict(m, version="9.9.9")))
+' "$ROOT/tests/lib" "$ROOT/modules/trivy"
+
 # --- 3. Manifestes hostiles --------------------------------------------------------------
 # Chaque cas part du manifeste gitleaks (valide) et y applique une mutation.
 python3 - "$ROOT/modules/gitleaks/module.yaml" "$ROOT/modules/trivy-db/module.yaml" "$TMP" <<'EOF'

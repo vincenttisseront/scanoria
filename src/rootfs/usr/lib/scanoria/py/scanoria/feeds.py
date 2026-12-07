@@ -84,7 +84,9 @@ GRYPE_SCHEMA_RE = re.compile(r"v?6\.[0-9]{1,4}\.[0-9]{1,4}\Z")
 HYDRATE_TIMEOUT = 1800
 MANIFEST_TYPES = ("application/vnd.oci.image.manifest.v1+json",
                   "application/vnd.docker.distribution.manifest.v2+json")
-ECOSYSTEM_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9.:-]{0,39}\Z")
+# Une espace seule entre deux mots est permise (« GitHub Actions », 1.1.27) :
+# le nom OSV devient tel quel un répertoire, l'URL est encodée (quote).
+ECOSYSTEM_RE = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9.:-]| (?=[A-Za-z0-9])){0,39}\Z")
 OCI_REF_RE = re.compile(
     r"(?P<host>[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?(:[0-9]{1,5})?)"
     r"/(?P<repo>[a-z0-9]+([._/-][a-z0-9]+){0,20})"
@@ -216,11 +218,20 @@ def _expect_200(code, what):
 # Source https : OSV par écosystème
 # --------------------------------------------------------------------------
 
+# Défauts d'osv-db des versions précédentes. L'installation enregistre la liste
+# résolue : une liste restée identique à un ancien défaut (jamais modifiée par
+# l'administrateur) suit le défaut actuel du manifeste (1.1.27 : GitHub Actions).
+OLD_DEFAULT_ECOSYSTEMS = (
+    ["npm", "PyPI", "Go", "Maven", "crates.io", "NuGet", "RubyGems", "Packagist"],
+)
+
+
 def ecosystems_of(m, options):
     ecos = (options or {}).get("ecosystems")
-    if ecos is None:
-        props = (m.get("options") or {}).get("properties") or {}
-        ecos = (props.get("ecosystems") or {}).get("default")
+    props = (m.get("options") or {}).get("properties") or {}
+    default = (props.get("ecosystems") or {}).get("default")
+    if ecos is None or (ecos in OLD_DEFAULT_ECOSYSTEMS and isinstance(default, list)):
+        ecos = default
     if not isinstance(ecos, list) or not ecos or len(ecos) > 64:
         raise Fail("E_INVALID_PARAM", "feed %s: no ecosystem to download" % m["id"])
     out = []

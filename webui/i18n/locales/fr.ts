@@ -1942,6 +1942,8 @@ export default {
       waitingFor: 'En attente de :',
       since: 'depuis {time}',
       exitCode: 'code de sortie {code}',
+      verdict: 'verdict : {verdict}',
+      failedModules: 'module(s) en échec : {modules}',
       filters: {
         module: 'Module',
         level: 'Niveau',
@@ -2022,7 +2024,7 @@ export default {
         console_attempt: 'Tentative {attempt} : l’analyse repart de zéro après une erreur d’infrastructure',
         console_dispatched: 'Tâche transmise au runner (tentative {attempt})',
         console_ingesting: 'Modules terminés : la console lit les résultats et calcule le verdict',
-        console_finished: 'Analyse terminée : {status}',
+        console_finished: 'Analyse terminée : {status}{extra}',
       },
     },
     verdicts: {

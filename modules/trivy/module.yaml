@@ -60,8 +60,10 @@ scan:
             "--scanners", "vuln,misconfig,secret", "--exit-code", "0", "--quiet",
             "--format", "sarif", "--output", "/out/result.sarif", "/src"]
   # Re-corrélation (0.5, contrat 16) : vulnérabilités du SBOM écrit par le runner.
+  # « trivy sbom » n'a pas d'analyse IaC, donc pas de --skip-check-update (refusé :
+  # « unknown flag »). Options vérifiées par sous-commande : tests/cli-flags.json.
   sbom_command: ["trivy", "sbom", "--cache-dir", "/feeds/trivy-db",
-                 "--skip-db-update", "--skip-java-db-update", "--skip-check-update", "--offline-scan",
+                 "--skip-db-update", "--skip-java-db-update", "--offline-scan",
                  "--scanners", "vuln", "--exit-code", "0", "--quiet",
                  "--format", "sarif", "--output", "/out/result.sarif", "/src/sbom.cdx.json"]
   # 0.10 (H10) : image d'un registre, archive OCI vérifiée par empreinte, jamais exécutée.
