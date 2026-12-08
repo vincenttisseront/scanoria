@@ -67,6 +67,8 @@ export async function closeTestNoise(db: Queryable, projectId?: string): Promise
             status_by = NULL, status_at = now(), updated_at = now()
        FROM projects p
       WHERE p.id = f.project_id ${scope} AND f.status = 'new' AND f.status_by IS NULL AND f.triage_rule_id IS NULL
+        -- jamais un résultat qui porte encore le motif d'une décision (exception échue…)
+        AND f.status_reason IS NULL
         AND ${testNoiseSql('f', 'p')}`,
     params,
   )

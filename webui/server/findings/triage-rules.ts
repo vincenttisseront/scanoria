@@ -20,6 +20,7 @@
 //   de synthèse avec le nombre et les premiers identifiants (le journal reste
 //   lisible et sa taille bornée, la liste complète se relit par triage_rule_id).
 
+import { autoClosedTestSql } from './test-noise'
 import { z } from 'zod'
 import { SEVERITIES, type Severity } from '#shared/analysis'
 import { MODULE_ID_RE } from '#shared/schemas'
@@ -115,7 +116,8 @@ async function candidates(db: Queryable, rule: { project_id: string | null, matc
     `SELECT f.id, f.project_id, p.slug AS project_slug, f.tool, f.rule_id, f.severity, f.path, f.title, f.secret_type
        FROM findings f JOIN projects p ON p.id = f.project_id
       WHERE ($1::uuid IS NULL OR f.project_id = $1) AND p.archived_at IS NULL
-        AND (f.status = 'new' OR (f.status = 'accepted' AND f.status_until < current_date))
+        -- 1.1.31 : un résultat de tests fermé par l'appliance reste visé par une règle.
+        AND (f.status = 'new' OR (f.status = 'accepted' AND f.status_until < current_date) OR ${autoClosedTestSql('f')})
         AND NOT f.malicious
         AND ($2::text IS NULL OR f.tool = $2) AND ($3::text IS NULL OR f.rule_id = $3)
         AND ($4::text[] IS NULL OR f.severity = ANY($4::text[]))
@@ -218,7 +220,7 @@ async function applyTo(db: Queryable, rule: { id: string, action: TriageAction, 
     `UPDATE findings SET status = $2, status_reason = $3, status_until = NULL, status_by = $4, status_at = now(),
             triage_rule_id = $5, updated_at = now()
       WHERE id = ANY($1::uuid[])
-        AND (status = 'new' OR (status = 'accepted' AND status_until < current_date)) AND NOT malicious
+        AND (status = 'new' OR (status = 'accepted' AND status_until < current_date) OR ${autoClosedTestSql('findings')}) AND NOT malicious
         AND ($2 <> 'false-positive' OR (
               EXISTS (SELECT 1 FROM users u WHERE u.id = $4 AND u.kind = 'human')
               AND NOT EXISTS (

@@ -412,7 +412,7 @@ export async function finalizeScanFindings(db: Db, scanId: string, opts: { compl
     let fixedCount = 0
     if (opts.complete) {
       // 1.1.31 : comparaison outil par outil. Pour chaque module qui a tourné ici
-      // (sortie lue sans erreur, ou écarté faute de fichier concerné, V6), la
+      // (sortie lue sans erreur ; un module écarté faute de fichier, V6, ne ferme rien), la
       // référence est la dernière analyse réussie de la même branche où CE module
       // a aussi tourné : un module en échec ou absent du profil d'une analyse
       // intermédiaire ne bloque plus la fermeture, et un module en échec ici,
@@ -423,7 +423,7 @@ export async function finalizeScanFindings(db: Db, scanId: string, opts: { compl
                         CASE WHEN jsonb_typeof(s.coverage->'gaps') = 'array' THEN s.coverage->'gaps' ELSE '[]'::jsonb END) g
                        WHERE s.id = $2 AND g->>'kind' = 'output-error'),
               ran AS (SELECT m.module_id FROM scan_modules m
-                       WHERE m.scan_id = $2 AND m.status IN ('ok', 'not-applicable')
+                       WHERE m.scan_id = $2 AND m.status = 'ok'
                          AND m.module_id NOT IN (SELECT module_id FROM bad WHERE module_id IS NOT NULL)),
               ref AS (SELECT r.module_id, lp.id AS prev_id FROM ran r CROSS JOIN LATERAL (
                         SELECT s.id FROM scans s, cur
@@ -431,7 +431,7 @@ export async function finalizeScanFindings(db: Db, scanId: string, opts: { compl
                            AND s.queued_at <= cur.queued_at
                            AND (s.trigger = 'external') = (cur.trigger = 'external')
                            AND EXISTS (SELECT 1 FROM scan_modules pm WHERE pm.scan_id = s.id AND pm.module_id = r.module_id
-                                          AND pm.status IN ('ok', 'not-applicable'))
+                                          AND pm.status = 'ok')
                            AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(
                                   CASE WHEN jsonb_typeof(s.coverage->'gaps') = 'array' THEN s.coverage->'gaps' ELSE '[]'::jsonb END) pg
                                  WHERE pg->>'kind' = 'output-error' AND pg->>'module' = r.module_id)
