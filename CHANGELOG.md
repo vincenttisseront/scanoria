@@ -10,6 +10,12 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.1.33 — non publiée
+
+### Corrigé
+
+- **La vue d’un projet ne garde plus ouverts des résultats que la branche par défaut n’a plus** (constat après la 1.1.32 : `cross-spawn@7.0.6` encore ouvert sur un projet dont le SBOM de `main` n’a que 7.1.2, et 115 résultats dans la vue projet contre 53 dans la dernière analyse). La fermeture comparait seulement chaque analyse à la précédente de la même référence. Un résultat vu en dernier par une analyse de release (étiquette jamais réanalysée), ou par une analyse de `main` suivie d’une analyse où son outil n’a pas tourné, n’était donc jamais fermé. Désormais, un résultat ouvert vu en dernier sur la branche par défaut, par une analyse de release ou par leur re-corrélation passe « corrigé » dès qu’une analyse complète plus récente de la branche par défaut ne le contient plus : par son SBOM (le paquet n’y est plus dans cette version) ou par son outil (il y a tourné, après l’analyse qui l’a vu, sans le signaler). Une analyse de PR, incrémentale, rejouée, ou dont une sortie est illisible ou tronquée ne ferme rien, pas plus qu’un SBOM incomplet (repli, dépendances transitives non résolues, nouveau fichier de verrouillage manquant) ; rien n’est fermé tant qu’une analyse qui voit le résultat (une release en cours, par exemple) n’est pas terminée ; un résultat revu par une PR reste jugé par la branche par défaut, un résultat vu en dernier sur une autre branche suit sa propre branche. Les résultats laissés ouverts sont fermés au démarrage de la console.
+
 ## 1.1.32 — non publiée
 
 ### Corrigé

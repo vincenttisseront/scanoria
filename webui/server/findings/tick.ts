@@ -9,17 +9,17 @@
 //   expiré la veille ou dont une règle vient d'être annulée : l'exception
 //   échue redevient bloquante dans le statut publié, pas seulement à la
 //   prochaine analyse. Idempotent : rien n'est écrit si le verdict ne change pas ;
-// - 1.1.32 : résultats de re-corrélation périmés fermés (au démarrage, ceux
-//   laissés ouverts par les versions précédentes).
+// - 1.1.32 / 1.1.33 : résultats périmés fermés (absents de la branche par
+//   défaut ; au démarrage, ceux laissés ouverts par les versions précédentes).
 
 import type { Queryable } from '../utils/db'
 import { notifyExpiringExceptions, reevaluateProject } from './exceptions'
 import { expireTriageRules } from './triage-rules'
-import { closeStaleRecorrelationFindings } from './stale-recorrelation'
+import { closeStaleFindings } from './stale-findings'
 
 export async function triageTick(db: Queryable): Promise<{ notified: number, reverted: number, reevaluated: number, staleClosed: number }> {
   const notified = await notifyExpiringExceptions(db)
-  const staleClosed = await closeStaleRecorrelationFindings(db, null)
+  const staleClosed = await closeStaleFindings(db, null)
   const reverted = await expireTriageRules(db)
   const { rows } = await db.query<{ project_id: string }>(
     `SELECT DISTINCT project_id FROM exceptions
