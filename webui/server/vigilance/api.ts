@@ -50,7 +50,12 @@ export async function vigilanceSummary(db: Queryable, ctx: CatalogContext, vig?:
   const installedIds = new Set(ctx.installed.map(m => m.id))
   const trials = await db.query<{ id: string, module_id: string, to_version: string, status: string }>(
     `SELECT id::text, module_id, to_version, status FROM module_trials WHERE status IN ('running', 'done') ORDER BY started_at DESC LIMIT 20`)
-  const failing = canaries.filter(c => isDetectionFailure(c) && installedIds.has(c.module_id))
+  // Un canari en échec ne reste signalé que s'il porte sur ce qui tourne
+  // encore (1.1.31) : module installé et actif, dans la version essayée. Une
+  // mise à jour ou une désactivation depuis le rend caduc (le canari suivant
+  // de la nouvelle version dira si le défaut persiste).
+  const running = new Map(ctx.installed.filter(m => m.enabled).map(m => [m.id, m.version]))
+  const failing = canaries.filter(c => isDetectionFailure(c) && running.get(c.module_id) === c.module_version)
   return {
     available: state.available,
     self_sbom: state.self_sbom
