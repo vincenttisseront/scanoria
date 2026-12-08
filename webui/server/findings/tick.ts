@@ -8,14 +8,18 @@
 // - verdict recalculé, sans réanalyse, pour les projets dont une exception a
 //   expiré la veille ou dont une règle vient d'être annulée : l'exception
 //   échue redevient bloquante dans le statut publié, pas seulement à la
-//   prochaine analyse. Idempotent : rien n'est écrit si le verdict ne change pas.
+//   prochaine analyse. Idempotent : rien n'est écrit si le verdict ne change pas ;
+// - 1.1.32 : résultats de re-corrélation périmés fermés (au démarrage, ceux
+//   laissés ouverts par les versions précédentes).
 
 import type { Queryable } from '../utils/db'
 import { notifyExpiringExceptions, reevaluateProject } from './exceptions'
 import { expireTriageRules } from './triage-rules'
+import { closeStaleRecorrelationFindings } from './stale-recorrelation'
 
-export async function triageTick(db: Queryable): Promise<{ notified: number, reverted: number, reevaluated: number }> {
+export async function triageTick(db: Queryable): Promise<{ notified: number, reverted: number, reevaluated: number, staleClosed: number }> {
   const notified = await notifyExpiringExceptions(db)
+  const staleClosed = await closeStaleRecorrelationFindings(db, null)
   const reverted = await expireTriageRules(db)
   const { rows } = await db.query<{ project_id: string }>(
     `SELECT DISTINCT project_id FROM exceptions
@@ -27,5 +31,5 @@ export async function triageTick(db: Queryable): Promise<{ notified: number, rev
   )
   let reevaluated = 0
   for (const r of rows) reevaluated += (await reevaluateProject(db, r.project_id)).length
-  return { notified, reverted, reevaluated }
+  return { notified, reverted, reevaluated, staleClosed }
 }

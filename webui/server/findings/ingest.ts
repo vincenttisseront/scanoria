@@ -24,6 +24,7 @@ import { computeCoverage, mergeCoverageGaps, type CoverageGap } from './coverage
 import { assignCorrelationKeys } from './correlation'
 import { assignOwners, readCodeowners } from './owners'
 import { applyTriageRulesOnIngest } from './triage-rules'
+import { closeStaleRecorrelationFindings } from './stale-recorrelation'
 import { INVENTORY_MODULE, inventoryFromSarif, storeAgentInventory } from '../ai/agent-inventory'
 
 export const MAX_OUTPUT_BYTES = 64 * 1024 * 1024
@@ -379,6 +380,7 @@ export interface FinalizeOutcome {
  * - complete : un résultat présent dans l'analyse réussie précédente de la même
  *   branche, d'un module qui a tourné et dont la sortie a été lue, et absent de
  *   celle-ci passe « corrigé » (sans analyse précédente, rien n'est corrigé) ;
+ * - résultats de re-corrélation périmés fermés (1.1.32, closeStaleRecorrelationFindings) ;
  * - couverture (G15) dans scans.coverage.gaps.
  */
 export async function finalizeScanFindings(db: Db, scanId: string, opts: { complete: boolean }): Promise<FinalizeOutcome> {
@@ -437,6 +439,9 @@ export async function finalizeScanFindings(db: Db, scanId: string, opts: { compl
       )
       fixedCount = fixed.rowCount ?? 0
     }
+    // 1.1.32 : un résultat de dépendance laissé par une re-corrélation (F3) est fermé
+    // dès qu'une analyse plus récente du dépôt n'a plus la version signalée.
+    fixedCount += await closeStaleRecorrelationFindings(q, scan.project_id, opts.complete ? scan.id : null)
     const counts = await q.query<{ total: string, fresh: string }>(
       'SELECT count(*) AS total, count(*) FILTER (WHERE is_new) AS fresh FROM scan_findings WHERE scan_id = $1',
       [scan.id],
