@@ -10,6 +10,7 @@
 // Mêmes motifs que isTestPath : les expressions JavaScript sont aussi des
 // expressions régulières avancées de PostgreSQL (aucune assertion arrière).
 
+import type { Queryable } from '../utils/db'
 import { DECLASSABLE_CATEGORIES, DECLASSABLE_TEST_SEVERITIES, TEST_DIR_RE, TEST_FILE_RE } from '#shared/test-paths'
 
 export type TestsFilter = 'hide' | 'show' | 'only'
@@ -39,4 +40,42 @@ export function testNoiseSql(f = 'f', p = 'p'): string {
 export function testsClause(mode: TestsFilter | undefined, f = 'f', p = 'p'): string | null {
   if (mode === 'show') return null
   return mode === 'only' ? testNoiseSql(f, p) : `NOT ${testNoiseSql(f, p)}`
+}
+
+/**
+ * 1.1.31 : résultat de tests fermé par l'appliance (faux positif, marqué
+ * auto_closed). Il reste consultable avec le bruit des tests (tests=show|only),
+ * quel que soit le filtre de statut « ouvert ».
+ */
+export function autoClosedTestSql(f = 'f'): string {
+  return `(${f}.auto_closed = 'tests' AND ${f}.status = 'false-positive' AND ${f}.status_by IS NULL)`
+}
+
+/**
+ * 1.1.31 : ferme le bruit des tests encore ouvert et rouvre ce qui n'en est
+ * plus (gravité relevée, gate qui compte désormais les tests). Ne touche qu'un
+ * résultat « nouveau » qu'aucune personne n'a trié (status_by vide) : un
+ * résultat confirmé, accepté ou rouvert à la main garde la décision humaine.
+ * Jamais un secret ni un paquet malveillant (testNoiseSql les exclut).
+ * Idempotent ; projectId absent = tous les projets (rattrapage, tâche horaire).
+ */
+export async function closeTestNoise(db: Queryable, projectId?: string): Promise<{ closed: number, reopened: number }> {
+  const scope = projectId ? 'AND f.project_id = $1' : ''
+  const params = projectId ? [projectId] : []
+  const closed = await db.query(
+    `UPDATE findings f SET status = 'false-positive', auto_closed = 'tests', status_reason = NULL, status_until = NULL,
+            status_by = NULL, status_at = now(), updated_at = now()
+       FROM projects p
+      WHERE p.id = f.project_id ${scope} AND f.status = 'new' AND f.status_by IS NULL AND f.triage_rule_id IS NULL
+        AND ${testNoiseSql('f', 'p')}`,
+    params,
+  )
+  const reopened = await db.query(
+    `UPDATE findings f SET status = 'new', auto_closed = NULL, status_reason = NULL, status_by = NULL, status_at = now(), updated_at = now()
+       FROM projects p
+      WHERE p.id = f.project_id ${scope} AND ${autoClosedTestSql('f')}
+        AND NOT ${testNoiseSql('f', 'p')}`,
+    params,
+  )
+  return { closed: closed.rowCount ?? 0, reopened: reopened.rowCount ?? 0 }
 }

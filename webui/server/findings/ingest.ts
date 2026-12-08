@@ -24,6 +24,7 @@ import { computeCoverage, mergeCoverageGaps, type CoverageGap } from './coverage
 import { assignCorrelationKeys } from './correlation'
 import { assignOwners, readCodeowners } from './owners'
 import { applyTriageRulesOnIngest } from './triage-rules'
+import { closeTestNoise } from './test-noise'
 import { INVENTORY_MODULE, inventoryFromSarif, storeAgentInventory } from '../ai/agent-inventory'
 
 export const MAX_OUTPUT_BYTES = 64 * 1024 * 1024
@@ -376,9 +377,11 @@ export interface FinalizeOutcome {
  * Contrat 5 : après le dernier module.
  * - is_new : absent de la dernière analyse réussie de la même branche (tout est
  *   nouveau au premier passage) ;
- * - complete : un résultat présent dans l'analyse réussie précédente de la même
- *   branche, d'un module qui a tourné et dont la sortie a été lue, et absent de
- *   celle-ci passe « corrigé » (sans analyse précédente, rien n'est corrigé) ;
+ * - complete : un résultat d'un module qui a tourné ici (sortie lue) et absent
+ *   de cette analyse passe « corrigé » s'il était dans la dernière analyse
+ *   réussie de la même branche où ce module a tourné (1.1.31 : outil par outil ;
+ *   sans telle analyse, rien n'est corrigé) ;
+ * - bruit des tests fermé (1.1.31, closeTestNoise) ;
  * - couverture (G15) dans scans.coverage.gaps.
  */
 export async function finalizeScanFindings(db: Db, scanId: string, opts: { complete: boolean }): Promise<FinalizeOutcome> {
@@ -407,16 +410,37 @@ export async function finalizeScanFindings(db: Db, scanId: string, opts: { compl
       [scan.id, prevId],
     )
     let fixedCount = 0
-    if (opts.complete && prevId) {
+    if (opts.complete) {
+      // 1.1.31 : comparaison outil par outil. Pour chaque module qui a tourné ici
+      // (sortie lue sans erreur, ou écarté faute de fichier concerné, V6), la
+      // référence est la dernière analyse réussie de la même branche où CE module
+      // a aussi tourné : un module en échec ou absent du profil d'une analyse
+      // intermédiaire ne bloque plus la fermeture, et un module en échec ici,
+      // absent ou d'IA écarté ne ferme jamais rien.
       const fixed = await q.query(
-        `UPDATE findings f SET status = 'fixed', status_until = NULL, status_by = NULL, status_at = now(), updated_at = now()
-          WHERE f.project_id = $1
+        `WITH cur AS (SELECT queued_at, trigger FROM scans WHERE id = $2),
+              bad AS (SELECT g->>'module' AS module_id FROM scans s, jsonb_array_elements(
+                        CASE WHEN jsonb_typeof(s.coverage->'gaps') = 'array' THEN s.coverage->'gaps' ELSE '[]'::jsonb END) g
+                       WHERE s.id = $2 AND g->>'kind' = 'output-error'),
+              ran AS (SELECT m.module_id FROM scan_modules m
+                       WHERE m.scan_id = $2 AND m.status IN ('ok', 'not-applicable')
+                         AND m.module_id NOT IN (SELECT module_id FROM bad WHERE module_id IS NOT NULL)),
+              ref AS (SELECT r.module_id, lp.id AS prev_id FROM ran r CROSS JOIN LATERAL (
+                        SELECT s.id FROM scans s, cur
+                         WHERE s.project_id = $1 AND s.ref = $3 AND s.id <> $2 AND s.status = 'done' AND s.trigger <> 'trial'
+                           AND s.queued_at <= cur.queued_at
+                           AND (s.trigger = 'external') = (cur.trigger = 'external')
+                           AND EXISTS (SELECT 1 FROM scan_modules pm WHERE pm.scan_id = s.id AND pm.module_id = r.module_id
+                                          AND pm.status IN ('ok', 'not-applicable'))
+                           AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(
+                                  CASE WHEN jsonb_typeof(s.coverage->'gaps') = 'array' THEN s.coverage->'gaps' ELSE '[]'::jsonb END) pg
+                                 WHERE pg->>'kind' = 'output-error' AND pg->>'module' = r.module_id)
+                         ORDER BY s.finished_at DESC NULLS LAST, s.queued_at DESC LIMIT 1) lp)
+         UPDATE findings f SET status = 'fixed', status_until = NULL, status_by = NULL, status_at = now(), updated_at = now()
+           FROM ref
+          WHERE f.project_id = $1 AND f.tool = ref.module_id
             AND (f.status IN ('new', 'confirmed') OR (f.status = 'accepted' AND f.status_until < current_date))
-            AND f.tool IN (SELECT module_id FROM scan_modules WHERE scan_id = $2 AND status = 'ok')
-            AND f.tool NOT IN (SELECT g->>'module' FROM scans s, jsonb_array_elements(
-                  CASE WHEN jsonb_typeof(s.coverage->'gaps') = 'array' THEN s.coverage->'gaps' ELSE '[]'::jsonb END) g
-                 WHERE s.id = $2 AND g->>'kind' = 'output-error')
-            AND EXISTS (SELECT 1 FROM scan_findings p WHERE p.scan_id = $3 AND p.finding_id = f.id)
+            AND EXISTS (SELECT 1 FROM scan_findings p WHERE p.scan_id = ref.prev_id AND p.finding_id = f.id)
             AND NOT EXISTS (SELECT 1 FROM scan_findings sf WHERE sf.scan_id = $2 AND sf.finding_id = f.id)
             -- 1.1.26 : une branche ou une PR qui ne voit plus un résultat ne le
             -- corrige pas s'il est encore dans la dernière analyse de la branche
@@ -431,12 +455,14 @@ export async function finalizeScanFindings(db: Db, scanId: string, opts: { compl
                     -- dernière analyse de la branche par défaut où l'outil du résultat a tourné
                     AND EXISTS (SELECT 1 FROM scan_modules dm WHERE dm.scan_id = d.id AND dm.module_id = f.tool AND dm.status = 'ok')
                   ORDER BY d.finished_at DESC NULLS LAST, d.queued_at DESC LIMIT 1) ld
-               WHERE pr.id = $1 AND $4::text NOT IN (pr.default_branch, 'refs/heads/' || pr.default_branch)
+               WHERE pr.id = $1 AND $3::text NOT IN (pr.default_branch, 'refs/heads/' || pr.default_branch)
                  AND EXISTS (SELECT 1 FROM scan_findings ds WHERE ds.scan_id = ld.id AND ds.finding_id = f.id))`,
-        [scan.project_id, scan.id, prevId, scan.ref],
+        [scan.project_id, scan.id, scan.ref],
       )
       fixedCount = fixed.rowCount ?? 0
     }
+    // 1.1.31 : le bruit des tests (hors verdict) est fermé, plus seulement masqué.
+    await closeTestNoise(q, scan.project_id)
     const counts = await q.query<{ total: string, fresh: string }>(
       'SELECT count(*) AS total, count(*) FILTER (WHERE is_new) AS fresh FROM scan_findings WHERE scan_id = $1',
       [scan.id],

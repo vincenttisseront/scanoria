@@ -2165,10 +2165,13 @@ export default {
     title: 'Résultats',
     total: '{total} résultat(s)',
     tests: {
-      hidden: '{count} résultat(s) de tests masqué(s)',
+      hidden: '{count} résultat(s) de tests fermé(s) et masqué(s)',
+      closed: 'Fermé : tests',
+      closedHelp: 'Fermé automatiquement par l\'appliance : analyse de code de gravité moyenne ou moins dans un fichier de tests, hors verdict. Rouvert de lui-même si le quality gate du projet compte les tests.',
+
       show: 'Afficher',
       only: 'Voir seulement ceux-là',
-      help: 'Analyse de code de gravité moyenne ou moins dans les fichiers de tests (assert, mots de passe factices…) : masquée par défaut et hors verdict. Les secrets, les dépendances et les résultats critiques ou élevés restent affichés. Un projet peut compter les tests dans son quality gate.',
+      help: 'Analyse de code de gravité moyenne ou moins dans les fichiers de tests (assert, mots de passe factices…) : fermée automatiquement, masquée par défaut et hors verdict (elle ne compte plus parmi les résultats ouverts). Les secrets, les dépendances et les résultats critiques ou élevés restent affichés. Un projet peut compter les tests dans son quality gate.',
       chip: {
         show: 'Tests compris',
         only: 'Résultats de tests seulement',

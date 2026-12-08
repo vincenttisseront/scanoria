@@ -712,7 +712,8 @@ export class ScanWorker {
         await mergeCoverageGaps(this.pool, scan.id, [{ kind: 'ai-module-failed', module: m.id, code: 'E_OUTPUT_INVALID' }], ['ai-module-failed'], m.id)
           .catch((e: unknown) => this.log(`scan ${scan.id} module ${m.id}: coverage update failed: ${(e as Error).message}`))
       }
-      if (status !== 'ok' && status !== 'skipped' && status !== 'not-applicable') complete = false
+      // 1.1.31 : un module en échec n'empêche plus de fermer les résultats des
+      // autres : finalizeScanFindings ne ferme que ceux des modules qui ont tourné.
       let logPath: string | null = null
       // Sans journal du module, la raison reste au moins dans le journal du service.
       if (rejected.length && !m.log) this.log(`scan ${scan.id} module ${m.id}: ${rejected.join('; ')}`)

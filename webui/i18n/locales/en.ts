@@ -2165,10 +2165,13 @@ export default {
     title: 'Findings',
     total: '{total} finding(s)',
     tests: {
-      hidden: '{count} test finding(s) hidden',
+      hidden: '{count} test finding(s) closed and hidden',
+      closed: 'Closed: test',
+      closedHelp: 'Closed automatically by the appliance: medium or lower code analysis finding in a test file, left out of the verdict. Reopened by itself if the project quality gate counts tests.',
+
       show: 'Show',
       only: 'Only these',
-      help: 'Medium or lower code analysis findings in test files (assert, dummy passwords…): hidden by default and left out of the verdict. Secrets, dependencies and critical or high findings are always shown. A project can count tests in its quality gate.',
+      help: 'Medium or lower code analysis findings in test files (assert, dummy passwords…): closed automatically, hidden by default and left out of the verdict (no longer counted as open). Secrets, dependencies and critical or high findings are always shown. A project can count tests in its quality gate.',
       chip: {
         show: 'Tests included',
         only: 'Test findings only',

@@ -45,6 +45,7 @@ interface FindingRow {
   secret_state: string | null
   status: string
   status_until: string | null
+  auto_closed?: string | null
   is_new: boolean
   first_seen_at: string
   updated_at: string
@@ -299,6 +300,9 @@ const originItems = computed(() => [
 const categoryLabel = (c: string) => (te(`findings.categories.${c}`) ? t(`findings.categories.${c}`) : c)
 const location = (r: { path: string | null, start_line: number | null, package: Pkg | null }) =>
   r.package ? `${r.package.name}@${r.package.version ?? '?'}` : r.path ? `${r.path}${r.start_line ? `:${r.start_line}` : ''}` : '—'
+// 1.1.31 : un résultat de tests fermé par l'appliance (faux positif sans auteur).
+const closedTest = (f: { status: string, auto_closed?: string | null }) => f.status === 'false-positive' && f.auto_closed === 'tests'
+const statusLabel = (f: { status: string, auto_closed?: string | null }) => closedTest(f) ? t('findings.tests.closed') : t(`findings.status.${f.status}`)
 const statusColor = (s: string) => (s === 'new' ? 'warning' : s === 'confirmed' ? 'error' : s === 'fixed' ? 'success' : 'neutral')
 
 const UBadge = resolveComponent('UBadge')
@@ -376,7 +380,7 @@ const columns = computed<TableColumn<FindingRow>[]>(() => [
     header: withTerm(t('findings.columns.status'), 'triage'),
     meta: { class: { td: 'align-top' } },
     cell: ({ row }) => {
-      const status = h(UBadge, { color: statusColor(row.original.status), variant: 'soft', label: t(`findings.status.${row.original.status}`) })
+      const status = h(UBadge, { color: statusColor(row.original.status), variant: 'soft', label: statusLabel(row.original), ...(closedTest(row.original) ? { 'title': t('findings.tests.closedHelp'), 'data-testid': 'closed-test-badge' } : {}) })
       const s = row.original.status === 'new' ? suggestions.value[row.original.id] : undefined
       if (!s || !SUGGESTION_COLORS[s.value]) return status
       return h('div', { class: 'flex flex-col items-start gap-1' }, [
@@ -1076,7 +1080,8 @@ const setSecret = (state: 'to-revoke' | 'false-positive') => post('secret', { st
             <UBadge
               :color="statusColor(detail.status)"
               variant="subtle"
-              :label="t(`findings.status.${detail.status}`)"
+              :label="statusLabel(detail)"
+              :title="closedTest(detail) ? t('findings.tests.closedHelp') : undefined"
             />
             <UBadge
               v-if="detail.is_new"

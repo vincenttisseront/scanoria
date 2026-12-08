@@ -171,11 +171,12 @@ describe('page Résultats (1.1.7)', () => {
   it('1.1.26 : résultats de tests masqués comptés, affichés d’un clic, puce pour revenir', async () => {
     setUser('viewer')
     routes()
-    route('GET', '/api/findings', event => (getQuery(event).tests === 'only' ? { items: [ROW], total: 1, tests_hidden: 0 } : { items: [ROW], total: 1, tests_hidden: 9044 }))
+    const CLOSED = { ...ROW, id: 'closed-test', status: 'false-positive', auto_closed: 'tests' }
+    route('GET', '/api/findings', event => (getQuery(event).tests === 'only' ? { items: [CLOSED], total: 1, tests_hidden: 0 } : { items: [ROW], total: 1, tests_hidden: 9044 }))
     const w = await mountIn(FindingsPage)
     await settle()
     expect(callsTo('GET', '/api/findings').at(-1)!.query).not.toHaveProperty('tests')
-    expect(q('[data-testid="tests-hidden"]')!.textContent).toContain('9044 résultat(s) de tests masqué(s)')
+    expect(q('[data-testid="tests-hidden"]')!.textContent).toContain('9044 résultat(s) de tests fermé(s) et masqué(s)')
     await click(q('[data-testid="tests-show"]')!)
     await waitDebounce()
     expect(callsTo('GET', '/api/findings').at(-1)!.query).toMatchObject({ tests: 'show' })
@@ -186,6 +187,8 @@ describe('page Résultats (1.1.7)', () => {
     await waitDebounce()
     expect(callsTo('GET', '/api/findings').at(-1)!.query).toMatchObject({ tests: 'only' })
     expect(q('[data-testid="tests-hidden"]')).toBeNull()
+    // 1.1.31 : fermé par l'appliance, libellé à part (pas « Faux positif »).
+    expect(q('[data-testid="closed-test-badge"]')!.textContent).toContain('Fermé : tests')
     expect(q('[data-testid="chip-tests"]')!.textContent).toContain('Résultats de tests seulement')
     await click(q('[data-testid="chip-tests"] button') ?? q('[data-testid="chip-tests"]')!)
     await waitDebounce()

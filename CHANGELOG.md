@@ -10,6 +10,13 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.1.31 — non publiée
+
+### Corrigé
+
+- **Un résultat qui n'est plus détecté est fermé même si l'outil n'a pas tourné à l'analyse précédente** : un résultat passait « corrigé » seulement s'il figurait dans l'analyse réussie juste avant, sur la même branche. Si cette analyse n'avait pas lancé l'outil (profil `rapide` entre deux `complet`, module en échec ou ajouté au profil plus tard), le résultat ne pouvait plus jamais être fermé et restait ouvert indéfiniment. La comparaison se fait désormais outil par outil : pour chaque module qui a tourné et dont la sortie a été lue, la référence est la dernière analyse réussie de la même branche où ce module a aussi tourné. Un module en échec, en délai dépassé, à la sortie rejetée ou absent du profil ne ferme toujours rien ; mais il n'empêche plus de fermer les résultats des autres modules de la même analyse (avant, un seul module en échec bloquait toute fermeture). Un module écarté faute de fichier concerné (V6 : Dockerfile supprimé pour hadolint…) ferme ses résultats. Les analyses de PR, les re-corrélations et la protection de la branche par défaut (1.1.26) ne changent pas.
+- **Les résultats de tests sont fermés, plus seulement masqués** (demande de Vincent) : l'analyse de code de gravité moyenne ou moins dans les fichiers de tests, déjà hors verdict et masquée depuis la 1.1.26, passe en « faux positif » posé par l'appliance, avec la marque « Fermé : tests ». Ils ne comptent plus parmi les résultats ouverts nulle part (compteurs, santé globale, tendances, notifications, tickets, remédiation, rapports), et restent consultables par « Afficher » ou « Voir seulement ceux-là » à côté du compteur, même sous le filtre des résultats ouverts. Jamais un secret, une dépendance, un paquet malveillant ni un résultat critique ou élevé ; un résultat confirmé, accepté ou rouvert par une personne n'est jamais refermé. Un résultat fermé ainsi se rouvre de lui-même si sa gravité monte ou si le quality gate du projet se met à compter les tests (`count_test_paths`). Rattrapage des résultats existants au démarrage de la console puis chaque heure, et à la fin de chaque analyse. Migration 035 (colonne `findings.auto_closed`, effacée par toute autre modification du statut).
+
 ## 1.1.30 — non publiée
 
 ### Corrigé

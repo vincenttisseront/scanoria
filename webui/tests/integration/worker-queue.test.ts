@@ -417,7 +417,9 @@ describe.skipIf(!DATABASE_URL)('file d’analyses (PostgreSQL réel, faux runner
       expect((await moduleRows(scanId)).map(m => [m.module_id, m.status, m.error_class])).toEqual([
         ['bad-output', 'invalid-output', 'tool'], ['broken-ingest', 'invalid-output', 'tool'], ['gitleaks', 'ok', null], ['trivy', 'invalid-output', 'tool'],
       ])
-      expect(seen.finalize).toEqual([[scanId, false]])
+      // 1.1.31 : modules en échec, analyse aboutie : finalisation complète, la
+      // fermeture se limite aux modules qui ont tourné (finalizeScanFindings).
+      expect(seen.finalize).toEqual([[scanId, true]])
       // 1.1.12 : raison précise en fin du journal du module (G20, I15) ; rien pour un module sain.
       expect(await readFile(join(cfg.scanLogsDir, scanId, 'bad-output.log'), 'utf8'))
         .toBe('log bad-output\n[scanoria] output rejected: SARIF output: 6 result(s) point outside the analysed repository (first: /requirements.txt)\n')

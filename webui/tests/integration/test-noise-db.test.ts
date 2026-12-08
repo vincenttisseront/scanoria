@@ -6,7 +6,8 @@
 // de la liste, des regroupements, de la synthèse et de la tendance, compté à
 // part, affichable, et visible d'office pour un projet dont le gate compte les
 // tests ; motifs SQL identiques à isTestPath. Une analyse de branche ne corrige
-// pas un résultat encore présent sur la branche par défaut.
+// pas un résultat encore présent sur la branche par défaut. 1.1.31 : correction
+// outil par outil, et bruit des tests fermé (rouvert si le gate compte les tests).
 
 import { randomBytes } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -14,8 +15,9 @@ import { DATABASE_URL, createTestDatabase, type TestDatabase } from '../helpers/
 import { findingsSummary, listFindings } from '../../server/findings/triage'
 import { findingTrends, groupFindings } from '../../server/findings/overview'
 import { finalizeScanFindings } from '../../server/findings/ingest'
-import { testPathSql } from '../../server/findings/test-noise'
+import { closeTestNoise, testPathSql } from '../../server/findings/test-noise'
 import { isTestPath } from '../../shared/test-paths'
+import { hashPassword } from '../../server/utils/password'
 
 describe.skipIf(!DATABASE_URL)('bruit des tests (PostgreSQL réel)', () => {
   let db: TestDatabase
@@ -155,5 +157,93 @@ describe.skipIf(!DATABASE_URL)('bruit des tests (PostgreSQL réel)', () => {
     await finish(b3)
     const b4 = await scan('feat/y')
     expect((await finalizeScanFindings(db.pool, b4, { complete: true })).fixedCount).toBe(0)
+  })
+  it('1.1.31 : un outil qui n’a pas tourné à l’analyse précédente ne bloque plus la correction', async () => {
+    const p = await project('outil-par-outil')
+    let n = 0
+    const scan = async (modules: Record<string, string>) => {
+      const id = (await db.pool.query<{ id: string }>(
+        `INSERT INTO scans (project_id, number, trigger, priority, ref, commit_sha, profile_id, gate_id, status, job_id, started_at)
+         VALUES ($1, $2, 'manual', 50, 'main', $3, (SELECT id FROM profiles WHERE slug = 'rapide'), (SELECT id FROM gates WHERE slug = 'defaut'), 'ingesting', $4, now())
+         RETURNING id`, [p, ++n, randomBytes(20).toString('hex'), crypto.randomUUID()])).rows[0]!.id
+      for (const [m, st] of Object.entries(modules)) {
+        await db.pool.query(`INSERT INTO scan_modules (scan_id, module_id, module_version, status) VALUES ($1, $2, '1.0.0', $3)`, [id, m, st])
+      }
+      return id
+    }
+    const see = (scanId: string, findingId: string) => db.pool.query('INSERT INTO scan_findings (scan_id, finding_id, is_new) VALUES ($1, $2, true)', [scanId, findingId])
+    const finish = (id: string) => db.pool.query(`UPDATE scans SET status = 'done', finished_at = now() WHERE id = $1`, [id])
+    const status = async (id: string) => (await db.pool.query<{ status: string }>('SELECT status FROM findings WHERE id = $1', [id])).rows[0]!.status
+    const vuln = await finding(p, { tool: 'trivy', category: 'sca', severity: 'high', path: 'package-lock.json' })
+    const leak = await finding(p, { tool: 'gitleaks', category: 'secrets', severity: 'high', path: 'a.env', secret_type: 'aws' })
+    // 1 : les deux outils voient leur résultat.
+    const s1 = await scan({ trivy: 'ok', gitleaks: 'ok' })
+    await see(s1, vuln)
+    await see(s1, leak)
+    await finish(s1)
+    // 2 : profil rapide sans Trivy, gitleaks en échec : rien n'est corrigé.
+    const s2 = await scan({ gitleaks: 'error' })
+    expect((await finalizeScanFindings(db.pool, s2, { complete: true })).fixedCount).toBe(0)
+    await finish(s2)
+    // 3 : Trivy repasse et ne voit plus rien, gitleaks en délai dépassé : seul Trivy corrige.
+    const s3 = await scan({ trivy: 'ok', gitleaks: 'timeout' })
+    expect((await finalizeScanFindings(db.pool, s3, { complete: true })).fixedCount).toBe(1)
+    expect([await status(vuln), await status(leak)]).toEqual(['fixed', 'new'])
+    await finish(s3)
+    // 4 : sortie de gitleaks en erreur : jamais corrigé ; 5 : gitleaks lu sans le secret : corrigé.
+    const s4 = await scan({ gitleaks: 'ok' })
+    await db.pool.query(`UPDATE scans SET coverage = '{"gaps": [{"kind": "output-error", "module": "gitleaks"}]}' WHERE id = $1`, [s4])
+    expect((await finalizeScanFindings(db.pool, s4, { complete: true })).fixedCount).toBe(0)
+    await finish(s4)
+    // La sortie en erreur de s4 ne dit pas « absent » : la référence de gitleaks reste s1.
+    const s5 = await scan({ gitleaks: 'ok' })
+    expect((await finalizeScanFindings(db.pool, s5, { complete: true })).fixedCount).toBe(1)
+    expect(await status(leak)).toBe('fixed')
+    // Analyse incomplète (runner en erreur) : rien n'est corrigé.
+    await db.pool.query(`UPDATE findings SET status = 'new' WHERE id = $1`, [leak])
+    await finish(s5)
+    await see(s5, leak)
+    const s6 = await scan({ gitleaks: 'ok' })
+    expect((await finalizeScanFindings(db.pool, s6, { complete: false })).fixedCount).toBe(0)
+  })
+
+  it('1.1.31 : le bruit des tests est fermé, reste consultable et se rouvre si le gate compte les tests', async () => {
+    const p = await project('fermeture-tests')
+    const noise = await finding(p, { path: 'tests/test_a.py' })
+    const confirmed = await finding(p, { path: 'tests/test_b.py', status: 'confirmed' })
+    const real = await finding(p, { path: 'src/a.py' })
+    const grave = await finding(p, { path: 'tests/test_c.py', severity: 'high' })
+    const secret = await finding(p, { path: 'tests/.env', tool: 'gitleaks', category: 'secrets', severity: 'low', secret_type: 'aws' })
+    const st = async () => Object.fromEntries((await db.pool.query<{ id: string, status: string, auto_closed: string | null }>(
+      'SELECT id, status, auto_closed FROM findings WHERE project_id = $1', [p])).rows.map(r => [r.id, `${r.status}${r.auto_closed ? `:${r.auto_closed}` : ''}`]))
+    expect(await closeTestNoise(db.pool, p)).toEqual({ closed: 1, reopened: 0 })
+    expect(await closeTestNoise(db.pool, p)).toEqual({ closed: 0, reopened: 0 })
+    expect(await st()).toEqual({ [noise]: 'false-positive:tests', [confirmed]: 'confirmed', [real]: 'new', [grave]: 'new', [secret]: 'new' })
+    // Plus compté comme ouvert, mais toujours visible avec le bouton des tests.
+    const base = { project_id: p, status: ['new', 'confirmed'], limit: 50, offset: 0 }
+    const open = await listFindings(db.pool, base)
+    expect([open.total, open.tests_hidden]).toEqual([3, 2])
+    const only = await listFindings(db.pool, { ...base, tests: 'only' })
+    expect(only.items.map(i => [i.path, i.status, i.auto_closed ?? null]).sort()).toEqual([
+      ['tests/test_a.py', 'false-positive', 'tests'], ['tests/test_b.py', 'confirmed', null]])
+    const sum = (await findingsSummary(db.pool)).find(x => x.project_id === p)!
+    expect([sum.open, sum.tests_hidden]).toEqual([3, 2])
+    // Gravité relevée : rouvert.
+    await db.pool.query(`UPDATE findings SET severity = 'high' WHERE id = $1`, [noise])
+    expect(await closeTestNoise(db.pool, p)).toEqual({ closed: 0, reopened: 1 })
+    expect((await st())[noise]).toBe('new')
+    await db.pool.query(`UPDATE findings SET severity = 'low' WHERE id = $1`, [noise])
+    await closeTestNoise(db.pool, p)
+    // Gate qui compte les tests : rouvert.
+    await db.pool.query(`UPDATE projects SET gate_id = (SELECT id FROM gates WHERE slug = 'avec-tests') WHERE id = $1`, [p])
+    expect(await closeTestNoise(db.pool)).toMatchObject({ reopened: 1 })
+    await db.pool.query(`UPDATE projects SET gate_id = (SELECT id FROM gates WHERE slug = 'defaut') WHERE id = $1`, [p])
+    await closeTestNoise(db.pool)
+    expect((await st())[noise]).toBe('false-positive:tests')
+    // Rouvert à la main : la marque disparaît et l'appliance ne le referme plus.
+    const human = (await db.pool.query<{ id: number }>(`INSERT INTO users (username, role, password_hash) VALUES ('rev', 'operator', $1) RETURNING id`, [await hashPassword('x-long-password-for-tests')])).rows[0]!.id
+    await db.pool.query(`UPDATE findings SET status = 'new', status_by = $2 WHERE id = $1`, [noise, human])
+    expect((await st())[noise]).toBe('new')
+    expect(await closeTestNoise(db.pool, p)).toEqual({ closed: 0, reopened: 0 })
   })
 })

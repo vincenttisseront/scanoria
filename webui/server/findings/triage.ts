@@ -10,7 +10,7 @@ import { redact } from './redact'
 import { INTEL_COLUMNS, intelJoin } from '../intel/lookup'
 import { groupsFor, type FindingGroup } from './correlation'
 import { mineClause } from './owners'
-import { testNoiseSql, testsClause, type TestsFilter } from './test-noise'
+import { autoClosedTestSql, testNoiseSql, testsClause, type TestsFilter } from './test-noise'
 
 /** Statut effectif : une acceptation échue redevient « nouveau » d'elle-même. */
 export const EFFECTIVE_STATUS = `CASE WHEN f.status = 'accepted' AND f.status_until < current_date THEN 'new' ELSE f.status END`
@@ -70,6 +70,8 @@ export interface FindingRow {
   origin_commit?: string | null
   status: string
   status_until: string | null
+  /** 1.1.31 : « tests » = fermé par l'appliance comme bruit de tests. */
+  auto_closed?: string | null
   is_new: boolean
   first_seen_at: string
   updated_at: string
@@ -102,7 +104,12 @@ export function findingsWhere(f: Omit<FindingFilter, 'limit' | 'offset'>, params
   if (f.tool) add('f.tool = ?', f.tool)
   if (f.severity?.length) add('f.severity = ANY(?::text[])', f.severity)
   if (f.category) add('f.category = ?', f.category)
-  if (f.status?.length) add(`(${EFFECTIVE_STATUS}) = ANY(?::text[])`, f.status)
+  if (f.status?.length) {
+    // 1.1.31 : le bruit des tests fermé par l'appliance reste visible, avec les
+    // tests affichés, sous le filtre des résultats ouverts (il était ouvert).
+    const withClosedTests = f.tests && f.tests !== 'hide' && f.status.some(s => s === 'new' || s === 'confirmed')
+    add(`((${EFFECTIVE_STATUS}) = ANY(?::text[])${withClosedTests ? ` OR ${autoClosedTestSql()}` : ''})`, f.status)
+  }
   if (f.is_new !== undefined) {
     clauses.push(`${f.is_new ? '' : 'NOT '}(${IS_NEW})`)
   }
@@ -127,7 +134,7 @@ export function findingsWhere(f: Omit<FindingFilter, 'limit' | 'offset'>, params
 
 const LIST_COLUMNS = `f.id, f.project_id, p.slug AS project_slug, p.name AS project_name, f.fingerprint, f.tool, f.rule_id,
   f.category, f.severity, f.native_severity, f.title, f.path, f.start_line, f.vuln_ids, f.package, f.malicious,
-  f.secret_type, f.secret_state, f.historical, f.origin_commit, ${EFFECTIVE_STATUS} AS status, to_char(f.status_until, 'YYYY-MM-DD') AS status_until,
+  f.secret_type, f.secret_state, f.historical, f.origin_commit, ${EFFECTIVE_STATUS} AS status, f.auto_closed, to_char(f.status_until, 'YYYY-MM-DD') AS status_until,
   (${IS_NEW}) AS is_new,
   ${TS('f.created_at')} AS first_seen_at, ${TS('f.updated_at')} AS updated_at,
   ${INTEL_COLUMNS}, f.correlation_key,
@@ -264,7 +271,7 @@ export interface SummaryRow {
   info: number
   secrets_to_revoke: number
   malicious: number
-  /** 1.1.26 : résultats ouverts de tests, masqués et hors des compteurs ci-dessus. */
+  /** 1.1.26 : résultats de tests, masqués et hors des compteurs ci-dessus (1.1.31 : fermés par l'appliance compris). */
   tests_hidden: number
 }
 
@@ -280,10 +287,11 @@ export async function findingsSummary(db: Queryable): Promise<SummaryRow[]> {
             count(f.id) FILTER (WHERE o.open AND f.severity = 'info')::int AS info,
             count(f.id) FILTER (WHERE f.secret_state = 'to-revoke')::int AS secrets_to_revoke,
             count(f.id) FILTER (WHERE f.malicious AND f.status <> 'fixed')::int AS malicious,
-            count(f.id) FILTER (WHERE o.open_all AND o.noise)::int AS tests_hidden
+            count(f.id) FILTER (WHERE (o.open_all OR o0.closed_test) AND o.noise)::int AS tests_hidden
        FROM projects p
        LEFT JOIN findings f ON f.project_id = p.id
-       LEFT JOIN LATERAL (SELECT (${EFFECTIVE_STATUS}) IN ('new', 'confirmed') AS open_all, ${testNoiseSql()} AS noise) o0 ON true
+       LEFT JOIN LATERAL (SELECT (${EFFECTIVE_STATUS}) IN ('new', 'confirmed') AS open_all, ${testNoiseSql()} AS noise,
+                                 ${autoClosedTestSql()} AS closed_test) o0 ON true
        LEFT JOIN LATERAL (SELECT o0.open_all, o0.noise, o0.open_all AND NOT COALESCE(o0.noise, false) AS open) o ON true
       WHERE p.archived_at IS NULL
       GROUP BY p.id ORDER BY p.name`,

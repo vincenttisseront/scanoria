@@ -6,6 +6,7 @@
 
 import { z } from 'zod'
 import type { Queryable } from '../utils/db'
+import { closeTestNoise } from '../findings/test-noise'
 import { GateRules, SLUG_RE } from '#shared/analysis'
 
 /** Caractère de contrôle (U+0000–U+001F, U+007F). */
@@ -105,6 +106,8 @@ export async function createGate(db: Queryable, p: { slug: string, copyFrom?: st
 export async function updateGateRules(db: Queryable, id: string, rules: GateRules, userId: number): Promise<GateRow | null> {
   const res = await db.query('UPDATE gates SET rules = $2, updated_at = now(), updated_by = $3 WHERE id = $1', [id, JSON.stringify(rules), userId])
   if (!res.rowCount) return null
+  // 1.1.31 : count_test_paths change : bruit des tests rouvert ou refermé tout de suite.
+  await closeTestNoise(db)
   return getGate(db, id)
 }
 
@@ -148,5 +151,6 @@ export async function assignGate(db: Queryable, gateId: string, projectId: strin
       WHERE p.id = old.id RETURNING old.gate_id AS from`,
     [gateId, projectId],
   )
+  if (res.rows[0]) await closeTestNoise(db, projectId)
   return res.rows[0] ?? null
 }
