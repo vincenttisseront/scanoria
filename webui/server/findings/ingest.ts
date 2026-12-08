@@ -441,7 +441,7 @@ export async function finalizeScanFindings(db: Db, scanId: string, opts: { compl
     }
     // 1.1.32 : un résultat de dépendance laissé par une re-corrélation (F3) est fermé
     // dès qu'une analyse plus récente du dépôt n'a plus la version signalée.
-    fixedCount += await closeStaleRecorrelationFindings(q, scan.project_id, scan.id)
+    fixedCount += await closeStaleRecorrelationFindings(q, scan.project_id, opts.complete ? scan.id : null)
     const counts = await q.query<{ total: string, fresh: string }>(
       'SELECT count(*) AS total, count(*) FILTER (WHERE is_new) AS fresh FROM scan_findings WHERE scan_id = $1',
       [scan.id],

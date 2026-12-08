@@ -24,16 +24,18 @@
 //   outil y a tourné sans erreur de sortie sans le signaler.
 // Dans le doute, rien n'est fermé : un nom qu'on ne sait pas rapprocher ne
 // ferme jamais par le SBOM.
-// Jamais un résultat trié par une personne (statut autre que nouveau ou
-// confirmé, hors exception échue), ni un résultat qu'une analyse du dépôt a vu
-// après la re-corrélation (il suit alors la fermeture ordinaire).
+// Comme la fermeture ordinaire : seuls les statuts nouveau, confirmé et
+// accepté échu passent « corrigé » ; jamais un faux positif ni une exception en
+// cours, ni un résultat qu'une analyse du dépôt a vu après la re-corrélation
+// (il suit alors la fermeture ordinaire). Une sortie illisible ou tronquée dans
+// l'analyse récente ne ferme rien.
 
 import type { Queryable } from '../utils/db'
 
 /**
  * Ferme les résultats de re-corrélation périmés ; tous les projets si projectId
- * est null. currentScanId : analyse en cours de finalisation (pas encore « done »),
- * comptée comme la plus récente. Renvoie le nombre fermé.
+ * est null. currentScanId : analyse complète en cours de finalisation (pas encore
+ * « done »), comptée comme la plus récente ; null pendant une analyse (V8). Renvoie le nombre fermé.
  */
 export async function closeStaleRecorrelationFindings(db: Queryable, projectId: string | null, currentScanId: string | null = null): Promise<number> {
   const r = await db.query(
@@ -46,14 +48,16 @@ export async function closeStaleRecorrelationFindings(db: Queryable, projectId: 
          CROSS JOIN LATERAL (
            SELECT d.id, d.queued_at FROM scans d
             WHERE d.project_id = f.project_id AND (d.status = 'done' OR d.id = $2::uuid)
-              AND d.trigger NOT IN ('trial', 'external', 'recorrelate')
+              -- analyses du dépôt seulement : ni rejeu d'un état ancien (replay), ni
+              -- vérification, remédiation, essai, DAST, externe ou re-corrélation
+              AND d.trigger IN ('manual', 'schedule', 'commit', 'webhook', 'api', 'release', 'registry')
               -- une analyse de PR ou incrémentale ne voit qu'une partie du dépôt
               AND d.incremental IS NOT TRUE AND d.pull_request IS NULL
               AND d.ref = substring(rc.ref FROM 6)
               AND d.registry_image_id IS NOT DISTINCT FROM rc.registry_image_id
               AND d.id <> src.id
               AND d.queued_at > src.queued_at
-            ORDER BY (d.id = $2::uuid) IS TRUE DESC, d.finished_at DESC NULLS LAST, d.queued_at DESC LIMIT 1) ld
+            ORDER BY (d.id = $2::uuid) IS TRUE DESC, d.queued_at DESC LIMIT 1) ld
         WHERE ($1::uuid IS NULL OR f.project_id = $1)
           AND (f.status IN ('new', 'confirmed') OR (f.status = 'accepted' AND f.status_until < current_date))
           AND f.package ->> 'name' IS NOT NULL
@@ -68,6 +72,10 @@ export async function closeStaleRecorrelationFindings(db: Queryable, projectId: 
                    AND regexp_replace(lower(x.name), '[-_.]+', '-', 'g') = c.pkg_name
                    AND x.version IS NOT DISTINCT FROM c.pkg_version)
           AND EXISTS (SELECT 1 FROM sbom_components x WHERE x.scan_id = c.latest_id)
+          -- SBOM complet : aucune sortie illisible ni tronquée dans l'analyse récente
+          AND NOT EXISTS (SELECT 1 FROM scans s, jsonb_array_elements(
+                 CASE WHEN jsonb_typeof(s.coverage->'gaps') = 'array' THEN s.coverage->'gaps' ELSE '[]'::jsonb END) g
+                WHERE s.id = c.latest_id AND g->>'kind' IN ('output-error', 'output-truncated'))
           AND NOT EXISTS (SELECT 1 FROM sbom_components x
                            WHERE x.scan_id = c.latest_id
                              AND regexp_replace(lower(x.name), '[-_.]+', '-', 'g') = c.pkg_name
@@ -78,7 +86,8 @@ export async function closeStaleRecorrelationFindings(db: Queryable, projectId: 
         (c.latest_after_rc AND EXISTS (SELECT 1 FROM scan_modules m WHERE m.scan_id = c.latest_id AND m.module_id = c.tool AND m.status = 'ok')
           AND NOT EXISTS (SELECT 1 FROM scans s, jsonb_array_elements(
                  CASE WHEN jsonb_typeof(s.coverage->'gaps') = 'array' THEN s.coverage->'gaps' ELSE '[]'::jsonb END) g
-                WHERE s.id = c.latest_id AND g->>'kind' = 'output-error' AND g->>'module' = c.tool)))`,
+                -- aucune sortie illisible ni tronquée (l'outil peut lire le SBOM partagé, V3)
+                WHERE s.id = c.latest_id AND g->>'kind' IN ('output-error', 'output-truncated'))))`,
     [projectId, currentScanId],
   )
   return r.rowCount ?? 0

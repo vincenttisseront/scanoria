@@ -157,6 +157,28 @@ describe.skipIf(!DATABASE_URL)('re-corrélation périmée (PostgreSQL réel)', (
     expect(await status()).toEqual(['new'])
   })
 
+  it('un rejeu (G11) ou une sortie tronquée ne ferme rien', async () => {
+    await oldStateThenRecorrelation()
+    const replay = await newScan({ trigger: 'replay', sbom: [['minimist', '1.2.8']] })
+    await finalizeScanFindings(db.pool, replay, { complete: true })
+    await done(replay)
+    expect(await status()).toEqual(['new'])
+    const truncated = await newScan({ sbom: [['minimist', '1.2.8']] })
+    await db.pool.query(`UPDATE scans SET coverage = '{"gaps": [{"kind": "output-truncated", "module": "syft"}]}' WHERE id = $1`, [truncated])
+    await finalizeScanFindings(db.pool, truncated, { complete: true })
+    await done(truncated)
+    expect(await status()).toEqual(['new'])
+  })
+
+  it('pendant l’analyse (verdict anticipé, V8) : rien n’est fermé', async () => {
+    await oldStateThenRecorrelation()
+    const running = await newScan({ sbom: [['minimist', '1.2.8']] })
+    await finalizeScanFindings(db.pool, running, { complete: false })
+    expect(await status()).toEqual(['new'])
+    await finalizeScanFindings(db.pool, running, { complete: true })
+    expect(await status()).toEqual(['fixed'])
+  })
+
   it('reprise : les résultats laissés ouverts par une version précédente sont fermés par la passe périodique', async () => {
     await oldStateThenRecorrelation()
     const fresh = await newScan({ sbom: [['minimist', '1.2.8']] })
@@ -170,6 +192,9 @@ describe.skipIf(!DATABASE_URL)('re-corrélation périmée (PostgreSQL réel)', (
   it('la re-corrélation ne rejoue jamais un SBOM dépassé par une analyse plus récente de la branche', async () => {
     const old = await newScan({ sbom: [['minimist', '1.2.5']] })
     await done(old)
+    expect((await latestSbomScans(db.pool)).filter(s => s.project_id === projectId).map(s => s.scan_id)).toEqual([old])
+    const replay = await newScan({ trigger: 'replay', sbom: [['minimist', '1.2.4']] })
+    await done(replay)
     expect((await latestSbomScans(db.pool)).filter(s => s.project_id === projectId).map(s => s.scan_id)).toEqual([old])
     const newer = await newScan({ modules: ['gitleaks'] })
     await done(newer)

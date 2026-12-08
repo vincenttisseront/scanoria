@@ -111,20 +111,23 @@ export async function latestSbomScans(db: Queryable): Promise<{ project_id: stri
     `SELECT DISTINCT ON (s.project_id, s.registry_image_id) s.project_id::text, s.id::text AS scan_id, s.ref, s.commit_sha
        FROM scans s JOIN projects p ON p.id = s.project_id
        LEFT JOIN registry_images ri ON ri.id = s.registry_image_id
-      WHERE s.status = 'done' AND p.archived_at IS NULL AND s.trigger <> 'recorrelate'
+      WHERE s.status = 'done' AND p.archived_at IS NULL
+        -- 1.1.32 : analyses du dépôt et SBOM externes (J6) seulement : un rejeu G11
+        -- reproduit un état ancien, une vérification ou une remédiation une branche de travail
+        AND s.trigger IN ('manual', 'schedule', 'commit', 'webhook', 'api', 'release', 'registry', 'external')
         AND (s.registry_image_id IS NULL OR (ri.gone_at IS NULL AND ri.digest = ri.scanned_digest))
         AND EXISTS (SELECT 1 FROM sbom_components c WHERE c.scan_id = s.id)
         -- 1.1.32 : jamais le SBOM d'un état dépassé : une analyse plus récente de la
         -- même branche (et de la même image) l'a remplacé, même sans SBOM.
         AND NOT EXISTS (SELECT 1 FROM scans n
                          WHERE n.project_id = s.project_id AND n.ref = s.ref AND n.id <> s.id AND n.status = 'done'
-                           AND n.trigger NOT IN ('trial', 'external', 'recorrelate')
+                           AND n.trigger IN ('manual', 'schedule', 'commit', 'webhook', 'api', 'release', 'registry', 'external')
                            AND n.registry_image_id IS NOT DISTINCT FROM s.registry_image_id
                            AND n.queued_at > s.queued_at)
       ORDER BY s.project_id, s.registry_image_id,
                -- la branche par défaut d'abord : c'est elle que l'on livre
                (s.ref IN (p.default_branch, 'refs/heads/' || p.default_branch)) DESC NULLS LAST,
-               s.finished_at DESC NULLS LAST, s.queued_at DESC`)
+               s.queued_at DESC`)
   return r.rows
 }
 
