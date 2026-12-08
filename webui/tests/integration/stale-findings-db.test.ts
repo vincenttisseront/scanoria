@@ -217,6 +217,41 @@ describe.skipIf(!DATABASE_URL)('résultats périmés (PostgreSQL réel)', () => 
     expect(await status()).toEqual(['new'])
   })
 
+  it('revu ensuite par une PR : toujours fermé par la branche par défaut ; une release en cours le protège', async () => {
+    const a = await newScan({ sbom: [['minimist', '1.2.5']] })
+    await ingestOsv(a)
+    await finalizeScanFindings(db.pool, a, { complete: true })
+    await done(a)
+    const pr = await newScan({ ref: 'refs/pull/4/head' })
+    await db.pool.query(`UPDATE scans SET pull_request = '{"number": 4, "base_sha": "${'b'.repeat(40)}"}' WHERE id = $1`, [pr])
+    await ingestOsv(pr)
+    await finalizeScanFindings(db.pool, pr, { complete: false })
+    await done(pr)
+    // Release en cours (ingestion) qui le voit : rien n'est fermé tant qu'elle n'est pas terminée.
+    const rel = await newScan({ trigger: 'release', ref: 'v2.0.0' })
+    await ingestOsv(rel)
+    // Sans OSV ici : seule la règle des résultats périmés (par le SBOM) peut fermer.
+    const main = await newScan({ modules: ['syft'], sbom: [['minimist', '1.2.8']] })
+    await finalizeScanFindings(db.pool, main, { complete: true })
+    await done(main)
+    expect(await status()).toEqual(['new'])
+    await db.pool.query(`UPDATE scans SET status = 'error', finished_at = clock_timestamp() WHERE id = $1`, [rel])
+    expect(await closeStaleFindings(db.pool, projectId)).toBe(1)
+    expect(await status()).toEqual(['fixed'])
+  })
+
+  it('SBOM de référence incomplet (dépendances transitives non résolues) : rien n’est fermé par le SBOM', async () => {
+    const tag = await newScan({ trigger: 'release', ref: 'v1.0.0', sbom: [['minimist', '1.2.5']] })
+    await ingestOsv(tag)
+    await finalizeScanFindings(db.pool, tag, { complete: true })
+    await done(tag)
+    const main = await newScan({ modules: ['syft'], sbom: [['ws', '8.23.1']] })
+    await db.pool.query(`UPDATE scans SET coverage = '{"gaps": [{"kind": "transitive-unresolved", "module": "osv-scanner", "reason": "offline"}]}' WHERE id = $1`, [main])
+    await finalizeScanFindings(db.pool, main, { complete: true })
+    await done(main)
+    expect(await status()).toEqual(['new'])
+  })
+
   it('reprise : les résultats laissés ouverts par une version précédente sont fermés par la passe périodique', async () => {
     await oldStateThenRecorrelation()
     const fresh = await newScan({ sbom: [['minimist', '1.2.8']] })

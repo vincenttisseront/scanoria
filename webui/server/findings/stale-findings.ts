@@ -26,11 +26,14 @@
 // - par le SBOM : la plus récente qui a un SBOM ne contient plus le paquet dans
 //   cette version, alors que le SBOM de l'état vu le contenait (nom rapproché
 //   sans casse ni différence -, _, . ; un nom qu'on ne sait pas rapprocher ne
-//   ferme rien par le SBOM) ;
+//   ferme rien par le SBOM) ; elle a commencé après la fin de l'analyse qui l'a
+//   vu, et son SBOM est complet (ni repli, ni transitives non résolues, ni
+//   nouveau fichier de verrouillage manquant) ;
 // - par l'outil : la plus récente où l'outil du résultat a tourné (sortie lue),
 //   commencée après la fin de l'analyse qui l'a vu (base au moins aussi
 //   récente), ne l'a pas signalé.
-// Dans le doute, rien n'est fermé. Une analyse ultérieure qui le retrouve le
+// Jamais tant qu'une analyse qui l'a vu n'est pas terminée (une release ou une
+// PR en cours garde son verdict). Dans le doute, rien n'est fermé. Une analyse ultérieure qui le retrouve le
 // rouvre (« nouveau »), comme pour la fermeture ordinaire.
 
 import type { Queryable } from '../utils/db'
@@ -64,19 +67,27 @@ function referenceScans(extra: string): string {
 export async function closeStaleFindings(db: Queryable, projectId: string | null, currentScanId: string | null = null): Promise<number> {
   const r = await db.query(
     `WITH ls AS (
-       -- dernière analyse de chaque résultat ouvert ; « seen » : l'état réellement vu
-       -- (pour une re-corrélation, l'analyse dont le SBOM a été rejoué)
+       -- dernière analyse terminée de la branche par défaut, de release ou de leur
+       -- re-corrélation qui a vu chaque résultat ouvert (une PR ou une autre branche
+       -- qui l'a revu depuis ne compte pas) ; « seen » : l'état réellement vu (pour
+       -- une re-corrélation, l'analyse dont le SBOM a été rejoué)
        SELECT f.id AS finding_id, s.id, s.registry_image_id, s.finished_at,
               CASE WHEN s.trigger = 'recorrelate' THEN substring(s.ref FROM 6) ELSE s.ref END AS base_ref,
               COALESCE(src.id, s.id) AS seen_id, COALESCE(src.queued_at, s.queued_at) AS seen_queued_at,
               s.trigger, COALESCE(src.trigger, s.trigger) AS seen_trigger
          FROM findings f
-         JOIN scans s ON s.id = f.last_scan_id
+         CROSS JOIN LATERAL (
+           SELECT s1.* FROM scan_findings sf1 JOIN scans s1 ON s1.id = sf1.scan_id
+            WHERE sf1.finding_id = f.id AND s1.status = 'done' AND s1.pull_request IS NULL
+              AND s1.trigger NOT IN ('trial', 'external', 'replay', 'verify', 'remediation', 'dast')
+            ORDER BY s1.queued_at DESC LIMIT 1) s
          LEFT JOIN scans src ON s.trigger = 'recorrelate' AND src.id = s.sbom_source
         WHERE ($1::uuid IS NULL OR f.project_id = $1)
           AND (f.status IN ('new', 'confirmed') OR (f.status = 'accepted' AND f.status_until < current_date))
-          AND s.trigger NOT IN ('trial', 'external', 'replay', 'verify', 'remediation', 'dast')
-          AND s.pull_request IS NULL),
+          -- jamais pendant qu'une analyse qui l'a vu n'est pas terminée (verdict en cours)
+          AND NOT EXISTS (SELECT 1 FROM scan_findings sf2 JOIN scans s2 ON s2.id = sf2.scan_id
+                           WHERE sf2.finding_id = f.id AND s2.status NOT IN ('done', 'error', 'cancelled')
+                             AND s2.id IS DISTINCT FROM $2::uuid)),
      cand AS (
        SELECT f.id, f.tool, regexp_replace(lower(f.package ->> 'name'), '[-_.]+', '-', 'g') AS pkg_name,
               f.package ->> 'version' AS pkg_version, ls.seen_id, bs.id AS sbom_ref, bt.id AS tool_ref,
@@ -84,7 +95,17 @@ export async function closeStaleFindings(db: Queryable, projectId: string | null
          FROM ls
          JOIN findings f ON f.id = ls.finding_id
          JOIN projects pr ON pr.id = f.project_id
-         LEFT JOIN LATERAL (${referenceScans('AND EXISTS (SELECT 1 FROM sbom_components x WHERE x.scan_id = d.id)')}) bs ON true
+         LEFT JOIN LATERAL (${referenceScans(`AND EXISTS (SELECT 1 FROM sbom_components x WHERE x.scan_id = d.id)
+              -- SBOM complet : ni repli, ni dépendances transitives non résolues, ni
+              -- fichier de verrouillage manquant que l'état vu n'avait pas
+              AND d.queued_at >= ls.finished_at
+              AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(
+                     CASE WHEN jsonb_typeof(d.coverage->'gaps') = 'array' THEN d.coverage->'gaps' ELSE '[]'::jsonb END) g
+                    WHERE g->>'kind' IN ('sbom-fallback', 'transitive-unresolved')
+                       OR (g->>'kind' = 'lockfile-missing' AND NOT EXISTS (
+                             SELECT 1 FROM scans sv, jsonb_array_elements(
+                               CASE WHEN jsonb_typeof(sv.coverage->'gaps') = 'array' THEN sv.coverage->'gaps' ELSE '[]'::jsonb END) gv
+                              WHERE sv.id = ls.seen_id AND gv = g)))`)}) bs ON true
          LEFT JOIN LATERAL (${referenceScans(`AND EXISTS (SELECT 1 FROM scan_modules m WHERE m.scan_id = d.id AND m.module_id = f.tool AND m.status = 'ok')`)}) bt ON true
         WHERE (ls.registry_image_id IS NOT NULL
                OR ls.base_ref IN (pr.default_branch, 'refs/heads/' || pr.default_branch)
