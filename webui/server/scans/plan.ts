@@ -36,6 +36,12 @@ const scanSpecSchema = z.object({
   /** 0.5 (contrat 14) et 0.6 (V3) : le module lit le SBOM de l'analyse ; graphe du plan (order.ts). */
   prefers_sbom: z.boolean().optional(),
   requires_sbom: z.boolean().optional(),
+  /**
+   * 0.5 (contrat 16) : argv lancé sur une source SBOM (re-corrélation) ; sans
+   * lui, le module ne la lit pas, comme le runner (1.1.30 : dtrack-upload, qui
+   * lit le SBOM produit par l'analyse, n'est plus planifié en re-corrélation).
+   */
+  sbom_command: z.array(z.string()).max(64).optional(),
   /** 0.10 (B, H10) : argv lancé sur une image de registre ; sans lui, le module ne lit pas d'image. */
   image_command: z.array(z.string()).max(64).optional(),
   /** 0.7 (A, contrat 34) : jeux de règles G4 montés sous /rules ; « required » : sans jeu, le module n'est pas planifié. */
@@ -252,7 +258,10 @@ export function resolveProfile(input: ResolveInput): { modules: PlannedModule[],
     }
     const problem = usable(m)
       ?? (!entry || !entry.scan ? 'not-installed' : null)
-      ?? (!entry!.scan!.inputs.includes(want) || (want === 'image' && !entry!.scan!.image_command) ? 'input' : null)
+      ?? (!entry!.scan!.inputs.includes(want) || (want === 'image' && !entry!.scan!.image_command)
+        || (want === 'sbom' && !entry!.scan!.sbom_command)
+        ? 'input'
+        : null)
       ?? (entry!.restrictions === 'private-code-forbidden' && !input.projectLicense ? 'license' : null)
       ?? (entry!.scan!.rulesets?.required && !rulesetsFor(entry!).length ? 'no-ruleset' : null)
     if (problem) {
@@ -283,7 +292,8 @@ export function resolveProfile(input: ResolveInput): { modules: PlannedModule[],
   for (const m of companions) {
     const e = input.catalog.get(`${m.id}@${m.version}`)!
     if (!modules.some(x => x.categories.includes(e.scan!.companion!))) continue
-    if (usable(m) || !e.scan!.inputs.includes(want) || (e.restrictions === 'private-code-forbidden' && !input.projectLicense)) continue
+    if (usable(m) || !e.scan!.inputs.includes(want) || (want === 'sbom' && !e.scan!.sbom_command)
+      || (want === 'image' && !e.scan!.image_command) || (e.restrictions === 'private-code-forbidden' && !input.projectLicense)) continue
     modules.push({
       id: m.id,
       version: m.version,

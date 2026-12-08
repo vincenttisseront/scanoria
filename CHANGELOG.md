@@ -10,6 +10,12 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.1.30 — non publiée
+
+### Corrigé
+
+- **Dependency-Track n'apparaît plus « écarté » dans les re-corrélations de SBOM** : quand une base de vulnérabilités est mise à jour, chaque projet reçoit une re-corrélation (F3) dont la source est la liste des paquets de son dernier SBOM. La console y planifiait `dtrack-upload`, que le runner écartait aussitôt (« Ce module ne lit pas ce type de source », `E_INPUT_UNSUPPORTED`), ce qui ressemblait à une erreur. Le plan suit désormais la règle du runner : sur une source SBOM, seuls les modules qui ont une commande de SBOM (`sbom_command` : Grype, OSV-Scanner, Trivy) sont planifiés. `dtrack-upload` n'y a pas sa place : Dependency-Track a reçu le SBOM complet lors de l'analyse d'origine et recorrèle lui-même ses composants à chaque mise à jour de ses bases ; lui renvoyer la liste de paquets minimale de la re-corrélation écraserait cet inventaire (licences, empreintes, graphe de dépendances). Rien ne change pour l'analyse d'un dépôt ou d'une archive, où `dtrack-upload` envoie toujours le SBOM produit par Syft.
+
 ## 1.1.29 — non publiée
 
 ### Ajouté
