@@ -102,10 +102,11 @@ export function feedsToRecorrelate(feeds: { id: string, updated_at?: string | nu
 }
 
 /**
- * Dernière analyse terminée qui a un SBOM, par projet actif ; 0.10 (B, H10) :
+ * Dernière analyse terminée qui a un SBOM et n'est pas dépassée par une
+ * analyse plus récente de sa branche, par projet actif (branche par défaut d'abord) ; 0.10 (B, H10) :
  * et par image de registre encore présente (une image n'efface pas le SBOM du dépôt).
  */
-async function latestSbomScans(db: Queryable): Promise<{ project_id: string, scan_id: string, ref: string, commit_sha: string | null }[]> {
+export async function latestSbomScans(db: Queryable): Promise<{ project_id: string, scan_id: string, ref: string, commit_sha: string | null }[]> {
   const r = await db.query<{ project_id: string, scan_id: string, ref: string, commit_sha: string | null }>(
     `SELECT DISTINCT ON (s.project_id, s.registry_image_id) s.project_id::text, s.id::text AS scan_id, s.ref, s.commit_sha
        FROM scans s JOIN projects p ON p.id = s.project_id
@@ -113,7 +114,17 @@ async function latestSbomScans(db: Queryable): Promise<{ project_id: string, sca
       WHERE s.status = 'done' AND p.archived_at IS NULL AND s.trigger <> 'recorrelate'
         AND (s.registry_image_id IS NULL OR (ri.gone_at IS NULL AND ri.digest = ri.scanned_digest))
         AND EXISTS (SELECT 1 FROM sbom_components c WHERE c.scan_id = s.id)
-      ORDER BY s.project_id, s.registry_image_id, s.finished_at DESC NULLS LAST, s.queued_at DESC`)
+        -- 1.1.32 : jamais le SBOM d'un état dépassé : une analyse plus récente de la
+        -- même branche (et de la même image) l'a remplacé, même sans SBOM.
+        AND NOT EXISTS (SELECT 1 FROM scans n
+                         WHERE n.project_id = s.project_id AND n.ref = s.ref AND n.id <> s.id AND n.status = 'done'
+                           AND n.trigger NOT IN ('trial', 'external', 'recorrelate')
+                           AND n.registry_image_id IS NOT DISTINCT FROM s.registry_image_id
+                           AND n.queued_at > s.queued_at)
+      ORDER BY s.project_id, s.registry_image_id,
+               -- la branche par défaut d'abord : c'est elle que l'on livre
+               (s.ref IN (p.default_branch, 'refs/heads/' || p.default_branch)) DESC NULLS LAST,
+               s.finished_at DESC NULLS LAST, s.queued_at DESC`)
   return r.rows
 }
 
@@ -198,7 +209,7 @@ export async function reportRecorrelation(db: Queryable, scanId: string): Promis
             (f.malicious OR EXISTS (SELECT 1 FROM unnest(f.vuln_ids) v WHERE upper(v) LIKE 'MAL-%')) AS malicious,
             EXISTS (SELECT 1 FROM vuln_intel i WHERE i.kev AND (i.vuln_id = ANY (f.vuln_ids) OR i.aliases && f.vuln_ids)) AS kev
        FROM scan_findings sf JOIN findings f ON f.id = sf.finding_id
-      WHERE sf.scan_id = $1 AND f.first_scan_id = $1
+      WHERE sf.scan_id = $1 AND f.first_scan_id = $1 AND f.status IN ('new', 'confirmed')
         AND NOT EXISTS (SELECT 1 FROM findings o
                          WHERE o.project_id = f.project_id AND o.id <> f.id AND o.vuln_ids && f.vuln_ids
                            AND o.package ->> 'name' IS NOT DISTINCT FROM f.package ->> 'name'

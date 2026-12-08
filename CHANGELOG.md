@@ -10,6 +10,13 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.1.32 — non publiée
+
+### Corrigé
+
+- **Une version de dépendance qui n’est plus dans le dépôt n’est plus signalée indéfiniment, quel que soit le paquet** : quand une base de vulnérabilités reçoit un nouvel avis, la re-corrélation (F3) rejoue le SBOM de la dernière analyse et peut signaler une version que le dépôt a depuis remplacée (exemple constaté : `cross-spawn@7.0.6`, GHSA-ghv9-86vm-4v8m, alors que le verrou résout 7.1.2). L’analyse suivante du dépôt ne voyait plus ce résultat, mais ne le fermait jamais : la fermeture compare à l’analyse précédente de la même branche, qui ne le contenait pas puisque l’avis n’existait pas encore. Désormais, un résultat de dépendance vu pour la dernière fois par une re-corrélation passe « corrigé » dès que la dernière analyse complète de la même branche (hors PR et analyse incrémentale) ne contient plus ce paquet dans cette version dans son SBOM ; sans SBOM, quand son outil y a tourné après la re-corrélation sans le signaler. Un nom de paquet que l’on ne sait pas rapprocher du SBOM ne ferme rien par le SBOM, et un résultat trié par une personne n’est jamais touché. Les résultats laissés ouverts par les versions précédentes sont fermés au démarrage de la console, puis chaque heure.
+- **La re-corrélation ne rejoue plus un SBOM dépassé** : elle prenait la dernière analyse qui avait un SBOM, même si une analyse plus récente de la même branche l’avait remplacée (profil sans Syft, par exemple), et pouvait ainsi rouvrir un résultat déjà corrigé. Elle ne rejoue plus que le SBOM de la dernière analyse de sa branche, la branche par défaut d’abord ; le bandeau « Nouveaux projets touchés » ne compte plus un résultat déjà refermé.
+
 ## 1.1.31 — non publiée
 
 ### Modifié
