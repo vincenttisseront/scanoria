@@ -15,12 +15,12 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { DATABASE_URL, createTestDatabase, type TestDatabase } from '../helpers/db'
 import { loadConfig, setConfig } from '../../server/utils/config'
 import { finalizeScanFindings, ingestModuleOutputs } from '../../server/findings/ingest'
-import { closeStaleRecorrelationFindings } from '../../server/findings/stale-recorrelation'
+import { closeStaleFindings } from '../../server/findings/stale-findings'
 import { latestSbomScans } from '../../server/scans/recorrelate'
 
 const MODULES = fileURLToPath(new URL('../../../modules/', import.meta.url))
 
-describe.skipIf(!DATABASE_URL)('re-corrélation périmée (PostgreSQL réel)', () => {
+describe.skipIf(!DATABASE_URL)('résultats périmés (PostgreSQL réel)', () => {
   let db: TestDatabase
   let root: string
   let projectId: string
@@ -179,14 +179,52 @@ describe.skipIf(!DATABASE_URL)('re-corrélation périmée (PostgreSQL réel)', (
     expect(await status()).toEqual(['fixed'])
   })
 
+  it('vu en dernier par une analyse de release (étiquette) : fermé par la branche par défaut', async () => {
+    const tag = await newScan({ trigger: 'release', ref: 'v1.2.0', sbom: [['minimist', '1.2.5']] })
+    await ingestOsv(tag)
+    await finalizeScanFindings(db.pool, tag, { complete: true })
+    await done(tag)
+    expect(await status()).toEqual(['new'])
+    const main = await newScan({ sbom: [['minimist', '1.2.8']] })
+    await finalizeScanFindings(db.pool, main, { complete: true })
+    await done(main)
+    expect(await status()).toEqual(['fixed'])
+  })
+
+  it('analyse intermédiaire sans l’outil : la suivante où il tourne ferme le résultat', async () => {
+    const a = await newScan()
+    await ingestOsv(a)
+    await finalizeScanFindings(db.pool, a, { complete: true })
+    await done(a)
+    const b = await newScan({ modules: ['gitleaks'] })
+    await finalizeScanFindings(db.pool, b, { complete: true })
+    await done(b)
+    expect(await status()).toEqual(['new'])
+    const c = await newScan()
+    await finalizeScanFindings(db.pool, c, { complete: true })
+    await done(c)
+    expect(await status()).toEqual(['fixed'])
+  })
+
+  it('vu en dernier sur une autre branche : jamais fermé par la branche par défaut', async () => {
+    const br = await newScan({ ref: 'feature/y' })
+    await ingestOsv(br)
+    await finalizeScanFindings(db.pool, br, { complete: true })
+    await done(br)
+    const main = await newScan({ sbom: [['minimist', '1.2.8']] })
+    await finalizeScanFindings(db.pool, main, { complete: true })
+    await done(main)
+    expect(await status()).toEqual(['new'])
+  })
+
   it('reprise : les résultats laissés ouverts par une version précédente sont fermés par la passe périodique', async () => {
     await oldStateThenRecorrelation()
     const fresh = await newScan({ sbom: [['minimist', '1.2.8']] })
     await done(fresh)
     expect(await status()).toEqual(['new'])
-    expect(await closeStaleRecorrelationFindings(db.pool, null)).toBeGreaterThanOrEqual(1)
+    expect(await closeStaleFindings(db.pool, null)).toBeGreaterThanOrEqual(1)
     expect(await status()).toEqual(['fixed'])
-    expect(await closeStaleRecorrelationFindings(db.pool, projectId)).toBe(0)
+    expect(await closeStaleFindings(db.pool, projectId)).toBe(0)
   })
 
   it('la re-corrélation ne rejoue jamais un SBOM dépassé par une analyse plus récente de la branche', async () => {
