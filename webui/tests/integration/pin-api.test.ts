@@ -129,6 +129,18 @@ describe.skipIf(!DATABASE_URL)('API de vigilance (PostgreSQL réel)', () => {
     expect((await call('/api/vigilance', 'admin')).status).toBe(200)
   })
 
+  it('canari en échec sur une version qui ne tourne plus : plus signalé (1.1.31)', async () => {
+    await db.pool.query(`INSERT INTO canary_runs (module_id, module_version, ok, details, run_at)
+      VALUES ('gitleaks', '8.29.0', false, '{"expect": []}', now() + interval '1 minute')`)
+    try {
+      expect((await call('/api/vigilance', 'viewer')).data.canaries.failing).toEqual([])
+    }
+    finally {
+      await db.pool.query(`DELETE FROM canary_runs WHERE module_version = '8.29.0'`)
+    }
+    expect((await call('/api/vigilance', 'viewer')).data.canaries.failing).toEqual(['gitleaks'])
+  })
+
   it('canary-api : relevé et canaris demandés au helper par un administrateur seulement', async () => {
     expect((await call('/api/vigilance/self-sbom', 'operator', { method: 'POST', json: {} })).status).toBe(403)
     expect((await call('/api/vigilance/canaries', 'operator', { method: 'POST', json: {} })).status).toBe(403)

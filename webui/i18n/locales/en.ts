@@ -3158,7 +3158,7 @@ export default {
     col: { component: 'Component', version: 'Version', licenses: 'Licenses', published: 'Published', findings: 'Open findings' },
     exposures: {
       title: 'Newly affected projects after a database update ({count})',
-      help: 'Re-correlating existing SBOMs, without a new scan, found new critical, high or actively exploited (KEV) vulnerabilities, or malicious packages.',
+      help: 'Re-correlating existing SBOMs, without a new scan, found new critical, high or actively exploited (KEV) vulnerabilities, or malicious packages. Each line goes away after 48 hours (7 days for a malicious package), as soon as a newer scan of the project has finished, or once its findings are fixed or triaged.',
       malicious: '{n} malicious package(s)',
       kev: '{n} exploited (KEV)',
       counts: '{critical} critical, {high} high',

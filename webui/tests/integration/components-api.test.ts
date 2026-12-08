@@ -450,6 +450,39 @@ describe.skipIf(!DATABASE_URL)('composants, licences, dates et re-corrélation (
       expect(banner.data.items).toEqual([expect.objectContaining({ project: expect.objectContaining({ slug: 'beta' }), malicious: 1, count: 1 })])
     })
 
+    it('un signalement expire : 48 h (7 jours si malveillant), analyse plus récente, résultats plus ouverts', async () => {
+      const slugs = async () => ((await call('/api/components/exposures', { client: viewer })).data.items as Array<{ project: { slug: string } }>)
+        .map(i => i.project.slug).sort()
+      const expose = async (projectId: string, hoursAgo: number, details: Json) => {
+        await db.pool.query(
+          `INSERT INTO audit_log (occurred_at, actor_type, action, outcome, target_type, target_id, details)
+           VALUES (now() - make_interval(hours => $1), 'system', 'recorrelation.exposure', 'success', 'project', $2, $3)`,
+          [hoursAgo, projectId, JSON.stringify(details)])
+      }
+      const delta = await newProject('delta')
+      const open = await finding(delta, { vuln_ids: ['CVE-2026-0101'], name: 'minimist', version: '1.2.5', severity: 'high' })
+      await expose(delta, 72, { count: 1, high: 1, finding_ids: [open] })
+      expect(await slugs()).toEqual(['beta'])
+      await expose(delta, 1, { count: 1, high: 1, finding_ids: [open] })
+      expect(await slugs()).toEqual(['beta', 'delta'])
+      // Résultat trié : plus rien d'ouvert, le signalement s'efface.
+      await db.pool.query(`UPDATE findings SET status = 'false-positive' WHERE id = $1`, [open])
+      expect(await slugs()).toEqual(['beta'])
+      await db.pool.query(`UPDATE findings SET status = 'new' WHERE id = $1`, [open])
+      expect(await slugs()).toEqual(['beta', 'delta'])
+      // Une analyse plus récente du projet, terminée, reprend ces résultats.
+      await newScan(delta)
+      expect(await slugs()).toEqual(['beta'])
+      // Malveillant : encore affiché après 3 jours, même si un signalement ordinaire plus récent a expiré.
+      await db.pool.query(`UPDATE scans SET finished_at = now() - interval '30 days' WHERE project_id = $1`, [delta])
+      const mal = await finding(delta, { vuln_ids: ['MAL-2026-0102'], name: 'requests', version: '2.31.0', severity: 'critical' })
+      await expose(delta, 72, { count: 1, malicious: 1, finding_ids: [mal] })
+      await expose(delta, 50, { count: 1, high: 1, finding_ids: [open] })
+      expect(await slugs()).toEqual(['beta', 'delta'])
+      await db.pool.query(`UPDATE findings SET status = 'false-positive' WHERE id = ANY($1::uuid[])`, [[open, mal]])
+      expect(await slugs()).toEqual(['beta'])
+    })
+
     it('une re-corrélation ne donne pas de verdict de release concluant', async () => {
       const rc = (await db.pool.query<{ id: string }>(`SELECT id FROM scans WHERE project_id = $1 AND trigger = 'recorrelate'`, [p.beta])).rows[0]!.id
       const v = await evaluateGate(db.pool, rc)

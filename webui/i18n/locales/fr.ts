@@ -3158,7 +3158,7 @@ export default {
     col: { component: 'Composant', version: 'Version', licenses: 'Licences', published: 'Publiée le', findings: 'Résultats ouverts' },
     exposures: {
       title: 'Nouveaux projets touchés après la mise à jour des bases ({count})',
-      help: 'Une re-corrélation des SBOM existants, sans réanalyse, a trouvé de nouvelles vulnérabilités critiques, élevées, exploitées (KEV) ou des paquets malveillants.',
+      help: 'Une re-corrélation des SBOM existants, sans réanalyse, a trouvé de nouvelles vulnérabilités critiques, élevées, exploitées (KEV) ou des paquets malveillants. Chaque ligne disparaît après 48 h (7 jours pour un paquet malveillant), dès qu’une analyse plus récente du projet est terminée, ou quand ses résultats sont corrigés ou triés.',
       malicious: '{n} paquet(s) malveillant(s)',
       kev: '{n} exploitée(s) (KEV)',
       counts: '{critical} critique(s), {high} élevée(s)',

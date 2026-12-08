@@ -3,7 +3,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 Copyright (C) 2026 Vincent Tisseront
 
 Bandeau du tableau de bord (F3, contrat 16) : projets nouvellement touchés
-par une re-corrélation depuis 7 jours (critique, élevé, KEV ou malveillant).
+par une re-corrélation (critique, élevé, KEV ou malveillant), tant que le
+signalement n'a pas expiré (48 h, 7 jours si malveillant, analyse plus récente
+ou résultats plus ouverts : voir l'API).
 Rien n'est affiché s'il n'y en a pas ou si la lecture échoue.
 -->
 

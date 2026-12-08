@@ -10,6 +10,12 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.1.31 — non publiée
+
+### Modifié
+
+- **Les avertissements du tableau de bord expirent d’eux-mêmes** : le bandeau « Nouveaux projets touchés après la mise à jour des bases » gardait pendant 7 jours chaque re-corrélation, même quand le projet avait été réanalysé depuis. Une ligne disparaît désormais au bout de 48 h (7 jours si elle signale un paquet malveillant `MAL-`, H4), dès qu’une analyse plus récente du projet est terminée (ses résultats sont alors dans sa propre page), ou quand aucun des résultats signalés n’est encore ouvert (corrigé ou trié). Les résultats eux-mêmes restent dans Résultats et comptent toujours dans la santé globale. Le bandeau « Canari en échec » ne signale plus un échec portant sur une version du module remplacée depuis, ni sur un module désactivé : le canari suivant de la version qui tourne dira si le défaut persiste. Les alertes qui décrivent un état présent (module vulnérable avec mise à jour disponible, sauvegardes, santé globale) ne changent pas : elles disparaissent quand le problème est réglé.
+
 ## 1.1.30 — non publiée
 
 ### Corrigé
