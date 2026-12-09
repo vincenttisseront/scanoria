@@ -10,14 +10,14 @@
 
 import type { UPDATE_RISKS, CatalogModule, InstalledModule, ModuleUpdatePolicy } from './catalog'
 import { latestModules } from './catalog'
-import { updateAvailable, variantPending, type CatalogContext } from './catalog-view'
+import { expectedImage, majorMinor, pendingVariant, updateAvailable, type CatalogContext } from './catalog-view'
 import { buildInstallPlan, type PlanIssue } from './module-plan'
 
 export type UpdateRisk = typeof UPDATE_RISKS[number]
 
 export type UpdateChange
   = | { kind: 'version', from: string, to: string, level: 'major' | 'minor' | 'patch' | 'other' }
-    | { kind: 'variant' }
+    | { kind: 'variant', feature: string, version: string, from: string | null, to: string | null }
     | { kind: 'image', from: string | null, to: string | null }
     | { kind: 'license', from: string | null, to: string | null }
     | { kind: 'restrictions', from: string | null, to: string | null }
@@ -27,7 +27,8 @@ export type UpdateChange
     | { kind: 'requires', added: string[], removed: string[] }
     | { kind: 'feeds', added: string[], removed: string[] }
     | { kind: 'hostname', from: string | null, to: string | null }
-    | { kind: 'data' }
+    | { kind: 'data', variant?: boolean }
+    | { kind: 'feature_lost', feature: string }
     | { kind: 'partial' }
 
 const RESOURCE_KEYS = ['min_ram_mb', 'min_cpu', 'disk_mb'] as const
@@ -68,15 +69,16 @@ export function moduleChanges(installed: InstalledModule, target: CatalogModule)
   if (target.version !== installed.version) {
     out.push({ kind: 'version', from: installed.version, to: target.version, level: versionLevel(installed.version, target.version) })
   }
-  else if (variantPending(installed, target)) {
-    out.push({ kind: 'variant' })
-  }
+  const variant = target.version === installed.version ? pendingVariant(installed, target) : null
+  // Même version, image de la variante (ex. SonarQube avec le plugin de branches) :
+  // c'est un changement d'image, pas une montée de version.
+  if (variant) out.push({ kind: 'variant', feature: variant.feature, version: variant.version, from: installed.image_digest ?? null, to: digestOf(variant.image) })
   const toDigest = digestOf(target.image)
   const fromDigest = installed.image_digest ?? null
   const fp = installed.footprint
   // Installation antérieure à la 1.1 : empreinte inconnue (et non absente), comparaison partielle signalée.
   if (!fp) out.push({ kind: 'partial' })
-  else if ((fromDigest || toDigest) && fromDigest !== toDigest) out.push({ kind: 'image', from: fromDigest, to: toDigest })
+  else if (!variant && (fromDigest || toDigest) && fromDigest !== toDigest) out.push({ kind: 'image', from: fromDigest, to: toDigest })
   if (fp) {
     if (fp.license !== target.license.spdx) out.push({ kind: 'license', from: fp.license, to: target.license.spdx })
     if (fp.restrictions !== target.license.restrictions) out.push({ kind: 'restrictions', from: fp.restrictions, to: target.license.restrictions })
@@ -100,8 +102,19 @@ export function moduleChanges(installed: InstalledModule, target: CatalogModule)
     const hostname = target.type === 'service' ? target.hostname ?? null : null
     if (target.type === 'service' && fp.hostname !== hostname) out.push({ kind: 'hostname', from: fp.hostname, to: hostname })
   }
-  // Module à état : sa base et ses volumes sont sauvegardés, puis migrés par la nouvelle version.
-  if (installed.type === 'service' && out.some(c => c.kind === 'version' || c.kind === 'variant' || c.kind === 'image' || c.kind === 'partial')) out.push({ kind: 'data' })
+  // Module à état : sa base et ses volumes sont sauvegardés, puis migrés par la nouvelle
+  // version ; une variante garde la même version de l'application (rien à migrer).
+  // Fonction active (variante) que la version cible ne fournit plus : elle serait retirée.
+  if (target.version !== installed.version) {
+    const variants = Array.isArray(target.service?.variants) ? target.service.variants as Record<string, unknown>[] : []
+    for (const [feature, st] of Object.entries(installed.features ?? {})) {
+      if (st.active && !variants.some(v => v?.feature === feature && v.base_version === target.version && majorMinor(v.version) === majorMinor(target.version))) {
+        out.push({ kind: 'feature_lost', feature })
+      }
+    }
+  }
+  if (installed.type === 'service' && variant) out.push({ kind: 'data', variant: true })
+  else if (installed.type === 'service' && out.some(c => c.kind === 'version' || c.kind === 'image' || c.kind === 'partial')) out.push({ kind: 'data' })
   return out
 }
 
@@ -125,10 +138,11 @@ export function updateRisk(changes: UpdateChange[], target: CatalogModule): { ri
     if (c.kind === 'license' || c.kind === 'restrictions') bump('high', 'license')
     else if (c.kind === 'sysctl' || c.kind === 'postgres') bump('high', 'system')
     else if (c.kind === 'version' && c.level === 'major') bump('medium', 'major')
-    else if (c.kind === 'data') bump('medium', 'data')
+    else if (c.kind === 'data') bump('medium', c.variant ? 'variant' : 'data')
     else if (c.kind === 'resources' && (c.from === null || c.to > c.from)) bump('medium', 'resources')
     else if ((c.kind === 'requires' || c.kind === 'feeds') && c.added.length) bump('medium', 'dependencies')
     else if (c.kind === 'hostname') bump('medium', 'hostname')
+    else if (c.kind === 'feature_lost') bump('high', 'featureLost')
     else if (c.kind === 'partial') bump('medium', 'partial')
   }
   return { risk, reasons }
@@ -201,11 +215,13 @@ export function buildModuleUpdates(ctx: CatalogContext) {
       }
       if (!target || !available) {
         // Même version, autre empreinte publiée : jamais appliquée (le helper l'interdit), mais signalée.
-        const published = digestOf(target?.image)
+        // Variante active (plugin de branches…) : son image est celle attendue, pas celle d'origine.
+        const published = target ? digestOf(expectedImage(installed, target)) : null
         const drift = !!target && target.version === installed.version && !!published && !!installed.image_digest && published !== installed.image_digest
         return { ...base, in_catalog: !!target, digest_drift: drift, available: null, changes: [], risk: null, risk_reasons: [], notes: null, upstream: null, licenses_to_accept: [], blockers: [], warnings: [] }
       }
       const changes = moduleChanges(installed, target)
+      const variant = changes.find((c): c is Extract<UpdateChange, { kind: 'variant' }> => c.kind === 'variant')
       const { risk, reasons } = updateRisk(changes, target)
       // Licences réputées acceptées pour juger les autres blocages ; celles à
       // accepter sont rendues à part (acceptation dans la modale de mise à jour).
@@ -214,7 +230,12 @@ export function buildModuleUpdates(ctx: CatalogContext) {
         ...base,
         in_catalog: true,
         digest_drift: false,
-        available: { version: target.version, digest: digestOf(target.image) },
+        available: {
+          version: target.version,
+          digest: variant ? variant.to : digestOf(target.image),
+          // Même version, autre image : la console l'affiche comme un changement de variante, pas « x → x ».
+          variant: variant ? { feature: variant.feature, version: variant.version } : null,
+        },
         changes,
         risk,
         risk_reasons: reasons,

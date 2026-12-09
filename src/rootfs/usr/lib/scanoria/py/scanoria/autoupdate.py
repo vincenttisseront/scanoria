@@ -190,10 +190,45 @@ def deferral(entry, new, pol, attempts):
     notes = (new.get("upgrade") or {}).get("notes") or {}
     if notes.get("breaking") is True or notes.get("risk") == "high":
         return "breaking"
+    if lost_feature(entry, new):
+        return "feature"
     if new.get("type") != old["type"] or modules.uses_db(new) != modules.uses_db(old) \
             or not _sysctl_keys(new) <= _sysctl_keys(old):
         return "system"
     return None
+
+
+def _effective(entry, new):
+    props = (new.get("options") or {}).get("properties") or {}
+    opts = modules.resolve_options(new, {k: v for k, v in (entry.get("options") or {}).items() if k in props})
+    return modules.variants.effective(new, opts)
+
+
+def lost_feature(entry, new):
+    """Variante active (plugin de branches…) que la version cible n'a plus :
+    la mise à jour la retirerait, donc elle attend une personne."""
+    act = (entry["manifest"].get("active_variant") or {}).get("feature")
+    if not act or entry["manifest"].get("type") != "service":
+        return False
+    try:
+        return (_effective(entry, new).get("active_variant") or {}).get("feature") != act
+    except Fail:
+        return True
+
+
+def variant_pending(entry, new):
+    """Même version, variante devenue compatible (ex. plugin de branches publié
+    après SonarQube) pour une fonction voulue : appliquée comme une mise à jour
+    (sauvegarde, retour arrière), même règle que act_update_module. Une fois
+    appliquée, le manifeste installé porte active_variant : plus proposée."""
+    old = entry["manifest"]
+    if old.get("type") != "service" or new.get("version") != old.get("version") or old.get("active_variant"):
+        return False
+    try:
+        eff = _effective(entry, new)
+    except Fail:
+        return False
+    return bool(eff.get("active_variant")) and eff.get("image") != old.get("image")
 
 
 def candidates(reg, mods, pol, attempts):
@@ -206,7 +241,7 @@ def candidates(reg, mods, pol, attempts):
         except Fail:
             continue  # retiré du catalogue : rien à proposer
         old = e["manifest"]
-        if modules.vkey(new["version"]) <= modules.vkey(old["version"]):
+        if modules.vkey(new["version"]) <= modules.vkey(old["version"]) and not variant_pending(e, new):
             continue
         reason = deferral(e, new, pol, attempts)
         if reason is None and (any(d not in reg["modules"] for d in modules.requires_of(new))

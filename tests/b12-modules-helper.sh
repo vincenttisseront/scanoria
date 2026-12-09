@@ -733,6 +733,37 @@ expect "raisons de report" "$(python3 -I - "$PYLIB" <<-'PY'
 	print(" ".join(str(x) for x in out))
 	PY
 )" "None license breaking breaking system failed None None status manual"
+# Même version, variante devenue compatible (plugin de branches) : appliquée
+# d'office comme une mise à jour, une seule fois (échec noté, réussite = variante active).
+expect "variante à la même version : candidate une seule fois" "$(python3 -I - "$PYLIB" <<-'PY'
+	import sys
+	sys.path.insert(0, sys.argv[1])
+	from scanoria import autoupdate
+	D = "sha256:" + "1" * 64
+	V = "sha256:" + "2" * 64
+	cat = {"id": "sq", "type": "service", "version": "26.11.0.1", "image": "exemple.test/sq@" + D,
+	       "license": {"spdx": "LGPL-3.0-only", "restrictions": "none"}, "needs": {"sysctl": {}, "postgres": True},
+	       "options": {"type": "object", "properties": {"branches": {"type": "boolean", "default": True}}},
+	       "service": {"features": ["branches"], "volumes": [{"name": "extensions", "path": "/x"}],
+	                   "variants": [{"feature": "branches", "option": "branches", "image": "exemple.test/sqb@" + V,
+	                                 "version": "26.11.0", "base_version": "26.11.0.1",
+	                                 "license": {"spdx": "LGPL-3.0-only", "restrictions": "none"}}]}}
+	old = dict(cat, service=dict(cat["service"], variants=[]))
+	e = {"manifest": old, "status": "healthy", "enabled": True, "options": {}}
+	pol = {"auto": "all", "window": None, "frozen": []}
+	reg = {"modules": {"sq": e}}
+	out = [autoupdate.variant_pending(e, cat),
+	       autoupdate.candidates(reg, [cat], pol, {})[0],
+	       autoupdate.candidates(reg, [cat], pol, {"sq": {"version": "26.11.0.1", "code": "E_HEALTH_ROLLED_BACK"}})[1],
+	       autoupdate.variant_pending(dict(e, options={"branches": False}), cat),
+	       autoupdate.variant_pending(dict(e, manifest=dict(cat, image="exemple.test/sqb@" + V,
+	                                  active_variant={"feature": "branches", "version": "26.11.0", "option": "branches"})), cat)]
+	# Variante active, nouvelle version sans plugin compatible : attend une personne.
+	act = dict(e, manifest=dict(cat, image="exemple.test/sqb@" + V, active_variant={"feature": "branches", "version": "26.11.0", "option": "branches"}))
+	out.append(autoupdate.deferral(act, dict(cat, version="26.12.0.1"), pol, {}))
+	print(out)
+	PY
+)" "[True, [('sq', '26.11.0.1')], [{'id': 'sq', 'version': '26.11.0.1', 'reason': 'failed'}], False, False, 'feature']"
 hx uninstall-module '{"id": "svc", "keep_data": true}'
 expect "uninstall svc en gardant les données" "$(code)/$(mstate svc)" OK/absent
 expect "données gardées : mot de passe conservé" "$([[ -f "$SECRET" ]] && echo oui)" oui

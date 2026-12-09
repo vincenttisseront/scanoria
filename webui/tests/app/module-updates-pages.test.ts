@@ -113,6 +113,26 @@ describe('mises à jour des modules', () => {
     expect(buttons('Vérifier maintenant')).toHaveLength(0)
   })
 
+  it('même version, variante avec branches/PR : jamais « x → x »', async () => {
+    setUser('viewer')
+    const variant = {
+      ...base, id: 'sonarqube', name: 'SonarQube Community Build', type: 'service',
+      installed: { version: '26.11.0.134175', digest: D1 },
+      available: { version: '26.11.0.134175', digest: D2, variant: { feature: 'branches', version: '26.11.0' } },
+      changes: [{ kind: 'variant', feature: 'branches', version: '26.11.0', from: D1, to: D2 }, { kind: 'data', variant: true }],
+      risk: 'medium', risk_reasons: ['variant'],
+    }
+    route('GET', '/api/catalog/updates', () => view({ count: 1, ready: ['sonarqube'], modules: [variant] }))
+    await mountIn(ModuleUpdatesPage)
+    await settle()
+    const txt = bodyText()
+    expect(txt).not.toContain('26.11.0.134175 → 26.11.0.134175')
+    expect(txt).toContain('26.11.0.134175 : même version, avec l’analyse des branches et des PR')
+    expect(txt).toContain(`nouvelle image qui ajoute l’analyse des branches et des PR (plugin 26.11.0, désormais compatible) : ${D1.slice(0, 19)}… → ${D2.slice(0, 19)}…`)
+    expect(txt).toContain('même version, donc rien à migrer')
+    expect(txt).toContain('Risque estimé d’après : image d’un service changée.')
+  })
+
   it('tout à jour, index absent, anglais', async () => {
     await setLocale('en')
     setUser('admin')

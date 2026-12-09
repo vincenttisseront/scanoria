@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { readCatalogIndex, readDnsStatus, readModulesState, type CatalogIndex, type CatalogModule, type DnsStatus, type InstalledModule } from '../../server/utils/catalog'
 import type { CatalogContext } from '../../server/utils/catalog-view'
+import { expectedImage, pendingVariant } from '../../server/utils/catalog-view'
 import { buildModuleUpdates, digestOf, moduleChanges, updatePlan, updateRisk, versionLevel } from '../../server/utils/module-updates'
 
 const FIXTURES = fileURLToPath(new URL('../fixtures/', import.meta.url))
@@ -121,8 +122,28 @@ describe('changements calculés', () => {
   it('variante devenue compatible à la même version', () => {
     const variant = { feature: 'branches', image: `exemple.test/x@${D2}`, version: '1.3.1', base_version: '1.3.0' }
     const from = inst({ type: 'service', version: '1.3.0', options: { branches: true }, features: { branches: { active: false, version: null, code: 'unavailable', reason: 'x' } } })
-    const to = mod({ type: 'service', service: { features: ['branches'], variants: [variant] } })
-    expect(moduleChanges(from, to).map(c => c.kind)).toEqual(['variant', 'image', 'data'])
+    // Image d'origine identique à celle installée ; seule la variante change d'image.
+    const to = mod({ type: 'service', image: `exemple.test/outil@${D1}`, service: { features: ['branches'], variants: [variant] } })
+    const changes = moduleChanges(from, to)
+    expect(changes).toEqual([
+      { kind: 'variant', feature: 'branches', version: '1.3.1', from: D1, to: D2 },
+      { kind: 'data', variant: true },
+    ])
+    // Même version de l'application : rien à migrer, risque moyen pour le changement d'image d'un service.
+    expect(updateRisk(changes, to)).toEqual({ risk: 'medium', reasons: ['variant'] })
+    // Fonction désactivée par l'option : aucune variante proposée.
+    const off = inst({ type: 'service', version: '1.3.0', options: { branches: false }, features: { branches: { active: false, version: null, code: 'disabled', reason: 'x' } } })
+    expect(moduleChanges(off, to).map(c => c.kind)).toEqual([])
+    // Variante déjà active après la mise à jour : plus rien à proposer (pas de boucle).
+    const done = inst({ type: 'service', version: '1.3.0', image_digest: D2, options: { branches: true }, features: { branches: { active: true, version: '1.3.1', code: null, reason: null } } })
+    expect(pendingVariant(done, to)).toBeNull()
+    expect(expectedImage(done, to)).toBe(`exemple.test/x@${D2}`)
+    // Nouvelle version sans variante compatible : la fonction active serait retirée, risque élevé.
+    const bump = mod({ type: 'service', version: '1.4.0', service: { features: ['branches'], variants: [variant] } })
+    const lost = moduleChanges(done, bump)
+    expect(lost).toContainEqual({ kind: 'feature_lost', feature: 'branches' })
+    expect(updateRisk(lost, bump).reasons).toContain('featureLost')
+    expect(updateRisk(lost, bump).risk).toBe('high')
   })
 })
 
@@ -179,6 +200,19 @@ describe('contrôle et vue', () => {
     expect(v.modules[0]).toMatchObject({ id: 'osv-scanner', available: null, digest_drift: true })
     const same = buildModuleUpdates(ctx({ index: { ...index, modules: [...index.modules.filter(m => m.id !== 'osv-scanner'), { ...pinned, image: `exemple.test/osv@${D1}` }] }, installed: [mine] }))
     expect(same.modules[0]!.digest_drift).toBe(false)
+  })
+
+  it('variante : affichée comme changement de variante, puis ni proposée ni signalée une fois active', () => {
+    const osv = index.modules.find(m => m.id === 'osv-scanner')!
+    const variant = { feature: 'branches', image: `exemple.test/osv-plus@${D2}`, version: `${osv.version.split('.').slice(0, 2).join('.')}.9`, base_version: osv.version }
+    const svc = { ...osv, type: 'service', image: `exemple.test/osv@${D1}`, service: { features: ['branches'], variants: [variant] } } as never
+    const idx = { ...index, modules: [...index.modules.filter(m => m.id !== 'osv-scanner'), svc] }
+    const waiting = inst({ id: 'osv-scanner', type: 'service', version: osv.version, image_digest: D1, options: { branches: true }, features: { branches: { active: false, version: null, code: 'unavailable', reason: 'x' } } })
+    const before = buildModuleUpdates(ctx({ index: idx, installed: [waiting] })).modules[0]!
+    expect(before.available).toEqual({ version: osv.version, digest: D2, variant: { feature: 'branches', version: variant.version } })
+    const active = inst({ id: 'osv-scanner', type: 'service', version: osv.version, image_digest: D2, options: { branches: true }, features: { branches: { active: true, version: variant.version, code: null, reason: null } } })
+    const after = buildModuleUpdates(ctx({ index: idx, installed: [active] })).modules[0]!
+    expect(after).toMatchObject({ available: null, digest_drift: false })
   })
 
   it('module dans un état instable : bloqué ; index absent', () => {

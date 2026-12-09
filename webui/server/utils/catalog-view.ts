@@ -83,29 +83,59 @@ export function compatibility(ctx: CatalogContext, ids: string[]): InstallPlan {
   return buildInstallPlan(ids.map(id => ({ id })), { ...ctx, acceptLicenses: (ctx.index?.modules ?? []).map(m => m.id) })
 }
 
-const majorMinor = (v: unknown) => typeof v === 'string' ? v.split('.').slice(0, 2).join('.') : null
+export const majorMinor = (v: unknown) => typeof v === 'string' ? v.split('.').slice(0, 2).join('.') : null
+
+/** Variante d'image déclarée par un manifeste (service.variants). */
+export interface PendingVariant { feature: string, version: string, image: string | null }
 
 /**
  * Variante devenue compatible à la même version (ex. plugin de branches publié
  * après SonarQube) pour une fonction voulue mais inactive : elle s'applique
- * comme une mise à jour, sauvegarde comprise (helper, update-module).
+ * comme une mise à jour, sauvegarde comprise (helper, update-module). Rend la
+ * variante qui serait retenue, ou null.
  */
-export function variantPending(installed: InstalledModule | undefined, latest: CatalogModule | undefined): boolean {
-  if (!installed || !latest || latest.version !== installed.version) return false
+export function pendingVariant(installed: InstalledModule | undefined, latest: CatalogModule | undefined): PendingVariant | null {
+  if (!installed || !latest || latest.version !== installed.version) return null
   const variants = latest.service?.variants
   const declared = latest.service?.features
-  if (!Array.isArray(variants)) return false
+  if (!Array.isArray(variants)) return null
   // Installation antérieure à l'option : pas d'état publié, l'option vaut son défaut (vrai).
   const states: [string, { active: boolean, code?: string | null }][] = Object.entries(installed.features ?? {})
   for (const f of Array.isArray(declared) ? declared : []) {
     if (typeof f === 'string' && !installed.features?.[f]) states.push([f, { active: false, code: installed.options[f] === false ? 'disabled' : 'unavailable' }])
   }
-  return states.some(([feature, st]) => !st.active && st.code !== 'disabled'
-    && variants.some((v: unknown) => {
-      if (!v || typeof v !== 'object') return false
+  for (const [feature, st] of states) {
+    if (st.active || st.code === 'disabled') continue
+    for (const v of variants as unknown[]) {
+      if (!v || typeof v !== 'object') continue
       const x = v as Record<string, unknown>
-      return x.feature === feature && x.base_version === latest.version && majorMinor(x.version) === majorMinor(latest.version)
-    }))
+      if (x.feature === feature && x.base_version === latest.version && majorMinor(x.version) === majorMinor(latest.version)) {
+        return { feature, version: String(x.version), image: typeof x.image === 'string' ? x.image : null }
+      }
+    }
+  }
+  return null
+}
+
+/**
+ * Image publiée attendue pour le module installé : celle de la variante active
+ * (ex. SonarQube avec le plugin de branches), sinon l'image du catalogue.
+ */
+export function expectedImage(installed: InstalledModule, latest: CatalogModule): string | undefined {
+  const variants = latest.service?.variants
+  if (latest.version === installed.version && Array.isArray(variants)) {
+    for (const [feature, st] of Object.entries(installed.features ?? {})) {
+      if (!st.active) continue
+      const v = (variants as unknown[]).find(x => !!x && typeof x === 'object' && (x as Record<string, unknown>).feature === feature
+        && (x as Record<string, unknown>).base_version === latest.version) as Record<string, unknown> | undefined
+      if (typeof v?.image === 'string') return v.image
+    }
+  }
+  return latest.image
+}
+
+export function variantPending(installed: InstalledModule | undefined, latest: CatalogModule | undefined): boolean {
+  return pendingVariant(installed, latest) !== null
 }
 
 export function updateAvailable(installed: InstalledModule | undefined, latest: CatalogModule | undefined): string | null {
