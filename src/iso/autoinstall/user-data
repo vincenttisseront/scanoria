@@ -35,7 +35,7 @@ autoinstall:
     geoip: false
     fallback: offline-install
     # Aucune traduction des descriptions de paquets (inutile sur l'appliance) :
-    # un fichier Translation-en périmé sur un miroir Ubuntu en cours de
+    # un fichier Translation-en périmé sur un miroir en cours de
     # synchronisation faisait échouer « apt-get update » et toute
     # l'installation (constaté le 2026-12-09). Relances en cas d'erreur passagère.
     conf: |
