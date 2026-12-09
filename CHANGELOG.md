@@ -10,6 +10,15 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.1.34 — non publiée
+
+### Corrigé
+
+- **Mises à jour des modules : un changement de variante ne s’affiche plus « 26.11.0.134175 → 26.11.0.134175 »** (constat sur une appliance dont SonarQube a été installé avant que le plugin de branches compatible avec 26.11 soit publié). La ligne dit désormais « 26.11.0.134175 : même version, avec l’analyse des branches et des PR », le détail nomme le plugin et les deux empreintes d’image, la fenêtre de confirmation s’intitule « Ajouter l’analyse des branches et des PR à SonarQube Community Build », et la sauvegarde annoncée ne parle plus de migration : même version, rien à migrer, retour à l’image actuelle si le service ne redevient pas sain. Le risque reste moyen (image d’un service changée).
+- **Le mode « Automatique » applique vraiment ce changement de variante** : la mise à jour automatique ne retenait que les versions plus récentes et laissait donc la variante en attente indéfiniment, alors que la console l’affichait comme automatique. Elle est maintenant appliquée dans la fenêtre de maintenance (politique « Tous, services compris »), une seule fois : sauvegarde, puis retour arrière en cas d’échec ; un échec n’est pas retenté d’office (sauf module occupé, comme toute mise à jour) ; une fois appliquée, la variante est active et n’est plus proposée. Une fonction désactivée par son option n’est jamais ajoutée.
+- **Une nouvelle version qui retirerait une fonction active est signalée** : si le catalogue publie un SonarQube pour lequel le plugin de branches n’est pas encore compatible, la mise à jour affiche « Fonction retirée » avec un risque élevé, et la mise à jour automatique l’attend pour un clic au lieu de retirer l’analyse des branches en silence.
+- **Plus d’alerte « Empreinte différente du catalogue » pour un service dont la variante est active** : l’empreinte attendue est celle de l’image de la variante, plus celle de l’image d’origine.
+
 ## 1.1.33 — non publiée
 
 ### Corrigé

@@ -31,6 +31,9 @@ interface ModulePolicy {
 type Risk = 'low' | 'medium' | 'high'
 interface Change {
   kind: string
+  feature?: string
+  version?: string
+  variant?: boolean
   from?: string | number | boolean | null
   to?: string | number | boolean | null
   key?: string
@@ -48,7 +51,7 @@ interface ModuleUpdate {
   in_catalog: boolean
   digest_drift: boolean
   installed: { version: string, digest: string | null }
-  available: { version: string, digest: string | null } | null
+  available: { version: string, digest: string | null, variant?: { feature: string, version: string } | null } | null
   busy: string | null
   frozen: boolean
   auto: boolean | null
@@ -110,9 +113,20 @@ function value(v: Change['from']): string {
   if (typeof v === 'boolean') return v ? t('common.yes') : t('common.no')
   return String(v)
 }
+// Fonction ajoutée par une variante (« l'analyse des branches et des PR »), sinon son identifiant.
+const featureText = (f: string | undefined) => (f && te(`moduleUpdates.variantFeatures.${f}`) ? t(`moduleUpdates.variantFeatures.${f}`) : f ?? '')
+// Même version, autre image (variante) : jamais « x → x ».
+function versionLine(m: ModuleUpdate): string {
+  const v = m.available?.variant
+  if (v) return t('moduleUpdates.variantLine', { version: m.installed.version, feature: featureText(v.feature) })
+  return `${m.installed.version} → ${m.available?.version ?? ''}`
+}
 function changeText(c: Change): string {
+  if (c.kind === 'data' && c.variant) return t('moduleUpdates.changes.dataVariant')
   const key = `moduleUpdates.changes.${c.kind}`
   if (!te(key)) return c.kind
+  if (c.kind === 'feature_lost') return t(key, { feature: featureText(c.feature) })
+  if (c.kind === 'variant') return t(key, { feature: featureText(c.feature), version: c.version ?? '', from: shortDigest(c.from as string | null), to: shortDigest(c.to as string | null) })
   if (c.kind === 'version') return t(key, { from: value(c.from), to: value(c.to), level: te(`moduleUpdates.levels.${c.level}`) ? t(`moduleUpdates.levels.${c.level}`) : '' })
   if (c.kind === 'image') return t(key, { from: shortDigest(c.from as string | null), to: shortDigest(c.to as string | null) })
   if (c.kind === 'resources') return t(key, { what: t(`moduleUpdates.resources.${c.key}`), from: value(c.from), to: value(c.to) })
@@ -495,7 +509,10 @@ const running = computed(() => req.running.value || checkReq.running.value || fe
                   variant="subtle"
                   :label="text.typeLabel(m.type)"
                 />
-                <span class="font-mono text-sm">{{ m.installed.version }} → {{ m.available?.version }}</span>
+                <span
+                  class="font-mono text-sm"
+                  :data-testid="`version-${m.id}`"
+                >{{ versionLine(m) }}</span>
                 <UBadge
                   v-if="m.risk"
                   :color="RISK_COLOR[m.risk]"
@@ -724,7 +741,9 @@ const running = computed(() => req.running.value || checkReq.running.value || fe
 
     <ConfirmModal
       v-model:open="confirmOpen"
-      :title="t('moduleUpdates.confirmTitle', { name: confirmFor?.name ?? '', version: confirmFor?.available?.version ?? '' })"
+      :title="confirmFor?.available?.variant
+        ? t('moduleUpdates.confirmTitleVariant', { name: confirmFor.name, feature: featureText(confirmFor.available.variant.feature) })
+        : t('moduleUpdates.confirmTitle', { name: confirmFor?.name ?? '', version: confirmFor?.available?.version ?? '' })"
       :body="confirmBody"
       :ack="confirmAck"
       :confirm-label="t('moduleUpdates.update')"
