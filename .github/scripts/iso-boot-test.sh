@@ -51,6 +51,12 @@ dump_diagnostics() {
 		echo "::group::$(basename "$f") (200 dernières lignes)"
 		tail -n 200 "$f" | tr -d '\r' | sed 's/\x1b\[[0-9;?]*[A-Za-z]//g'
 		echo "::endgroup::"
+		if grep -q 'SCANORIA-INSTALL-ERROR-BEGIN' "$f"; then
+			echo "::group::$(basename "$f") (diagnostic de l'installateur)"
+			sed -n '/SCANORIA-INSTALL-ERROR-BEGIN/,/SCANORIA-INSTALL-ERROR-END/p' "$f" \
+				| tr -d '\r' | sed 's/\x1b\[[0-9;?]*[A-Za-z]//g'
+			echo "::endgroup::"
+		fi
 	done
 	echo "::group::captures d'écran (base64)"
 	find "${work:-/nonexistent}/logs" -maxdepth 1 -name '*.png' -printf '%T@ %p\n' 2> /dev/null \
@@ -119,6 +125,13 @@ wait_vm_exit() { # délai étiquette [journal série à surveiller]
 	while vm_running; do
 		# L'installateur en erreur attend une touche : inutile d'attendre le délai.
 		if [[ -n "${3:-}" ]] && grep -qE 'An error occurred|install_fail' "$3" 2> /dev/null; then
+			# Laisse aux error-commands de l'autoinstall le temps d'écrire leur
+			# diagnostic sur le port série.
+			local wait_diag=0
+			until grep -q 'SCANORIA-INSTALL-ERROR-END' "$3" 2> /dev/null || ((wait_diag >= 120)); do
+				sleep 5
+				wait_diag=$((wait_diag + 5))
+			done
 			screenshot "$2-error"
 			return 2
 		fi
