@@ -60,5 +60,18 @@ autoinstall:
         groups: [sudo]
         shell: /bin/bash
         lock_passwd: true
+  # Diagnostic d'un échec de l'installateur : sources APT de la cible et fin
+  # du journal (sorties de curtin, d'apt…) sur le port série, que le test de
+  # démarrage (iso-boot-test.sh) reprend dans le journal du job. Rien de secret
+  # à ce stade : aucun mot de passe n'est encore défini.
+  error-commands:
+    - - sh
+      - -c
+      - >-
+        { echo SCANORIA-INSTALL-ERROR-BEGIN;
+        cat /target/etc/apt/sources.list /target/etc/apt/sources.list.d/* 2>/dev/null;
+        journalctl -b --no-pager -o short-monotonic 2>/dev/null
+        | grep -vE ' (start|finish): ' | tail -n 150;
+        echo SCANORIA-INSTALL-ERROR-END; } > /dev/ttyS0 2>&1 || true
   late-commands:
     - ["bash", "/cdrom/scanoria/late-install.sh"]
