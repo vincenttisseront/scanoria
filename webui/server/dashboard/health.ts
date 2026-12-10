@@ -15,6 +15,7 @@ import type { Queryable } from '../utils/db'
 import { stateSection } from '../utils/appliance'
 import type { ModulesState } from '../utils/catalog'
 import { findingsSummary } from '../findings/triage'
+import { getBackupSettings } from '../backup/backups'
 
 export type HealthLevel = 'good' | 'warning' | 'critical'
 export type HealthCheck = 'appliance' | 'services' | 'disks' | 'tls' | 'selftest' | 'findings' | 'secrets' | 'malicious' | 'gates' | 'feeds' | 'modules' | 'backups'
@@ -169,8 +170,7 @@ export async function collectHealthCounts(db: Queryable): Promise<Pick<HealthInp
     `SELECT (SELECT max(r.finished_at) FROM backup_runs r JOIN backup_destinations d ON d.id = r.destination_id
               WHERE r.status = 'succeeded' AND d.enabled) AS last,
             (SELECT count(*)::int FROM backup_destinations WHERE enabled) AS destinations`)).rows[0]
-  const external = (await db.query<{ value: { external?: unknown } }>(
-    `SELECT value FROM appliance_settings WHERE key = 'backup.settings'`)).rows[0]?.value?.external === true
+  const { external } = await getBackupSettings(db)
   return {
     findings,
     verdicts: { failed: v?.failed ?? 0, inconclusive: v?.inconclusive ?? 0, projects: v?.projects ?? 0 },

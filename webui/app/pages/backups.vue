@@ -120,10 +120,15 @@ async function setExternal(value: boolean) {
   try {
     await api('/api/backups/settings', { method: 'PUT', body: { external: value } })
     toast.add({ title: t('backup.external.saved'), color: 'success' })
-    await load()
   }
   catch (err) {
     toast.add({ title: message(err), color: 'error' })
+    busy.value = null
+    return
+  }
+  // Rechargement séparé : son échec s'affiche déjà dans la page (loadError).
+  try {
+    await load()
   }
   finally {
     busy.value = null
@@ -282,13 +287,21 @@ const healthTitle = computed(() => {
           </h2>
         </template>
         <div class="space-y-2 text-sm">
-          <UCheckbox
-            :model-value="data.settings.external"
-            :label="t('backup.external.label')"
-            :disabled="busy === 'external'"
-            data-backup-external
-            @update:model-value="(v: boolean | 'indeterminate') => setExternal(v === true)"
-          />
+          <div class="flex items-center gap-2">
+            <UCheckbox
+              :model-value="data.settings.external"
+              :label="t('backup.external.label')"
+              :disabled="busy === 'external'"
+              data-backup-external
+              @update:model-value="(v: boolean | 'indeterminate') => setExternal(v === true)"
+            />
+            <UIcon
+              v-if="busy === 'external'"
+              name="i-lucide-loader-circle"
+              class="animate-spin text-muted"
+              data-backup-external-busy
+            />
+          </div>
           <p class="text-muted">
             {{ t('backup.external.help') }}
           </p>
