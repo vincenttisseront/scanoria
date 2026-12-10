@@ -148,7 +148,7 @@ export interface BackupKeyInfo {
 }
 
 /** Signal de santé des sauvegardes, du plus grave au moins grave. */
-export const BACKUP_HEALTH_STATES = ['failed', 'key', 'none', 'stale', 'untested', 'ok'] as const
+export const BACKUP_HEALTH_STATES = ['failed', 'key', 'none', 'stale', 'untested', 'external', 'ok'] as const
 export type BackupHealthState = (typeof BACKUP_HEALTH_STATES)[number]
 export interface BackupHealth {
   state: BackupHealthState
@@ -158,8 +158,18 @@ export interface BackupHealth {
   failed: string[]
 }
 
+/**
+ * Réglages des sauvegardes. `external` : l'appliance est sauvegardée en dehors
+ * d'elle-même (sauvegarde de la VM par l'hyperviseur ou un outil comme Veeam) ;
+ * sans destination, aucune alerte n'est alors levée (état « external »).
+ */
+export interface BackupSettings {
+  external: boolean
+}
+
 export interface BackupOverview {
   key: BackupKeyInfo
+  settings: BackupSettings
   destinations: BackupDestination[]
   runs: BackupRun[]
   health: BackupHealth

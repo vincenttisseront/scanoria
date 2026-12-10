@@ -114,6 +114,26 @@ async function generateKey() {
     busy.value = null
   }
 }
+// Appliance sauvegardée en externe (VM) : remplace l'alerte « non sauvegardée ».
+async function setExternal(value: boolean) {
+  busy.value = 'external'
+  try {
+    await api('/api/backups/settings', { method: 'PUT', body: { external: value } })
+    toast.add({ title: t('backup.external.saved'), color: 'success' })
+  }
+  catch (err) {
+    toast.add({ title: message(err), color: 'error' })
+    busy.value = null
+    return
+  }
+  // Rechargement séparé : son échec s'affiche déjà dans la page (loadError).
+  try {
+    await load()
+  }
+  finally {
+    busy.value = null
+  }
+}
 function clearKey() {
   keyValue.value = null
 }
@@ -245,9 +265,9 @@ const healthTitle = computed(() => {
 
     <template v-if="data">
       <UAlert
-        :color="data.health.state === 'ok' ? 'success' : data.health.state === 'failed' ? 'error' : 'warning'"
+        :color="data.health.state === 'ok' ? 'success' : data.health.state === 'external' ? 'neutral' : data.health.state === 'failed' ? 'error' : 'warning'"
         variant="subtle"
-        :icon="data.health.state === 'ok' ? 'i-lucide-circle-check' : 'i-lucide-triangle-alert'"
+        :icon="data.health.state === 'ok' ? 'i-lucide-circle-check' : data.health.state === 'external' ? 'i-lucide-server' : 'i-lucide-triangle-alert'"
         :title="healthTitle"
         :data-backup-health="data.health.state"
       >
@@ -259,6 +279,34 @@ const healthTitle = computed(() => {
           </p>
         </template>
       </UAlert>
+
+      <UCard data-backup-external-card>
+        <template #header>
+          <h2 class="font-semibold">
+            {{ t('backup.external.title') }}
+          </h2>
+        </template>
+        <div class="space-y-2 text-sm">
+          <div class="flex items-center gap-2">
+            <UCheckbox
+              :model-value="data.settings.external"
+              :label="t('backup.external.label')"
+              :disabled="busy === 'external'"
+              data-backup-external
+              @update:model-value="(v: boolean | 'indeterminate') => setExternal(v === true)"
+            />
+            <UIcon
+              v-if="busy === 'external'"
+              name="i-lucide-loader-circle"
+              class="animate-spin text-muted"
+              data-backup-external-busy
+            />
+          </div>
+          <p class="text-muted">
+            {{ t('backup.external.help') }}
+          </p>
+        </div>
+      </UCard>
 
       <UCard data-backup-key-card>
         <template #header>

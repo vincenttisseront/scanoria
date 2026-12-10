@@ -243,6 +243,11 @@ comptes locaux et la console le signale. Les raisons techniques sont dans
   un stockage S3 protège aussi contre la perte de la machine. **Tester la
   destination** vérifie l'accès, et le pare-feu ne s'ouvre que vers ce
   serveur et ce port.
+- **Sauvegarde externe** : si la machine entière est déjà sauvegardée par
+  l'hyperviseur ou un outil de sauvegarde (Veeam…), cochez **L'appliance est
+  sauvegardée en externe**. Sans destination, l'appliance ne signale plus
+  d'absence de sauvegarde (page, bandeau et santé du tableau de bord) ; une
+  destination déclarée reste surveillée.
 - **Clé de chiffrement** : créée avec la première destination et affichée
   **une seule fois**. Rangez-la hors de l'appliance (gestionnaire de mots de
   passe, coffre), puis confirmez-la en la recollant : aucune sauvegarde ne se

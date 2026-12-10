@@ -106,6 +106,15 @@ describe('santé globale', () => {
     expect(r.score).toBe(0)
   })
 
+  it('appliance sauvegardée en externe (VM) sans destination : aucun avertissement de sauvegarde', () => {
+    const r = computeHealth(input({ backup: { last_success_at: null, destinations: 0, external: true } }))
+    expect(r.reasons.filter(x => x.code.startsWith('backup-'))).toEqual([])
+    expect(r.checks).toContain('backups')
+    // Une destination déclarée reste surveillée, même avec la case cochée.
+    const d = computeHealth(input({ backup: { last_success_at: null, destinations: 1, external: true } }))
+    expect(d.reasons.some(x => x.code === 'backup-never')).toBe(true)
+  })
+
   it('ignore un disque mal formé ; une destination sans sauvegarde réussie', () => {
     const r = computeHealth(input({ backup: { last_success_at: null, destinations: 1 } }, { disks: [null, { mount: '/', size_mb: 100, avail_mb: 5 }] }))
     expect(r.reasons.find(x => x.code === 'disk-low')).toMatchObject({ level: 'critical', to: '/system', params: { mount: '/', pct: 5 } })

@@ -15,6 +15,7 @@ import type { Queryable } from '../utils/db'
 import { stateSection } from '../utils/appliance'
 import type { ModulesState } from '../utils/catalog'
 import { findingsSummary } from '../findings/triage'
+import { getBackupSettings } from '../backup/backups'
 
 export type HealthLevel = 'good' | 'warning' | 'critical'
 export type HealthCheck = 'appliance' | 'services' | 'disks' | 'tls' | 'selftest' | 'findings' | 'secrets' | 'malicious' | 'gates' | 'feeds' | 'modules' | 'backups'
@@ -33,7 +34,7 @@ export interface HealthInput {
   modules: ModulesState | null
   findings: { critical: number, high: number, secrets: number, malicious: number }
   verdicts: { failed: number, inconclusive: number, projects: number }
-  backup: { last_success_at: string | null, destinations: number }
+  backup: { last_success_at: string | null, destinations: number, external?: boolean }
 }
 
 export interface HealthReport {
@@ -131,7 +132,10 @@ export function computeHealth(input: HealthInput): HealthReport {
   // --- Sauvegardes ---
   checks.push('backups')
   const last = input.backup.last_success_at ? Date.parse(input.backup.last_success_at) : Number.NaN
-  if (input.backup.destinations === 0) add('warning', 'backup-none', 8, '/backups')
+  // Appliance sauvegardée en externe (VM) sans destination : aucun avertissement.
+  if (input.backup.destinations === 0) {
+    if (!input.backup.external) add('warning', 'backup-none', 8, '/backups')
+  }
   else if (!Number.isFinite(last)) add('warning', 'backup-never', 8, '/backups')
   else {
     const days = Math.floor((input.now - last) / DAY)
@@ -166,9 +170,10 @@ export async function collectHealthCounts(db: Queryable): Promise<Pick<HealthInp
     `SELECT (SELECT max(r.finished_at) FROM backup_runs r JOIN backup_destinations d ON d.id = r.destination_id
               WHERE r.status = 'succeeded' AND d.enabled) AS last,
             (SELECT count(*)::int FROM backup_destinations WHERE enabled) AS destinations`)).rows[0]
+  const { external } = await getBackupSettings(db)
   return {
     findings,
     verdicts: { failed: v?.failed ?? 0, inconclusive: v?.inconclusive ?? 0, projects: v?.projects ?? 0 },
-    backup: { last_success_at: b?.last ? new Date(b.last).toISOString() : null, destinations: b?.destinations ?? 0 },
+    backup: { last_success_at: b?.last ? new Date(b.last).toISOString() : null, destinations: b?.destinations ?? 0, external },
   }
 }

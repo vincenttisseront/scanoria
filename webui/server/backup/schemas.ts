@@ -14,3 +14,4 @@ export const keyCreateSchema = z.discriminatedUnion('mode', [
 export const keyConfirmSchema = z.strictObject({ value: z.string().trim().regex(BACKUP_KEY_RE) })
 export const runBodySchema = z.strictObject({ destination_id: uuidSchema.optional() })
 export const restoreBodySchema = z.strictObject({ confirm: z.literal(true) })
+export const settingsBodySchema = z.strictObject({ external: z.boolean() })

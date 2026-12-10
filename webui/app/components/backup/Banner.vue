@@ -4,7 +4,7 @@ Copyright (C) 2026 Vincent Tisseront
 
 Bandeau de santé des sauvegardes (1.0, chantier C) sur le tableau de bord,
 administrateurs seulement : dernière sauvegarde en échec, clé non confirmée,
-aucune destination, sauvegarde trop ancienne, jamais restaurée à l'essai.
+aucune destination (sauf appliance sauvegardée en externe), sauvegarde trop ancienne, jamais restaurée à l'essai.
 Rien n'est affiché si tout va bien ou si la lecture échoue.
 -->
 
@@ -40,7 +40,7 @@ const title = computed(() => {
 
 <template>
   <UAlert
-    v-if="health && health.state !== 'ok'"
+    v-if="health && health.state !== 'ok' && health.state !== 'external'"
     :color="color"
     variant="subtle"
     icon="i-lucide-hard-drive-download"

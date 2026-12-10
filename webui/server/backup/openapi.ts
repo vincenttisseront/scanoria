@@ -6,14 +6,17 @@
 
 import { z } from 'zod'
 import { destinationBodySchema, destinationUpdateSchema } from './backups'
-import { keyConfirmSchema, keyCreateSchema, restoreBodySchema, runBodySchema } from './schemas'
+import { keyConfirmSchema, keyCreateSchema, restoreBodySchema, runBodySchema, settingsBodySchema } from './schemas'
 
 type Role = 'public' | 'viewer' | 'operator' | 'admin'
 interface Op { summary: string, role: Role, body?: string, status?: number, token?: boolean }
 
 export const BACKUP_OPS: Record<string, Record<string, Op>> = {
   '/api/backups': {
-    get: { summary: 'Global backups (§ 10): key state and public fingerprint (never the key), destinations (user name and hint of the SMB or S3 secret, never the secret), last 100 runs with their secret-free inventory, health (failed, key, none, stale, untested, ok) and schedule. Human administrators only', role: 'admin' },
+    get: { summary: 'Global backups (§ 10): key state and public fingerprint (never the key), destinations (user name and hint of the SMB or S3 secret, never the secret), last 100 runs with their secret-free inventory, settings {external}, health (failed, key, none, stale, untested, external, ok) and schedule. Human administrators only', role: 'admin' },
+  },
+  '/api/backups/settings': {
+    put: { summary: 'Backup settings {external: the appliance is backed up outside itself, e.g. the whole VM by the hypervisor or a backup tool}. With no destination, health is then external instead of none and no warning is raised (dashboard, banner)', role: 'admin', body: 'BackupSettings' },
   },
   '/api/backups/key': {
     post: { summary: 'Create the backup key {mode: generate} (returned ONCE in this response, pending until confirmed) or take over an existing one {mode: import, value} (confirmed at once). Refused 409 key-confirmed once a key is confirmed (no rotation in 1.0)', role: 'admin', body: 'BackupKeyCreate' },
@@ -46,5 +49,6 @@ export function backupSchemas(): Record<string, Record<string, unknown>> {
     BackupDestinationUpdate: json(destinationUpdateSchema),
     BackupRunCreate: json(runBodySchema),
     BackupRestore: json(restoreBodySchema),
+    BackupSettings: json(settingsBodySchema),
   }
 }

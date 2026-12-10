@@ -27,7 +27,7 @@ import { hasRole, uuidSchema } from '#shared/schemas'
 import {
   BACKUP_CONFIG_SCHEMAS, BACKUP_KEY_RE, BACKUP_KEY_SETTING, BACKUP_KINDS, BACKUP_NAME_RE,
   BACKUP_PENDING_KEY_SETTING, BACKUP_STALE_HOURS, RESTORE_TEST_DAYS, S3_ACCESS_KEY_RE, S3_SECRET_RE, SMB_USER_RE,
-  compactConfig, type BackupDestination, type BackupHealth, type BackupKeyInfo, type BackupKind, type BackupOverview,
+  compactConfig, type BackupDestination, type BackupHealth, type BackupKeyInfo, type BackupKind, type BackupOverview, type BackupSettings,
   type BackupRun,
 } from '#shared/backups'
 
@@ -103,6 +103,26 @@ async function writeSetting(db: Queryable, key: string, value: unknown, userId: 
 
 async function dropSetting(db: Queryable, key: string): Promise<void> {
   await db.query('DELETE FROM appliance_settings WHERE key = $1', [key])
+}
+
+// ---------------------------------------------------------------------------
+// Réglages : appliance sauvegardée en externe (VM)
+// ---------------------------------------------------------------------------
+
+export const BACKUP_SETTINGS_KEY = 'backup.settings'
+
+export async function getBackupSettings(db: Queryable): Promise<BackupSettings> {
+  const v = await readSetting<{ external?: unknown }>(db, BACKUP_SETTINGS_KEY)
+  return { external: v?.external === true }
+}
+
+/** Enregistre les réglages (personne admin seulement), tracé dans l'audit. */
+export async function setBackupSettings(db: Queryable, settings: BackupSettings, actor: BackupActor): Promise<BackupSettings> {
+  await assertHumanAdmin(db, actor.userId)
+  const value: BackupSettings = { external: settings.external === true }
+  await writeSetting(db, BACKUP_SETTINGS_KEY, value, actor.userId)
+  await writeAudit(db, { actor, action: 'backup.settings', outcome: 'success', targetType: 'backup', targetId: 'settings', details: { ...value } })
+  return value
 }
 
 export async function getKeyInfo(db: Queryable): Promise<BackupKeyInfo> {
@@ -600,7 +620,7 @@ export async function requestRestore(db: Queryable, runId: string, mode: 'verify
 
 /**
  * Signal de santé : dernière sauvegarde d'une destination en échec, clé non
- * confirmée, aucune destination, dernière réussite trop ancienne, aucun essai
+ * confirmée, aucune destination (sauf appliance sauvegardée en externe), dernière réussite trop ancienne, aucun essai
  * de restauration depuis RESTORE_TEST_DAYS jours.
  */
 export async function backupHealth(db: Queryable, now: Date = new Date()): Promise<BackupHealth> {
@@ -612,6 +632,7 @@ export async function backupHealth(db: Queryable, now: Date = new Date()): Promi
             (SELECT ${ts('max(r.restore_tested_at)')} FROM backup_runs r WHERE r.destination_id = d.id) AS last_test
        FROM backup_destinations d WHERE d.enabled ORDER BY d.name`)
   const key = await getKeyInfo(db)
+  const { external } = await getBackupSettings(db)
   const failed = rows.filter(r => r.last_status === 'failed').map(r => r.name)
   const max = (xs: (string | null)[]) => xs.filter((x): x is string => !!x).sort((a, b) => a.localeCompare(b)).at(-1) ?? null
   const lastSuccess = max(rows.map(r => r.last_success_at))
@@ -619,7 +640,8 @@ export async function backupHealth(db: Queryable, now: Date = new Date()): Promi
   let state: BackupHealth['state'] = 'ok'
   if (failed.length) state = 'failed'
   else if (key.state !== 'confirmed' && rows.length) state = 'key'
-  else if (!rows.length) state = 'none'
+  // Sauvegardée en externe (VM) et aucune destination : rien à signaler.
+  else if (!rows.length) state = external ? 'external' : 'none'
   else if (!lastSuccess || now.getTime() - Date.parse(lastSuccess) > BACKUP_STALE_HOURS * 3600_000) state = 'stale'
   else if (!lastTest || now.getTime() - Date.parse(lastTest) > RESTORE_TEST_DAYS * 86_400_000) state = 'untested'
   return { state, last_success_at: lastSuccess, last_restore_test_at: lastTest, failed }
@@ -628,6 +650,7 @@ export async function backupHealth(db: Queryable, now: Date = new Date()): Promi
 export async function backupOverview(db: Queryable, now: Date = new Date()): Promise<BackupOverview> {
   return {
     key: await getKeyInfo(db),
+    settings: await getBackupSettings(db),
     destinations: await listDestinations(db),
     runs: await listRuns(db),
     health: await backupHealth(db, now),
