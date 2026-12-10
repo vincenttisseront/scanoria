@@ -10,6 +10,12 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.1.35 — non publiée
+
+### Ajouté
+
+- **Appliance sauvegardée en externe (VM)** : une case « L’appliance est sauvegardée en externe (sauvegarde de la VM) », sur la page Sauvegardes, indique que la machine entière est déjà sauvegardée par l’hyperviseur ou un outil de sauvegarde (Veeam…). Sans destination, l’alerte « Aucune destination de sauvegarde : l’appliance n’est pas sauvegardée » laisse alors place à une mention neutre, et l’avertissement disparaît aussi du bandeau et de la santé globale du tableau de bord. Une destination déclarée reste surveillée comme avant, case cochée ou non. Le réglage est réservé aux administrateurs, tracé dans l’audit (`backup.settings`) et exposé par l’API (`PUT /api/backups/settings`, état de santé `external`).
+
 ## 1.1.34 — non publiée
 
 ### Corrigé

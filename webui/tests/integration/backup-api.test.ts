@@ -79,6 +79,7 @@ describe.skipIf(!DATABASE_URL)('sauvegardes globales (PostgreSQL réel)', () => 
     const id = randomUUID()
     const routes: [string, string, unknown][] = [
       ['GET', '/api/backups', undefined],
+      ['PUT', '/api/backups/settings', { external: true }],
       ['POST', '/api/backups/key', { mode: 'generate' }],
       ['POST', '/api/backups/key/confirm', { value: 'a'.repeat(43) }],
       ['POST', '/api/backups/destinations', { name: 'x', kind: 'local' }],
@@ -104,9 +105,23 @@ describe.skipIf(!DATABASE_URL)('sauvegardes globales (PostgreSQL réel)', () => 
     const r = await h.call('/api/backups', { client: admin })
     expect(r.status).toBe(200)
     expect(r.data).toMatchObject({
-      key: { state: 'none', fingerprint: null }, destinations: [], runs: [], health: { state: 'none' },
+      key: { state: 'none', fingerprint: null }, settings: { external: false }, destinations: [], runs: [], health: { state: 'none' },
       schedule: { time: '01:15', restore_test_days: 30 },
     })
+  })
+
+  it('sauvegardée en externe (VM) : santé « external », tracé dans l’audit, réversible', async () => {
+    expect((await h.call('/api/backups/settings', { method: 'PUT', client: admin, json: { external: 'oui' } })).status).toBe(400)
+    expect((await h.call('/api/backups/settings', { method: 'PUT', client: admin, json: { external: true, x: 1 } })).status).toBe(400)
+    const r = await h.call('/api/backups/settings', { method: 'PUT', client: admin, json: { external: true } })
+    expect(r.status).toBe(200)
+    expect(r.data).toEqual({ settings: { external: true } })
+    const on = await h.call('/api/backups', { client: admin })
+    expect(on.data).toMatchObject({ settings: { external: true }, health: { state: 'external' } })
+    const audit = await h.db.pool.query(`SELECT details FROM audit_log WHERE action = 'backup.settings' ORDER BY id DESC LIMIT 1`)
+    expect(audit.rows[0]?.details).toMatchObject({ external: true })
+    expect((await h.call('/api/backups/settings', { method: 'PUT', client: admin, json: { external: false } })).status).toBe(200)
+    expect((await h.call('/api/backups', { client: admin })).data).toMatchObject({ settings: { external: false }, health: { state: 'none' } })
   })
 
   it('première destination : la clé est créée et rendue une seule fois, l’essai est demandé', async () => {

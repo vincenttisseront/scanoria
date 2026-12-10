@@ -63,6 +63,7 @@ const failed: BackupRun = {
 function overview(patch: Partial<BackupOverview> = {}): BackupOverview {
   return {
     key: { state: 'confirmed', fingerprint: '0123456789abcdef0123456789abcdef', created_at: '2026-11-29T08:00:00Z' },
+    settings: { external: false },
     destinations: [local, smb],
     runs: [ok, failed],
     health: { state: 'failed', last_success_at: '2026-11-30T01:20:00Z', last_restore_test_at: null, failed: ['nas'] },
@@ -119,6 +120,27 @@ describe('Sauvegardes', () => {
     await mountIn(BackupsPage)
     await settle()
     expect(document.body.querySelector('[data-backup-key-card]')).toBeNull()
+  })
+
+  it('sauvegardée en externe (VM) : case enregistrée, mention neutre au lieu de l’alerte', async () => {
+    setUser('admin')
+    let external = false
+    route('GET', '/api/backups', () => overview({ destinations: [], runs: [], settings: { external },
+      health: { state: external ? 'external' : 'none', last_success_at: null, last_restore_test_at: null, failed: [] } }))
+    route('PUT', '/api/backups/settings', (_e, body) => {
+      external = (body as { external: boolean }).external
+      return { settings: { external } }
+    })
+    await mountIn(BackupsPage)
+    await settle()
+    expect(document.body.querySelector('[data-backup-health="none"]')).not.toBeNull()
+    await click(document.body.querySelector<HTMLElement>('[data-backup-external] button, button[data-backup-external]')!)
+    await settle()
+    expect(callsTo('PUT', '/api/backups/settings')[0]?.body).toEqual({ external: true })
+    expect(document.body.querySelector('[data-backup-health="external"]')).not.toBeNull()
+    expect(bodyText()).toContain('sauvegardée en externe')
+    expect(bodyText()).not.toContain('n’est pas sauvegardée')
+    expect(errors()).toHaveLength(0)
   })
 
   it('sauvegarde, essai et vérification déposés ; refus traduit en toast', async () => {
@@ -354,6 +376,12 @@ describe('Bandeau du tableau de bord', () => {
     resetApi()
     clearBody()
     route('GET', '/api/backups', () => overview({ health: { state: 'ok', last_success_at: null, last_restore_test_at: null, failed: [] } }))
+    await mountIn(BackupBanner)
+    await settle()
+    expect(document.body.querySelector('[data-backup-banner]')).toBeNull()
+    resetApi()
+    clearBody()
+    route('GET', '/api/backups', () => overview({ health: { state: 'external', last_success_at: null, last_restore_test_at: null, failed: [] } }))
     await mountIn(BackupBanner)
     await settle()
     expect(document.body.querySelector('[data-backup-banner]')).toBeNull()
