@@ -1,0 +1,9 @@
+{
+  "name": "scanoria-browser-agent-image",
+  "private": true,
+  "license": "AGPL-3.0-or-later",
+  "description": "Image du module browser-agent (K14) : playwright-core seul, piloté par le courtier du navigateur confiné de l'appliance.",
+  "dependencies": {
+    "playwright-core": "1.65.2"
+  }
+}

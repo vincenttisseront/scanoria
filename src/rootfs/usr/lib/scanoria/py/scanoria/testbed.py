@@ -523,15 +523,13 @@ def run(manifest, timeout=None):
             try:
                 if browser.uses(manifest):
                     # 1.1 (contrat 60, F12/I23) : agent à navigateur confiné. Le compagnon a seul
-                    # le réseau du banc (site d'essai du module, testbed/site/, sur la passerelle),
-                    # l'agent n'a que le relais et la socket du courtier.
-                    site = os.path.join(src, "site")
-                    if not os.path.isdir(site) or os.path.islink(site):
-                        raise Fail("E_TESTBED", "browser module %s has no testbed site (testbed/site/)"
-                                   % manifest["id"])
+                    # le réseau du banc (application d'essai des modules DAST par IA, sur la
+                    # passerelle : formulaire de recherche à XSS réfléchie), l'agent n'a que le
+                    # relais et la socket du courtier.
                     with airelay.Lease(manifest, project_id=None, scan_id=None, timeout_s=t + 60,
                                        workdir=work, purpose="testbed") as lease, \
-                            dastnet.TestbedLease(site, work, mode=aidast.testbed_mode(manifest)) as tl:
+                            dastnet.TestbedLease(work, work, mode=aidast.testbed_mode(manifest),
+                                                 handler=aidast.testbed_handler()) as tl:
                         tb_env = dict(tl.env(), **aidast.testbed_env(manifest))
                         net = tl.network() + ["--env=%s=%s" % (k, v) for k, v in sorted(tb_env.items())]
                         with browser.Companion(manifest, work, net, budget_s=t + 60) as comp:

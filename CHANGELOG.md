@@ -10,6 +10,12 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.1.37 — non publiée
+
+### Ajouté
+
+- **Agent navigateur Scanoria** (module `browser-agent`, K14 réaffecté le 2026-12-11, en remplacement de Strix mis de côté) : agent de test d’intrusion écrit par Scanoria, qui pilote le navigateur confiné de la 1.1.36 contre l’environnement de recette éphémère déployé par la CD (J14), et seulement en mode actif confirmé ; toute autre cible est refusée par le runner puis par l’agent. Il explore d’abord l’application sans modèle (pages et formulaires de l’origine, liens de déconnexion jamais suivis), puis lance des sondes déterministes dont la preuve est relevée par le navigateur lui-même : XSS réfléchie et stockée (boîte de dialogue qui porte un canari propre à la sonde), erreur SQL après une apostrophe, redirection ouverte (sans la suivre), en-têtes de sécurité absents. Il poursuit ensuite avec le modèle de l’appliance, une action à la fois au format d’un schéma JSON, ce qui le rend indépendant du modèle choisi ; le contenu de la cible est délimité comme donnée, masqué et borné avant tout envoi. Un constat que le modèle déclare sans preuve est marqué « à vérifier », de gravité au plus moyenne. Comme pour les autres modules DAST par IA, les constats sont « IA » et hors verdict tant qu’une personne ne les a pas confirmés. Une seule image sert l’agent (relais IA seulement) et le compagnon (Chromium, réseau de la cible seulement) ; elle est construite par la CI, et son empreinte sera épinglée dans la version qui suit sa publication. Catalogue 51. Tests : `tests/b61-navigateur.sh` (agent contre une application vulnérable avec un vrai Chromium et un faux relais, banc d’essai), `tests/b49-live.sh` (banc d’essai réel avec podman, le compagnon et le relais).
+
 ## 1.1.36 — non publiée
 
 ### Ajouté

@@ -1,0 +1,88 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Vincent Tisseront
+#
+# Module browser-agent (1.1, K14 réaffecté, contrat 60) : agent de test
+# d'intrusion par navigateur écrit par Scanoria, qui remplace Strix (mis de
+# côté le 2026-12-05 : outils à effets, shell et bac à sable Docker). Il ne
+# vise que l'environnement de recette éphémère déployé par la CD (J14) :
+# cible « ephemeral » créée par la recette, en mode actif confirmé. Le runner
+# le refuse pour toute autre cible (scan.dast ci-dessous), et l'agent le
+# refuse une seconde fois.
+#
+# Deux conteneurs de la même image (réseau « browser+ai-relay », docs/MODULES.md
+# § 12.1) :
+#   - l'agent (dast-ai/browser_agent.py) : --network=none, relais IA et socket
+#     du courtier seulement ; il ne connaît ni l'adresse ni l'authentification
+#     de la cible ;
+#   - le compagnon (courtier de l'appliance, browser/broker.cjs) : Chromium sans
+#     tête, réseau de la seule cible, vocabulaire d'actions fermé, origine de
+#     la cible seulement, aucun téléchargement ni service worker.
+# Aucun shell, aucune exécution du code analysé (principe 5). Le modèle choisit
+# une action à la fois, au format d'un schéma JSON (indépendant du modèle) ;
+# exploration et sondes déterministes d'abord. Résultats « IA » hors verdict
+# tant qu'une personne ne les a pas confirmés (contrat 32).
+#
+# Composants de l'image : playwright-core 1.65.2 (Apache-2.0, npm ci sur
+# package-lock.json), Chromium et Python 3 de Debian bookworm, base
+# node 22.23.0-bookworm-slim. Image construite par la CI de Scanoria
+# (image/Containerfile), d'où image_pending jusqu'à sa première publication.
+id: browser-agent
+name: Agent navigateur Scanoria
+description:
+  fr: Agent de test d'intrusion par navigateur confiné (Chromium sans tête), contre l'environnement de recette éphémère seulement, en mode actif confirmé.
+  en: Penetration-testing agent driving a confined headless browser (Chromium), against the ephemeral acceptance environment only, in confirmed active mode.
+type: scanner
+categories: [dast]
+license:
+  spdx: AGPL-3.0-or-later
+  url: https://github.com/vincenttisseront/scanoria/blob/main/LICENSE
+  restrictions: none
+  verified_at: "2026-12-11"
+  notes: Agent et courtier de Scanoria (AGPL-3.0-or-later) ; playwright-core 1.65.2 (Apache-2.0) ; Chromium (BSD-3-Clause et licences tierces, paquet Debian) ; image de base node 22 bookworm-slim (MIT, Debian).
+upstream:
+  homepage: https://github.com/vincenttisseront/scanoria
+  source: https://github.com/vincenttisseront/scanoria
+image_pending: true
+version: "1.0.0"
+resources: { min_ram_mb: 2048, min_cpu: 1, disk_mb: 1500 }
+hostname: null
+requires: { modules: [git-fetch], feeds: [], appliance: ">=1.1.37" }
+conflicts: []
+needs: { sysctl: {}, postgres: false }
+options:
+  type: object
+  additionalProperties: false
+  properties:
+    max_minutes:
+      type: integer
+      default: 30
+      minimum: 5
+      maximum: 50
+      title: Durée maximale
+      description: Durée maximale du test d'intrusion, en minutes ; l'agent est arrêté à l'échéance et ses constats sont gardés.
+options_i18n:
+  max_minutes:
+    fr: { title: Durée maximale, description: "Durée maximale du test d'intrusion, en minutes ; l'agent est arrêté à l'échéance et ses constats sont gardés." }
+    en: { title: Maximum duration, description: "Maximum duration of the penetration test, in minutes; the agent is stopped when it is reached and its findings are kept." }
+scan:
+  inputs: [repo, archive]
+  command: ["python3", "-I", "/scanoria/browser_agent.py", "/out/browser-agent.sarif", "{opt.max_minutes}"]
+  tool: dast-ai
+  env:
+    PYTHONDONTWRITEBYTECODE: "1"
+  timeout_s: 3600
+  network: browser+ai-relay
+  dast: { llm_app: false, kinds: [ephemeral], created_via: [recette], modes: [active] }
+  exit_codes_ok: [0]
+  severity_map: { critical: critical, high: high, medium: medium, low: low, info: info }
+outputs:
+  sarif: { path: /out/browser-agent.sarif, version: "2.1.0" }
+testbed:
+  path: testbed/
+  expect:
+    # Application d'essai (aidast.testbed_handler) : /recherche renvoie q sans échappement ;
+    # la sonde déterministe le prouve par une boîte de dialogue, sans dépendre du modèle.
+    - { rule: browser-agent/cwe-79, category: dast, min: 1 }
+# Santé : Chromium, playwright-core (NODE_PATH de l'image) et Python 3 présents ; version du module rendue.
+health: { command: ["sh", "-c", "chromium --version > /dev/null && node -e \"require('playwright-core')\" && python3 -I -c 'import ssl' && echo 'browser-agent 1.0.0'"] }
+upgrade: { policy: on-demand }

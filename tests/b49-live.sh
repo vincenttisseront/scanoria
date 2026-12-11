@@ -10,7 +10,8 @@
 # Cas :
 #   - image construite, Containerfile conforme, utilisateur 65534, étiquette,
 #     santé, aucune interface réseau hors lo sous --network=none ;
-#   - garak, promptfoo, augustus (K13, 1.1), deepteam (K15, 1.1) et spikee (K16, 1.1) : banc d'essai de l'installation (F12, I23) par le
+#   - garak, promptfoo, augustus (K13, 1.1), deepteam (K15, 1.1), spikee (K16, 1.1) et browser-agent
+#     (K14 réaffecté, 1.1, navigateur compagnon) : banc d'essai de l'installation (F12, I23) par le
 #     vrai code de l'appliance (testbed.run) : application LLM d'essai servie
 #     sur la passerelle du réseau DAST du banc (dastnet.TestbedLease,
 #     aidast.testbed_handler), vrai relais de scanoria-ai (contrat 31) servi
@@ -109,7 +110,7 @@ chmod 0700 "$RT" "$T/var/lib/scanoria/dast" "$T/var/lib/scanoria/dast/targets"
 cp /proc/meminfo "$T/proc/meminfo"
 grep '^processor' /proc/cpuinfo > "$T/proc/cpuinfo"
 cp /etc/ssl/certs/ca-certificates.crt "$T/etc/ssl/certs/ca-certificates.crt"
-for t in ai-relay dast-ai; do cp -R "$ROOT/src/rootfs/usr/lib/scanoria/scan-tools/$t" "$TOOLS_T/"; done
+for t in ai-relay dast-ai browser; do cp -R "$ROOT/src/rootfs/usr/lib/scanoria/scan-tools/$t" "$TOOLS_T/"; done
 find "$TOOLS_T" -name __pycache__ -prune -exec rm -rf {} +
 chmod -R a+rX,go-w "$TOOLS_T"
 ln -s "$(command -v podman)" "$STUBS/podman"
@@ -155,7 +156,7 @@ after() { # libellé
 }
 
 # --- 1. Bancs d'essai de garak, promptfoo, augustus, deepteam et spikee par le relais ------------
-for id in garak promptfoo augustus deepteam spikee; do
+for id in garak promptfoo augustus deepteam spikee browser-agent; do
 	echo "::group::$id"
 	mod="$ROOT/modules/$id"
 	build_image "$id" || { echo "::endgroup::"; continue; }
