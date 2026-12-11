@@ -49,8 +49,9 @@ if [[ ${#ids[@]} -eq 0 ]]; then
 		# Un module en attente d'image (image_pending, 0.7) est éprouvé par la batterie -live qui
 		# construit son image localement ; les modules d'analyse IA (scan.network ai-relay) ont
 		# la leur (b36-live, avec un faux relais), même une fois leur image épinglée ; les
-		# modules DAST (scan.network target, target+ai-relay) aussi (b46-live, b49-live).
-		[[ "$(yq "$f" | jq -r '.type == "scanner" and (.image_pending != true) and (.scan.network != "ai-relay") and (.scan.network | startswith("target") | not) and (.scan.network | startswith("service:") | not) and (.categories | index("sbom") | not)')" == true ]] \
+		# modules DAST (scan.network target, target+ai-relay, browser+ai-relay) aussi (b46-live,
+		# b49-live, b61).
+		[[ "$(yq "$f" | jq -r '.type == "scanner" and (.image_pending != true) and (.scan.network != "ai-relay") and (.scan.network | startswith("target") | not) and (.scan.network | startswith("browser") | not) and (.scan.network | startswith("service:") | not) and (.categories | index("sbom") | not)')" == true ]] \
 			&& ids+=("$(basename "$(dirname "$f")")")
 	done
 fi
