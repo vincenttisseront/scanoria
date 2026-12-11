@@ -84,7 +84,7 @@ EOF
 		# autorisée de l'analyse (network: target, scanoria/dastnet.py ; tests/b46-dast.sh, b46-live.sh).
 		# 0.10 (D) : un module DAST par IA ne joint que la cible et le relais (network: target+ai-relay,
 		# scanoria/aidast.py ; tests/b49-dast-ia.sh, b49-live.sh).
-		check "$id : réseau coupé pendant l'analyse (hors relais IA)" jq -e '.scan.network == "none" or (.scan.network | startswith("service:")) or .scan.network == "ai-relay" or (.scan.network == "forge" and .id == "renovate") or ((.scan.network == "target" or .scan.network == "target+ai-relay") and .categories == ["dast"])' "$TMP/m.json"
+		check "$id : réseau coupé pendant l'analyse (hors relais IA)" jq -e '.scan.network == "none" or (.scan.network | startswith("service:")) or .scan.network == "ai-relay" or (.scan.network == "forge" and .id == "renovate") or ((.scan.network == "target" or .scan.network == "target+ai-relay" or .scan.network == "browser+ai-relay") and .categories == ["dast"])' "$TMP/m.json"
 		check "$id : réseau « forge » réservé à renovate, module système" jq -e '(.scan.network != "forge") or (.id == "renovate" and .categories == ["system"])' "$TMP/m.json"
 		check "$id : licence vérifiée en amont (date)" jq -e '.license.verified_at | test("^2026-")' "$TMP/m.json"
 	fi

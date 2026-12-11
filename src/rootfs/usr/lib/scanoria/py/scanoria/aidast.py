@@ -31,12 +31,14 @@ import json
 from . import dast
 
 NETWORK = "target+ai-relay"
+# 1.1 (contrat 60) : l'agent n'a que le relais, la cible est jointe par le navigateur confiné (browser.py).
+NETWORK_BROWSER = "browser+ai-relay"
 E_REFUSED = "E_DAST_AI_REFUSED"
 CONSTRAINT_KEYS = ("llm_app", "kinds", "created_via", "modes")
 
 
 def uses(m):
-    return ((m or {}).get("scan") or {}).get("network") == NETWORK
+    return ((m or {}).get("scan") or {}).get("network") in (NETWORK, NETWORK_BROWSER)
 
 
 def constraints(m):

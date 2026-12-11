@@ -1,0 +1,9 @@
+{
+  "name": "scanoria-tests-browser",
+  "private": true,
+  "license": "AGPL-3.0-or-later",
+  "description": "Courtier du navigateur confiné en CI (tests/b61-navigateur.sh) : playwright-core seul, avec le Chrome du runner.",
+  "dependencies": {
+    "playwright-core": "1.65.2"
+  }
+}

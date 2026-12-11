@@ -160,6 +160,25 @@ comprises), sans outil, réflexion retirée. Le juge est exact (canari), sans
 IA ; le modèle ne rédige qu'en mode actif. La sortie de Spikee (documents,
 réponses) ne va jamais au journal de l'analyse.
 
+**Navigateur confiné (1.1, contrat 60).** Un agent DAST par IA
+(`browser+ai-relay`) ne joint jamais la cible lui-même : un conteneur
+compagnon jetable, lancé depuis la même image, fait tourner Chromium sans
+tête derrière le courtier de l'appliance, avec le seul réseau de la cible.
+L'agent n'a que le relais ; aucun conteneur ne voit à la fois la cible et le
+modèle, et ils ne se parlent que par une socket Unix propre à l'analyse. Le
+courtier n'offre qu'un vocabulaire fermé (aller, lire, cliquer, saisir,
+choisir, touche, retour, requêtes observées, requête HTTP vers la cible) :
+jamais de JavaScript fourni par l'agent, de fichier, de téléversement ni de
+téléchargement. Dans le navigateur, toute requête hors de l'origine de la
+cible est abandonnée, redirections et WebSocket compris ; service workers et
+fenêtres surgissantes sont bloqués. L'authentification de la cible n'est
+connue que du compagnon et masquée dans toute réponse, donc jamais envoyée au
+modèle. Le certificat de la cible n'est pas vérifié par le navigateur
+(recette jetable, souvent autosignée) : l'adresse est épinglée par le pare-feu
+et le nom par `--add-host`, rien d'autre n'est joignable. Le JavaScript de
+l'application cible s'exécute, comme dans tout DAST, mais seulement dans le
+compagnon confiné ; le code du dépôt n'est jamais exécuté (principe 5).
+
 ### Sauvegardes (1.0)
 
 **Contenu.** Une sauvegarde globale réunit la base de la console

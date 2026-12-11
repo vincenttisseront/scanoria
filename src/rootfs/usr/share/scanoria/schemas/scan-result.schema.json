@@ -444,6 +444,16 @@
               "addresses": { "type": "array", "maxItems": 8, "items": { "type": "string", "maxLength": 15 } },
               "port": { "type": "integer", "minimum": 1, "maximum": 65535 }
             }
+          },
+          "browser": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["actions", "refused"],
+            "description": "1.1 (contrat 60, G11, G20) : navigateur confiné d'un module « browser+ai-relay » ; nombre d'actions de l'agent et d'actions refusées par le courtier, jamais leur contenu.",
+            "properties": {
+              "actions": { "type": "integer", "minimum": 0 },
+              "refused": { "type": "integer", "minimum": 0 }
+            }
           }
         }
       }

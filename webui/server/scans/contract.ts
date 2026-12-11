@@ -226,6 +226,11 @@ export const scanResultSchema = z.strictObject({
       addresses: z.array(z.string().max(15)).max(8),
       port: z.number().int().min(1).max(65535),
     }).optional(),
+    // 1.1 (contrat 60) : navigateur confiné, nombres d'actions seulement (jamais leur contenu).
+    browser: z.strictObject({
+      actions: z.number().int().min(0),
+      refused: z.number().int().min(0),
+    }).optional(),
   })).max(64),
 })
 export type ScanResult = z.infer<typeof scanResultSchema>

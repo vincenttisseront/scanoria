@@ -38,7 +38,7 @@ import contextlib
 
 from . import airelay, applicability, catalogverify, codeowners, common, feeds, fetch, forgenet, gitmirror, modules, resultcache, \
     sbom, schedule, schema, svcnet, testbed, vigilance, workspace
-from . import activity, aidast, dastnet, imagesrc, maintenance, resolvenet
+from . import activity, aidast, browser, dastnet, imagesrc, maintenance, resolvenet
 from . import patch as patch_mod
 from .common import Fail
 from . import rulesets as rulesets_mod
@@ -986,7 +986,7 @@ def relay_lease(m, job, timeout, ws):
     airelay.purge_tokens()
     return airelay.Lease(m, project_id=job.get("project_id"), scan_id=job.get("scan_id"),
                          timeout_s=timeout + 60, workdir=ws,
-                         extra_hosts=aidast.target_hosts(job) if aidast.uses(m) else ())
+                         extra_hosts=aidast.target_hosts(job) if aidast.uses(m) and not browser.uses(m) else ())
 
 
 def run_module(job, entry, spec, ws, rdir, reg, secrets, ctx=None):
@@ -1153,6 +1153,7 @@ def run_module(job, entry, spec, ws, rdir, reg, secrets, ctx=None):
             entry["resolution"] = "online"
     dast_ai = aidast.uses(m)
     lease = None
+    comp = None
     if dast_ai:
         # 0.10 (D) : module DAST par IA. Cible refusée par le manifeste (application LLM,
         # cible éphémère de recette, mode) : « skipped », rien n'est envoyé ni à la cible
@@ -1180,14 +1181,33 @@ def run_module(job, entry, spec, ws, rdir, reg, secrets, ctx=None):
         except (Fail, OSError) as f:
             stack.close()
             return finish("error", _err("E_DAST_NETWORK", "infra", getattr(f, "message", str(f))))
-        # 0.10 (D) : avec le relais, le nom de la cible est dans le fichier hosts du relais.
-        args = dl.args(args, add_hosts=not dast_ai)
-        if dast_ai:
-            for k, v in sorted(aidast.target_env(job).items()):
-                args += ["--env", "%s=%s" % (k, v)]
-        forge_env = dict(forge_env or {}, **dl.secret_env())
-        secrets = list(secrets or []) + dl.secrets()
-        entry["dast"] = dl.summary()
+        try:
+            if browser.uses(m):
+                # 1.1 (contrat 60) : la cible (réseau, nom épinglé, authentification) va au seul
+                # navigateur compagnon ; l'agent garde --network=none et le relais, plus la socket.
+                try:
+                    comp = stack.enter_context(browser.Companion(
+                        m, ws, dl.args(["--network=none"], add_hosts=True), secret_env=dl.secret_env(),
+                        budget_s=timeout + 60))
+                except (Fail, OSError) as f:
+                    stack.close()
+                    return finish("error", _err(browser.E_BROWSER, "infra", getattr(f, "message", str(f))))
+                args = args + comp.module_args()
+                for k, v in sorted(dict(dl.env_plain(), **aidast.target_env(job)).items()):
+                    args += ["--env", "%s=%s" % (k, v)]
+                journal.emit("module.browser", mod=mid)
+            else:
+                # 0.10 (D) : avec le relais, le nom de la cible est dans le fichier hosts du relais.
+                args = dl.args(args, add_hosts=not dast_ai)
+                if dast_ai:
+                    for k, v in sorted(aidast.target_env(job).items()):
+                        args += ["--env", "%s=%s" % (k, v)]
+                forge_env = dict(forge_env or {}, **dl.secret_env())
+            secrets = list(secrets or []) + dl.secrets()
+            entry["dast"] = dl.summary()
+        except BaseException:
+            stack.close()   # compagnon, pare-feu et réseau de la cible jamais laissés derrière
+            raise
     if relay and lease is None:
         try:
             lease = stack.enter_context(relay_lease(m, job, timeout, ws))
@@ -1260,12 +1280,18 @@ def run_module(job, entry, spec, ws, rdir, reg, secrets, ctx=None):
                                                 mid, [fetch.redact(ln, out_secrets) for ln in lines]))
         sampler.sample()
     finally:
-        stack.close()
-        sampler.stop_ev.set()
-        sampler.join(5)
-        r = common.run("podman", ["inspect", "--format", "{{.State.OOMKilled}}", name], timeout=60)
-        oom = r.returncode == 0 and r.text.strip() == "true"
-        common.run("podman", ["rm", "--force", "--ignore", "--time", "0", name], timeout=120)
+        # Conteneur du module retiré d'abord ; la pile (relais, compagnon, pare-feu) est
+        # fermée ensuite quoi qu'il arrive, même si podman dépasse son délai.
+        try:
+            sampler.stop_ev.set()
+            sampler.join(5)
+            r = common.run("podman", ["inspect", "--format", "{{.State.OOMKilled}}", name], timeout=60)
+            oom = r.returncode == 0 and r.text.strip() == "true"
+            common.run("podman", ["rm", "--force", "--ignore", "--time", "0", name], timeout=120)
+        finally:
+            stack.close()
+            if comp is not None and comp.final:
+                entry["browser"] = comp.final
         if cache:
             verify_cache(m, cache)
     stats = entry.setdefault("stats", {})
