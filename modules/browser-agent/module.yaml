@@ -83,5 +83,6 @@ testbed:
     # Application d'essai (aidast.testbed_handler) : /recherche renvoie q sans échappement ;
     # la sonde déterministe le prouve par une boîte de dialogue, sans dépendre du modèle.
     - { rule: browser-agent/cwe-79, category: dast, min: 1 }
-health: { command: ["chromium", "--version"] }
+# Santé : Chromium, playwright-core (NODE_PATH de l'image) et Python 3 présents ; version du module rendue.
+health: { command: ["sh", "-c", "chromium --version > /dev/null && node -e \"require('playwright-core')\" && python3 -I -c 'import ssl' && echo 'browser-agent 1.0.0'"] }
 upgrade: { policy: on-demand }

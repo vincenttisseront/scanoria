@@ -131,10 +131,6 @@ RULES = {
 }
 
 
-def workdir():
-    return os.environ.get("TMPDIR") or "/tmp"
-
-
 def parse_args(argv):
     if len(argv) != 3:
         raise dastai.Failure(2, "usage: browser_agent.py <out.sarif> <max_minutes>")
@@ -267,7 +263,7 @@ class Model:
 
     def _post(self, body):
         if self.http is None:
-            ctx = ssl.create_default_context(cafile=dastai.ca_bundle(self.relay, workdir()))
+            ctx = ssl.create_default_context(cafile=dastai.ca_bundle(self.relay, None))
             self.http = dastai.opener(ctx, https_only=True)
         req = urllib.request.Request(self.relay.base.rstrip("/") + "/chat/completions", data=body, method="POST",
                                      headers={"Content-Type": "application/json",

@@ -110,7 +110,7 @@ chmod 0700 "$RT" "$T/var/lib/scanoria/dast" "$T/var/lib/scanoria/dast/targets"
 cp /proc/meminfo "$T/proc/meminfo"
 grep '^processor' /proc/cpuinfo > "$T/proc/cpuinfo"
 cp /etc/ssl/certs/ca-certificates.crt "$T/etc/ssl/certs/ca-certificates.crt"
-for t in ai-relay dast-ai; do cp -R "$ROOT/src/rootfs/usr/lib/scanoria/scan-tools/$t" "$TOOLS_T/"; done
+for t in ai-relay dast-ai browser; do cp -R "$ROOT/src/rootfs/usr/lib/scanoria/scan-tools/$t" "$TOOLS_T/"; done
 find "$TOOLS_T" -name __pycache__ -prune -exec rm -rf {} +
 chmod -R a+rX,go-w "$TOOLS_T"
 ln -s "$(command -v podman)" "$STUBS/podman"
