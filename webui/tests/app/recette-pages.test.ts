@@ -57,11 +57,50 @@ describe('recette éphémère avant production', () => {
     expect(dialog().textContent).not.toContain('ne sera pas chiffré')
     const confirm = [...dialog().querySelectorAll('button')].find(b => b.textContent?.trim() === 'Enregistrer la recette')!
     expect(confirm.disabled).toBe(true)
-    await click(dialog().querySelector('[role="checkbox"]')!)
+    const boxes = () => [...dialog().querySelectorAll('[role="checkbox"]')]
+    await click(boxes().at(-1)!)
     await click(confirm)
     expect(callsTo('PUT', '/api/deploy/targets/t1/recette')[0]!.body).toEqual({ url_pattern: policy.url_pattern, owner: policy.owner, attestation: policy.attestation, ttl_minutes: 60 })
     expect(bodyText()).toContain('Recette : https://*.recette.exemple.test')
     expect(bodyText()).toContain('Modifier la recette')
+    expect(document.body.querySelector('[data-testid="deploy-recette-active-badge"]')).toBeNull()
+  })
+
+  it('DAST actif : avertissement, confirmation dédiée exigée, corps envoyé, badge', async () => {
+    let items = [cd()]
+    route('GET', `${base}/chain`, () => ({ autonomous: false, pull_requests: [], releases: [] }))
+    route('GET', `${base}/targets`, () => ({ items }))
+    route('GET', `${base}/proposals`, () => ({ items: [] }))
+    route('PUT', '/api/deploy/targets/t1/recette', (_e, body) => {
+      const { confirm_active: _c, ...rest } = body as Record<string, unknown>
+      items = [cd({ config: { provider: 'forge', workflow: 'recette.yml', recette: { ...policy, ...rest } } })]
+      return { recette: (items[0]!.config as { recette?: unknown }).recette }
+    })
+    const w = await mountIn(ProjectChain, { props: { projectId: 'p1', isAdmin: true } })
+    await settle()
+    await click(document.body.querySelector('[data-testid="deploy-recette-edit"]')!)
+    const vm = w.vm as unknown as { recetteDraft: Record<string, unknown> }
+    Object.assign(vm.recetteDraft, { url_pattern: policy.url_pattern, owner: policy.owner, attestation: policy.attestation, ttl_minutes: 60 })
+    await settle()
+    expect(dialog().querySelector('[data-testid="deploy-recette-active-warning"]')).toBeNull()
+    // Première case de la modale : « DAST actif » (l'accusé de la modale vient en dernier).
+    await click(dialog().querySelector('[role="checkbox"]')!)
+    await settle()
+    expect(dialog().textContent).toContain('sondes actives')
+    expect(dialog().textContent).not.toContain('Mode passif')
+    const confirm = () => [...dialog().querySelectorAll('button')].find(b => b.textContent?.trim() === 'Enregistrer la recette')!
+    const boxes = () => [...dialog().querySelectorAll('[role="checkbox"]')]
+    expect(boxes()).toHaveLength(3)
+    await click(boxes().at(-1)!)
+    await settle()
+    expect(confirm().disabled).toBe(true)
+    await click(boxes()[1]!)
+    await settle()
+    expect(confirm().disabled).toBe(false)
+    await click(confirm())
+    expect(callsTo('PUT', '/api/deploy/targets/t1/recette')[0]!.body).toEqual({ url_pattern: policy.url_pattern, owner: policy.owner, attestation: policy.attestation, ttl_minutes: 60, active: true, confirm_active: true })
+    expect(bodyText()).toContain('DAST actif')
+    expect(document.body.querySelector('[data-testid="deploy-recette-active-badge"]')).not.toBeNull()
   })
 
   it('retrait confirmé ; aucune recette proposée sur une cible GitOps ou de branche', async () => {

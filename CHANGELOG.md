@@ -10,6 +10,18 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.1.40 — non publiée
+
+### Ajouté
+
+- **Recette en DAST actif** : la politique de recette (J14) a une case **DAST actif**, confirmée par une seconde case à chaque enregistrement. La cible éphémère de chaque recette naît alors en mode actif, confirmé par l’administrateur qui a déclaré la politique, et l’analyse de recette part en actif. L’agent navigateur (K14) et Xalgorix (K11), qui n’agissent qu’en actif contre la recette, tournent ainsi à chaque release sans intervention. Sans la case, rien ne change : la recette reste passive.
+- **Section DAST dans la modale de lancement d’une analyse** : quand le profil couvre le DAST, la modale propose la cible (la plus récente du projet par défaut) et le mode, et montre pour chaque module DAST installé s’il tournera ou ce qui lui manque : cible, application LLM, mode actif, recette, connecteur IA, résolution DNS. Chaque manque a son action : déclarer une cible (modale habituelle, authentification comprise), passer en actif avec une confirmation sur l’URL de la cible, ouvrir la recette du projet ou le connecteur IA. Le mode actif sur une cible pas encore confirmée passe par une modale de confirmation (URL, ce qui est envoyé, accusé tracé dans l’audit). « Aucune cible » lance l’analyse sans DAST. `POST /api/projects/:id/scans` accepte `dast {target_id, mode}` (actif : administrateur et cible confirmée ; refusé sur un profil sans DAST) ou `dast: null`, et `GET /api/projects/:id/dast-readiness` décrit cette préparation.
+
+### Corrigé
+
+- **Rejouer une analyse DAST active est réservé aux administrateurs**, comme son lancement : un opérateur ne peut plus relancer en actif une analyse lancée en actif par un administrateur.
+- **Suppression d’un administrateur qui a confirmé un mode actif** : elle échouait (contrainte de la base) ; les cibles concernées reviennent désormais au mode passif.
+
 ## 1.1.39 — non publiée
 
 ### Ajouté

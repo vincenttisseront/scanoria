@@ -148,6 +148,13 @@ export const recettePolicy = z.strictObject({
   ttl_minutes: z.number().int().min(RECETTE_TTL_MIN).max(RECETTE_TTL_MAX).default(RECETTE_TTL_DEFAULT_MIN),
   declared_by: z.number().int().positive(),
   declared_at: z.string().max(40),
+  /**
+   * 1.1.40 : DAST de recette en mode actif, confirmé une fois par
+   * l'administrateur qui déclare la politique (modale de la console). Absent ou
+   * faux : passif, comme avant. Nécessaire aux modules qui n'agissent qu'en
+   * actif contre la recette (agent navigateur K14, Xalgorix K11).
+   */
+  active: z.boolean().default(false),
 })
 export type RecettePolicy = z.infer<typeof recettePolicy>
 
@@ -157,7 +164,10 @@ export const recetteDeclareSchema = z.strictObject({
   owner: z.string().trim().min(1).max(200),
   attestation: z.string().trim().min(10).max(2000),
   ttl_minutes: z.number().int().min(RECETTE_TTL_MIN).max(RECETTE_TTL_MAX).default(RECETTE_TTL_DEFAULT_MIN),
-})
+  active: z.boolean().optional(),
+  /** Case de la modale : exigée quand active est vrai (sondes actives sur chaque recette). */
+  confirm_active: z.literal(true).optional(),
+}).refine(v => !v.active || v.confirm_active === true, { message: 'confirm-active', path: ['confirm_active'] })
 
 /** Rapport de la CD : URL de l'environnement créé, ou fin de la recette. */
 export const recetteReportSchema = z.union([
@@ -204,6 +214,7 @@ export async function declareRecettePolicy(db: Queryable, target: TargetRow, inp
     owner: input.owner,
     attestation: input.attestation,
     ttl_minutes: input.ttl_minutes,
+    active: input.active === true,
     declared_by: Number(actor.userId),
     declared_at: new Date().toISOString(),
   }
@@ -211,7 +222,7 @@ export async function declareRecettePolicy(db: Queryable, target: TargetRow, inp
   await db.query('UPDATE deploy_targets SET config = $2 WHERE id = $1', [target.id, JSON.stringify(config)])
   await writeAudit(db, {
     actor, action: 'deploy.recette.declare', outcome: 'success', targetType: 'deploy_target', targetId: target.id,
-    details: { project_id: target.project_id, environment: target.environment, url_pattern: policy.url_pattern, owner: policy.owner, ttl_minutes: policy.ttl_minutes, attestation_sha256: attestationSha256(policy.attestation), insecure: policy.url_pattern.startsWith('http:') },
+    details: { project_id: target.project_id, environment: target.environment, url_pattern: policy.url_pattern, owner: policy.owner, ttl_minutes: policy.ttl_minutes, active: policy.active, attestation_sha256: attestationSha256(policy.attestation), insecure: policy.url_pattern.startsWith('http:') },
   })
   return policy
 }
@@ -238,6 +249,8 @@ export interface EphemeralTargetInput {
   deploymentId: string
   createdVia: 'recette'
   attestedBy: number
+  /** Politique en DAST actif : la cible naît en mode actif, confirmé par l'attestant. */
+  active?: boolean
 }
 
 export interface DastScanInput {
@@ -245,7 +258,7 @@ export interface DastScanInput {
   ref: string
   commit: string
   targetId: string
-  mode: 'passive'
+  mode: 'passive' | 'active'
 }
 
 export interface RecetteDeps {
@@ -341,10 +354,11 @@ async function createLocked(db: Queryable, deploymentId: string, run: RecetteRun
   const created = await recetteDeps().createTarget(db, {
     name, url, owner: policy.owner, attestation: policy.attestation, kind: 'ephemeral', expiresAt,
     projectId: run.project_id, deploymentId, createdVia: 'recette', attestedBy: policy.declared_by,
+    ...(policy.active ? { active: true } : {}),
   }, actor)
   await writeAudit(db, {
     actor, action: 'deploy.recette.target', outcome: 'success', targetType: 'deployment', targetId: deploymentId,
-    details: { project_id: run.project_id, scan_id: run.scan_id, dast_target_id: created.target.id, url, expires_at: expiresAt.toISOString() },
+    details: { project_id: run.project_id, scan_id: run.scan_id, dast_target_id: created.target.id, url, expires_at: expiresAt.toISOString(), mode: policy.active ? 'active' : 'passive' },
   })
   return { target_id: created.target.id, url, created: true, expires_at: expiresAt.toISOString() }
 }
@@ -398,6 +412,7 @@ interface OutcomeRow {
   ref: string
   target_id: string | null
   target_state: string | null
+  target_active: boolean | null
   target_created_at: Date | null
   addresses: number | null
   dast_scan_id: string | null
@@ -440,7 +455,8 @@ export async function advanceRecette(db: Queryable, scanId: string, now = Date.n
   const r = await db.query<OutcomeRow>(
     `SELECT d.id::text AS deployment_id, d.status, d.error, t.config, d.created_at AS run_created_at, d.finished_at AS run_finished_at,
             s.finished_at AS scan_finished_at, s.project_id::text, s.commit_sha, s.ref,
-            dt.id::text AS target_id, dt.state AS target_state, dt.created_at AS target_created_at, cardinality(dt.addresses) AS addresses,
+            dt.id::text AS target_id, dt.state AS target_state,
+            (dt.mode = 'active' AND dt.active_confirmed_by IS NOT NULL AND dt.active_confirmed_at IS NOT NULL) AS target_active, dt.created_at AS target_created_at, cardinality(dt.addresses) AS addresses,
             ds.id::text AS dast_scan_id, ds.status AS dast_status, ds.verdict AS dast_verdict, ds.finished_at AS dast_finished_at
        FROM deployments d JOIN deploy_targets t ON t.id = d.target_id JOIN scans s ON s.id = d.scan_id
        LEFT JOIN LATERAL (SELECT * FROM dast_targets x WHERE x.deployment_id = d.id AND x.created_via = 'recette' ORDER BY x.created_at LIMIT 1) dt ON true
@@ -483,11 +499,13 @@ export async function advanceRecette(db: Queryable, scanId: string, now = Date.n
     if (x.target_created_at && now - x.target_created_at.getTime() > RECETTE_RESOLVE_MS) return fail('target-unresolved')
     return { state: 'pending', reason: null, ...base }
   }
-  // Cible prête : analyse DAST passive (contrat 49 : le mode effectif reste passif sans demande explicite).
+  // Cible prête : analyse DAST passive (contrat 49 : le mode effectif reste passif sans demande explicite),
+  // active seulement si la cible est née en mode actif confirmé (politique « DAST actif », 1.1.40).
   if (!deps) return fail('dast-unavailable')
+  const mode = x.target_active === true ? 'active' : 'passive'
   try {
-    const q = await deps.enqueueDast({ projectId: x.project_id, ref: x.ref, commit: x.commit_sha, targetId: x.target_id, mode: 'passive' })
-    await writeAudit(db, { actor: SYSTEM, action: 'deploy.recette.dast', outcome: 'success', targetType: 'deployment', targetId: x.deployment_id, details: { scan_id: scanId, dast_scan_id: q.scanId, dast_target_id: x.target_id } })
+    const q = await deps.enqueueDast({ projectId: x.project_id, ref: x.ref, commit: x.commit_sha, targetId: x.target_id, mode })
+    await writeAudit(db, { actor: SYSTEM, action: 'deploy.recette.dast', outcome: 'success', targetType: 'deployment', targetId: x.deployment_id, details: { scan_id: scanId, dast_scan_id: q.scanId, dast_target_id: x.target_id, mode } })
     return { state: 'pending', reason: null, ...base, dast_scan_id: q.scanId }
   }
   catch (err) {

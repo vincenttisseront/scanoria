@@ -79,6 +79,12 @@ export interface CreateDastTargetInput {
   createdVia?: DastCreatedVia
   /** Administrateur humain qui atteste l'autorisation (users.id). */
   attestedBy: number
+  /**
+   * 1.1.40 : cible de recette (éphémère) née en mode actif, confirmé par
+   * l'attestant dans la politique de recette. Refusé pour toute autre cible :
+   * une cible déclarée à la main passe en actif par sa propre modale.
+   */
+  active?: boolean
 }
 
 export interface DastDeps {
@@ -257,7 +263,7 @@ async function storeAuth(db: Queryable, auth: TargetAuthInput, createdBy: number
 }
 
 /**
- * Déclare une cible (toujours en mode passif). Les droits de la route sont
+ * Déclare une cible (en mode passif, sauf cible de recette d’une politique en DAST actif). Les droits de la route sont
  * vérifiés par l'appelant ; l'attestant doit en plus être une personne admin.
  */
 export async function createDastTarget(db: Queryable, input: CreateDastTargetInput, actor: AuditActor, deps?: DastDeps): Promise<{ target: DastTarget, requestId: string }> {
@@ -274,6 +280,8 @@ export async function createDastTarget(db: Queryable, input: CreateDastTargetInp
   checkExpiry(kind, expiresAt, now)
   const createdVia = input.createdVia ?? 'manual'
   if (!(DAST_CREATED_VIA as readonly string[]).includes(createdVia)) throw new DastError('E_VALIDATION', 'created-via')
+  const active = input.active === true
+  if (active && (kind !== 'ephemeral' || createdVia !== 'recette')) throw new DastError('E_VALIDATION', 'active-recette-only')
   if (input.projectId) {
     const p = await db.query('SELECT 1 FROM projects WHERE id = $1', [input.projectId])
     if (!p.rowCount) throw new DastError('E_NOT_FOUND', 'project')
@@ -286,10 +294,11 @@ export async function createDastTarget(db: Queryable, input: CreateDastTargetInp
   try {
     const { rows } = await db.query<{ id: string }>(
       `INSERT INTO dast_targets (name, url, owner, attestation, attested_by, kind, expires_at, project_id, deployment_id,
-                                 auth_credential_id, llm_app, created_via)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id::text`,
+                                 auth_credential_id, llm_app, created_via, mode, active_confirmed_by, active_confirmed_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, CASE WHEN $14::bigint IS NULL THEN NULL ELSE now() END)
+       RETURNING id::text`,
       [input.name, input.url, owner, attestation, attestant.id, kind, expiresAt, input.projectId ?? null, input.deploymentId ?? null,
-        credentialId, input.llmApp === true, createdVia])
+        credentialId, input.llmApp === true, createdVia, active ? 'active' : 'passive', active ? attestant.id : null])
     id = rows[0]!.id
   }
   catch (err) {
@@ -302,7 +311,7 @@ export async function createDastTarget(db: Queryable, input: CreateDastTargetInp
     actor, action: 'dast.target.create', outcome: 'success', targetType: 'dast-target', targetId: id, requestId,
     details: {
       name: input.name, url: input.url, owner, kind, expires_at: expiresAt?.toISOString() ?? null, project_id: input.projectId ?? null,
-      llm_app: input.llmApp === true, created_via: createdVia, attested_by: attestant.username,
+      llm_app: input.llmApp === true, created_via: createdVia, attested_by: attestant.username, mode: active ? 'active' : 'passive',
       // Jamais la valeur : seulement le nom de l'en-tête.
       auth_header: input.auth?.header ?? null,
     },

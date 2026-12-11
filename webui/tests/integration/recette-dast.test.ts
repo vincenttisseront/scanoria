@@ -6,6 +6,8 @@
 // l'administrateur déclarant comme attestant et une demande
 // resolve-dast-target ; déclarant devenu non administrateur refusé ;
 // analyse DAST refusée (aucun module DAST installé) : recette défavorable.
+// 1.1.40 : politique en DAST actif, cible née active (confirmée par le
+// déclarant) et analyse de recette déposée en mode actif.
 
 import { randomBytes } from 'node:crypto'
 import { mkdir, mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
@@ -17,8 +19,9 @@ import { loadConfig, setConfig } from '../../server/utils/config'
 import { closePool } from '../../server/utils/db'
 import { hashPassword } from '../../server/utils/password'
 import { createTarget, getTarget } from '../../server/deploy/targets'
-import { advanceRecette, createEphemeralTarget, declareRecettePolicy, setRecetteDeps } from '../../server/deploy/recette'
+import { advanceRecette, createEphemeralTarget, declareRecettePolicy, recetteDeclareSchema, setRecetteDeps, type DastScanInput } from '../../server/deploy/recette'
 import { recetteDepsFromDast } from '../../server/deploy/recette-deps'
+import { createDastTarget } from '../../server/dast/targets'
 
 describe.skipIf(!DATABASE_URL)('recette sur les cibles DAST du chantier A (PostgreSQL réel)', () => {
   let db: TestDatabase
@@ -126,5 +129,42 @@ describe.skipIf(!DATABASE_URL)('recette sur les cibles DAST du chantier A (Postg
     expect(o).toMatchObject({ state: 'failed', reason: 'dast-unavailable' })
     const audit = await db.pool.query<{ details: { error: string } }>(`SELECT details FROM audit_log WHERE action = 'deploy.recette.dast' AND outcome = 'failure'`)
     expect(audit.rows[0]!.details.error).toMatch(/^E_/)
+  })
+
+  it('politique en DAST actif : confirmation exigée, cible née active, analyse de recette en mode actif', async () => {
+    const declare = { url_pattern: 'https://*.recette.exemple.test', owner: 'Équipe recette', attestation: 'Autorisé par la responsable sécurité', ttl_minutes: 45, active: true }
+    expect(recetteDeclareSchema.safeParse(declare).success).toBe(false)
+    const actor = { type: 'user' as const, userId: adminId, username: 'admin' }
+    const policy = await declareRecettePolicy(db.pool, (await getTarget(db.pool, targetId))!, recetteDeclareSchema.parse({ ...declare, confirm_active: true }), actor)
+    expect(policy).toMatchObject({ active: true, declared_by: adminId })
+    expect(policy).not.toHaveProperty('confirm_active')
+    const audit = await db.pool.query<{ details: { active: boolean } }>(`SELECT details FROM audit_log WHERE action = 'deploy.recette.declare' ORDER BY id DESC LIMIT 1`)
+    expect(audit.rows[0]!.details.active).toBe(true)
+    const seen: DastScanInput[] = []
+    const real = recetteDepsFromDast()
+    setRecetteDeps({ createTarget: real.createTarget, enqueueDast: async (input) => {
+      seen.push(input)
+      return { scanId: (await db.pool.query<{ id: string }>('SELECT id::text FROM scans ORDER BY queued_at LIMIT 1')).rows[0]!.id }
+    } })
+    try {
+      const { scanId, deploymentId } = await releaseRun()
+      const r = await createEphemeralTarget(db.pool, deploymentId, { url: 'https://pr-4.recette.exemple.test' }, { type: 'system', username: 'oidc:forge' })
+      const t = (await db.pool.query<Record<string, unknown>>('SELECT mode, active_confirmed_by, active_confirmed_at FROM dast_targets WHERE id = $1', [r.target_id])).rows[0]!
+      expect(t).toMatchObject({ mode: 'active', active_confirmed_by: String(adminId) })
+      expect(t.active_confirmed_at).toBeInstanceOf(Date)
+      await db.pool.query(`UPDATE dast_targets SET addresses = '{192.0.2.11}' WHERE id = $1`, [r.target_id])
+      expect(await advanceRecette(db.pool, scanId)).toMatchObject({ state: 'pending' })
+      expect(seen).toEqual([expect.objectContaining({ targetId: r.target_id, mode: 'active' })])
+    }
+    finally {
+      setRecetteDeps(recetteDepsFromDast())
+      await declareRecettePolicy(db.pool, (await getTarget(db.pool, targetId))!, recetteDeclareSchema.parse({ ...declare, active: false }), actor)
+    }
+  })
+
+  it('mode actif à la création : réservé aux cibles de recette', async () => {
+    const sys = { type: 'system' as const, username: 'system' }
+    await expect(createDastTarget(db.pool, { name: 'manuelle-active', url: 'https://app.exemple.test/', owner: 'equipe', attestation: 'autorisation écrite', attestedBy: adminId, active: true }, sys))
+      .rejects.toMatchObject({ code: 'E_VALIDATION' })
   })
 })

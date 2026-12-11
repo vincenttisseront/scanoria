@@ -40,6 +40,13 @@ export const tokenCreateSchema = z.strictObject({
 export const scanCreateSchema = z.strictObject({
   ref: z.string().min(1).max(255).refine(validRef, { message: 'invalid ref' }),
   profile: z.string().regex(SLUG_RE).optional(),
+  /**
+   * 1.1.40 : cible DAST et mode choisis dans la modale de lancement ; sans ce
+   * champ, la cible la plus récente du projet en passif (contrat 49). Le mode
+   * actif est réservé à une personne administratrice (cible confirmée active).
+   * null : aucun DAST pour cette analyse (« Aucune cible » dans la modale).
+   */
+  dast: z.strictObject({ target_id: z.uuid(), mode: z.enum(['passive', 'active']) }).nullable().optional(),
 })
 export const badgeUpdateSchema = z.strictObject({ enabled: z.boolean() })
 

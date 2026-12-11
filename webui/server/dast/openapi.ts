@@ -27,6 +27,7 @@ export const DAST_OPS: Record<string, Record<string, Op>> = {
   '/api/dast/targets/{id}/resolve': { post: { summary: 'Resolve the target name again {accept_change?}; a changed resolution never widens access until an administrator accepts it (accept_change: true) → 202', role: 'admin', status: 202 } },
   '/api/dast/targets/{id}/auth': { put: { summary: 'Replace or clear the target authentication {auth: {header, value} | null}; encrypted, never returned', role: 'admin', body: 'DastTargetAuth' } },
   '/api/dast/targets/{id}/scans': { post: { summary: 'Run a DAST scan (profile dast, trigger dast, never merged) {project_id? (required for a global target), ref?, mode? (passive by default; active needs an administrator and a confirmed target)}; refusals 409 with reason (target-suspended, target-expired, target-unresolved, mode-not-confirmed, project-no-send…) → 202 {scan_id, number, url}', role: 'operator', status: 202 } },
+  '/api/projects/{id}/dast-readiness': { get: { summary: '1.1.40: DAST preparation of a scan launch ?profile=<slug>: whether the profile covers dast, installed DAST modules with their target constraints, active targets of the project (resolved, active mode confirmed), AI connector state → {covers_dast, ai_connector, modules, targets, default_target_id}', role: 'operator' } },
 }
 
 const json = (s: z.ZodType) => z.toJSONSchema(s, { io: 'input', unrepresentable: 'any' }) as Record<string, unknown>

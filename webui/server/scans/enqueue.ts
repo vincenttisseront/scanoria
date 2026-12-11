@@ -38,6 +38,8 @@ export interface EnqueueScanInput {
    * couvre la catégorie dast prend la cible active du projet, en mode passif.
    */
   dast?: { targetId: string, mode: DastMode } | null
+  /** 1.1.40 : aucun DAST demandé au lancement (« Aucune cible »), même si le profil le couvre. */
+  noDast?: boolean
 }
 
 export interface EnqueueScanResult {
@@ -88,11 +90,16 @@ type DastChoice = { targetId: string, mode: DastMode } | null
 async function chooseDast(client: pg.PoolClient, input: EnqueueScanInput, projectId: string, profileId: string, replayed: DastChoice): Promise<DastChoice> {
   const explicit = input.dast ?? replayed
   if (explicit) {
+    // 1.1.40 : une cible explicite n'a de sens que pour un profil qui couvre le DAST (déclencheur dast mis à part).
+    if (input.dast && input.trigger !== DAST_TRIGGER) {
+      const c = await client.query<{ dast: boolean }>(`SELECT ('dast' = ANY (categories)) AS dast FROM profiles WHERE id = $1`, [profileId])
+      if (!c.rows[0]?.dast) throw new EnqueueScanError('E_SCAN_DAST', 'target-missing')
+    }
     const auth = await authorizeDastScan(client, { targetId: explicit.targetId, mode: explicit.mode, projectId })
     if (!auth.ok) throw new EnqueueScanError('E_SCAN_DAST', auth.reason)
     return { targetId: auth.target.id, mode: auth.mode }
   }
-  if (NO_DAST_TRIGGERS.has(input.trigger) || input.trigger === 'replay') return null
+  if (input.noDast || NO_DAST_TRIGGERS.has(input.trigger) || input.trigger === 'replay') return null
   const p = await client.query<{ dast: boolean }>(
     `SELECT ('dast' = ANY (categories)) AS dast FROM profiles WHERE id = $1`, [profileId])
   if (!p.rows[0]?.dast) return null
