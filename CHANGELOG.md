@@ -10,6 +10,12 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.1.38 — non publiée
+
+### Corrigé
+
+- **Image de l’agent navigateur republiée avec son attestation de provenance** : la première publication de l’image `browser-agent` (1.0.0) a bien poussé l’image, mais l’attestation de provenance a échoué sur une panne du journal de transparence. Comme une étiquette publiée n’est jamais remplacée, le module passe en 1.0.1 (image inchangée hors étiquettes) pour être republié avec son attestation, avant l’épinglage de son empreinte. Catalogue 52.
+
 ## 1.1.37 — non publiée
 
 ### Ajouté
