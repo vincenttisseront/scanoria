@@ -76,7 +76,7 @@ _slots_in_use = set()
 
 def uses_target(m):
     # 0.10 (D) : « target+ai-relay », la cible plus le relais IA (modules DAST par IA, aidast.py).
-    return ((m or {}).get("scan") or {}).get("network") in ("target", "target+ai-relay")
+    return ((m or {}).get("scan") or {}).get("network") in ("target", "target+ai-relay", "browser+ai-relay")
 
 
 def _nft(args, input=None):

@@ -39,6 +39,7 @@ from .common import Fail
 
 NETWORK = "ai-relay"
 NETWORK_DAST = "target+ai-relay"
+NETWORK_BROWSER = "browser+ai-relay"   # 1.1 (contrat 60) : navigateur confiné, browser.py
 SOCKET = common.p("/run/scanoria-ai/relay.sock")
 TOKEN_DIR = common.p("/run/scanoria-relay/tokens")
 CA_CERT = common.VARLIB + "/public/scanoria-ca.crt"
@@ -86,7 +87,7 @@ class Unavailable(Exception):
 
 def uses_relay(m):
     # 0.10 (D) : « target+ai-relay », relais plus cible DAST autorisée (aidast.py).
-    return ((m or {}).get("scan") or {}).get("network") in (NETWORK, NETWORK_DAST)
+    return ((m or {}).get("scan") or {}).get("network") in (NETWORK, NETWORK_DAST, NETWORK_BROWSER)
 
 
 def relay_host(fqdn=None):

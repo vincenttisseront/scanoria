@@ -10,6 +10,12 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.1.36 — non publiée
+
+### Ajouté
+
+- **Navigateur confiné pour les agents DAST par IA** (contrat 60, première étape de la reprise de K14 décidée le 2026-12-11) : un module peut déclarer le réseau `browser+ai-relay`. Son conteneur garde alors seulement le relais IA, et le runner lance à côté, depuis la même image, un conteneur compagnon jetable et confiné qui fait tourner Chromium sans tête avec le seul réseau de la cible autorisée. Les deux ne se parlent que par une socket Unix propre à l’analyse : aucun conteneur ne voit à la fois la cible et le modèle. Le courtier de l’appliance (`scan-tools/browser/broker.cjs`) n’offre qu’un vocabulaire fermé (aller, lire, cliquer, saisir, choisir, touche, retour, requêtes observées, requête HTTP vers la cible), jamais d’exécution de JavaScript fourni par l’agent, de fichier ni de téléchargement. Dans le navigateur, toute requête hors de l’origine de la cible est abandonnée, redirections comprises ; l’authentification de la cible ne va qu’au compagnon et reste masquée dans toute réponse, donc n’est jamais envoyée au modèle ; la valeur d’un champ mot de passe n’est jamais rendue. Les contraintes de cible du bloc `scan.dast` s’appliquent comme pour les autres modules DAST par IA, et le résultat garde le nombre d’actions du navigateur (`browser.actions`, `browser.refused`). Aucun module n’utilise encore ce réseau : l’agent navigateur arrive dans la version suivante. Tests : `tests/b61-navigateur.sh` (courtier contre une application hostile avec un vrai Chromium, runner en bouchons).
+
 ## 1.1.35 — non publiée
 
 ### Ajouté

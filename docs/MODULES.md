@@ -150,6 +150,17 @@ le reste en arguments. Le moteur lance le conteneur ainsi :
   `--dns=none`) plus le relais IA comme `ai-relay` ; le nom épinglé de la
   cible est écrit dans le `/etc/hosts` du relais, jamais résolu dans le
   conteneur. Bloc `scan.dast` obligatoire (§ 12) ;
+- `scan.network: browser+ai-relay` (agents DAST par IA avec navigateur, 1.1,
+  contrat 60) : le conteneur du module garde `--network=none` et le relais IA ;
+  le runner lance à côté, depuis **la même image**, un conteneur compagnon
+  jetable et confiné (Chromium sans tête derrière le courtier de l'appliance,
+  `scan-tools/browser/broker.cjs`, monté sur `/scanoria-browser`) qui a seul le
+  réseau de la cible. Les deux ne se parlent que par la socket Unix
+  `SCANORIA_BROWSER_SOCKET` ; l'authentification de la cible ne va qu'au
+  compagnon. L'image doit contenir Node.js (`node` dans le `PATH`),
+  `playwright-core` résoluble par `NODE_PATH`, et Chromium
+  (`SCANORIA_BROWSER_EXECUTABLE` ou navigateur de Playwright). Vocabulaire du
+  courtier et garde-fous : § 12. Bloc `scan.dast` obligatoire ;
 - `scan.pr_diff: required | optional` (0.7, K2 et K4) : pour une analyse de
   PR, le diff unifié base → tête calculé par le runner est monté en lecture
   seule sur `/pr.diff` (`SCANORIA_PR_DIFF`) ; `required` : le module est
@@ -1105,6 +1116,49 @@ un relais et une cible de substitution, enveloppe de Spikee avec un outil
 spikee de substitution) et `tests/b49-live.sh` (vrai
 podman, vrai nftables, vrai relais et faux Ollama ; job CI `dast-ia-live`),
 Vitest `aimodule-*`.
+
+### 12.1 Navigateur confiné (1.1, contrat 60)
+
+Un agent DAST par IA qui doit utiliser l'application comme un utilisateur
+(pages, formulaires, session) déclare `scan.network: browser+ai-relay`. Le
+runner sépare alors la cible et le modèle :
+
+| Conteneur | Réseau | Rôle |
+|---|---|---|
+| module (agent) | `--network=none` + relais IA + socket du courtier | décide de l'action suivante avec le modèle de l'appliance |
+| compagnon (même image, jetable) | la seule cible, comme `target` (nftables, `--dns=none`, `--add-host`) | Chromium sans tête derrière le courtier `scan-tools/browser/broker.cjs` |
+
+Le répertoire de la socket (`/run/scanoria-browser`, 0700, utilisateur
+65534) est propre à l'analyse et supprimé avec le compagnon. Le compagnon est
+confiné comme un scanner (`--read-only`, `--cap-drop=ALL`,
+`no-new-privileges`, 1536 Mo, délai du module) ; l'authentification de la
+cible (`SCANORIA_DAST_AUTH_HEADER`) ne va qu'à lui.
+
+**Vocabulaire fermé du courtier** (une requête JSON par ligne,
+`scan-tools/dast-ai/browserclient.py` côté agent) : `status`, `goto` (URL de
+la cible), `back`, `read` (instantané d'accessibilité, éléments interactifs
+`e0`, `e1`… sans valeur des champs masqués, boîtes de dialogue et requêtes
+bloquées depuis la lecture précédente), `click`, `fill`, `select`, `press`
+(touches permises), `requests` (50 dernières : méthode, chemin, statut, type)
+et `http` (requête brute vers la cible, sans suivre les redirections ;
+`Authorization`, `Host`, en-têtes de mandataire et en-tête
+d'authentification de la cible refusés ; cookies rendus par leur nom).
+Jamais d'évaluation de JavaScript fourni par l'agent, de téléversement, de
+lecture de fichiers, de capture d'écran ni de sortie de l'origine.
+
+**Garde-fous dans le navigateur**, en plus du réseau : toute requête hors de
+l'origine de la cible (ressources, `fetch`, WebSocket, redirections, fenêtres
+surgissantes) est abandonnée et comptée ; service workers bloqués,
+téléchargements refusés, fenêtres surgissantes fermées ; les boîtes de
+dialogue sont fermées et leur texte gardé comme observation (preuve d'une
+injection de script, relevée par le courtier et non par le modèle) ; la
+valeur de l'authentification est masquée dans toute réponse. Journal
+`broker.log` : action, réussite, chemin, jamais de contenu ; le runner n'en
+garde que les nombres (`browser.actions`, `browser.refused` du résultat).
+
+Tests : `tests/b61-navigateur.sh` (sans root : courtier contre une
+application hostile locale avec un vrai Chromium, client Python, runner en
+bouchons).
 
 ## 13. Connexion unique des modules (1.0, chantier B, contrat 56)
 

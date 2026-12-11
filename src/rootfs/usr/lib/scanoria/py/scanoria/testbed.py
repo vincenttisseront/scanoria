@@ -519,9 +519,30 @@ def run(manifest, timeout=None):
             # 0.7 (contrat 31, I23) : module d'analyse par IA, banc d'essai passé par le
             # relais (jeton « testbed », sans projet) ; sans connecteur, il ne peut pas
             # être vérifié, donc pas activé.
-            from . import aidast, dastnet
+            from . import aidast, browser, dastnet
             try:
-                if aidast.uses(manifest):
+                if browser.uses(manifest):
+                    # 1.1 (contrat 60, F12/I23) : agent à navigateur confiné. Le compagnon a seul
+                    # le réseau du banc (site d'essai du module, testbed/site/, sur la passerelle),
+                    # l'agent n'a que le relais et la socket du courtier.
+                    site = os.path.join(src, "site")
+                    if not os.path.isdir(site) or os.path.islink(site):
+                        raise Fail("E_TESTBED", "browser module %s has no testbed site (testbed/site/)"
+                                   % manifest["id"])
+                    with airelay.Lease(manifest, project_id=None, scan_id=None, timeout_s=t + 60,
+                                       workdir=work, purpose="testbed") as lease, \
+                            dastnet.TestbedLease(site, work, mode=aidast.testbed_mode(manifest)) as tl:
+                        tb_env = dict(tl.env(), **aidast.testbed_env(manifest))
+                        net = tl.network() + ["--env=%s=%s" % (k, v) for k, v in sorted(tb_env.items())]
+                        with browser.Companion(manifest, work, net, budget_s=t + 60) as comp:
+                            env.update(tb_env)
+                            env["SCANORIA_BROWSER_SOCKET"] = "%s/%s" % (browser.DIR_MOUNT, browser.SOCKET_NAME)
+                            rc, hint = run_confined(manifest, lease.wrap(cmd),
+                                                    mounts + [(comp.dir, browser.DIR_MOUNT, "rw")],
+                                                    timeout=t, env=env, with_stderr=True,
+                                                    network=["--network=none"] + lease.args())
+                        hint = hint.replace(lease.token, "***")
+                elif aidast.uses(manifest):
                     # 0.10 (D, F12/I23) : module DAST par IA, contre l'application LLM d'essai
                     # (aidast.testbed_handler) sur la seule passerelle du réseau du banc, plus le
                     # relais ; la cible est désignée par adresse, aucun nom à épingler.

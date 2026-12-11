@@ -1,0 +1,570 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Vincent Tisseront
+//
+// Courtier du navigateur confiné (1.1, contrat 60) : seule porte d'un agent
+// DAST par IA vers un Chromium sans tête.
+//
+// Le courtier tourne dans un conteneur compagnon jetable, distinct du
+// conteneur de l'agent : réseau « target » seulement (la cible épinglée de
+// l'analyse, triplets nftables, --dns=none), jamais le relais IA. L'agent,
+// lui, n'a que le relais. Les deux ne se parlent que par la socket Unix
+// SCANORIA_BROWSER_DIR/broker.sock, sur un répertoire propre à l'analyse :
+// aucun conteneur ne voit à la fois la cible et le modèle.
+//
+// Protocole : une requête JSON par ligne, une réponse JSON par ligne,
+// {"action": "...", ...} → {"ok": true, ...} ou {"ok": false, "error": "..."}.
+// Vocabulaire fermé (ACTIONS ci-dessous) ; jamais d'évaluation de JavaScript
+// fourni par l'agent, de téléversement, de lecture de fichiers, ni de sortie
+// de l'origine de la cible.
+//
+// Garde-fous dans le navigateur, en plus du réseau :
+//   - toute requête (pages, ressources, fetch, WebSocket) hors de l'origine de
+//     la cible est abandonnée et comptée ; seuls http et https sont permis ;
+//   - service workers bloqués, téléchargements refusés, fenêtres surgissantes
+//     fermées, boîtes de dialogue fermées (leur texte est gardé comme
+//     observation : preuve d'une injection de script) ;
+//   - l'en-tête d'authentification de la cible (SCANORIA_DAST_AUTH_HEADER)
+//     est ajouté par le courtier et jamais rendu : sa valeur est masquée dans
+//     toute réponse, et une requête « http » ne peut pas le remplacer ;
+//   - journal broker.log : action, réussite, chemin ; jamais de contenu.
+'use strict'
+
+const fs = require('node:fs')
+const net = require('node:net')
+const path = require('node:path')
+
+const DIR = process.env.SCANORIA_BROWSER_DIR || '/run/scanoria-browser'
+const SOCKET = path.join(DIR, 'broker.sock')
+const LOG = path.join(DIR, 'broker.log')
+const MAX_LINE = 256 * 1024
+const MAX_ACTIONS = boundedInt(process.env.SCANORIA_BROWSER_MAX_ACTIONS, 2000, 1, 100000)
+const ACTION_TIMEOUT_MS = boundedInt(process.env.SCANORIA_BROWSER_ACTION_TIMEOUT_MS, 15000, 1000, 120000)
+const SNAPSHOT_MAX = 24000
+const ELEMENTS_MAX = 150
+const TEXT_MAX = 4000
+const HTTP_BODY_MAX = 64 * 1024
+const HTTP_READ_MAX = 32 * 1024
+const RING = 200
+const KEYS = new Set(['Enter', 'Tab', 'Escape', 'ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Space', 'Backspace'])
+const METHODS = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'])
+const HEADER_RE = /^[A-Za-z0-9-]{1,64}$/
+// En-têtes qu'une requête « http » ne fixe jamais : authentification posée par
+// le courtier, connexion, mandataires, et tout ce qui ferait sortir de la cible.
+const FORBIDDEN_HEADERS = new Set(['authorization', 'proxy-authorization', 'host', 'connection', 'content-length',
+  'transfer-encoding', 'upgrade', 'te', 'trailer', 'keep-alive', 'forwarded', 'x-forwarded-for',
+  'x-forwarded-host', 'x-forwarded-proto', 'x-real-ip'])
+const INTERACTIVE = 'a[href], button, input, select, textarea, summary, [role=button], [role=link], [role=tab], '
+  + '[role=menuitem], [role=checkbox], [onclick], [contenteditable=true]'
+
+function boundedInt(v, dflt, lo, hi) {
+  const n = Number.parseInt(v || '', 10)
+  return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : dflt
+}
+
+class Refused extends Error {}
+
+// --------------------------------------------------------------------------
+// Cible et périmètre
+// --------------------------------------------------------------------------
+
+function parseTarget(raw) {
+  let u
+  try { u = new URL(String(raw || '')) }
+  catch { throw new Refused('SCANORIA_DAST_URL is not a valid URL') }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Refused('target must be http or https')
+  if (u.username || u.password) throw new Refused('target URL must not carry credentials')
+  return u
+}
+
+function makeScope(target) {
+  const origin = target.origin
+  return function inScope(raw) {
+    let u
+    try { u = new URL(String(raw)) }
+    catch { return false }
+    if (u.protocol === 'ws:' || u.protocol === 'wss:') {
+      u = new URL(String(raw).replace(/^ws/i, 'http'))
+    }
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return false
+    if (u.username || u.password) return false
+    return u.origin === origin
+  }
+}
+
+function parseAuth(raw) {
+  if (!raw) return null
+  const i = raw.indexOf(':')
+  if (i <= 0) throw new Refused('SCANORIA_DAST_AUTH_HEADER must be "Name: value"')
+  const name = raw.slice(0, i).trim()
+  const value = raw.slice(i + 1).trim()
+  if (!HEADER_RE.test(name) || !value || /[\r\n]/.test(value)) throw new Refused('invalid authentication header')
+  return { name, value }
+}
+
+// Masquage de toute valeur secrète dans une réponse (texte brut et forme JSON).
+function makeRedactor(secrets) {
+  const list = []
+  for (const s of secrets) {
+    if (!s || s.length < 4) continue
+    list.push(s)
+    const j = JSON.stringify(s).slice(1, -1)
+    if (j !== s) list.push(j)
+  }
+  list.sort((a, b) => b.length - a.length)
+  return text => list.reduce((t, s) => t.split(s).join('***'), text)
+}
+
+// Chemin seul pour le journal : la requête peut porter ce que l'agent a saisi.
+function logPath(raw) {
+  try { return new URL(String(raw)).pathname.slice(0, 200) }
+  catch { return '' }
+}
+
+function pathOf(raw) {
+  try {
+    const u = new URL(String(raw))
+    return (u.pathname + u.search).slice(0, 300)
+  }
+  catch { return '' }
+}
+
+// --------------------------------------------------------------------------
+// Navigateur
+// --------------------------------------------------------------------------
+
+function loadPlaywright() {
+  for (const name of ['playwright-core', 'playwright']) {
+    try { return require(name) }
+    catch { /* nom suivant */ }
+  }
+  throw new Refused('playwright-core is not installed in the module image')
+}
+
+const LAUNCH_ARGS = [
+  // Le conteneur compagnon est le bac à sable (§ 6.4 : utilisateur non root,
+  // --cap-drop=ALL, sans espace de noms utilisateur) : celui de Chromium ne
+  // peut pas s'y créer.
+  '--no-sandbox',
+  '--disable-dev-shm-usage',
+  '--disable-extensions',
+  '--disable-background-networking',
+  '--disable-component-update',
+  '--disable-default-apps',
+  '--disable-sync',
+  '--disable-domain-reliability',
+  '--disable-client-side-phishing-detection',
+  '--disable-breakpad',
+  '--no-first-run',
+  '--no-default-browser-check',
+  '--no-pings',
+  '--metrics-recording-only',
+  '--password-store=basic',
+  '--use-mock-keychain',
+  '--disable-features=Translate,OptimizationHints,MediaRouter,InterestFeedContentSuggestions,AutofillServerCommunication',
+]
+
+class Broker {
+  constructor(env) {
+    this.target = parseTarget(env.SCANORIA_DAST_URL)
+    this.inScope = makeScope(this.target)
+    this.auth = parseAuth(env.SCANORIA_DAST_AUTH_HEADER || '')
+    this.redact = makeRedactor(this.auth ? [this.auth.value, `${this.auth.name}: ${this.auth.value}`] : [])
+    this.executable = env.SCANORIA_BROWSER_EXECUTABLE || undefined
+    this.actions = 0
+    this.blocked = []
+    this.blockedTotal = 0
+    this.dialogs = []
+    this.requests = []
+    this.elements = []
+  }
+
+  async start() {
+    const pw = loadPlaywright()
+    this.browser = await pw.chromium.launch({
+      headless: true, executablePath: this.executable, args: LAUNCH_ARGS, chromiumSandbox: false,
+      env: { HOME: process.env.HOME || '/tmp', TMPDIR: process.env.TMPDIR || '/tmp' },
+    })
+    const headers = this.auth ? { [this.auth.name]: this.auth.value } : {}
+    this.context = await this.browser.newContext({
+      // L'adresse de la cible est épinglée par le pare-feu et --add-host : le
+      // certificat de la recette éphémère (jetable, souvent autosigné) n'apporte
+      // rien de plus ici, et rien d'autre que la cible n'est joignable.
+      ignoreHTTPSErrors: true,
+      serviceWorkers: 'block',
+      acceptDownloads: false,
+      extraHTTPHeaders: headers,
+      permissions: [],
+      locale: 'en-US',
+    })
+    await this.context.route('**/*', route => this.onRoute(route))
+    if (typeof this.context.routeWebSocket === 'function') {
+      await this.context.routeWebSocket(/.*/, ws => {
+        if (this.inScope(ws.url())) ws.connectToServer()
+        else { this.block(ws.url()); ws.close() }
+      })
+    }
+    this.context.on('page', p => { if (this.page && p !== this.page) p.close().catch(() => {}) })
+    this.page = await this.context.newPage()
+    this.page.setDefaultTimeout(ACTION_TIMEOUT_MS)
+    this.page.setDefaultNavigationTimeout(ACTION_TIMEOUT_MS)
+    this.page.on('dialog', d => {
+      this.push(this.dialogs, { type: d.type(), message: String(d.message()).slice(0, 500) }, 50)
+      d.dismiss().catch(() => {})
+    })
+    this.page.on('response', r => {
+      const req = r.request()
+      this.push(this.requests, { method: req.method(), path: pathOf(r.url()), status: r.status(),
+        type: req.resourceType() }, RING)
+    })
+  }
+
+  push(list, item, max) {
+    list.push(item)
+    if (list.length > max) list.splice(0, list.length - max)
+  }
+
+  block(url) {
+    let where = '?'
+    try { where = new URL(String(url)).protocol === 'data:' ? 'data:' : new URL(String(url)).origin }
+    catch { /* gardé « ? » */ }
+    this.blockedTotal += 1
+    this.push(this.blocked, where.slice(0, 200), 50)
+  }
+
+  async onRoute(route) {
+    const url = route.request().url()
+    if (!this.inScope(url)) {
+      this.block(url)
+      return route.abort('blockedbyclient')
+    }
+    // Redirections : le navigateur les suivrait sans repasser ici. La requête
+    // est donc faite par le courtier sans les suivre ; une redirection vers la
+    // cible est rendue telle quelle (le navigateur la suit et elle repasse
+    // ici), une redirection hors de la cible est abandonnée.
+    let resp
+    try { resp = await route.fetch({ maxRedirects: 0 }) }
+    catch { return route.abort('failed').catch(() => {}) }
+    const status = resp.status()
+    if (status >= 300 && status < 400) {
+      const loc = resp.headers().location
+      if (loc) {
+        let next
+        try { next = new URL(loc, url).href }
+        catch { next = '' }
+        if (!this.inScope(next)) {
+          this.block(next || loc)
+          return route.abort('blockedbyclient')
+        }
+      }
+      // Rendue sans corps : Chromium abandonne la navigation si la redirection
+      // est rendue telle quelle ({ response }).
+      const headers = {}
+      for (const [k, v] of Object.entries(resp.headers())) {
+        if (!['content-length', 'content-encoding', 'transfer-encoding'].includes(k)) headers[k] = v
+      }
+      return route.fulfill({ status, headers, body: '' })
+    }
+    return route.fulfill({ response: resp })
+  }
+
+  async stop() {
+    try { await this.browser?.close() }
+    catch { /* déjà fermé */ }
+  }
+
+  // ----------------------------------------------------------------------
+  // Actions
+  // ----------------------------------------------------------------------
+
+  async handle(req) {
+    if (!req || typeof req !== 'object' || Array.isArray(req)) throw new Refused('request must be a JSON object')
+    const fn = ACTIONS[req.action]
+    if (typeof req.action !== 'string' || !fn) throw new Refused('unknown action')
+    if (this.actions >= MAX_ACTIONS) throw new Refused('action budget exhausted')
+    this.actions += 1
+    return fn.call(this, req)
+  }
+
+  status(extra) {
+    return Object.assign({ url: this.page.url(), path: pathOf(this.page.url()), actions: this.actions,
+      blocked_total: this.blockedTotal }, extra || {})
+  }
+
+  element(req) {
+    if (typeof req.ref !== 'string' || !/^e[0-9]{1,4}$/.test(req.ref)) throw new Refused('invalid element reference')
+    const h = this.elements[Number(req.ref.slice(1))]
+    if (!h) throw new Refused('unknown element reference: read the page again')
+    return h
+  }
+
+  // L'instantané d'accessibilité rend la valeur des champs : celle d'un champ
+  // mot de passe est masquée (valeur longue partout, valeur courte sur sa ligne).
+  async hidePasswords(snapshot) {
+    let values = []
+    try { values = await this.page.$$eval('input[type=password]', els => els.map(e => String(e.value || ''))) }
+    catch { values = [] }
+    let out = snapshot
+    for (const v of values.filter(Boolean).sort((a, b) => b.length - a.length)) {
+      const esc = v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      out = out.replace(new RegExp(`^(\\s*- textbox[^\\n]*?: )${esc}$`, 'gm'), '$1***')
+      if (v.length >= 4) out = out.split(v).join('***')
+    }
+    return out
+  }
+
+  // Navigation refusée (requête abandonnée) : Chromium charge ensuite sa page
+  // d'erreur, qui interromprait la navigation suivante. On l'attend ici ; une
+  // navigation déjà interrompue par elle est refaite une fois.
+  async navigate(fn) {
+    for (let attempt = 0; ; attempt += 1) {
+      try { return await fn() }
+      catch (e) {
+        const msg = String(e && e.message)
+        if (attempt === 0 && msg.includes('interrupted by another navigation to "chrome-error:')) continue
+        if (msg.includes('net::ERR_')) {
+          await this.page.waitForURL(/^chrome-error:/, { timeout: 2000 }).catch(() => {})
+        }
+        throw e
+      }
+    }
+  }
+
+  async settle() {
+    try { await this.page.waitForLoadState('domcontentloaded', { timeout: ACTION_TIMEOUT_MS }) }
+    catch { /* page lente : l'état courant est rendu */ }
+  }
+}
+
+function text(v, name, max) {
+  if (typeof v !== 'string') throw new Refused(`${name} must be a string`)
+  if (v.length > max) throw new Refused(`${name} is too long`)
+  return v
+}
+
+// Lecture d'un élément interactif : fonction fixe du courtier, jamais fournie par l'agent.
+function describeElement(el) {
+  const attr = n => (el.getAttribute(n) || '').slice(0, 200)
+  const tag = el.tagName.toLowerCase()
+  const type = attr('type').toLowerCase()
+  const label = (el.labels && el.labels[0] ? el.labels[0].innerText : '') || attr('aria-label') || attr('title')
+  const r = el.getBoundingClientRect()
+  return {
+    tag, type, name: attr('name'), id: attr('id'), role: attr('role'),
+    text: (el.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 120),
+    label: String(label).replace(/\s+/g, ' ').trim().slice(0, 120),
+    placeholder: attr('placeholder'), href: tag === 'a' ? attr('href') : '',
+    action: tag === 'form' ? attr('action') : (el.form ? (el.form.getAttribute('action') || '') : '').slice(0, 200),
+    method: el.form ? (el.form.getAttribute('method') || 'get').toLowerCase().slice(0, 10) : '',
+    value: type === 'password' || type === 'hidden' ? '' : String(el.value === undefined ? '' : el.value).slice(0, 120),
+    visible: r.width > 0 && r.height > 0,
+  }
+}
+
+const ACTIONS = {
+  async status() {
+    return this.status({ title: (await this.page.title()).slice(0, 200) })
+  },
+
+  async goto(req) {
+    const url = text(req.url, 'url', 2000)
+    let abs
+    try { abs = new URL(url, this.target).href }
+    catch { throw new Refused('invalid URL') }
+    if (!this.inScope(abs)) throw new Refused('URL outside the target origin')
+    const r = await this.navigate(() => this.page.goto(abs, { waitUntil: 'domcontentloaded' }))
+    return this.status({ http_status: r ? r.status() : null })
+  },
+
+  async back() {
+    const r = await this.navigate(() => this.page.goBack({ waitUntil: 'domcontentloaded' }))
+    return this.status({ http_status: r ? r.status() : null })
+  },
+
+  async read() {
+    let snapshot = ''
+    try {
+      const body = this.page.locator('body')
+      snapshot = typeof body.ariaSnapshot === 'function' ? await body.ariaSnapshot({ timeout: ACTION_TIMEOUT_MS })
+        : await body.innerText({ timeout: ACTION_TIMEOUT_MS })
+    }
+    catch { snapshot = '' }
+    snapshot = await this.hidePasswords(snapshot)
+    const handles = (await this.page.$$(INTERACTIVE)).slice(0, ELEMENTS_MAX)
+    const elements = []
+    this.elements = []
+    for (const h of handles) {
+      let d
+      try { d = await h.evaluate(describeElement) }
+      catch { continue }
+      if (!d.visible && d.type !== 'hidden') continue
+      this.elements.push(h)
+      delete d.visible
+      elements.push(Object.assign({ ref: `e${this.elements.length - 1}` }, d))
+    }
+    const out = this.status({
+      title: (await this.page.title()).slice(0, 200),
+      snapshot: snapshot.slice(0, SNAPSHOT_MAX), truncated: snapshot.length > SNAPSHOT_MAX,
+      elements, dialogs: this.dialogs.splice(0), blocked: this.blocked.splice(0),
+    })
+    return out
+  },
+
+  async click(req) {
+    await this.element(req).click({ timeout: ACTION_TIMEOUT_MS })
+    await this.settle()
+    return this.status({ dialogs: this.dialogs.splice(0) })
+  },
+
+  async fill(req) {
+    await this.element(req).fill(text(req.text, 'text', TEXT_MAX), { timeout: ACTION_TIMEOUT_MS })
+    return this.status()
+  },
+
+  async select(req) {
+    await this.element(req).selectOption(text(req.value, 'value', 500), { timeout: ACTION_TIMEOUT_MS })
+    await this.settle()
+    return this.status()
+  },
+
+  async press(req) {
+    if (!KEYS.has(req.key)) throw new Refused('key not allowed')
+    await this.page.keyboard.press(req.key === 'Space' ? ' ' : req.key)
+    await this.settle()
+    return this.status({ dialogs: this.dialogs.splice(0) })
+  },
+
+  async requests() {
+    return this.status({ requests: this.requests.slice(-50) })
+  },
+
+  async http(req) {
+    const method = String(req.method || 'GET').toUpperCase()
+    if (!METHODS.has(method)) throw new Refused('method not allowed')
+    let abs
+    try { abs = new URL(text(req.url, 'url', 2000), this.target).href }
+    catch (e) { throw e instanceof Refused ? e : new Refused('invalid URL') }
+    if (!this.inScope(abs)) throw new Refused('URL outside the target origin')
+    const headers = {}
+    const given = req.headers === undefined ? {} : req.headers
+    if (!given || typeof given !== 'object' || Array.isArray(given) || Object.keys(given).length > 20) {
+      throw new Refused('headers must be an object of at most 20 entries')
+    }
+    for (const [k, v] of Object.entries(given)) {
+      const lk = k.toLowerCase()
+      if (!HEADER_RE.test(k) || FORBIDDEN_HEADERS.has(lk) || (this.auth && lk === this.auth.name.toLowerCase())) {
+        throw new Refused(`header not allowed: ${k.slice(0, 64)}`)
+      }
+      const value = text(v, 'header value', 2000)
+      if (/[\r\n]/.test(value)) throw new Refused('header value must be a single line')
+      headers[k] = value
+    }
+    const body = req.body === undefined ? undefined : text(req.body, 'body', HTTP_BODY_MAX)
+    const r = await this.context.request.fetch(abs, { method, headers, data: body, maxRedirects: 0,
+      timeout: ACTION_TIMEOUT_MS, failOnStatusCode: false, ignoreHTTPSErrors: true })
+    const raw = await r.body()
+    const outHeaders = {}
+    for (const { name, value } of r.headersArray()) {
+      const ln = name.toLowerCase()
+      // Cookies : noms seulement (la session de la cible reste dans le navigateur).
+      const v = ln === 'set-cookie' ? `${value.split('=')[0].slice(0, 64)}=…` : value.slice(0, 500)
+      outHeaders[ln] = outHeaders[ln] ? `${outHeaders[ln]}, ${v}` : v
+    }
+    return this.status({ http: { status: r.status(), headers: outHeaders,
+      body: raw.subarray(0, HTTP_READ_MAX).toString('utf8'), truncated: raw.length > HTTP_READ_MAX } })
+  },
+}
+
+// --------------------------------------------------------------------------
+// Socket et journal
+// --------------------------------------------------------------------------
+
+function log(entry) {
+  try { fs.appendFileSync(LOG, `${JSON.stringify(Object.assign({ t: new Date().toISOString() }, entry))}\n`, { mode: 0o600 }) }
+  catch { /* journal facultatif */ }
+}
+
+function errorMessage(e) {
+  if (e instanceof Refused) return e.message
+  // Erreurs de Playwright : première ligne seulement, sans pile ni journal d'appel.
+  return String(e && e.message ? e.message : e).split('\n')[0].slice(0, 300)
+}
+
+async function serve(broker) {
+  let busy = false
+  let queue = Promise.resolve()
+  const server = net.createServer(conn => {
+    if (busy) { conn.end(`${JSON.stringify({ ok: false, error: 'another client is connected' })}\n`); return }
+    busy = true
+    let buf = ''
+    conn.setEncoding('utf8')
+    conn.on('data', chunk => {
+      buf += chunk
+      if (buf.length > MAX_LINE && buf.indexOf('\n') < 0) {
+        conn.end(`${JSON.stringify({ ok: false, error: 'request too large' })}\n`)
+        buf = ''
+        return
+      }
+      let i
+      while ((i = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, i)
+        buf = buf.slice(i + 1)
+        queue = queue.then(() => answer(broker, line)).then(res => {
+          if (!conn.destroyed) conn.write(`${res}\n`)
+        })
+      }
+    })
+    conn.on('close', () => { busy = false })
+    conn.on('error', () => { busy = false })
+  })
+  process.umask(0o077)
+  try { fs.unlinkSync(SOCKET) }
+  catch { /* absente */ }
+  await new Promise((resolve, reject) => server.listen(SOCKET, resolve).on('error', reject))
+  fs.chmodSync(SOCKET, 0o600)
+  log({ event: 'ready' })
+  return server
+}
+
+async function answer(broker, line) {
+  let req
+  try { req = JSON.parse(line) }
+  catch { return JSON.stringify({ ok: false, error: 'invalid JSON' }) }
+  const action = typeof req?.action === 'string' ? req.action.slice(0, 32) : '?'
+  try {
+    const res = await broker.handle(req)
+    log({ action, ok: true, path: logPath(res.url) })
+    return broker.redact(JSON.stringify(Object.assign({ ok: true }, res)))
+  }
+  catch (e) {
+    log({ action, ok: false })
+    return broker.redact(JSON.stringify({ ok: false, error: errorMessage(e) }))
+  }
+}
+
+async function main() {
+  let broker
+  try {
+    broker = new Broker(process.env)
+    await broker.start()
+  }
+  catch (e) {
+    log({ event: 'failed', error: errorMessage(e) })
+    process.stderr.write(`scanoria browser: ${errorMessage(e)}\n`)
+    await broker?.stop()
+    process.exit(3)
+  }
+  const server = await serve(broker)
+  const shutdown = async () => {
+    server.close()
+    await broker.stop()
+    try { fs.unlinkSync(SOCKET) }
+    catch { /* déjà retirée */ }
+    process.exit(0)
+  }
+  process.on('SIGTERM', shutdown)
+  process.on('SIGINT', shutdown)
+}
+
+if (require.main === module) main()
+
+module.exports = { parseTarget, makeScope, parseAuth, makeRedactor, Broker, ACTIONS, FORBIDDEN_HEADERS }

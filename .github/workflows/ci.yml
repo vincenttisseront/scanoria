@@ -185,8 +185,15 @@ jobs:
             jq zstd xorriso gnupg openssl python3-yaml python3-jsonschema python3-numpy
           .github/scripts/install-tools.sh "$RUNNER_TEMP/tools" shellcheck actionlint zizmor gitleaks
           echo "$RUNNER_TEMP/tools" >> "$GITHUB_PATH"
+          # 1.1 (contrat 60) : courtier du navigateur confiné (b61), avec le Chrome du runner.
+          mkdir -p "$RUNNER_TEMP/pw" && cp tests/lib/browser/package.json tests/lib/browser/package-lock.json "$RUNNER_TEMP/pw/"
+          npm ci --prefix "$RUNNER_TEMP/pw" --no-audit --no-fund --ignore-scripts
       - name: tests/b*.sh
-        run: .github/scripts/run-batteries.sh
+        run: |
+          export NODE_PATH="$RUNNER_TEMP/pw/node_modules"
+          SCANORIA_BROWSER_EXECUTABLE=$(command -v google-chrome || command -v chromium)
+          export SCANORIA_BROWSER_EXECUTABLE
+          .github/scripts/run-batteries.sh
       - name: Contrôles réservés à root (nginx -t, nft -c dans b03 et b04)
         run: |
           sudo apt-get install -y -q --no-install-recommends nginx nftables

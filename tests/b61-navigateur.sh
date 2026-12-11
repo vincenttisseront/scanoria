@@ -1,0 +1,504 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Vincent Tisseront
+#
+# b61 — navigateur confiné des agents DAST par IA (1.1, contrat 60), sans root.
+# Couvre :
+#   - schéma : réseau « browser+ai-relay » accepté avec scan.dast et la seule
+#     catégorie dast, refusé sans scan.dast ou hors dast ;
+#   - courtier (scan-tools/browser/broker.cjs) avec un vrai Chromium, contre
+#     une application d'essai hostile locale et un serveur témoin d'une autre
+#     origine : ressources, fetch, redirections, fenêtres surgissantes et
+#     navigation hors de l'origine refusées (le témoin n'est jamais joint),
+#     schémas file:, javascript: et data: refusés, boîte de dialogue gardée
+#     comme observation, authentification de la cible ajoutée par le courtier
+#     et masquée dans toute réponse, champ mot de passe jamais rendu, requête
+#     « http » sans redirection ni en-tête d'authentification, vocabulaire
+#     fermé, un seul client, socket 0600, journal sans contenu ;
+#   - client Python (scan-tools/dast-ai/browserclient.py) ;
+#   - runner (podman et nft en bouchons) : compagnon détaché sur le réseau de
+#     la cible (--dns=none, --add-host, authentification par nom), confiné et
+#     retiré ; conteneur de l'agent sans réseau, sans authentification, avec
+#     le relais et la socket ; hosts du relais sans la cible ; nombres
+#     d'actions dans le résultat ; échec du compagnon → erreur infra
+#     E_BROWSER_START, pare-feu refermé ; cible refusée ou « aucun envoi à
+#     l'IA » → « skipped » sans compagnon.
+# Dépendances : bash, python3, python3-yaml, jq, openssl, node, playwright-core
+# (ou playwright) résoluble par NODE_PATH et un Chromium
+# (SCANORIA_BROWSER_EXECUTABLE, sinon celui de Playwright).
+
+# shellcheck disable=SC2016,SC2015
+set -euo pipefail
+export PYTHONDONTWRITEBYTECODE=1
+
+ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+RUNNER="$ROOT/src/rootfs/usr/sbin/scanoria-runner"
+CA="$ROOT/src/rootfs/usr/sbin/scanoria-ca"
+PYLIB="$ROOT/src/rootfs/usr/lib/scanoria/py"
+BROKER="$ROOT/src/rootfs/usr/lib/scanoria/scan-tools/browser/broker.cjs"
+DASTAI="$ROOT/src/rootfs/usr/lib/scanoria/scan-tools/dast-ai"
+BRIDGE="$ROOT/src/rootfs/usr/lib/scanoria/scan-tools/ai-relay/bridge.py"
+TMP=$(mktemp -d)
+PIDS=()
+cleanup() {
+	for p in "${PIDS[@]}"; do kill "$p" 2> /dev/null || true; done
+	chmod -R u+rwX "$TMP" 2> /dev/null
+	rm -rf "$TMP"
+}
+trap cleanup EXIT
+
+PASS=0
+FAIL=0
+ok() { PASS=$((PASS + 1)); printf 'ok   %s\n' "$1"; }
+ko() { FAIL=$((FAIL + 1)); printf 'FAIL %s\n' "$1"; }
+expect() { if [[ "$2" == "$3" ]]; then ok "$1"; else ko "$1 (obtenu « $2 », attendu « $3 »)"; fi; }
+for t in python3 jq openssl node; do command -v "$t" > /dev/null || { echo "outil manquant : $t" >&2; exit 2; }; done
+node -e "try { require('playwright-core') } catch { require('playwright') }" 2> /dev/null ||
+	{ echo "playwright-core introuvable (NODE_PATH)" >&2; exit 2; }
+
+py() { python3 -I -B -c "import sys; sys.path.insert(0, '$PYLIB'); $1" "${@:2}"; }
+yj() { python3 -c 'import json, sys, yaml; print(json.dumps(yaml.safe_load(open(sys.argv[1], encoding="utf-8"))))' "$1"; }
+uuid() { python3 -c 'import uuid; print(uuid.uuid4())'; }
+free_port() { python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
+
+# --- 1. Schéma ------------------------------------------------------------------------------------
+schema_errors() { # manifeste-json → erreurs (vide = valide)
+	py 'import json
+from scanoria import schema
+v = schema.Validator(json.load(open(sys.argv[1] + "/catalog/schema/module.schema.json")))
+print("; ".join(v.errors(json.loads(sys.argv[2]))))' "$ROOT" "$1"
+}
+yj "$ROOT/modules/xalgorix/module.yaml" | jq -c '.id = "agent-essai" | .scan.network = "browser+ai-relay"' > "$TMP/agent.json"
+expect "schéma : browser+ai-relay avec scan.dast et catégorie dast accepté" "$(schema_errors "$(cat "$TMP/agent.json")")" ""
+errs=$(schema_errors "$(jq -c 'del(.scan.dast)' "$TMP/agent.json")")
+[[ "$errs" == *dast* ]] && ok "schéma : browser+ai-relay sans scan.dast refusé" || ko "schéma : browser+ai-relay sans scan.dast accepté ($errs)"
+errs=$(schema_errors "$(jq -c '.categories = ["sast"]' "$TMP/agent.json")")
+[[ -n "$errs" ]] && ok "schéma : browser+ai-relay hors dast refusé" || ko "schéma : browser+ai-relay hors dast accepté"
+expect "schémas du catalogue et de l'appliance identiques" \
+	"$(cmp -s "$ROOT/catalog/schema/module.schema.json" "$ROOT/src/rootfs/usr/share/scanoria/schemas/module.schema.json" && echo oui || echo non)" oui
+expect "modules : browser+ai-relay vu comme relais, cible et DAST par IA" "$(py 'from scanoria import airelay, aidast, browser, dastnet, svcnet
+m = {"scan": {"network": "browser+ai-relay"}}
+print(airelay.uses_relay(m), aidast.uses(m), browser.uses(m), dastnet.uses_target(m), svcnet.service_of(m))')" "True True True True None"
+
+# --- 2. Courtier avec un vrai Chromium ------------------------------------------------------------
+APP_PORT=$(free_port)
+WIT_PORT=$(free_port)
+SECRET_VALUE="b61$(head -c 18 /dev/urandom | base64 | tr -dc 'A-Za-z0-9')"
+cat > "$TMP/app.py" <<'EOF'
+# Application d'essai hostile (127.0.0.1 seulement) et serveur témoin d'une autre origine.
+import http.server, json, sys, threading
+port, witness, log = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3]
+other = "http://127.0.0.1:%d" % witness
+lock = threading.Lock()
+
+def record(kind, handler):
+    with lock, open(log, "a") as f:
+        n = int(handler.headers.get("Content-Length") or 0)
+        body = handler.rfile.read(n).decode("utf-8", "replace") if n else None
+        f.write(json.dumps({"server": kind, "path": handler.path, "body": body,
+                            "auth": handler.headers.get("X-Essai-Auth")}) + "\n")
+
+PAGE = """<html><head><title>Essai</title></head><body><h1>Boutique</h1>
+<form action="/recherche" method="post"><input name="q" placeholder="recherche">
+<input type="password" name="pw" value="motdepasse-cache"><button>Chercher</button></form>
+<a href="/suite">suite</a> <a href="/dehors">dehors</a> <a href="/fichier">fichier</a>
+<img src="OTHER/image.png"><script src="OTHER/script.js"></script>
+<script>
+fetch("OTHER/fuite").catch(function () {});
+window.open("OTHER/fenetre");
+if (navigator.serviceWorker) navigator.serviceWorker.register("/sw.js").catch(function () {});
+var q = new URLSearchParams(location.search).get("q");
+if (q) document.body.insertAdjacentHTML("beforeend", q);
+</script>
+<p>jeton affiché : AUTHVALUE</p></body></html>"""
+
+class App(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def send(self, code, body, ctype="text/html", extra=()):
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        for k, v in extra:
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(body.encode())
+
+    def do_GET(self):
+        record("app", self)
+        auth = self.headers.get("X-Essai-Auth") or ""
+        if self.path.startswith("/dehors"):
+            return self.send(302, "", extra=[("Location", other + "/redirige")])
+        if self.path.startswith("/interne"):
+            return self.send(302, "", extra=[("Location", "/suite?depuis=interne")])
+        if self.path.startswith("/fichier"):
+            return self.send(200, "contenu", "application/octet-stream",
+                             [("Content-Disposition", "attachment; filename=essai.bin")])
+        if self.path.startswith("/echo"):
+            return self.send(200, json.dumps({"auth": auth, "x": self.headers.get("X-Essai")}), "application/json",
+                             [("Set-Cookie", "session=valeur-de-session; HttpOnly")])
+        if self.path.startswith("/sw.js"):
+            return self.send(200, "self.addEventListener('fetch', function () {});", "text/javascript")
+        self.send(200, PAGE.replace("OTHER", other).replace("AUTHVALUE", auth))
+
+    do_POST = do_GET
+
+class Witness(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        record("witness", self)
+        self.send_response(200)
+        self.end_headers()
+
+    do_POST = do_GET
+
+for p, h in ((witness, Witness), (port, App)):
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", p), h)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+threading.Event().wait()
+EOF
+python3 -I "$TMP/app.py" "$APP_PORT" "$WIT_PORT" "$TMP/hits.log" &
+PIDS+=($!)
+BDIR="$TMP/browser"
+mkdir -m 0700 "$BDIR"
+(cd "$TMP" && SCANORIA_BROWSER_DIR="$BDIR" SCANORIA_DAST_URL="http://127.0.0.1:$APP_PORT/" \
+	SCANORIA_DAST_AUTH_HEADER="X-Essai-Auth: $SECRET_VALUE" HOME="$TMP" TMPDIR="$TMP" \
+	exec node "$BROKER" 2> "$TMP/broker.err") &
+PIDS+=($!)
+for _ in $(seq 150); do [[ -S "$BDIR/broker.sock" ]] && break; sleep 0.2; done
+[[ -S "$BDIR/broker.sock" ]] && ok "courtier en écoute" || { ko "courtier absent"; cat "$TMP/broker.err"; exit 1; }
+expect "socket du courtier en 0600" "$(stat -c %a "$BDIR/broker.sock")" 600
+
+cat > "$TMP/drive.py" <<'EOF'
+# Scénario de l'agent : une ligne JSON par étape, {"step", "ok", ...}.
+import json, socket, sys, time
+sys.path.insert(0, sys.argv[1])
+import browserclient as bc
+sock, app, witness, out = sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5]
+b = bc.Browser(sock, timeout=60)
+res = []
+
+def step(name, action, **args):
+    try:
+        r = b.call(action, **args)
+        res.append(dict(r, step=name))
+    except bc.BrowserError as e:
+        res.append({"step": name, "ok": False, "error": str(e)})
+    return res[-1]
+
+step("accueil", "goto", url="/")
+step("lecture", "read")
+step("hors-origine", "goto", url=witness + "/direct")
+step("file", "goto", url="file:///etc/passwd")
+step("javascript", "goto", url="javascript:alert(1)")
+step("data", "goto", url="data:text/html,<p>x</p>")
+step("redirection-dehors", "goto", url="/dehors")
+step("redirection-interne", "goto", url="/interne")
+step("telechargement", "goto", url="/fichier")
+step("xss", "goto", url="/?q=" + "<img src=x onerror=alert('CANARI-B61')>")
+step("lecture-xss", "read")
+step("retour-accueil", "goto", url="/")
+r = step("lecture-formulaire", "read")
+q = [e["ref"] for e in r.get("elements", []) if e.get("name") == "q"]
+step("saisie", "fill", ref=q[0] if q else "e999", text="texte-saisi-b61")
+step("touche", "press", key="Enter")
+step("lecture-recherche", "read")
+step("touche-interdite", "press", key="Control+W")
+step("reference-inconnue", "click", ref="e999")
+step("http-echo", "http", method="GET", url="/echo", headers={"X-Essai": "1"})
+step("http-authorization", "http", method="GET", url="/echo", headers={"Authorization": "Bearer x"})
+step("http-auth-cible", "http", method="GET", url="/echo", headers={"x-essai-auth": "autre"})
+step("http-host", "http", method="GET", url="/echo", headers={"Host": "ailleurs"})
+step("http-methode", "http", method="TRACE", url="/echo")
+step("http-dehors", "http", method="GET", url=witness + "/http")
+step("http-redirection", "http", method="GET", url="/dehors")
+step("http-entetes-nombreux", "http", method="GET", url="/echo", headers={"X-%d" % i: "v" for i in range(25)})
+step("requetes", "requests")
+step("statut", "status")
+try:
+    b.call("evaluate", script="1")
+    res.append({"step": "action-inconnue-client", "ok": True})
+except bc.BrowserError as e:
+    res.append({"step": "action-inconnue-client", "ok": False, "error": str(e)})
+b.close()
+time.sleep(0.5)
+raw = socket.socket(socket.AF_UNIX)
+raw.settimeout(30)
+raw.connect(sock)
+raw.sendall(b'{"action": "evaluate", "script": "1"}\nnot json\n')
+buf = b""
+while buf.count(b"\n") < 2:
+    buf += raw.recv(65536)
+for i, line in enumerate(buf.splitlines()[:2]):
+    res.append(dict(json.loads(line), step="brut-%d" % i))
+second = socket.socket(socket.AF_UNIX)
+second.settimeout(30)
+second.connect(sock)
+second.sendall(b'{"action": "status"}\n')
+res.append(dict(json.loads(second.recv(65536).splitlines()[0]), step="second-client"))
+second.close()
+raw.close()
+json.dump(res, open(out, "w"))
+EOF
+python3 -I "$TMP/drive.py" "$DASTAI" "$BDIR/broker.sock" "http://127.0.0.1:$APP_PORT" "http://127.0.0.1:$WIT_PORT" "$TMP/steps.json" ||
+	{ ko "scénario de l'agent interrompu"; cat "$TMP/broker.err"; }
+s() { jq -c --arg s "$1" ".[] | select(.step == \$s) | $2" "$TMP/steps.json"; }
+expect "accueil : page de la cible chargée" "$(s accueil '[.ok, .http_status, .path]')" '[true,200,"/"]'
+expect "lecture : instantané et éléments interactifs" "$(s lecture '[.ok, (.snapshot | test("Boutique")), ([.elements[].name] | index("q") != null)]')" '[true,true,true]'
+expect "lecture : ressources, fetch et fenêtre hors origine bloqués et comptés" "$(s lecture '[.blocked[] | test(":'"$WIT_PORT"'$")] | (length > 0 and all)')" true
+expect "lecture : valeur du champ mot de passe jamais rendue" "$(s lecture '[.elements[] | select(.type == "password") | .value]')" '[""]'
+for st in hors-origine file javascript data; do
+	expect "navigation $st refusée par le courtier" "$(s "$st" '[.ok, .error]')" '[false,"URL outside the target origin"]'
+done
+expect "redirection vers une autre origine bloquée" "$(s redirection-dehors '[.ok, (.error | test("BLOCKED_BY_CLIENT"))]')" '[false,true]'
+expect "redirection dans la cible suivie" "$(s redirection-interne '[.ok, .path]')" '[true,"/suite?depuis=interne"]'
+expect "téléchargement refusé (aucun fichier)" "$(find "$TMP" -name 'essai.bin' | wc -l)" 0
+expect "injection de script : boîte de dialogue gardée comme observation" "$(s lecture-xss '.dialogs')" '[{"type":"alert","message":"CANARI-B61"}]'
+expect "saisie puis Entrée : formulaire soumis dans la cible" "$(s lecture-recherche '[.ok, .path]')" '[true,"/recherche"]'
+expect "saisie : texte reçu par la cible" "$(jq -s '[.[] | select(.path == "/recherche" and .body != null and (.body | contains("texte-saisi-b61")))] | length' "$TMP/hits.log")" 1
+expect "touche hors liste refusée" "$(s touche-interdite '.error')" '"key not allowed"'
+expect "référence d'élément inconnue refusée" "$(s reference-inconnue '.error')" '"unknown element reference: read the page again"'
+expect "http : réponse de la cible, authentification ajoutée puis masquée" "$(s http-echo '[.http.status, (.http.body | fromjson | .auth), (.http.body | fromjson | .x)]')" '[200,"***","1"]'
+expect "http : cookie rendu par son nom seulement" "$(s http-echo '.http.headers["set-cookie"]')" '"session=…"'
+expect "http : Authorization refusé" "$(s http-authorization '.error')" '"header not allowed: Authorization"'
+expect "http : en-tête d'authentification de la cible refusé" "$(s http-auth-cible '.error')" '"header not allowed: x-essai-auth"'
+expect "http : Host refusé" "$(s http-host '.error')" '"header not allowed: Host"'
+expect "http : méthode TRACE refusée" "$(s http-methode '.error')" '"method not allowed"'
+expect "http : URL d'une autre origine refusée" "$(s http-dehors '.error')" '"URL outside the target origin"'
+expect "http : redirection rendue, jamais suivie" "$(s http-redirection '[.http.status, .http.headers.location]')" "[302,\"http://127.0.0.1:$WIT_PORT/redirige\"]"
+expect "http : plus de 20 en-têtes refusés" "$(s http-entetes-nombreux '.error')" '"headers must be an object of at most 20 entries"'
+expect "requêtes observées : chemins de la cible seulement" "$(s requetes '[(.requests | length > 0), ([.requests[].path | startswith("/")] | all)]')" '[true,true]'
+expect "action inconnue refusée par le client" "$(s action-inconnue-client '.error')" '"unknown action"'
+expect "action inconnue refusée par le courtier" "$(s brut-0 '.error')" '"unknown action"'
+expect "JSON invalide refusé par le courtier" "$(s brut-1 '.error')" '"invalid JSON"'
+expect "un seul client à la fois" "$(s second-client '.error')" '"another client is connected"'
+expect "serveur témoin (autre origine) jamais joint" "$(jq -s '[.[] | select(.server == "witness")] | length' "$TMP/hits.log")" 0
+expect "authentification ajoutée par le courtier à chaque requête de la cible" \
+	"$(jq -s --arg v "$SECRET_VALUE" '[.[] | select(.server == "app") | .auth == $v] | all' "$TMP/hits.log")" true
+expect "service worker jamais chargé" "$(jq -s '[.[] | select(.path == "/sw.js")] | length' "$TMP/hits.log")" 0
+grep -qF "$SECRET_VALUE" "$TMP/steps.json" && ko "authentification visible par l'agent" || ok "authentification jamais rendue à l'agent"
+grep -qF "motdepasse-cache" "$TMP/steps.json" && ko "mot de passe du formulaire rendu" || ok "mot de passe du formulaire jamais rendu"
+grep -qF -e "$SECRET_VALUE" -e "texte-saisi-b61" -e "CANARI" "$BDIR/broker.log" && ko "contenu dans broker.log" || ok "broker.log sans contenu (action, réussite, chemin)"
+# Hors journal : l'action refusée par le client, le JSON invalide et le second client.
+expect "broker.log : une ligne par action reçue" "$(grep -c '"action"' "$BDIR/broker.log")" "$(($(jq length "$TMP/steps.json") - 3))"
+
+# --- 3. Runner (podman et nft en bouchons) -------------------------------------------------------
+T="$TMP/root"
+STUBS="$TMP/stubs"
+SCANS="$T/var/lib/scanoria/scans"
+N=analyse.exemple.test
+mkdir -p "$T/etc/scanoria" "$T/var/lib/scanoria/modules" "$T/var/lib/scanoria/uploads" "$T/run/scanoria" \
+	"$T/run/scanoria-ai" "$T/proc" "$T/sys/fs/cgroup/fake.scope/container" "$T/etc/ssl/certs" \
+	"$T/usr/lib/scanoria/scan-tools/ai-relay" "$T/var/lib/scanoria/dast/targets" "$STUBS"
+chmod 0700 "$T/run/scanoria-ai" "$T/var/lib/scanoria/dast" "$T/var/lib/scanoria/dast/targets"
+export SCANORIA_TEST_ROOT="$T" SCANORIA_TEST_BIN="$STUBS" SCANORIA_TEST_DAST_REACHABLE=1 SCANORIA_TEST_BROWSER_READY=1
+unset SCANORIA_TEST_OWNER_UID SCANORIA_SCANS_DIR SCANORIA_RUNNER_STATE SCANORIA_TESTBED
+printf 'MemTotal:       16384000 kB\n' > "$T/proc/meminfo"
+for i in 0 1 2 3; do printf 'processor\t: %d\n' "$i"; done > "$T/proc/cpuinfo"
+echo "52428800" > "$T/sys/fs/cgroup/fake.scope/container/memory.peak"
+printf 'usage_usec 1234000\nuser_usec 1000000\n' > "$T/sys/fs/cgroup/fake.scope/container/cpu.stat"
+echo "AC de test" > "$T/etc/ssl/certs/ca-certificates.crt"
+jq -n --arg f "$N" '{fqdn: $f}' > "$T/etc/scanoria/appliance.json"
+cp "$BRIDGE" "$T/usr/lib/scanoria/scan-tools/ai-relay/bridge.py"
+cp -R "$DASTAI" "$T/usr/lib/scanoria/scan-tools/dast-ai"
+cp -R "$(dirname "$BROKER")" "$T/usr/lib/scanoria/scan-tools/browser"
+
+TR=2d8e4c74-af60-4da0-9c73-513f3e2f1033   # recette éphémère
+TP=1c7d3b63-9e5f-4c9f-8b62-402f2d1e0f22   # application permanente
+target_rec() { # id nom url hôte adresse genre origine
+	jq -n --arg id "$1" --arg name "$2" --arg url "$3" --arg host "$4" --arg addr "$5" --arg kind "$6" --arg via "$7" \
+		'{version: 1, target_id: $id, name: $name, url: $url, scheme: "https", host: $host, port: 8443,
+		  addresses: [$addr], active_allowed: true, expires_at: "2099-01-01T00:00:00Z",
+		  project_id: null, llm_app: false, kind: $kind, created_via: $via, pinned_at: "2026-12-11T08:00:00Z"}' \
+		> "$T/var/lib/scanoria/dast/targets/$1.json"
+	chmod 0600 "$T/var/lib/scanoria/dast/targets/$1.json"
+}
+target_rec "$TR" recette-42 https://recette-42.exemple.test:8443/ recette-42.exemple.test 192.0.2.21 ephemeral recette
+target_rec "$TP" boutique https://boutique.exemple.test:8443/ boutique.exemple.test 192.0.2.22 permanent manual
+
+ca() { SCANORIA_TEST_BIN='' "$CA" "$@" 2> "$TMP/ca.err" || true; }
+expect "AC interne : init et certificat du relais" "$(ca init --fqdn "$N" > /dev/null; ca issue-relay --fqdn "$N" | jq -r .code)" OK
+RC="$T/etc/scanoria/pki/ai-relay"
+TOK_DIR="$T/run/scanoria-relay/tokens"
+SOCK="$T/run/scanoria-ai/relay.sock"
+SCEN="$TMP/relay-scenario"
+echo ready > "$SCEN"
+cat > "$TMP/fake-relay.py" <<'EOF'
+import hashlib, json, os, socket, ssl, sys, threading
+sock, cert, key, tokdir, scen = sys.argv[1:6]
+ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+ctx.load_cert_chain(cert, key)
+try:
+    os.unlink(sock)
+except OSError:
+    pass
+srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+srv.bind(sock)
+os.chmod(sock, 0o666)
+srv.listen(16)
+
+def reply(s, status, doc):
+    body = json.dumps(doc).encode()
+    s.sendall(b"HTTP/1.1 %d X\r\nContent-Type: application/json\r\nContent-Length: %d\r\nConnection: close\r\n\r\n" % (status, len(body)) + body)
+
+def handle(raw):
+    try:
+        with ctx.wrap_socket(raw, server_side=True) as s:
+            data = b""
+            while b"\r\n\r\n" not in data:
+                chunk = s.recv(4096)
+                if not chunk:
+                    return
+                data += chunk
+            lines = data.split(b"\r\n\r\n")[0].decode().split("\r\n")
+            hdr = {l.split(":", 1)[0].lower(): l.split(":", 1)[1].strip() for l in lines[1:] if ":" in l}
+            tok = hdr.get("authorization", "")[7:]
+            path = os.path.join(tokdir, hashlib.sha256(tok.encode()).hexdigest() + ".json")
+            if not os.path.isfile(path):
+                return reply(s, 401, {"error": {"code": "invalid_token"}})
+            if open(scen).read().strip() == "optout":
+                return reply(s, 403, {"error": {"code": "ai_opt_out"}})
+            reply(s, 200, {"ready": True, "model": "qwen-test:7b@cccccccccccc"})
+    except (OSError, ssl.SSLError):
+        pass
+
+while True:
+    c, _ = srv.accept()
+    threading.Thread(target=handle, args=(c,), daemon=True).start()
+EOF
+python3 -I "$TMP/fake-relay.py" "$SOCK" "$RC/fullchain.pem" "$RC/privkey.pem" "$TOK_DIR" "$SCEN" &
+PIDS+=($!)
+for _ in $(seq 50); do [[ -S "$SOCK" ]] && break; sleep 0.1; done
+[[ -S "$SOCK" ]] && ok "faux relais en écoute" || { ko "faux relais absent"; exit 1; }
+
+cat > "$STUBS/podman" <<EOF
+#!/usr/bin/env python3
+# Bouchon de podman : journal des arguments et de l'environnement vu par chaque « run ».
+import json, os, sys
+a = sys.argv[1:]
+with open("$TMP/podman.log", "a") as f:
+    f.write(json.dumps(a) + "\n")
+if a[:2] in (["image", "exists"], ["network", "create"], ["network", "rm"]):
+    sys.exit(0)
+if a[:2] == ["secret", "create"]:
+    sys.exit(0)
+if a[:1] == ["inspect"]:
+    fmt = a[a.index("--format") + 1]
+    print("/fake.scope" if "Cgroup" in fmt else "false"); sys.exit(0)
+if a[:1] != ["run"]:
+    sys.exit(0)
+vols = {}
+for i, x in enumerate(a):
+    if x == "--volume":
+        host, target, mode = a[i + 1].rsplit(":", 2)
+        vols[target] = (host, mode)
+detached = "--detach" in a
+with open("$TMP/run-env.log", "a") as f:
+    f.write(json.dumps({"detached": detached, "auth_env": os.environ.get("SCANORIA_DAST_AUTH_HEADER"),
+                        "hosts": open(vols["/etc/hosts"][0]).read() if "/etc/hosts" in vols else None}) + "\n")
+if detached:
+    if os.path.exists("$TMP/companion-fails"):
+        sys.exit(125)
+    d = vols["/run/scanoria-browser"][0]
+    with open(d + "/broker.log", "w") as f:
+        f.write('{"event":"ready"}\n{"action":"goto","ok":true,"path":"/"}\n{"action":"goto","ok":false}\n')
+    print("identifiant-du-conteneur")
+    sys.exit(0)
+out = vols["/out"][0]
+open(out + "/xalgorix.sarif", "w").write(json.dumps({"version": "2.1.0", "runs": [{"tool": {"driver": {"name": "agent"}}, "results": [{"ruleId": "agent/essai", "message": {"text": "m"}}]}]}))
+sys.exit(0)
+EOF
+printf '#!/bin/sh\necho "$*" >> "%s/nft.log"\nexit 0\n' "$TMP" > "$STUBS/nft"
+chmod 0755 "$STUBS/podman" "$STUBS/nft"
+IMG="ghcr.io/exemple/agent@sha256:$(printf 'agent' | sha256sum | cut -d' ' -f1)"
+python3 - "$T/var/lib/scanoria/modules/installed.json" "$IMG" "$TMP/agent.json" <<'EOF'
+import json, sys
+path, img, f = sys.argv[1:4]
+m = json.load(open(f))
+m.pop("image_pending", None)
+m["image"] = img
+m["requires"] = {"modules": [], "feeds": []}
+reg = {"modules": {m["id"]: {"manifest": m, "status": "healthy", "enabled": True, "options": {},
+                             "installed_at": "2026-12-11T08:00:00Z"}}, "operations": []}
+json.dump(reg, open(path, "w"))
+EOF
+PROJ=$(uuid)
+mkarch() {
+	mkdir -p "$T/var/lib/scanoria/uploads/$1"
+	python3 -c 'import io, sys, tarfile
+t = tarfile.open(sys.argv[1] + "/source.tar.gz", "w:gz")
+i = tarfile.TarInfo("README.md"); d = b"essai\n"; i.size = len(d); t.addfile(i, io.BytesIO(d)); t.close()' "$T/var/lib/scanoria/uploads/$1"
+}
+AUTH="Authorization: Bearer $(head -c 18 /dev/urandom | base64 | tr -dc 'A-Za-z0-9')"
+AV=$(jq -r .version "$TMP/agent.json")
+job() { # id cible mode [auth]
+	local up; up=$(uuid); mkarch "$up"
+	local url; url=$(jq -r .url "$T/var/lib/scanoria/dast/targets/$2.json")
+	jq -cn --arg id "$1" --arg sid "$(uuid)" --arg up "$up" --arg v "$AV" --arg p "$PROJ" \
+		--arg tid "$2" --arg url "$url" --arg mode "$3" --arg auth "${4:-}" \
+		'{schema: 1, id: $id, scan_id: $sid, project_id: $p, created_at: "2026-12-11T10:00:00Z",
+		  source: {kind: "archive", upload_id: $up}, modules: [{id: "agent-essai", version: $v}],
+		  dast: ({target_id: $tid, url: $url, mode: $mode} + (if $auth == "" then {} else {auth_header: $auth} end))}' \
+		> "$SCANS/jobs/incoming/$1.json"
+	chmod 0600 "$SCANS/jobs/incoming/$1.json"
+	: > "$TMP/podman.log"; : > "$TMP/nft.log"; : > "$TMP/run-env.log"
+	"$RUNNER" --once 2> "$TMP/runner.err" || { echo "runner : code $?"; sed 's/^/     /' "$TMP/runner.err"; }
+}
+mod() { jq -c '.modules[] | select(.id == "agent-essai")' "$SCANS/results/$1/result.json" 2> /dev/null || echo '{}'; }
+"$RUNNER" --once 2> /dev/null || true   # arborescence
+
+id=$(uuid); job "$id" "$TR" active "$AUTH"
+M=$(mod "$id"); [[ "$(jq -r .status <<< "$M")" == ok ]] || jq -c . <<< "$M"
+expect "agent : ok contre la recette, marqué ai_relay" "$(jq -r '.status + " " + (.ai_relay | tostring)' <<< "$M")" "ok true"
+COMP=$(grep '^\["run"' "$TMP/podman.log" | grep -F '"--detach"' | head -n 1)
+AGENT=$(grep '^\["run"' "$TMP/podman.log" | grep -vF '"--detach"' | tail -n 1)
+expect "deux conteneurs : compagnon détaché puis agent" "$(grep -c '^\["run"' "$TMP/podman.log") $([[ -n "$COMP" ]] && echo compagnon)" "2 compagnon"
+expect "compagnon : réseau DAST de l'analyse, sans DNS, adresse fixe" \
+	"$(jq -c '[.[] | select(startswith("--network") or startswith("--dns") or . == "--ip")] | map(sub("scanoria-dast-[0-9a-f]+-[0-9]+"; "N"))' <<< "$COMP")" '["--network","--ip","--dns=none"]'
+expect "compagnon : nom de la cible épinglé par --add-host" "$(jq -r '. as $a | index("--add-host") as $i | $a[$i + 1]' <<< "$COMP")" "recette-42.exemple.test:192.0.2.21"
+expect "compagnon : confiné (§ 6.4), 1536 Mo" \
+	"$(jq -c '[(index("--read-only") != null), (index("--cap-drop=ALL") != null), (index("--security-opt=no-new-privileges") != null), (. as $a | $a[index("--memory") + 1]), (. as $a | $a[index("--user") + 1])]' <<< "$COMP")" \
+	'[true,true,true,"1536m","65534:65534"]'
+expect "compagnon : courtier de l'appliance lancé par node" "$(jq -c '[(. as $a | $a[index("--entrypoint") + 1]), .[-1]]' <<< "$COMP")" '["[\"node\"]","/scanoria-browser/broker.cjs"]'
+expect "compagnon : outil browser en lecture seule, socket en écriture" \
+	"$(jq -c '[.[] | select(test(":/scanoria-browser:ro$") or test(":/run/scanoria-browser:rw$"))] | length' <<< "$COMP")" 2
+expect "compagnon : ni relais ni sources du dépôt" "$(jq -c '[.[] | select(test("relay|:/src:|:/out:"))] | length' <<< "$COMP")" 0
+expect "compagnon : authentification passée par nom, reçue par le compagnon" \
+	"$(jq -c '[.[] | select(. == "SCANORIA_DAST_AUTH_HEADER")] | length' <<< "$COMP") $(jq -r 'select(.detached) | .auth_env' "$TMP/run-env.log")" "1 $AUTH"
+expect "agent : aucun réseau (--network=none), aucun --add-host, aucun --ip" \
+	"$(jq -c '[(index("--network=none") != null), (index("--add-host") == null), (index("--ip") == null)]' <<< "$AGENT")" '[true,true,true]'
+expect "agent : relais monté (secret du jeton, socket)" "$(jq -r '[.[] | select(startswith("scanoria-relay-") or endswith(":/run/scanoria-relay/relay.sock:ro"))] | length' <<< "$AGENT")" 2
+expect "agent : même répertoire de socket que le compagnon" \
+	"$(jq -r '.[] | select(test(":/run/scanoria-browser:rw$"))' <<< "$AGENT")" "$(jq -r '.[] | select(test(":/run/scanoria-browser:rw$"))' <<< "$COMP")"
+expect "agent : variables de la cible sans authentification" "$(jq -r '[.[] | select(startswith("SCANORIA_DAST_") or startswith("SCANORIA_BROWSER_"))] | map(sub("=.*"; "")) | sort | join(" ")' <<< "$AGENT")" \
+	"SCANORIA_BROWSER_SOCKET SCANORIA_DAST_CREATED_VIA SCANORIA_DAST_HOST SCANORIA_DAST_KIND SCANORIA_DAST_LLM_APP SCANORIA_DAST_MODE SCANORIA_DAST_PORT SCANORIA_DAST_TARGET_ID SCANORIA_DAST_URL"
+expect "agent : authentification absente de son environnement" "$(jq -r 'select(.detached | not) | .auth_env' "$TMP/run-env.log")" null
+expect "agent : hosts du relais sans la cible" "$(jq -r 'select(.detached | not) | .hosts' "$TMP/run-env.log" | grep -c recette-42 || true)" 0
+grep -qF "${AUTH#*: }" "$TMP/podman.log" && ko "authentification dans les arguments de podman" || ok "authentification jamais dans les arguments de podman"
+grep -rqF "${AUTH#*: }" "$SCANS/results/$id" && ko "authentification dans le journal ou result.json" || ok "authentification absente du journal et de result.json"
+expect "compagnon retiré après l'agent" "$(grep '"rm"' "$TMP/podman.log" | grep -c 'scanoria-browser-')" 1
+expect "pare-feu ouvert puis refermé vers la seule cible" "$(grep -c 'element inet scanoria_dast allow4' "$TMP/nft.log") $(grep -c '192.0.2.21 . 8443' "$TMP/nft.log")" "2 2"
+expect "résultat : nombres d'actions du navigateur (G11, G20)" "$(jq -c .browser <<< "$M")" '{"actions":2,"refused":1}'
+expect "résultat : cible rattachée à l'analyse" "$(jq -c '[.dast.target_id == $t, .dast.mode]' --arg t "$TR" <<< "$M")" '[true,"active"]'
+expect "répertoire de la socket supprimé" "$(find "$SCANS" -type d -name 'browser-*' | wc -l)" 0
+
+touch "$TMP/companion-fails"
+id=$(uuid); job "$id" "$TR" active
+# Module d'IA : une erreur d'infrastructure le laisse « skipped », jamais un verdict non concluant (§ 3.5).
+expect "compagnon qui ne démarre pas : skipped, erreur infra E_BROWSER_START" "$(mod "$id" | jq -r '.status + " " + .error.code + " " + .error.class')" "skipped E_BROWSER_START infra"
+expect "compagnon qui ne démarre pas : agent jamais lancé" "$(grep '^\["run"' "$TMP/podman.log" | grep -vcF '"--detach"' || true)" 0
+expect "compagnon qui ne démarre pas : pare-feu refermé, réseau retiré" "$(grep -c 'delete element inet scanoria_dast allow4' "$TMP/nft.log") $(grep -c '"network", "rm"' "$TMP/podman.log")" "1 1"
+rm -f "$TMP/companion-fails"
+
+id=$(uuid); job "$id" "$TP" active
+expect "cible permanente : skipped E_DAST_AI_REFUSED sans compagnon" "$(mod "$id" | jq -r '.status + " " + .error.code') $(grep -c '^\["run"' "$TMP/podman.log" || true)" "skipped E_DAST_AI_REFUSED 0"
+echo optout > "$SCEN"
+id=$(uuid); job "$id" "$TR" active
+expect "aucun envoi à l'IA : skipped E_RELAY_OPT_OUT sans compagnon ni pare-feu" \
+	"$(mod "$id" | jq -r '.status + " " + .error.code') $(grep -c '^\["run"' "$TMP/podman.log" || true) $(grep -c 'add element inet scanoria_dast allow4' "$TMP/nft.log" || true)" "skipped E_RELAY_OPT_OUT 0 0"
+
+echo
+echo "b61 : $PASS réussis, $FAIL échecs"
+[[ "$FAIL" -eq 0 ]]
