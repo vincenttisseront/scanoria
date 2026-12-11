@@ -191,7 +191,8 @@ jobs:
       - name: tests/b*.sh
         run: |
           export NODE_PATH="$RUNNER_TEMP/pw/node_modules"
-          SCANORIA_BROWSER_EXECUTABLE=$(command -v google-chrome || command -v chromium)
+          SCANORIA_BROWSER_EXECUTABLE=$(command -v google-chrome || command -v chromium || true)
+          [[ -n "$SCANORIA_BROWSER_EXECUTABLE" ]] || { echo "::error::aucun Chrome sur le runner (b61)"; exit 1; }
           export SCANORIA_BROWSER_EXECUTABLE
           .github/scripts/run-batteries.sh
       - name: Contrôles réservés à root (nginx -t, nft -c dans b03 et b04)

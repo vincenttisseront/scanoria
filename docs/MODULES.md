@@ -1153,8 +1153,11 @@ téléchargements refusés, fenêtres surgissantes fermées ; les boîtes de
 dialogue sont fermées et leur texte gardé comme observation (preuve d'une
 injection de script, relevée par le courtier et non par le modèle) ; la
 valeur de l'authentification est masquée dans toute réponse. Journal
-`broker.log` : action, réussite, chemin, jamais de contenu ; le runner n'en
+`broker.log` : action, réussite, chemin, jamais de contenu, dans un répertoire
+monté dans le seul compagnon (l'agent ne peut pas le réécrire) ; le runner n'en
 garde que les nombres (`browser.actions`, `browser.refused` du résultat).
+Limite connue : une réponse démesurée de la cible n'arrête que le compagnon
+(limite mémoire), et l'agent se termine « skipped ».
 
 Tests : `tests/b61-navigateur.sh` (sans root : courtier contre une
 application hostile locale avec un vrai Chromium, client Python, runner en

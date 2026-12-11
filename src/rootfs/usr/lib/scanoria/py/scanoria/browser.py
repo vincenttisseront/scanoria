@@ -33,6 +33,7 @@ from .common import Fail
 NETWORK = "browser+ai-relay"
 TOOL = "browser"
 DIR_MOUNT = "/run/scanoria-browser"
+LOG_MOUNT = "/run/scanoria-browser-log"   # compagnon seulement : l'agent ne peut pas réécrire le journal
 TOOL_MOUNT = "/scanoria-browser"
 SOCKET_NAME = "broker.sock"
 LOG_NAME = "broker.log"
@@ -73,6 +74,7 @@ class Companion:
         self.secret_env = dict(secret_env or {})
         self.budget_s = max(60, int(budget_s))
         self.dir = None
+        self.logdir = None
         self.name = None
         self.started = False
         self.final = None
@@ -88,25 +90,30 @@ class Companion:
     def _start(self):
         tool = tool_dir()
         self.dir = tempfile.mkdtemp(prefix="browser-", dir=self.work)
-        os.chmod(self.dir, 0o700)
-        if os.geteuid() == 0:
-            os.chown(self.dir, NOBODY, NOBODY)
+        self.logdir = tempfile.mkdtemp(prefix="browser-log-", dir=self.work)
+        for d in (self.dir, self.logdir):
+            os.chmod(d, 0o700)
+            if os.geteuid() == 0:
+                os.chown(d, NOBODY, NOBODY)
         self.name = "scanoria-browser-%s" % os.urandom(6).hex()
         m = dict(self.m, resources=dict((self.m.get("resources") or {}), min_ram_mb=MEMORY_MB))
-        args = testbed.confined_args(m, [(self.dir, DIR_MOUNT, "rw"), (tool, TOOL_MOUNT, "ro")], name=self.name)
+        args = testbed.confined_args(m, [(self.dir, DIR_MOUNT, "rw"), (self.logdir, LOG_MOUNT, "rw"),
+                                         (tool, TOOL_MOUNT, "ro")], name=self.name)
         args = [a for a in args if a != "--rm"]
         args.insert(1, "--detach")
         args = svcnet.network_args(args, self.network)
         args = ["/tmp:rw,nosuid,nodev,size=%s,mode=1777" % TMP_SIZE if a.startswith("/tmp:rw,") else a
                 for a in args]
-        args += ["--timeout", str(self.budget_s), "--env", "SCANORIA_BROWSER_DIR=" + DIR_MOUNT]
+        args += ["--timeout", str(self.budget_s), "--env", "SCANORIA_BROWSER_DIR=" + DIR_MOUNT,
+                 "--env", "SCANORIA_BROWSER_LOG_DIR=" + LOG_MOUNT]
         for k in sorted(self.env):
             args += ["--env", "%s=%s" % (k, self.env[k])]
         args += ["--entrypoint", '["node"]', self.m["image"], ENTRY]
-        r = common.run("podman", args, env=self.secret_env, timeout=180, stderr_tail=2048)
+        # Conteneur nommé : retiré à la fermeture même si « podman run » échoue ou dépasse son délai.
+        self.started = True
+        r = common.run("podman", args, env=self.secret_env, timeout=180)
         if r.returncode != 0:
             raise Fail(E_BROWSER, "browser container could not start (exit %d)" % r.returncode)
-        self.started = True
         self._wait_ready()
 
     def _wait_ready(self):
@@ -128,8 +135,8 @@ class Companion:
 
     def _events(self):
         import json
-        path = os.path.join(self.dir or "", LOG_NAME)
-        if not self.dir or not os.path.isfile(path) or os.path.islink(path):
+        path = os.path.join(self.logdir or "", LOG_NAME)
+        if not self.logdir or not os.path.isfile(path) or os.path.islink(path):
             return []
         out = []
         try:
@@ -160,18 +167,21 @@ class Companion:
         """Actions faites par l'agent (G11, G20) : nombres seulement, jamais de contenu.
 
         Relevé à la fermeture (le répertoire est alors supprimé) : lu ensuite dans self.final."""
-        if self.dir is None:
+        if self.logdir is None:
             return self.final
         ev = [e for e in self._events() if "action" in e]
         return {"actions": len(ev), "refused": sum(1 for e in ev if e.get("ok") is not True)}
 
     def __exit__(self, *exc):
-        if self.dir and self.final is None:
+        if self.logdir and self.final is None:
             self.final = self.summary()
-        if self.started and self.name:
-            common.run("podman", ["rm", "--force", "--ignore", "--time", "0", self.name], timeout=120)
-            self.started = False
-        if self.dir:
-            shutil.rmtree(self.dir, ignore_errors=True)
-            self.dir = None
+        try:
+            if self.started and self.name:
+                self.started = False
+                common.run("podman", ["rm", "--force", "--ignore", "--time", "0", self.name], timeout=120)
+        finally:
+            for d in (self.dir, self.logdir):
+                if d:
+                    shutil.rmtree(d, ignore_errors=True)
+            self.dir = self.logdir = None
         return False

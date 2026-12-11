@@ -105,6 +105,7 @@ PAGE = """<html><head><title>Essai</title></head><body><h1>Boutique</h1>
 <img src="OTHER/image.png"><script src="OTHER/script.js"></script>
 <script>
 fetch("OTHER/fuite").catch(function () {});
+try { new WebSocket("OTHER/ws".replace("http", "ws")); } catch (e) {}
 window.open("OTHER/fenetre");
 if (navigator.serviceWorker) navigator.serviceWorker.register("/sw.js").catch(function () {});
 var q = new URLSearchParams(location.search).get("q");
@@ -162,8 +163,9 @@ EOF
 python3 -I "$TMP/app.py" "$APP_PORT" "$WIT_PORT" "$TMP/hits.log" &
 PIDS+=($!)
 BDIR="$TMP/browser"
-mkdir -m 0700 "$BDIR"
-(cd "$TMP" && SCANORIA_BROWSER_DIR="$BDIR" SCANORIA_DAST_URL="http://127.0.0.1:$APP_PORT/" \
+LDIR="$TMP/browser-log"
+mkdir -m 0700 "$BDIR" "$LDIR"
+(cd "$TMP" && SCANORIA_BROWSER_DIR="$BDIR" SCANORIA_BROWSER_LOG_DIR="$LDIR" SCANORIA_DAST_URL="http://127.0.0.1:$APP_PORT/" \
 	SCANORIA_DAST_AUTH_HEADER="X-Essai-Auth: $SECRET_VALUE" HOME="$TMP" TMPDIR="$TMP" \
 	exec node "$BROKER" 2> "$TMP/broker.err") &
 PIDS+=($!)
@@ -227,11 +229,12 @@ time.sleep(0.5)
 raw = socket.socket(socket.AF_UNIX)
 raw.settimeout(30)
 raw.connect(sock)
-raw.sendall(b'{"action": "evaluate", "script": "1"}\nnot json\n')
+raw.sendall(b'{"action": "evaluate", "script": "1"}\nnot json\n{"action": "constructor"}\n'
+            + b'{"action": "status", "x": "' + b"a" * (300 * 1024) + b'"}\n')
 buf = b""
-while buf.count(b"\n") < 2:
+while buf.count(b"\n") < 4:
     buf += raw.recv(65536)
-for i, line in enumerate(buf.splitlines()[:2]):
+for i, line in enumerate(buf.splitlines()[:4]):
     res.append(dict(json.loads(line), step="brut-%d" % i))
 second = socket.socket(socket.AF_UNIX)
 second.settimeout(30)
@@ -273,6 +276,8 @@ expect "requêtes observées : chemins de la cible seulement" "$(s requetes '[(.
 expect "action inconnue refusée par le client" "$(s action-inconnue-client '.error')" '"unknown action"'
 expect "action inconnue refusée par le courtier" "$(s brut-0 '.error')" '"unknown action"'
 expect "JSON invalide refusé par le courtier" "$(s brut-1 '.error')" '"invalid JSON"'
+expect "clé du prototype (constructor) refusée comme action" "$(s brut-2 '.error')" '"unknown action"'
+expect "ligne de plus de 256 Kio refusée" "$(s brut-3 '.error')" '"request too large"'
 expect "un seul client à la fois" "$(s second-client '.error')" '"another client is connected"'
 expect "serveur témoin (autre origine) jamais joint" "$(jq -s '[.[] | select(.server == "witness")] | length' "$TMP/hits.log")" 0
 expect "authentification ajoutée par le courtier à chaque requête de la cible" \
@@ -280,9 +285,11 @@ expect "authentification ajoutée par le courtier à chaque requête de la cible
 expect "service worker jamais chargé" "$(jq -s '[.[] | select(.path == "/sw.js")] | length' "$TMP/hits.log")" 0
 grep -qF "$SECRET_VALUE" "$TMP/steps.json" && ko "authentification visible par l'agent" || ok "authentification jamais rendue à l'agent"
 grep -qF "motdepasse-cache" "$TMP/steps.json" && ko "mot de passe du formulaire rendu" || ok "mot de passe du formulaire jamais rendu"
-grep -qF -e "$SECRET_VALUE" -e "texte-saisi-b61" -e "CANARI" "$BDIR/broker.log" && ko "contenu dans broker.log" || ok "broker.log sans contenu (action, réussite, chemin)"
-# Hors journal : l'action refusée par le client, le JSON invalide et le second client.
-expect "broker.log : une ligne par action reçue" "$(grep -c '"action"' "$BDIR/broker.log")" "$(($(jq length "$TMP/steps.json") - 3))"
+grep -qF -e "$SECRET_VALUE" -e "texte-saisi-b61" -e "CANARI" "$LDIR/broker.log" && ko "contenu dans broker.log" || ok "broker.log sans contenu (action, réussite, chemin)"
+expect "broker.log hors du répertoire partagé avec l'agent" "$(find "$BDIR" -name broker.log | wc -l)" 0
+# Hors journal : l'action refusée par le client, le JSON invalide, la ligne trop longue,
+# et le second client.
+expect "broker.log : une ligne par action reçue" "$(grep -c '"action"' "$LDIR/broker.log")" "$(($(jq length "$TMP/steps.json") - 4))"
 
 # --- 3. Runner (podman et nft en bouchons) -------------------------------------------------------
 T="$TMP/root"
@@ -401,7 +408,7 @@ with open("$TMP/run-env.log", "a") as f:
 if detached:
     if os.path.exists("$TMP/companion-fails"):
         sys.exit(125)
-    d = vols["/run/scanoria-browser"][0]
+    d = vols["/run/scanoria-browser-log"][0]
     with open(d + "/broker.log", "w") as f:
         f.write('{"event":"ready"}\n{"action":"goto","ok":true,"path":"/"}\n{"action":"goto","ok":false}\n')
     print("identifiant-du-conteneur")
@@ -470,6 +477,7 @@ expect "compagnon : authentification passée par nom, reçue par le compagnon" \
 expect "agent : aucun réseau (--network=none), aucun --add-host, aucun --ip" \
 	"$(jq -c '[(index("--network=none") != null), (index("--add-host") == null), (index("--ip") == null)]' <<< "$AGENT")" '[true,true,true]'
 expect "agent : relais monté (secret du jeton, socket)" "$(jq -r '[.[] | select(startswith("scanoria-relay-") or endswith(":/run/scanoria-relay/relay.sock:ro"))] | length' <<< "$AGENT")" 2
+expect "agent : journal du courtier jamais monté" "$(jq -c '[.[] | select(test("/run/scanoria-browser-log"))] | length' <<< "$AGENT")" 0
 expect "agent : même répertoire de socket que le compagnon" \
 	"$(jq -r '.[] | select(test(":/run/scanoria-browser:rw$"))' <<< "$AGENT")" "$(jq -r '.[] | select(test(":/run/scanoria-browser:rw$"))' <<< "$COMP")"
 expect "agent : variables de la cible sans authentification" "$(jq -r '[.[] | select(startswith("SCANORIA_DAST_") or startswith("SCANORIA_BROWSER_"))] | map(sub("=.*"; "")) | sort | join(" ")' <<< "$AGENT")" \

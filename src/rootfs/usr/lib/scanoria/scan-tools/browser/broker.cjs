@@ -35,8 +35,10 @@ const path = require('node:path')
 
 const DIR = process.env.SCANORIA_BROWSER_DIR || '/run/scanoria-browser'
 const SOCKET = path.join(DIR, 'broker.sock')
-const LOG = path.join(DIR, 'broker.log')
+// Journal hors du répertoire partagé avec l'agent : il ne peut pas le réécrire.
+const LOG = path.join(process.env.SCANORIA_BROWSER_LOG_DIR || DIR, 'broker.log')
 const MAX_LINE = 256 * 1024
+const MAX_PENDING = 8
 const MAX_ACTIONS = boundedInt(process.env.SCANORIA_BROWSER_MAX_ACTIONS, 2000, 1, 100000)
 const ACTION_TIMEOUT_MS = boundedInt(process.env.SCANORIA_BROWSER_ACTION_TIMEOUT_MS, 15000, 1000, 120000)
 const SNAPSHOT_MAX = 24000
@@ -197,12 +199,12 @@ class Broker {
       locale: 'en-US',
     })
     await this.context.route('**/*', route => this.onRoute(route))
-    if (typeof this.context.routeWebSocket === 'function') {
-      await this.context.routeWebSocket(/.*/, ws => {
-        if (this.inScope(ws.url())) ws.connectToServer()
-        else { this.block(ws.url()); ws.close() }
-      })
-    }
+    // Sans routeWebSocket, les WebSocket échapperaient au filtre d'origine : refus de démarrer.
+    if (typeof this.context.routeWebSocket !== 'function') throw new Refused('playwright-core too old: WebSocket routing missing')
+    await this.context.routeWebSocket(/.*/, ws => {
+      if (this.inScope(ws.url())) ws.connectToServer()
+      else { this.block(ws.url()); ws.close() }
+    })
     this.context.on('page', p => { if (this.page && p !== this.page) p.close().catch(() => {}) })
     this.page = await this.context.newPage()
     this.page.setDefaultTimeout(ACTION_TIMEOUT_MS)
@@ -278,8 +280,8 @@ class Broker {
 
   async handle(req) {
     if (!req || typeof req !== 'object' || Array.isArray(req)) throw new Refused('request must be a JSON object')
+    if (typeof req.action !== 'string' || !Object.hasOwn(ACTIONS, req.action)) throw new Refused('unknown action')
     const fn = ACTIONS[req.action]
-    if (typeof req.action !== 'string' || !fn) throw new Refused('unknown action')
     if (this.actions >= MAX_ACTIONS) throw new Refused('action budget exhausted')
     this.actions += 1
     return fn.call(this, req)
@@ -388,7 +390,8 @@ const ACTIONS = {
         : await body.innerText({ timeout: ACTION_TIMEOUT_MS })
     }
     catch { snapshot = '' }
-    snapshot = await this.hidePasswords(snapshot)
+    // Masquage avant la troncature : une valeur coupée en deux ne serait plus reconnue.
+    snapshot = this.redact(await this.hidePasswords(snapshot))
     const handles = (await this.page.$$(INTERACTIVE)).slice(0, ELEMENTS_MAX)
     const elements = []
     this.elements = []
@@ -461,16 +464,19 @@ const ACTIONS = {
     const body = req.body === undefined ? undefined : text(req.body, 'body', HTTP_BODY_MAX)
     const r = await this.context.request.fetch(abs, { method, headers, data: body, maxRedirects: 0,
       timeout: ACTION_TIMEOUT_MS, failOnStatusCode: false, ignoreHTTPSErrors: true })
+    // Corps lu en entier par Playwright : une réponse démesurée n'arrête que le
+    // compagnon (limite mémoire du conteneur), et l'agent finit « skipped ».
     const raw = await r.body()
+    const bodyText = this.redact(raw.subarray(0, HTTP_READ_MAX + 4096).toString('utf8'))
     const outHeaders = {}
     for (const { name, value } of r.headersArray()) {
       const ln = name.toLowerCase()
       // Cookies : noms seulement (la session de la cible reste dans le navigateur).
-      const v = ln === 'set-cookie' ? `${value.split('=')[0].slice(0, 64)}=…` : value.slice(0, 500)
+      const v = ln === 'set-cookie' ? `${value.split('=')[0].slice(0, 64)}=…` : this.redact(value).slice(0, 500)
       outHeaders[ln] = outHeaders[ln] ? `${outHeaders[ln]}, ${v}` : v
     }
     return this.status({ http: { status: r.status(), headers: outHeaders,
-      body: raw.subarray(0, HTTP_READ_MAX).toString('utf8'), truncated: raw.length > HTTP_READ_MAX } })
+      body: bodyText.slice(0, HTTP_READ_MAX), truncated: raw.length > HTTP_READ_MAX } })
   },
 }
 
@@ -492,6 +498,7 @@ function errorMessage(e) {
 async function serve(broker) {
   let busy = false
   let queue = Promise.resolve()
+  let pending = 0
   const server = net.createServer(conn => {
     if (busy) { conn.end(`${JSON.stringify({ ok: false, error: 'another client is connected' })}\n`); return }
     busy = true
@@ -508,7 +515,13 @@ async function serve(broker) {
       while ((i = buf.indexOf('\n')) >= 0) {
         const line = buf.slice(0, i)
         buf = buf.slice(i + 1)
+        if (line.length > MAX_LINE || pending >= MAX_PENDING) {
+          conn.write(`${JSON.stringify({ ok: false, error: line.length > MAX_LINE ? 'request too large' : 'too many pending requests' })}\n`)
+          continue
+        }
+        pending += 1
         queue = queue.then(() => answer(broker, line)).then(res => {
+          pending -= 1
           if (!conn.destroyed) conn.write(`${res}\n`)
         })
       }
