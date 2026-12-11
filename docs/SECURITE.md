@@ -178,6 +178,23 @@ modèle. Le certificat de la cible n'est pas vérifié par le navigateur
 et le nom par `--add-host`, rien d'autre n'est joignable. Le JavaScript de
 l'application cible s'exécute, comme dans tout DAST, mais seulement dans le
 compagnon confiné ; le code du dépôt n'est jamais exécuté (principe 5).
+Chromium y tourne sans son bac à sable interne (`--no-sandbox`). Le
+conteneur ne donne aucun droit pour en créer un : utilisateur non root,
+`--cap-drop=ALL` et `no-new-privileges`. Le confinement repose donc sur le
+conteneur jetable lui-même : système de fichiers en lecture seule, limites de
+mémoire, de CPU et de PIDs, et réseau limité à la seule cible.
+
+**Agent navigateur Scanoria (1.1.37, K14).** L'agent (`browser-agent`) refuse
+une autre cible que la recette éphémère (J14) en mode actif, en plus du
+runner. Tout ce qui vient de la cible est placé dans le bloc `<untrusted>` de
+l'invite : page, corps HTTP, constats et pages explorées. Ce bloc est
+neutralisé (la cible ne peut pas le refermer), masqué (secrets courants,
+paramètres d'URL sensibles comme `token`, `session` ou `code`) et borné
+section par section. Le modèle ne choisit qu'une action du vocabulaire du
+courtier, revalidée par l'agent, et ne clique jamais un lien de
+déconnexion. Une XSS n'est « vérifiée » que si le texte exact de la boîte de
+dialogue est le canari d'une sonde ou un marqueur passé à `alert()` par le
+modèle. Une alerte propre à l'application ne compte donc pas.
 
 ### Sauvegardes (1.0)
 
