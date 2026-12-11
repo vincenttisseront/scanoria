@@ -31,6 +31,7 @@
 
 const fs = require('node:fs')
 const net = require('node:net')
+const os = require('node:os')
 const path = require('node:path')
 
 const DIR = process.env.SCANORIA_BROWSER_DIR || '/run/scanoria-browser'
@@ -182,9 +183,11 @@ class Broker {
 
   async start() {
     const pw = loadPlaywright()
+    // Répertoire privé (0700) du navigateur, sous le /tmp jetable du conteneur.
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'scanoria-browser-'))
     this.browser = await pw.chromium.launch({
       headless: true, executablePath: this.executable, args: LAUNCH_ARGS, chromiumSandbox: false,
-      env: { HOME: process.env.HOME || '/tmp', TMPDIR: process.env.TMPDIR || '/tmp' },
+      env: { HOME: home, TMPDIR: home },
     })
     const headers = this.auth ? { [this.auth.name]: this.auth.value } : {}
     this.context = await this.browser.newContext({
@@ -504,26 +507,31 @@ async function serve(broker) {
     busy = true
     let buf = ''
     conn.setEncoding('utf8')
+    // Réponses toujours dans l'ordre des requêtes (refus compris) ; une ligne trop
+    // longue est ignorée jusqu'à son saut de ligne, puis refusée.
+    let skipping = false
+    const enqueue = fn => {
+      pending += 1
+      queue = queue.then(fn).then(res => {
+        pending -= 1
+        if (!conn.destroyed) conn.write(`${res}\n`)
+      })
+    }
+    const refuse = error => () => JSON.stringify({ ok: false, error })
     conn.on('data', chunk => {
       buf += chunk
-      if (buf.length > MAX_LINE && buf.indexOf('\n') < 0) {
-        conn.end(`${JSON.stringify({ ok: false, error: 'request too large' })}\n`)
-        buf = ''
-        return
-      }
-      let i
-      while ((i = buf.indexOf('\n')) >= 0) {
+      for (;;) {
+        const i = buf.indexOf('\n')
+        if (i < 0) {
+          if (buf.length > MAX_LINE) { skipping = true; buf = '' }
+          return
+        }
         const line = buf.slice(0, i)
         buf = buf.slice(i + 1)
-        if (line.length > MAX_LINE || pending >= MAX_PENDING) {
-          conn.write(`${JSON.stringify({ ok: false, error: line.length > MAX_LINE ? 'request too large' : 'too many pending requests' })}\n`)
-          continue
-        }
-        pending += 1
-        queue = queue.then(() => answer(broker, line)).then(res => {
-          pending -= 1
-          if (!conn.destroyed) conn.write(`${res}\n`)
-        })
+        if (pending >= 4 * MAX_PENDING) { conn.destroy(); return }
+        if (skipping || line.length > MAX_LINE) { skipping = false; enqueue(refuse('request too large')) }
+        else if (pending >= MAX_PENDING) enqueue(refuse('too many pending requests'))
+        else enqueue(() => answer(broker, line))
       }
     })
     conn.on('close', () => { busy = false })
@@ -578,6 +586,11 @@ async function main() {
   process.on('SIGINT', shutdown)
 }
 
-if (require.main === module) main()
+if (require.main === module) {
+  main().catch(e => {
+    process.stderr.write(`scanoria browser: ${errorMessage(e)}\n`)
+    process.exit(3)
+  })
+}
 
 module.exports = { parseTarget, makeScope, parseAuth, makeRedactor, Broker, ACTIONS, FORBIDDEN_HEADERS }
