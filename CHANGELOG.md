@@ -10,6 +10,12 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.1.39 — non publiée
+
+### Ajouté
+
+- **Agent navigateur Scanoria disponible dans le catalogue** : l’image du module `browser-agent` (1.0.1), construite par la CI et publiée avec son attestation de provenance, est épinglée par son empreinte. Le module apparaît donc dans le catalogue et peut s’installer. Catalogue 53.
+
 ## 1.1.38 — non publiée
 
 ### Corrigé
