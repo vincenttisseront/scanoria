@@ -180,6 +180,8 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
       - name: Dépendances des batteries
         run: |
+          # Dépôt Microsoft de l'image du runner : inutile ici, et en 403 par intermittence.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends \
             jq zstd xorriso gnupg openssl python3-yaml python3-jsonschema python3-numpy
@@ -231,6 +233,8 @@ jobs:
         # b21 contrôle le lot et l'ISO produits ; b30 signe et vérifie le lot
         # produit avec des clés jetables (test-release-chain.sh).
         run: |
+          # Dépôt Microsoft de l'image du runner : inutile ici, et en 403 par intermittence.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends \
             jq zstd xorriso gnupg openssl python3-yaml python3-jsonschema
@@ -310,6 +314,8 @@ jobs:
           persist-credentials: false
       - name: Dépendances
         run: |
+          # Dépôt Microsoft de l'image du runner : inutile ici, et en 403 par intermittence.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends jq python3-yaml python3-jsonschema
           podman --version
@@ -332,6 +338,8 @@ jobs:
           persist-credentials: false
       - name: Dépendances
         run: |
+          # Dépôt Microsoft de l'image du runner : inutile ici, et en 403 par intermittence.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends jq python3-yaml python3-jsonschema
           podman --version
@@ -350,6 +358,8 @@ jobs:
           persist-credentials: false
       - name: Dépendances (podman, jq, zstd)
         run: |
+          # Dépôt Microsoft de l'image du runner : inutile ici, et en 403 par intermittence.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends jq zstd podman
           sudo podman --version
@@ -369,6 +379,8 @@ jobs:
           persist-credentials: false
       - name: Dépendances (podman, nftables, jq, python3-yaml)
         run: |
+          # Dépôt Microsoft de l'image du runner : inutile ici, et en 403 par intermittence.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends jq podman netavark nftables python3-yaml git curl openssl
           sudo podman --version
@@ -390,6 +402,8 @@ jobs:
           persist-credentials: false
       - name: Dépendances (podman, nftables, jq, python3-yaml)
         run: |
+          # Dépôt Microsoft de l'image du runner : inutile ici, et en 403 par intermittence.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends jq podman netavark nftables python3-yaml git curl openssl
           sudo podman --version
@@ -412,6 +426,8 @@ jobs:
           persist-credentials: false
       - name: Dépendances (podman, jq, zstd, python3-yaml)
         run: |
+          # Dépôt Microsoft de l'image du runner : inutile ici, et en 403 par intermittence.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends jq zstd podman python3-yaml curl openssl
           sudo podman --version
@@ -434,6 +450,8 @@ jobs:
           persist-credentials: false
       - name: Dépendances (podman, PostgreSQL 16, jq)
         run: |
+          # Dépôt Microsoft de l'image du runner : inutile ici, et en 403 par intermittence.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends jq podman netavark postgresql-16 curl openssl
           sudo podman --version
@@ -458,6 +476,8 @@ jobs:
           persist-credentials: false
       - name: Dépendances (podman, jq, python3-yaml, python3-jsonschema)
         run: |
+          # Dépôt Microsoft de l'image du runner : inutile ici, et en 403 par intermittence.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends jq podman netavark aardvark-dns python3-yaml python3-jsonschema curl
           sudo podman --version
@@ -486,6 +506,8 @@ jobs:
           cache-dependency-path: webui/package-lock.json
       - name: Dépendances (podman, PostgreSQL 16, jq, zstd, console)
         run: |
+          # Dépôt Microsoft de l'image du runner : inutile ici, et en 403 par intermittence.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends jq podman netavark aardvark-dns postgresql-16 \
             python3-yaml python3-jsonschema curl openssl zstd
@@ -511,6 +533,8 @@ jobs:
           persist-credentials: false
       - name: Dépendances (podman, jq, python3-yaml, python3-jsonschema)
         run: |
+          # Dépôt Microsoft de l'image du runner : inutile ici, et en 403 par intermittence.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends jq podman netavark nftables python3-yaml python3-jsonschema curl
           sudo podman --version
@@ -533,6 +557,8 @@ jobs:
           persist-credentials: false
       - name: Dépendances (podman, skopeo, jq, zstd, python3-yaml, nginx)
         run: |
+          # Dépôt Microsoft de l'image du runner : inutile ici, et en 403 par intermittence.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends jq zstd podman skopeo python3-yaml curl openssl util-linux nginx
           sudo podman --version
@@ -556,6 +582,8 @@ jobs:
           persist-credentials: false
       - name: Dépendances (podman, jq, zstd)
         run: |
+          # Dépôt Microsoft de l'image du runner : inutile ici, et en 403 par intermittence.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends jq podman netavark nftables python3-yaml python3-jsonschema curl openssl zstd
           sudo podman --version
@@ -584,6 +612,8 @@ jobs:
           cache-dependency-path: webui/package-lock.json
       - name: Dépendances (podman, jq, openssl, console)
         run: |
+          # Dépôt Microsoft de l'image du runner : inutile ici, et en 403 par intermittence.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends jq podman netavark python3-yaml openssl
           sudo podman --version
@@ -607,6 +637,8 @@ jobs:
           persist-credentials: false
       - name: Dépendances (podman, jq, zstd, python3-yaml, python3-jsonschema)
         run: |
+          # Dépôt Microsoft de l'image du runner : inutile ici, et en 403 par intermittence.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends jq zstd podman netavark nftables python3-yaml python3-jsonschema curl
           sudo podman --version
@@ -634,6 +666,8 @@ jobs:
           cache-dependency-path: webui/package-lock.json
       - name: Dépendances (podman, PostgreSQL 16, jq, console)
         run: |
+          # Dépôt Microsoft de l'image du runner : inutile ici, et en 403 par intermittence.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends jq podman netavark aardvark-dns postgresql-16 curl openssl
           sudo podman --version
@@ -662,6 +696,8 @@ jobs:
           cache-dependency-path: webui/package-lock.json
       - name: Dépendances (podman, PostgreSQL 16, jq, console)
         run: |
+          # Dépôt Microsoft de l'image du runner : inutile ici, et en 403 par intermittence.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends jq podman netavark aardvark-dns postgresql-16 curl openssl
           sudo podman --version
@@ -686,6 +722,8 @@ jobs:
           persist-credentials: false
       - name: Dépendances (podman, jq, zstd, python3-yaml, python3-jsonschema)
         run: |
+          # Dépôt Microsoft de l'image du runner : inutile ici, et en 403 par intermittence.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends jq zstd podman netavark nftables python3-yaml python3-jsonschema curl openssl
           sudo podman --version
@@ -715,6 +753,8 @@ jobs:
           cache-dependency-path: webui/package-lock.json
       - name: Dépendances (podman, jq, openssl, python3-yaml, python3-jsonschema, console)
         run: |
+          # Dépôt Microsoft de l'image du runner : inutile ici, et en 403 par intermittence.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends jq podman netavark python3-yaml python3-jsonschema curl openssl
           sudo podman --version
@@ -744,6 +784,8 @@ jobs:
           cache-dependency-path: webui/package-lock.json
       - name: Dépendances (podman, PostgreSQL 16, jq, python3, console)
         run: |
+          # Dépôt Microsoft de l'image du runner : inutile ici, et en 403 par intermittence.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends jq podman netavark aardvark-dns postgresql-16 curl openssl python3
           sudo podman --version
@@ -773,6 +815,8 @@ jobs:
           cache-dependency-path: webui/package-lock.json
       - name: Dépendances (podman, PostgreSQL 16, jq, openssl, console)
         run: |
+          # Dépôt Microsoft de l'image du runner : inutile ici, et en 403 par intermittence.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends jq podman netavark aardvark-dns postgresql-16 curl openssl python3
           sudo podman --version
@@ -802,6 +846,8 @@ jobs:
           cache-dependency-path: webui/package-lock.json
       - name: Dépendances (podman, PostgreSQL 16, jq, openssl, console)
         run: |
+          # Dépôt Microsoft de l'image du runner : inutile ici, et en 403 par intermittence.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends jq podman netavark aardvark-dns postgresql-16 curl openssl python3
           sudo podman --version
@@ -831,6 +877,8 @@ jobs:
           cache-dependency-path: webui/package-lock.json
       - name: Dépendances (podman, PostgreSQL 16, jq, openssl, console)
         run: |
+          # Dépôt Microsoft de l'image du runner : inutile ici, et en 403 par intermittence.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends jq podman netavark aardvark-dns postgresql-16 curl openssl
           sudo podman --version
@@ -860,6 +908,8 @@ jobs:
           cache-dependency-path: webui/package-lock.json
       - name: Dépendances (podman, nftables, PostgreSQL 16, jq, console)
         run: |
+          # Dépôt Microsoft de l'image du runner : inutile ici, et en 403 par intermittence.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends jq podman netavark aardvark-dns nftables postgresql-16 curl openssl git python3-yaml
           sudo podman --version
@@ -888,6 +938,8 @@ jobs:
           cache-dependency-path: webui/package-lock.json
       - name: Dépendances (podman sans privilège, skopeo, nftables, PostgreSQL 16, console)
         run: |
+          # Dépôt Microsoft de l'image du runner : inutile ici, et en 403 par intermittence.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends jq podman skopeo netavark aardvark-dns uidmap slirp4netns passt \
             nftables postgresql-16 curl openssl git python3 python3-yaml
@@ -914,6 +966,8 @@ jobs:
           persist-credentials: false
       - name: Dépendances (podman, nftables, jq, zstd, python3-yaml, python3-jsonschema)
         run: |
+          # Dépôt Microsoft de l'image du runner : inutile ici, et en 403 par intermittence.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends jq zstd podman netavark nftables iproute2 python3-yaml python3-jsonschema curl openssl
           sudo podman --version
@@ -942,6 +996,8 @@ jobs:
           cache-dependency-path: webui/package-lock.json
       - name: Dépendances (podman, PostgreSQL 16, jq, openssl, console)
         run: |
+          # Dépôt Microsoft de l'image du runner : inutile ici, et en 403 par intermittence.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends jq podman netavark aardvark-dns postgresql-16 curl openssl
           sudo podman --version
@@ -975,6 +1031,8 @@ jobs:
           cache-dependency-path: webui/package-lock.json
       - name: Dépendances (podman, nftables, jq, openssl, zstd, python3-yaml, python3-jsonschema, console)
         run: |
+          # Dépôt Microsoft de l'image du runner : inutile ici, et en 403 par intermittence.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends jq podman netavark nftables zstd python3-yaml python3-jsonschema curl openssl
           sudo podman --version
@@ -1004,6 +1062,8 @@ jobs:
           cache-dependency-path: webui/package-lock.json
       - name: Dépendances (podman, PostgreSQL 16, jq, zstd, console)
         run: |
+          # Dépôt Microsoft de l'image du runner : inutile ici, et en 403 par intermittence.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends jq podman netavark aardvark-dns postgresql-16 \
             python3-yaml python3-jsonschema curl openssl zstd nftables
@@ -1036,6 +1096,8 @@ jobs:
           cache-dependency-path: webui/package-lock.json
       - name: Dépendances (podman, PostgreSQL 16, nftables, jq, zstd, console)
         run: |
+          # Dépôt Microsoft de l'image du runner : inutile ici, et en 403 par intermittence.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends jq podman netavark aardvark-dns postgresql-16 \
             python3-yaml python3-jsonschema curl openssl zstd nftables
@@ -1070,6 +1132,8 @@ jobs:
           cache-dependency-path: webui/package-lock.json
       - name: Dépendances (podman, PostgreSQL 16, slapd, ldap-utils, console)
         run: |
+          # Dépôt Microsoft de l'image du runner : inutile ici, et en 403 par intermittence.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
           sudo apt-get update -q
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends jq podman netavark aardvark-dns \
             postgresql-16 curl openssl slapd ldap-utils
@@ -1100,6 +1164,8 @@ jobs:
           cache-dependency-path: webui/package-lock.json
       - name: Dépendances (podman, PostgreSQL 16, cifs, nftables, console)
         run: |
+          # Dépôt Microsoft de l'image du runner : inutile ici, et en 403 par intermittence.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends jq podman netavark aardvark-dns postgresql-16 \
             python3-yaml curl openssl zstd nftables cifs-utils locales

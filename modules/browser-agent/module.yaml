@@ -25,7 +25,8 @@
 # Composants de l'image : playwright-core 1.65.2 (Apache-2.0, npm ci sur
 # package-lock.json), Chromium et Python 3 de Debian bookworm, base
 # node 22.23.0-bookworm-slim. Image construite par la CI de Scanoria
-# (image/Containerfile), d'où image_pending jusqu'à sa première publication.
+# (image/Containerfile), publiée avec son attestation de provenance et épinglée
+# par empreinte.
 id: browser-agent
 name: Agent navigateur Scanoria
 description:
@@ -42,7 +43,7 @@ license:
 upstream:
   homepage: https://github.com/vincenttisseront/scanoria
   source: https://github.com/vincenttisseront/scanoria
-image_pending: true
+image: ghcr.io/vincenttisseront/scanoria-browser-agent@sha256:1bb014bde02f33a436103c68dbae3a0ec9e9af7ea218cf9851f96f54b89d52b7
 version: "1.0.1"
 resources: { min_ram_mb: 2048, min_cpu: 1, disk_mb: 1500 }
 hostname: null
