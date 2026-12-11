@@ -43,7 +43,7 @@ upstream:
   homepage: https://github.com/vincenttisseront/scanoria
   source: https://github.com/vincenttisseront/scanoria
 image_pending: true
-version: "1.0.0"
+version: "1.0.1"
 resources: { min_ram_mb: 2048, min_cpu: 1, disk_mb: 1500 }
 hostname: null
 requires: { modules: [git-fetch], feeds: [], appliance: ">=1.1.37" }
@@ -84,5 +84,5 @@ testbed:
     # la sonde déterministe le prouve par une boîte de dialogue, sans dépendre du modèle.
     - { rule: browser-agent/cwe-79, category: dast, min: 1 }
 # Santé : Chromium, playwright-core (NODE_PATH de l'image) et Python 3 présents ; version du module rendue.
-health: { command: ["sh", "-c", "chromium --version > /dev/null && node -e \"require('playwright-core')\" && python3 -I -c 'import ssl' && echo 'browser-agent 1.0.0'"] }
+health: { command: ["sh", "-c", "chromium --version > /dev/null && node -e \"require('playwright-core')\" && python3 -I -c 'import ssl' && echo 'browser-agent 1.0.1'"] }
 upgrade: { policy: on-demand }
