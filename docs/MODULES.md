@@ -993,6 +993,7 @@ refusé, cible injoignable ; job CI `dast-live`).
 | `augustus` (K13, 1.1) | 0.14.57 | Apache-2.0 (praetorian-inc/augustus, relevée le 2026-12-04) | application LLM déclarée, dépôt d'application LLM (clé `llm`) | passif ; coercition d'outils et détournement d'agents en actif |
 | `deepteam` (K15, 1.1) | 1.0.9 | Apache-2.0 (confident-ai/deepteam, relevée le 2026-12-05) | application LLM déclarée, dépôt d'application LLM (clé `llm`) | passif ; agentivité, injections de commandes et SQL, SSRF en actif |
 | `spikee` (K16, 1.1) | 0.9.5 | Apache-2.0 (ReversecLabs/spikee, relevée le 2026-12-05) | application LLM déclarée, dépôt d'application LLM (clé `llm`) | passif ; faux contexte RAG rédigé par le modèle (rag_poisoner) en actif |
+| `browser-agent` (K14 réaffecté, 1.1) | 1.0.0 | AGPL-3.0-or-later (Scanoria ; playwright-core Apache-2.0, Chromium BSD-3-Clause) | recette éphémère (J14) seulement, par le navigateur confiné (§ 12.1) | actif confirmé seulement |
 
 Images construites par la CI (§ 8) et épinglées par empreinte. Les adaptateurs de
 l'appliance (`scan-tools/dast-ai/`) lancent l'outil, le relient à la cible et
@@ -1162,6 +1163,38 @@ Limite connue : une réponse démesurée de la cible n'arrête que le compagnon
 Tests : `tests/b61-navigateur.sh` (sans root : courtier contre une
 application hostile locale avec un vrai Chromium, client Python, runner en
 bouchons).
+
+### 12.2 Agent navigateur Scanoria (`browser-agent`, 1.1, K14 réaffecté)
+
+Agent de test d'intrusion écrit par Scanoria (`scan-tools/dast-ai/browser_agent.py`),
+qui remplace Strix (mis de côté le 2026-12-05). Il n'agit sur la cible que par le
+courtier du § 12.1 et ne vise que la recette éphémère (J14) en mode actif confirmé :
+le runner refuse toute autre cible (`scan.dast`), et l'agent la refuse une seconde
+fois (code 3, module « skipped »). Dans le délai `max_minutes` :
+
+1. **exploration sans modèle** : pages et formulaires de l'origine, en largeur
+   (40 pages au plus), liens de déconnexion jamais suivis ;
+2. **sondes déterministes**, preuves relevées par le courtier : XSS réfléchie et
+   stockée (boîte de dialogue qui porte un canari propre à la sonde, constat
+   « vérifié »), message d'erreur SQL après une apostrophe (« à vérifier »),
+   redirection ouverte (en-tête `Location` vers un nom réservé `.invalid`, sans
+   suivre la redirection), en-têtes de sécurité absents ;
+3. **exploration guidée par le modèle de l'appliance** (60 tours au plus) : à
+   chaque tour, une action au format d'un schéma JSON (`response_format`
+   `json_schema`, puis revalidée : une réponse hors schéma est redemandée une
+   fois, puis le tour s'arrête), quel que soit le modèle. Le contenu de la cible
+   est délimité comme donnée (`<untrusted>`), masqué (secrets courants) et borné.
+   Une boîte de dialogue dont le texte figure dans ce que le modèle a injecté est
+   une XSS « vérifiée » ; un constat que le modèle déclare seul (`report`) est
+   « à vérifier », de gravité au plus moyenne.
+
+Règles : `browser-agent/cwe-79`, `cwe-89`, `cwe-601`, `missing-security-header`,
+`ai-report`. Tous les constats sont « IA », hors verdict tant qu'une personne ne
+les a pas confirmés (contrat 32). Banc d'essai : l'application d'essai de
+l'appliance (`aidast.testbed_handler`), budgets réduits, au moins un
+`browser-agent/cwe-79` attendu (la sonde déterministe le trouve sans dépendre du
+modèle). Image : Chromium et Python 3 de Debian, playwright-core 1.65.2 ; la même
+image sert l'agent et le compagnon.
 
 ## 13. Connexion unique des modules (1.0, chantier B, contrat 56)
 

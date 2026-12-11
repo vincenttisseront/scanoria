@@ -956,6 +956,7 @@ jobs:
     # l'application LLM d'essai sur le réseau DAST du banc (vrai podman, vrai
     # nftables) à travers le vrai relais IA et un faux Ollama, télémétrie
     # refusée, K11 refusé hors recette, projet « aucun envoi à l'IA »
+    # (1.1 : banc d’essai de l’agent navigateur K14, avec son compagnon Chromium)
     # (tests/b49-live.sh).
     name: dast-ia-live (garak, promptfoo, Xalgorix, relais IA, b49-live)
     runs-on: ubuntu-24.04

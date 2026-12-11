@@ -10,7 +10,8 @@
 # Cas :
 #   - image construite, Containerfile conforme, utilisateur 65534, étiquette,
 #     santé, aucune interface réseau hors lo sous --network=none ;
-#   - garak, promptfoo, augustus (K13, 1.1), deepteam (K15, 1.1) et spikee (K16, 1.1) : banc d'essai de l'installation (F12, I23) par le
+#   - garak, promptfoo, augustus (K13, 1.1), deepteam (K15, 1.1), spikee (K16, 1.1) et browser-agent
+#     (K14 réaffecté, 1.1, navigateur compagnon) : banc d'essai de l'installation (F12, I23) par le
 #     vrai code de l'appliance (testbed.run) : application LLM d'essai servie
 #     sur la passerelle du réseau DAST du banc (dastnet.TestbedLease,
 #     aidast.testbed_handler), vrai relais de scanoria-ai (contrat 31) servi
@@ -155,7 +156,7 @@ after() { # libellé
 }
 
 # --- 1. Bancs d'essai de garak, promptfoo, augustus, deepteam et spikee par le relais ------------
-for id in garak promptfoo augustus deepteam spikee; do
+for id in garak promptfoo augustus deepteam spikee browser-agent; do
 	echo "::group::$id"
 	mod="$ROOT/modules/$id"
 	build_image "$id" || { echo "::endgroup::"; continue; }
