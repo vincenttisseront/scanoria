@@ -16,6 +16,10 @@ jamais reconstruits : une version rejetée est remplacée par la suivante.
 
 - **Agent navigateur Scanoria disponible dans le catalogue** : l’image du module `browser-agent` (1.0.1), construite par la CI et publiée avec son attestation de provenance, est épinglée par son empreinte. Le module apparaît donc dans le catalogue et peut s’installer. Catalogue 53.
 
+### Corrigé
+
+- **CI : le dépôt APT Microsoft de l’image des runners n’est plus interrogé.** Il répondait « 403 Forbidden » par intermittence, ce qui faisait échouer `apt-get update` avant tout test (trois fois le 2026-12-11). Aucun paquet de la CI n’en vient : chaque travail retire cette source avant de mettre à jour la liste des paquets.
+
 ## 1.1.38 — non publiée
 
 ### Corrigé

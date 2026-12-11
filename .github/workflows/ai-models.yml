@@ -94,6 +94,8 @@ jobs:
           cache-dependency-path: webui/package-lock.json
       - name: Dépendances (podman, jq, openssl, python3-yaml, python3-jsonschema, console)
         run: |
+          # Dépôt Microsoft de l'image du runner : inutile ici, et en 403 par intermittence.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends jq podman netavark python3-yaml python3-jsonschema curl openssl
           cd webui && npm ci --ignore-scripts && npm run postinstall

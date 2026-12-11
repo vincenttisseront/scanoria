@@ -41,6 +41,8 @@ jobs:
             | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+          # Dépôt Microsoft de l'image du runner : inutile ici, et en 403 par intermittence.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends \
             qemu-system-x86 qemu-utils socat netpbm jq python3-yaml

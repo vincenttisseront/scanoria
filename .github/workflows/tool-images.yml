@@ -107,6 +107,8 @@ jobs:
         env:
           MODULE: ${{ matrix.module }}
         run: |
+          # Dépôt Microsoft de l'image du runner : inutile ici, et en 403 par intermittence.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
           sudo apt-get update -q > /dev/null
           sudo apt-get install -y -q --no-install-recommends python3-yaml python3-jsonschema > /dev/null
           python3 tests/lib/modcheck.py containerfile "modules/$MODULE/image/Containerfile" "$MODULE"
