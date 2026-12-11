@@ -14,12 +14,15 @@ const props = withDefaults(defineProps<{
   color?: 'primary' | 'error' | 'warning' | 'neutral'
   loading?: boolean
   ack?: string
+  /** Confirmation impossible tant que le contenu de la modale n'est pas complet. */
+  disabled?: boolean
 }>(), {
   body: '',
   confirmLabel: undefined,
   color: 'primary',
   loading: false,
   ack: undefined,
+  disabled: false,
 })
 
 const emit = defineEmits<{ confirm: [] }>()
@@ -31,7 +34,7 @@ watch(open, (value) => {
   if (value) acknowledged.value = false
 })
 
-const canConfirm = computed(() => !props.ack || acknowledged.value)
+const canConfirm = computed(() => !props.disabled && (!props.ack || acknowledged.value))
 </script>
 
 <template>

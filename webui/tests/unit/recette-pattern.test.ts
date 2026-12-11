@@ -120,7 +120,7 @@ describe('schémas et aides', () => {
   const policy = { url_pattern: P, owner: 'Équipe recette', attestation: 'Autorisation du responsable sécurité', ttl_minutes: 60, declared_by: 1, declared_at: '2026-11-29T10:00:00Z' }
 
   it('politique : relue strictement depuis la configuration', () => {
-    expect(policyOf({ recette: policy })).toEqual(policy)
+    expect(policyOf({ recette: policy })).toEqual({ ...policy, active: false })
     expect(policyOf({ recette: { ...policy, url_pattern: 'https://192.0.2.10' } })).toBeNull()
     expect(policyOf({ recette: { ...policy, extra: 1 } })).toBeNull()
     expect(policyOf({})).toBeNull()
@@ -138,6 +138,16 @@ describe('schémas et aides', () => {
     expect(recetteDeclareSchema.safeParse({ ...base, ttl_minutes: 2000 }).success).toBe(false)
     expect(recetteDeclareSchema.safeParse({ ...base, attestation: 'court' }).success).toBe(false)
     expect(recetteDeclareSchema.safeParse({ ...base, declared_by: 1 }).success).toBe(false)
+  })
+
+  it('DAST actif (1.1.40) : passif par défaut, confirmation exigée, ancienne politique relue en passif', () => {
+    const base = { url_pattern: P, owner: 'x', attestation: 'au moins dix caractères' }
+    expect(recetteDeclareSchema.parse(base).active).toBeUndefined()
+    expect(recetteDeclareSchema.safeParse({ ...base, active: true }).success).toBe(false)
+    expect(recetteDeclareSchema.safeParse({ ...base, active: true, confirm_active: false }).success).toBe(false)
+    expect(recetteDeclareSchema.parse({ ...base, active: true, confirm_active: true }).active).toBe(true)
+    expect(policyOf({ recette: { ...base, ttl_minutes: 60, declared_by: 1, declared_at: '2026-11-29T10:00:00Z' } })?.active).toBe(false)
+    expect(policyOf({ recette: { ...base, ttl_minutes: 60, declared_by: 1, declared_at: '2026-11-29T10:00:00Z', active: true } })?.active).toBe(true)
   })
 
   it('rapport de la CD : URL ou destruction, rien d\'autre', () => {

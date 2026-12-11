@@ -44,7 +44,7 @@ interface Release {
   deployments: Deployment[]
   recette: Recette | null
 }
-interface RecettePolicy { url_pattern: string, owner: string, attestation: string, ttl_minutes: number }
+interface RecettePolicy { url_pattern: string, owner: string, attestation: string, ttl_minutes: number, active?: boolean }
 // 0.10 (J14) : recette éphémère et son DAST, avant la production.
 interface Recette {
   state: 'passed' | 'failed' | 'pending'
@@ -171,22 +171,25 @@ const recetteTarget = ref<Target | null>(null)
 const recetteOpen = computed({ get: () => !!recetteTarget.value, set: (v: boolean) => {
   if (!v) recetteTarget.value = null
 } })
-const recetteDraft = reactive({ url_pattern: '', owner: '', attestation: '', ttl_minutes: 120 })
-const { url_pattern: rPattern, owner: rOwner, attestation: rAttestation, ttl_minutes: rTtl } = toRefs(recetteDraft)
+const recetteDraft = reactive({ url_pattern: '', owner: '', attestation: '', ttl_minutes: 120, active: false, confirm_active: false })
+const { url_pattern: rPattern, owner: rOwner, attestation: rAttestation, ttl_minutes: rTtl, active: rActive, confirm_active: rConfirmActive } = toRefs(recetteDraft)
 const recettePolicy = (target: Target) => (target.config.recette ?? null) as RecettePolicy | null
 function editRecette(target: Target) {
   const p = recettePolicy(target)
   Object.assign(recetteDraft, p
-    ? { url_pattern: p.url_pattern, owner: p.owner, attestation: p.attestation, ttl_minutes: p.ttl_minutes }
-    : { url_pattern: '', owner: '', attestation: '', ttl_minutes: 120 })
+    ? { url_pattern: p.url_pattern, owner: p.owner, attestation: p.attestation, ttl_minutes: p.ttl_minutes, active: p.active === true, confirm_active: false }
+    : { url_pattern: '', owner: '', attestation: '', ttl_minutes: 120, active: false, confirm_active: false })
   recetteTarget.value = target
 }
 const recetteInsecure = computed(() => recetteDraft.url_pattern.trim().toLowerCase().startsWith('http:'))
-const recetteReady = computed(() => recetteDraft.url_pattern.trim().length > 0 && recetteDraft.owner.trim().length > 0 && recetteDraft.attestation.trim().length >= 10)
+// 1.1.40 : le DAST actif de recette se confirme à chaque enregistrement de la politique (case dédiée).
+const recetteReady = computed(() => recetteDraft.url_pattern.trim().length > 0 && recetteDraft.owner.trim().length > 0 && recetteDraft.attestation.trim().length >= 10
+  && (!recetteDraft.active || recetteDraft.confirm_active))
 async function saveRecette() {
   const target = recetteTarget.value
   if (!target || !recetteReady.value) return
-  const body = { url_pattern: recetteDraft.url_pattern.trim(), owner: recetteDraft.owner.trim(), attestation: recetteDraft.attestation.trim(), ttl_minutes: Number(recetteDraft.ttl_minutes) }
+  const body = { url_pattern: recetteDraft.url_pattern.trim(), owner: recetteDraft.owner.trim(), attestation: recetteDraft.attestation.trim(), ttl_minutes: Number(recetteDraft.ttl_minutes),
+    ...(recetteDraft.active ? { active: true, confirm_active: true } : {}) }
   if (await act(() => api(`/api/deploy/targets/${target.id}/recette`, { method: 'PUT', body }), 'deploy.recette.saved')) recetteTarget.value = null
 }
 const recetteRemoveTarget = ref<Target | null>(null)
@@ -367,6 +370,14 @@ async function add() {
               icon="i-lucide-flask-conical"
               :label="t('deploy.recette.badge', { pattern: recettePolicy(target)!.url_pattern })"
               data-testid="deploy-recette-badge"
+            />
+            <UBadge
+              v-if="recettePolicy(target)?.active"
+              color="warning"
+              variant="subtle"
+              icon="i-lucide-zap"
+              :label="t('deploy.recette.activeBadge')"
+              data-testid="deploy-recette-active-badge"
             />
             <template v-if="isAdmin">
               <UButton
@@ -715,6 +726,7 @@ async function add() {
       :body="t('deploy.recette.body')"
       :confirm-label="t('deploy.recette.save')"
       :ack="t('deploy.recette.ack')"
+      :disabled="rActive && !rConfirmActive"
       :loading="saving"
       @confirm="saveRecette"
     >
@@ -768,7 +780,30 @@ async function add() {
             :max="1440"
           />
         </UFormField>
-        <p class="text-sm text-muted">
+        <UCheckbox
+          v-model="rActive"
+          :label="t('deploy.recette.active')"
+          :description="t('deploy.recette.activeHelp')"
+          data-testid="deploy-recette-active"
+        />
+        <template v-if="rActive">
+          <UAlert
+            color="warning"
+            variant="subtle"
+            icon="i-lucide-triangle-alert"
+            :title="t('deploy.recette.activeWarning')"
+            data-testid="deploy-recette-active-warning"
+          />
+          <UCheckbox
+            v-model="rConfirmActive"
+            :label="t('deploy.recette.activeConfirm')"
+            data-testid="deploy-recette-active-confirm"
+          />
+        </template>
+        <p
+          v-else
+          class="text-sm text-muted"
+        >
           {{ t('deploy.recette.passive') }}
         </p>
       </div>
