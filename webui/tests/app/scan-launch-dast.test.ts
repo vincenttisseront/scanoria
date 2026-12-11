@@ -30,10 +30,10 @@ const P = 'p1'
 const T1 = '00000000-0000-4000-8000-0000000000a1'
 const target = (over: Record<string, unknown> = {}) => ({
   id: T1, name: 'app', url: 'https://app.exemple.test/', kind: 'permanent', created_via: 'manual', mode: 'passive', llm_app: false,
-  state: 'active', expires_at: null, auth: null, active_confirmed: false, resolved: true, ...over,
+  state: 'active', expires_at: null, active_confirmed: false, resolved: true, ...over,
 })
 const readiness = (over: Record<string, unknown> = {}) => ({
-  covers_dast: true, ai_connector: false, default_target_id: T1, targets: [target()],
+  covers_dast: true, ai_connector: false, project_no_send: false, default_target_id: T1, targets: [target()],
   modules: [
     { id: 'browser-agent', name: 'Agent navigateur Scanoria', ai: true, constraints: { llm_app: false, kinds: ['ephemeral'], created_via: ['recette'], modes: ['active'] } },
     { id: 'garak', name: 'garak', ai: true, constraints: { llm_app: true, kinds: ['permanent'], created_via: ['manual'], modes: ['passive', 'active'] } },
@@ -43,6 +43,7 @@ const readiness = (over: Record<string, unknown> = {}) => ({
 })
 const props = { projectId: P, isArchive: false, defaultRef: 'main', branches: ['main'], profiles: ['rapide', 'release'], defaultProfile: 'release', open: true }
 const dialog = () => document.body.querySelector('[role="dialog"]')!
+const dialogs = () => [...document.body.querySelectorAll('[role="dialog"]')]
 const status = (id: string) => dialog().querySelector(`[data-dast-module="${id}"]`)?.getAttribute('data-dast-status')
 
 describe('lancement : section DAST', () => {
@@ -80,19 +81,40 @@ describe('lancement : section DAST', () => {
     expect(status('garak')).toBe('needs-llm-app')
     expect(dialog().textContent).toContain('Déclarer une cible « application LLM »')
     expect(dialog().querySelector('[data-scan-dast-declare]')).not.toBeNull()
-    const vm = w.vm as unknown as { dast: { mode: string, confirmActive: boolean } }
+    const vm = w.vm as unknown as { dast: { mode: string } }
     vm.dast = { ...vm.dast, mode: 'active' }
     await settle()
-    expect(dialog().textContent).toContain('sondes actives')
-    const submit = dialog().querySelector<HTMLButtonElement>('[data-scan-launch-submit]')!
-    expect(submit.disabled).toBe(true)
-    await click(dialog().querySelector('[data-scan-dast-confirm] [role="checkbox"], [data-scan-dast-confirm][role="checkbox"], [role="checkbox"]')!)
+    expect(dialog().querySelector('[data-scan-dast-active-warning]')).not.toBeNull()
+    await click(dialog().querySelector<HTMLButtonElement>('[data-scan-launch-submit]')!)
     await settle()
-    expect(submit.disabled).toBe(false)
-    await click(submit)
+    // Modale de confirmation : rien n'est envoyé avant l'accusé.
+    expect(callsTo('POST', `/api/dast/targets/${T1}/active`)).toHaveLength(0)
+    const confirm = dialogs().find(d => d.textContent?.includes('Confirmer le mode actif sur app'))!
+    expect(confirm.textContent).toContain('https://app.exemple.test/')
+    const go = [...confirm.querySelectorAll('button')].find(b => b.textContent?.trim() === 'Confirmer et lancer')!
+    expect(go.disabled).toBe(true)
+    await click(confirm.querySelector('[role="checkbox"]')!)
+    await click(go)
     await settle()
     expect(callsTo('POST', `/api/dast/targets/${T1}/active`)[0]!.body).toEqual({ confirm: true, url: 'https://app.exemple.test/' })
     expect(callsTo('POST', `/api/projects/${P}/scans`)[0]!.body).toEqual({ ref: 'main', profile: 'release', dast: { target_id: T1, mode: 'active' } })
+  })
+
+  it('« Aucune cible » : aucun DAST demandé ; cible LLM d’un projet sans envoi à l’IA signalée', async () => {
+    setUser('admin')
+    route('GET', `/api/projects/${P}/dast-readiness`, () => readiness({ ai_connector: true, project_no_send: true, targets: [target({ llm_app: true })] }))
+    route('POST', `/api/projects/${P}/scans`, () => ({ scan_id: 's4', number: 4, url: '/scans/s4', merged: false }))
+    const w = await mountIn(ScanLaunchModal, { props })
+    await settle()
+    expect(status('zap')).toBe('project-no-send')
+    const vm = w.vm as unknown as { dast: { targetId: string | null } }
+    vm.dast = { ...vm.dast, targetId: null }
+    await settle()
+    expect(status('zap')).toBe('no-target')
+    expect(status('browser-agent')).toBe('needs-recette')
+    await click(dialog().querySelector<HTMLButtonElement>('[data-scan-launch-submit]')!)
+    await settle()
+    expect(callsTo('POST', `/api/projects/${P}/scans`)[0]!.body).toEqual({ ref: 'main', profile: 'release', dast: null })
   })
 
   it('profil sans DAST ou aucun module DAST : aucune section, corps inchangé', async () => {

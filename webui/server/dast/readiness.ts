@@ -82,6 +82,8 @@ export interface DastReadiness {
   /** Le profil choisi couvre la catégorie dast (release, dast…). */
   covers_dast: boolean
   ai_connector: boolean
+  /** Projet « aucun envoi à l'IA » : une cible application LLM y est refusée. */
+  project_no_send: boolean
   modules: DastLaunchModule[]
   targets: DastLaunchTarget[]
   /** Cible prise par défaut au lancement (la plus récente du projet, comme enqueueScan). */
@@ -94,6 +96,7 @@ export async function dastReadiness(db: Queryable, projectId: string, profileSlu
       WHERE pr.id = COALESCE((SELECT id FROM profiles WHERE slug = $2), (SELECT profile_id FROM projects WHERE id = $1))`,
     [projectId, profileSlug])
   const covers = p.rows[0]?.dast === true
+  const optOut = (await db.query<{ ai_opt_out: boolean }>('SELECT ai_opt_out FROM projects WHERE id = $1', [projectId])).rows[0]?.ai_opt_out !== false
   const [modules, ai, all] = await Promise.all([
     installedDastModules(),
     connectorEnabled().catch(() => false),
@@ -105,9 +108,9 @@ export async function dastReadiness(db: Queryable, projectId: string, profileSlu
     .sort((a, b) => b.created_at.localeCompare(a.created_at) || a.id.localeCompare(b.id))
     .map(t => ({
       id: t.id, name: t.name, url: t.url, kind: t.kind, created_via: t.created_via, mode: t.mode, llm_app: t.llm_app,
-      state: t.state, expires_at: t.expires_at, auth: t.auth,
+      state: t.state, expires_at: t.expires_at,
       active_confirmed: t.mode === 'active' && !!t.active_confirmed_by && !!t.active_confirmed_at,
       resolved: t.addresses.length > 0,
     }))
-  return { covers_dast: covers, ai_connector: ai, modules, targets, default_target_id: targets[0]?.id ?? null }
+  return { covers_dast: covers, ai_connector: ai, project_no_send: optOut, modules, targets, default_target_id: targets[0]?.id ?? null }
 }

@@ -35,7 +35,7 @@ export default defineEventHandler(async (event) => {
       ref: body.ref,
       trigger: caller.kind === 'token' ? 'api' : 'manual',
       profileSlug: body.profile,
-      ...(body.dast ? { dast: { targetId: body.dast.target_id, mode: body.dast.mode } } : {}),
+      ...(body.dast ? { dast: { targetId: body.dast.target_id, mode: body.dast.mode } } : body.dast === null ? { noDast: true } : {}),
       requestedBy: caller.kind === 'user' ? caller.auth.user.id : undefined,
       apiTokenId: caller.kind === 'token' ? tokenRowId(caller.token) ?? undefined : undefined,
     })
@@ -57,7 +57,7 @@ export default defineEventHandler(async (event) => {
       ? { type: 'user', userId: caller.auth.user.id, username: caller.auth.user.username, ip: clientAddress(event) }
       : { type: 'system', username: tokenLabel(caller.token), ip: clientAddress(event) },
     action: 'scan.request', outcome: 'success', targetType: 'scan', targetId: res.scanId,
-    details: { project: project.slug, ref: body.ref, profile: body.profile ?? null, number: res.number, via: caller.kind, ...(body.dast ? { dast_target_id: body.dast.target_id, dast_mode: body.dast.mode } : {}) },
+    details: { project: project.slug, ref: body.ref, profile: body.profile ?? null, number: res.number, via: caller.kind, ...(body.dast ? { dast_target_id: body.dast.target_id, dast_mode: body.dast.mode } : body.dast === null ? { dast: 'none' } : {}) },
   })
   setResponseStatus(event, 202)
   return { scan_id: res.scanId, number: res.number, url: `/scans/${res.scanId}`, merged: res.merged ?? false }

@@ -11,7 +11,7 @@ import { moduleConstraints } from '../../server/dast/readiness'
 
 const target = (over: Partial<DastLaunchTarget> = {}): DastLaunchTarget => ({
   id: 't', name: 'recette', url: 'https://app.exemple.test/', kind: 'permanent', created_via: 'manual', mode: 'passive', llm_app: false,
-  state: 'active', expires_at: null, auth: null, active_confirmed: false, resolved: true, ...over,
+  state: 'active', expires_at: null, active_confirmed: false, resolved: true, ...over,
 })
 const zap: DastLaunchModule = { id: 'zap', name: 'ZAP', ai: false, constraints: null }
 const browser: DastLaunchModule = { id: 'browser-agent', name: 'Agent', ai: true, constraints: { llm_app: false, kinds: ['ephemeral'], created_via: ['recette'], modes: ['active'] } }
@@ -40,6 +40,8 @@ describe('statut d’un module DAST au lancement', () => {
     const surfaceOnly: DastLaunchModule = { ...garak, constraints: { ...garak.constraints!, llm_app: false, created_via: ['surface'] } }
     expect(dastModuleStatus(surfaceOnly, target(), 'passive', true)).toBe('needs-kind')
     expect(dastModuleStatus(surfaceOnly, null, 'passive', true)).toBe('no-target')
+    expect(dastModuleStatus(zap, target({ llm_app: true }), 'passive', false, true)).toBe('project-no-send')
+    expect(dastModuleStatus(zap, target(), 'passive', false, true)).toBe('ready')
   })
 
   it('contraintes du manifeste : seulement pour un module relié au relais, échec fermé', () => {

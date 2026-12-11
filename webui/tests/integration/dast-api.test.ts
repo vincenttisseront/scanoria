@@ -224,8 +224,28 @@ describe.skipIf(!DATABASE_URL)('routes des cibles DAST (PostgreSQL réel)', () =
     const passive = await launch(operator, { target_id: t.id, mode: 'passive' })
     expect(passive.status).toBe(202)
     expect((await launch(operator, { target_id: 'x', mode: 'passive' })).status).toBe(400)
-    const after = (await h.call(`${url}?profile=release`, { client: operator })).data.targets as { id: string, resolved: boolean, active_confirmed: boolean }[]
-    expect(after.find(x => x.id === t.id)).toMatchObject({ resolved: true, active_confirmed: true })
+    const after = (await h.call(`${url}?profile=release`, { client: operator })).data
+    expect(after.project_no_send).toBe(false)
+    expect((after.targets as { id: string }[]).find(x => x.id === t.id)).toMatchObject({ resolved: true, active_confirmed: true })
+    expect((after.targets as Record<string, unknown>[]).every(x => !('auth' in x))).toBe(true)
+    // « Aucune cible » : aucun DAST même si le profil le couvre ; cible explicite sur un profil sans DAST refusée.
+    const none = await launch(operator, null)
+    expect(none.status).toBe(202)
+    expect((await h.db.pool.query('SELECT dast_target_id FROM scans WHERE id = $1', [none.data.scan_id])).rows[0]).toEqual({ dast_target_id: null })
+    const rapide = await h.call(`/api/projects/${projectId}/scans`, { method: 'POST', client: operator, json: { ref: 'main', profile: 'rapide', dast: { target_id: t.id, mode: 'passive' } } })
+    expect(rapide.status).toBe(409)
+    // Rejeu d'une analyse active : administrateur seulement.
+    expect((await h.call(`/api/scans/${ok.data.scan_id}/replay`, { method: 'POST', client: operator })).status).toBe(403)
+    expect((await h.call(`/api/scans/${passive.data.scan_id}/replay`, { method: 'POST', client: operator })).status).not.toBe(403)
+    expect((await h.call(`/api/scans/${ok.data.scan_id}/replay`, { method: 'POST', client: admin })).status).not.toBe(403)
+    // Suppression d'un administrateur qui a confirmé un mode actif : la cible revient au passif.
+    const other = await h.login('dadmin2', 'admin')
+    const t2 = (await h.call('/api/dast/targets', { method: 'POST', client: admin, json: body() })).data.target as { id: string, url: string }
+    await pin(t2.id)
+    expect((await h.call(`/api/dast/targets/${t2.id}/active`, { method: 'POST', client: other, json: { confirm: true, url: t2.url } })).status).toBe(202)
+    const otherId = (await h.db.pool.query<{ id: string }>(`SELECT id FROM users WHERE username = 'dadmin2'`)).rows[0]!.id
+    expect((await h.call(`/api/users/${otherId}`, { method: 'DELETE', client: admin })).status).toBeLessThan(300)
+    expect((await h.db.pool.query('SELECT mode, active_confirmed_by FROM dast_targets WHERE id = $1', [t2.id])).rows[0]).toEqual({ mode: 'passive', active_confirmed_by: null })
   })
 
   it('OpenAPI : routes DAST documentées', async () => {

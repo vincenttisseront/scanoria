@@ -120,16 +120,18 @@ export interface DastLaunchModule {
   ai: boolean
   constraints: DastModuleConstraints | null
 }
-export type DastLaunchTarget = Pick<DastTarget, 'id' | 'name' | 'url' | 'kind' | 'created_via' | 'mode' | 'llm_app' | 'state' | 'expires_at' | 'auth'>
+export type DastLaunchTarget = Pick<DastTarget, 'id' | 'name' | 'url' | 'kind' | 'created_via' | 'mode' | 'llm_app' | 'state' | 'expires_at'>
   & { active_confirmed: boolean, resolved: boolean }
 export const DAST_MODULE_STATUSES = [
-  'ready', 'needs-ai', 'no-target', 'target-unresolved', 'needs-llm-app', 'needs-recette', 'needs-kind', 'needs-active', 'needs-passive',
+  'ready', 'needs-ai', 'no-target', 'target-unresolved', 'project-no-send', 'needs-llm-app', 'needs-recette', 'needs-kind', 'needs-active', 'needs-passive',
 ] as const
 export type DastModuleStatus = (typeof DAST_MODULE_STATUSES)[number]
 
 /** Ce qui manque au module pour cette cible et ce mode ; « ready » s'il tournera. */
-export function dastModuleStatus(m: DastLaunchModule, target: DastLaunchTarget | null, mode: DastMode, aiConnector: boolean): DastModuleStatus {
+export function dastModuleStatus(m: DastLaunchModule, target: DastLaunchTarget | null, mode: DastMode, aiConnector: boolean, projectNoSend = false): DastModuleStatus {
   if (m.ai && !aiConnector) return 'needs-ai'
+  // Cible « application LLM » d'un projet « aucun envoi à l'IA » : l'analyse est refusée (authorizeDastScan).
+  if (target?.llm_app && projectNoSend) return 'project-no-send'
   if (!target) return m.constraints?.created_via.length === 1 && m.constraints.created_via[0] === 'recette' ? 'needs-recette' : 'no-target'
   const c = m.constraints
   if (c) {

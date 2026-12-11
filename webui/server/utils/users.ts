@@ -132,6 +132,10 @@ export async function setUserPassword(db: Queryable, id: number, password: strin
 }
 
 export async function deleteUser(db: Queryable, id: number): Promise<boolean> {
+  // Cibles DAST dont il a confirmé le mode actif : retour au passif (défaut sûr). Sinon
+  // le ON DELETE SET NULL de active_confirmed_by violerait dast_target_active_confirmed.
+  await db.query(
+    `UPDATE dast_targets SET mode = 'passive', active_confirmed_by = NULL, active_confirmed_at = NULL WHERE active_confirmed_by = $1`, [id])
   const { rowCount } = await db.query('DELETE FROM users WHERE id = $1', [id])
   return (rowCount ?? 0) > 0
 }
