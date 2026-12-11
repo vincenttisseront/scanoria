@@ -432,6 +432,7 @@ async function remove() {
       />
 
       <DeployProjectChain
+        id="project-deploy"
         :project-id="project.id"
         :is-admin="isAdmin"
       />

@@ -100,3 +100,44 @@ export interface DastTarget {
 export function dastUrlInsecure(url: string): boolean {
   return /^http:/i.test(url)
 }
+
+/**
+ * 1.1.40 : préparation du lancement d'une analyse. Ce que le runner exige d'un
+ * module DAST (aidast.py refusal), recalculé par la console pour dire, avant
+ * le lancement, ce qui manque à chaque module au lieu de le sauter en silence.
+ * Contraintes absentes (modules DAST sans IA : ZAP, Nuclei) : une cible suffit.
+ */
+export interface DastModuleConstraints {
+  llm_app: boolean
+  kinds: DastTargetKind[]
+  created_via: DastCreatedVia[]
+  modes: DastMode[]
+}
+export interface DastLaunchModule {
+  id: string
+  name: string
+  /** Relié au relais IA (target+ai-relay, browser+ai-relay) : connecteur IA requis. */
+  ai: boolean
+  constraints: DastModuleConstraints | null
+}
+export type DastLaunchTarget = Pick<DastTarget, 'id' | 'name' | 'url' | 'kind' | 'created_via' | 'mode' | 'llm_app' | 'state' | 'expires_at' | 'auth'>
+  & { active_confirmed: boolean, resolved: boolean }
+export const DAST_MODULE_STATUSES = [
+  'ready', 'needs-ai', 'no-target', 'target-unresolved', 'needs-llm-app', 'needs-recette', 'needs-kind', 'needs-active', 'needs-passive',
+] as const
+export type DastModuleStatus = (typeof DAST_MODULE_STATUSES)[number]
+
+/** Ce qui manque au module pour cette cible et ce mode ; « ready » s'il tournera. */
+export function dastModuleStatus(m: DastLaunchModule, target: DastLaunchTarget | null, mode: DastMode, aiConnector: boolean): DastModuleStatus {
+  if (m.ai && !aiConnector) return 'needs-ai'
+  if (!target) return m.constraints?.created_via.length === 1 && m.constraints.created_via[0] === 'recette' ? 'needs-recette' : 'no-target'
+  const c = m.constraints
+  if (c) {
+    if (c.llm_app && !target.llm_app) return 'needs-llm-app'
+    if (!c.created_via.includes(target.created_via)) return c.created_via.length === 1 && c.created_via[0] === 'recette' ? 'needs-recette' : 'needs-kind'
+    if (!c.kinds.includes(target.kind)) return 'needs-kind'
+    if (!c.modes.includes(mode)) return mode === 'passive' ? 'needs-active' : 'needs-passive'
+  }
+  if (!target.resolved) return 'target-unresolved'
+  return 'ready'
+}

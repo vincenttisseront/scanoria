@@ -10,6 +10,13 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.1.40 — non publiée
+
+### Ajouté
+
+- **Recette en DAST actif** : la politique de recette (J14) a une case **DAST actif**, confirmée par une seconde case à chaque enregistrement. La cible éphémère de chaque recette naît alors en mode actif, confirmé par l’administrateur qui a déclaré la politique, et l’analyse de recette part en actif. L’agent navigateur (K14) et Xalgorix (K11), qui n’agissent qu’en actif contre la recette, tournent ainsi à chaque release sans intervention. Sans la case, rien ne change : la recette reste passive.
+- **Section DAST dans la modale de lancement d’une analyse** : quand le profil couvre le DAST, la modale propose la cible (la plus récente du projet par défaut) et le mode, et montre pour chaque module DAST installé s’il tournera ou ce qui lui manque : cible, application LLM, mode actif, recette, connecteur IA, résolution DNS. Chaque manque a son action : déclarer une cible (modale habituelle, authentification comprise), passer en actif avec une confirmation sur l’URL de la cible, ouvrir la recette du projet ou le connecteur IA. `POST /api/projects/:id/scans` accepte `dast {target_id, mode}` (actif : administrateur et cible confirmée), et `GET /api/projects/:id/dast-readiness` décrit cette préparation.
+
 ## 1.1.39 — non publiée
 
 ### Ajouté

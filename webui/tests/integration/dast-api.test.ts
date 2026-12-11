@@ -164,6 +164,70 @@ describe.skipIf(!DATABASE_URL)('routes des cibles DAST (PostgreSQL réel)', () =
     expect((await h.call(`/api/dast/targets/${randomUUID()}/scans`, { method: 'POST', client: operator, json: {} })).status).toBe(404)
   })
 
+  it('préparation du lancement (1.1.40) : modules DAST, contraintes, cibles ; lancement avec cible et mode', async () => {
+    const cons = { llm_app: false, kinds: ['ephemeral'], created_via: ['recette'], modes: ['active'] }
+    await h.setModules({
+      version: 1, updated_at: '2026-12-11T08:00:00Z',
+      modules: [
+        { id: 'zap', version: '2.17.1', type: 'scanner', status: 'healthy', enabled: true, installed_at: null, options: {} },
+        { id: 'browser-agent', version: '1.0.1', type: 'scanner', status: 'healthy', enabled: true, installed_at: null, options: {} },
+        { id: 'garak', version: '0.17.1', type: 'scanner', status: 'healthy', enabled: true, installed_at: null, options: {} },
+        { id: 'nuclei', version: '3.11.1', type: 'scanner', status: 'disabled', enabled: false, installed_at: null, options: {} },
+        { id: 'gitleaks', version: '8.30.1', type: 'scanner', status: 'healthy', enabled: true, installed_at: null, options: {} },
+      ],
+      operations: [], feeds: [],
+    }, {
+      schema: 1, version: 1, generated_at: '2026-12-11T00:00:00Z', packs: [],
+      modules: [
+        { id: 'zap', name: 'OWASP ZAP', type: 'scanner', version: '2.17.1', categories: ['dast'], license: { spdx: 'Apache-2.0', restrictions: 'none' }, scan: { inputs: ['repo'], network: 'target' } },
+        { id: 'browser-agent', name: 'Agent navigateur Scanoria', type: 'scanner', version: '1.0.1', categories: ['dast'], license: { spdx: 'AGPL-3.0-or-later', restrictions: 'none' }, scan: { inputs: ['repo'], network: 'browser+ai-relay', dast: cons } },
+        // Bloc scan.dast mal formé : le plus strict (échec fermé, comme le runner).
+        { id: 'garak', name: 'garak', type: 'scanner', version: '0.17.1', categories: ['dast'], license: { spdx: 'Apache-2.0', restrictions: 'none' }, scan: { inputs: ['repo'], network: 'target+ai-relay', dast: { llm_app: true } } },
+        { id: 'nuclei', name: 'Nuclei', type: 'scanner', version: '3.11.1', categories: ['dast'], license: { spdx: 'MIT', restrictions: 'none' }, scan: { inputs: ['repo'], network: 'target' } },
+        { id: 'gitleaks', name: 'gitleaks', type: 'scanner', version: '8.30.1', categories: ['secrets'], license: { spdx: 'MIT', restrictions: 'none' }, scan: { inputs: ['repo'] } },
+      ],
+    })
+    const url = `/api/projects/${projectId}/dast-readiness`
+    expect((await h.call(url, { client: viewer })).status).toBe(403)
+    expect((await h.call(`${url}?profile=Pas_un_slug`, { client: operator })).status).toBe(400)
+    expect((await h.call(`/api/projects/${randomUUID()}/dast-readiness`, { client: operator })).status).toBe(404)
+    // Profil du projet (rapide) : pas de DAST.
+    expect((await h.call(url, { client: operator })).data.covers_dast).toBe(false)
+    const r = await h.call(`${url}?profile=release`, { client: operator })
+    expect(r.status).toBe(200)
+    expect(r.data.covers_dast).toBe(true)
+    expect(r.data.ai_connector).toBe(false)
+    expect(r.data.modules).toEqual([
+      { id: 'browser-agent', name: 'Agent navigateur Scanoria', ai: true, constraints: cons },
+      { id: 'garak', name: 'garak', ai: true, constraints: { llm_app: true, kinds: [], created_via: [], modes: [] } },
+      { id: 'zap', name: 'OWASP ZAP', ai: false, constraints: null },
+    ])
+    const targets = r.data.targets as { id: string, resolved: boolean, active_confirmed: boolean }[]
+    expect(targets.length).toBeGreaterThan(0)
+    expect(r.data.default_target_id).toBe(targets[0]!.id)
+    expect(r.text).not.toContain(cookie)
+
+    const t = (await h.call('/api/dast/targets', { method: 'POST', client: admin, json: body() })).data.target as { id: string, url: string }
+    await pin(t.id)
+    const launch = (client: Client, dast: unknown) => h.call(`/api/projects/${projectId}/scans`, { method: 'POST', client, json: { ref: 'main', profile: 'release', dast } })
+    // Mode actif : administrateur seulement, et cible confirmée.
+    expect((await launch(operator, { target_id: t.id, mode: 'active' })).status).toBe(403)
+    const refused = await launch(admin, { target_id: t.id, mode: 'active' })
+    expect(refused.status).toBe(409)
+    expect(refused.data).toMatchObject({ data: { code: 'E_SCAN_REFUSED', reason: 'mode-not-confirmed' } })
+    expect((await h.call(`/api/dast/targets/${t.id}/active`, { method: 'POST', client: admin, json: { confirm: true, url: t.url } })).status).toBe(202)
+    const ok = await launch(admin, { target_id: t.id, mode: 'active' })
+    expect(ok.status, JSON.stringify(ok.data)).toBe(202)
+    const row = (await h.db.pool.query<{ trigger: string, dast_target_id: string, dast_mode: string }>(
+      'SELECT trigger, dast_target_id::text, dast_mode FROM scans WHERE id = $1', [ok.data.scan_id])).rows[0]
+    expect(row).toEqual({ trigger: 'manual', dast_target_id: t.id, dast_mode: 'active' })
+    const passive = await launch(operator, { target_id: t.id, mode: 'passive' })
+    expect(passive.status).toBe(202)
+    expect((await launch(operator, { target_id: 'x', mode: 'passive' })).status).toBe(400)
+    const after = (await h.call(`${url}?profile=release`, { client: operator })).data.targets as { id: string, resolved: boolean, active_confirmed: boolean }[]
+    expect(after.find(x => x.id === t.id)).toMatchObject({ resolved: true, active_confirmed: true })
+  })
+
   it('OpenAPI : routes DAST documentées', async () => {
     const doc = await h.call('/api/openapi.json', { client: viewer })
     expect(doc.status).toBe(200)

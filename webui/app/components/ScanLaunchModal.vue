@@ -6,10 +6,14 @@ Lancement d'une analyse à la demande depuis la page d'un projet (operator).
 Défauts déduits : branche par défaut du dépôt (ou première branche suivie)
 et profil du projet ; l'utilisateur peut les changer. Une archive téléversée
 n'a pas de référence Git. Dépose POST /api/projects/:id/scans puis ouvre
-l'analyse.
+l'analyse. 1.1.40 : quand le profil couvre le DAST, la section ScanLaunchDast
+fait choisir la cible et le mode, et demande ce qui manque à chaque module ;
+un mode actif pas encore confirmé sur la cible est confirmé juste avant.
 -->
 
 <script setup lang="ts">
+import type { DastLaunchChoice } from './ScanLaunchDast.vue'
+
 const props = defineProps<{
   projectId: string
   isArchive: boolean
@@ -24,27 +28,41 @@ const { api, errorMessage } = useApi()
 const toast = useToast()
 
 const form = reactive({ ref: '', profile: '' })
+const noDast = () => ({ targetId: null, targetUrl: null, mode: 'passive' as const, confirmActive: false, needsConfirm: false, covers: false })
+const dast = ref<DastLaunchChoice>(noDast())
 const submitting = ref(false)
 const failed = ref('')
 watch(open, (o) => {
   if (!o) return
   form.ref = props.defaultRef
   form.profile = props.defaultProfile
+  dast.value = noDast()
   failed.value = ''
 }, { immediate: true })
 
 const profileItems = computed(() => props.profiles.map(p => ({ label: p, value: p })))
 const otherBranches = computed(() => props.branches.filter(b => b !== form.ref.trim()).slice(0, 8))
-const canSubmit = computed(() => !submitting.value && (props.isArchive || form.ref.trim().length > 0))
+const canSubmit = computed(() => !submitting.value && (props.isArchive || form.ref.trim().length > 0)
+  && !(dast.value.covers && dast.value.targetId && dast.value.mode === 'active' && dast.value.needsConfirm && !dast.value.confirmActive))
 
 async function submit() {
   if (!canSubmit.value) return
   submitting.value = true
   failed.value = ''
   try {
+    const d = dast.value
+    const withDast = d.covers && !!d.targetId
+    if (withDast && d.mode === 'active' && d.needsConfirm) {
+      // Confirmation de la modale : la cible passe en mode actif (tracé dans l'audit), puis l'analyse part.
+      await api(`/api/dast/targets/${encodeURIComponent(d.targetId!)}/active`, { method: 'POST', body: { confirm: true, url: d.targetUrl } })
+    }
     const res = await api<{ scan_id: string, number: number, url: string, merged: boolean }>(
       `/api/projects/${encodeURIComponent(props.projectId)}/scans`,
-      { method: 'POST', body: { ref: props.isArchive ? 'archive' : form.ref.trim(), ...(form.profile ? { profile: form.profile } : {}) } },
+      { method: 'POST', body: {
+        ref: props.isArchive ? 'archive' : form.ref.trim(),
+        ...(form.profile ? { profile: form.profile } : {}),
+        ...(withDast ? { dast: { target_id: d.targetId, mode: d.mode } } : {}),
+      } },
     )
     toast.add({ title: t(res.merged ? 'scanLaunch.merged' : 'scanLaunch.queued', { number: res.number }), color: 'success' })
     open.value = false
@@ -118,6 +136,12 @@ async function submit() {
             data-scan-profile
           />
         </UFormField>
+        <ScanLaunchDast
+          v-if="open"
+          v-model="dast"
+          :project-id="projectId"
+          :profile="form.profile"
+        />
         <p
           v-if="failed"
           class="text-sm text-error"

@@ -1170,7 +1170,10 @@ Agent de test d'intrusion écrit par Scanoria (`scan-tools/dast-ai/browser_agent
 qui remplace Strix (mis de côté le 2026-12-05). Il n'agit sur la cible que par le
 courtier du § 12.1 et ne vise que la recette éphémère (J14) en mode actif confirmé :
 le runner refuse toute autre cible (`scan.dast`), et l'agent la refuse une seconde
-fois (code 3, module « skipped »). Dans le délai `max_minutes` :
+fois (code 3, module « skipped »). Il tourne donc à chaque release quand la
+politique de recette du projet est en **DAST actif** (1.1.40, docs/DEPLOIEMENT.md) ;
+la modale de lancement d'une analyse le signale « Recette seulement » sinon. Dans
+le délai `max_minutes` :
 
 1. **exploration sans modèle** : pages et formulaires de l'origine, en largeur
    (40 pages au plus), liens de déconnexion jamais suivis ;

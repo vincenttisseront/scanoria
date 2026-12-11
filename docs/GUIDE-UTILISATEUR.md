@@ -78,6 +78,24 @@ Les profils courants :
 | `dast` | test d'une application en fonctionnement, sur une cible autorisée |
 | `release` | tous les modules applicables, pour décider de la publication |
 
+Quand le profil choisi couvre le DAST (`dast`, `release`), la modale de
+lancement affiche une section **Analyse dynamique (DAST)** : la cible (la
+plus récente du projet par défaut), le mode (passif, ou actif pour un
+administrateur, avec une confirmation sur l'URL de la cible), et pour chaque
+module DAST installé ce qu'il fera ou ce qui lui manque, avec l'action qui le
+complète :
+
+- *Cible requise* : déclarer une cible autorisée (administrateur : URL,
+  propriétaire, attestation, authentification facultative) ;
+- *Application LLM requise* (garak, promptfoo…) : déclarer la cible comme
+  application LLM ;
+- *Mode actif requis* : passer en mode actif ;
+- *Recette seulement* (agent navigateur, Xalgorix) : ces modules ne visent
+  que la recette éphémère de la release ; cochez **DAST actif** dans la
+  politique de recette du projet (carte « Déploiement après verdict
+  favorable ») et ils tourneront à chaque release ;
+- *Connecteur IA requis* : activer le connecteur IA (**Système**).
+
 **Analyses** montre la file, l'historique et le journal de chaque analyse.
 
 ## 4. Lire les résultats
