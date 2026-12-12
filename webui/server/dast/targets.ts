@@ -382,6 +382,59 @@ export async function confirmActiveMode(db: Queryable, id: string, confirmation:
   return { target: (await getDastTarget(db, id))!, requestId }
 }
 
+/** Durée de vie d'une recette déclarée à la main depuis la page Cibles DAST : bornes et défaut (minutes). */
+export const MANUAL_RECETTE_TTL_MIN = 15
+export const MANUAL_RECETTE_TTL_MAX = 1440
+export const MANUAL_RECETTE_TTL_DEFAULT = 240
+
+export const manualRecetteSchema = z.strictObject({
+  /** URL de la cible retapée par l'administrateur dans la modale : refusée si elle diffère. */
+  url: z.string().max(512),
+  /** Case dédiée : l'environnement n'est pas une production et sera détruit après le test. */
+  not_production: z.literal(true),
+  /** Lu et accepté : le mode actif envoie de vraies charges d'attaque. */
+  confirm: z.literal(true),
+  ttl_minutes: z.number().int().min(MANUAL_RECETTE_TTL_MIN).max(MANUAL_RECETTE_TTL_MAX).default(MANUAL_RECETTE_TTL_DEFAULT),
+})
+
+/**
+ * 1.1.41 : une cible éphémère déclarée à la main devient une recette, sans
+ * passer par la chaîne de déploiement (J14). Réservé à une personne admin,
+ * sur une cible éphémère active et résolue ; l'URL est retapée, l'absence de
+ * production attestée par une case dédiée, et la durée de vie ramenée à
+ * 24 h au plus à partir de maintenant (jamais prolongée au-delà). La cible
+ * passe en mode actif confirmé par cet administrateur : les modules qui
+ * n'agissent qu'en actif contre une recette (K11, K14) l'acceptent. Une cible
+ * permanente ne le peut jamais.
+ */
+export async function declareManualRecette(db: Queryable, id: string, input: z.input<typeof manualRecetteSchema>, actor: AuditActor, deps?: DastDeps): Promise<{ target: DastTarget, requestId: string }> {
+  const admin = await assertHumanAdmin(db, actor.userId)
+  const parsed = manualRecetteSchema.safeParse(input)
+  if (!parsed.success) throw new DastError('E_VALIDATION', 'confirmation')
+  const t = await mustGet(db, id)
+  if (t.kind !== 'ephemeral') throw new DastError('E_PRECONDITION', 'recette-permanent')
+  if (t.state !== 'active') throw new DastError('E_PRECONDITION', `target-${t.state}`)
+  if (parsed.data.url.trim() !== t.url) throw new DastError('E_PRECONDITION', 'recette-url-mismatch')
+  if (t.addresses.length === 0) throw new DastError('E_PRECONDITION', 'target-unresolved')
+  const now = deps?.now ?? new Date()
+  const wanted = new Date(now.getTime() + parsed.data.ttl_minutes * 60_000)
+  // Jamais au-delà de l'échéance déjà déclarée : la recette ne prolonge pas la cible.
+  const current = t.expires_at ? new Date(t.expires_at) : null
+  const expiresAt = current && current.getTime() < wanted.getTime() ? current : wanted
+  await db.query(
+    `UPDATE dast_targets SET created_via = 'recette', expires_at = $3, mode = 'active', active_confirmed_by = $2, active_confirmed_at = now()
+      WHERE id = $1`, [id, admin.id, expiresAt])
+  const requestId = await submitResolve(db, id, actor, deps)
+  await writeAudit(db, {
+    actor, action: 'dast.target.recette.manual', outcome: 'success', targetType: 'dast-target', targetId: id, requestId,
+    details: {
+      name: t.name, url: t.url, addresses: t.addresses, previous_created_via: t.created_via, not_production: true,
+      ttl_minutes: parsed.data.ttl_minutes, expires_at: expiresAt.toISOString(), mode: 'active',
+    },
+  })
+  return { target: (await getDastTarget(db, id))!, requestId }
+}
+
 /** Retour au mode passif : aucune confirmation (c'est le défaut sûr). */
 export async function setPassiveMode(db: Queryable, id: string, actor: AuditActor, deps?: DastDeps): Promise<{ target: DastTarget, requestId: string }> {
   await assertHumanAdmin(db, actor.userId)

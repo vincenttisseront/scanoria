@@ -5,7 +5,7 @@
 // repris par server/api/openapi.json.get.ts.
 
 import { z } from 'zod'
-import { activeConfirmSchema, targetAuthSchema, targetBodySchema } from './targets'
+import { activeConfirmSchema, manualRecetteSchema, targetAuthSchema, targetBodySchema } from './targets'
 
 type Role = 'public' | 'viewer' | 'operator' | 'admin'
 interface Op { summary: string, role: Role, body?: string, status?: number, token?: boolean }
@@ -24,6 +24,7 @@ export const DAST_OPS: Record<string, Record<string, Op>> = {
     post: { summary: 'Switch a target to active mode after the console confirmation modal {confirm: true, url} (url must match the target, addresses must be pinned); audited with the pinned addresses → 202', role: 'admin', body: 'DastActiveConfirm', status: 202 },
     delete: { summary: 'Back to passive mode → 202', role: 'admin', status: 202 },
   },
+  '/api/dast/targets/{id}/recette': { post: { summary: '1.1.41: use an ephemeral target declared by hand as a test environment (recette) without the deployment chain {url (typed again, must match), not_production: true, confirm: true, ttl_minutes? (15 to 1440, default 240)}. Human administrators only; the target must be ephemeral, active and resolved (permanent targets refused 409 recette-permanent); its expiry becomes now + ttl (never later than the declared one), its origin recette and its mode active, confirmed by that administrator; audited → 202', role: 'admin', body: 'DastManualRecette', status: 202 } },
   '/api/dast/targets/{id}/resolve': { post: { summary: 'Resolve the target name again {accept_change?}; a changed resolution never widens access until an administrator accepts it (accept_change: true) → 202', role: 'admin', status: 202 } },
   '/api/dast/targets/{id}/auth': { put: { summary: 'Replace or clear the target authentication {auth: {header, value} | null}; encrypted, never returned', role: 'admin', body: 'DastTargetAuth' } },
   '/api/dast/targets/{id}/scans': { post: { summary: 'Run a DAST scan (profile dast, trigger dast, never merged) {project_id? (required for a global target), ref?, mode? (passive by default; active needs an administrator and a confirmed target)}; refusals 409 with reason (target-suspended, target-expired, target-unresolved, mode-not-confirmed, project-no-send…) → 202 {scan_id, number, url}', role: 'operator', status: 202 } },
@@ -36,6 +37,7 @@ export function dastSchemas(): Record<string, Record<string, unknown>> {
   return {
     DastTargetCreate: json(targetBodySchema),
     DastActiveConfirm: json(activeConfirmSchema),
+    DastManualRecette: json(manualRecetteSchema),
     DastTargetAuth: json(z.strictObject({ auth: targetAuthSchema.nullable() })),
   }
 }

@@ -253,6 +253,13 @@ async function onCreated(created: DastTarget) {
               @click="load()"
             />
             <UButton
+              v-else-if="r.status === 'needs-recette' && isAdmin && target?.kind === 'ephemeral'"
+              size="xs"
+              variant="link"
+              to="/system/dast"
+              :label="t('scanLaunch.dast.useAsRecette')"
+            />
+            <UButton
               v-else-if="r.status === 'needs-recette'"
               size="xs"
               variant="link"

@@ -36,6 +36,7 @@ import targetDelete from '../../server/api/dast/targets/[id].delete'
 import statePost from '../../server/api/dast/targets/[id]/state.post'
 import activePost from '../../server/api/dast/targets/[id]/active.post'
 import activeDelete from '../../server/api/dast/targets/[id]/active.delete'
+import recettePost from '../../server/api/dast/targets/[id]/recette.post'
 import resolvePost from '../../server/api/dast/targets/[id]/resolve.post'
 import authPut from '../../server/api/dast/targets/[id]/auth.put'
 import scansPost from '../../server/api/dast/targets/[id]/scans.post'
@@ -120,6 +121,7 @@ describe.skipIf(!DATABASE_URL)('cibles DAST (PostgreSQL réel)', () => {
     router.post('/api/dast/targets/:id/state', statePost)
     router.post('/api/dast/targets/:id/active', activePost)
     router.delete('/api/dast/targets/:id/active', activeDelete)
+    router.post('/api/dast/targets/:id/recette', recettePost)
     router.post('/api/dast/targets/:id/resolve', resolvePost)
     router.put('/api/dast/targets/:id/auth', authPut)
     router.post('/api/dast/targets/:id/scans', scansPost)
@@ -222,6 +224,48 @@ describe.skipIf(!DATABASE_URL)('cibles DAST (PostgreSQL réel)', () => {
     const a = await db.pool.query<{ details: Record<string, unknown> }>(`SELECT details FROM audit_log WHERE action = 'dast.target.active.confirm' AND target_id = $1`, [target.id])
     expect(a.rows[0]?.details).toMatchObject({ url: target.url, addresses: ['192.0.2.10'], confirmed: true })
     expect((await call(url, 'admin', { method: 'DELETE' })).data.target).toMatchObject({ mode: 'passive', active_confirmed_by: null })
+  })
+
+  it('recette manuelle (1.1.41) : cible éphémère seulement, URL retapée, pas de production, 24 h au plus ; tracé', async () => {
+    const permanent = (await createDastTarget(db.pool, input(), actor())).target
+    await pin(permanent.id)
+    const ok = { url: permanent.url, not_production: true, confirm: true }
+    const r1 = await call(`/api/dast/targets/${permanent.id}/recette`, 'admin', { method: 'POST', json: ok })
+    expect(r1.status).toBe(409)
+    expect(r1.data.data.reason).toBe('recette-permanent')
+
+    const in3days = new Date(Date.now() + 3 * 86_400_000)
+    const { target } = await createDastTarget(db.pool, input({ kind: 'ephemeral', expiresAt: in3days }), actor())
+    const url = `/api/dast/targets/${target.id}/recette`
+    const body = { url: target.url, not_production: true, confirm: true, ttl_minutes: 60 }
+    expect((await call(url, 'admin', { method: 'POST', json: body })).data.data.reason).toBe('target-unresolved')
+    await pin(target.id)
+    // Confirmations incomplètes, durée hors bornes : refusées par le schéma.
+    expect((await call(url, 'admin', { method: 'POST', json: { ...body, not_production: false } })).status).toBe(400)
+    expect((await call(url, 'admin', { method: 'POST', json: { ...body, confirm: undefined } })).status).toBe(400)
+    expect((await call(url, 'admin', { method: 'POST', json: { ...body, ttl_minutes: 1441 } })).status).toBe(400)
+    expect((await call(url, 'admin', { method: 'POST', json: { ...body, url: 'https://autre.exemple.test/' } })).data.data.reason).toBe('recette-url-mismatch')
+    // Personnes admin seulement : opérateur et compte agent refusés.
+    expect((await call(url, 'operator', { method: 'POST', json: body })).status).toBe(403)
+    expect((await call(url, 'agent', { method: 'POST', json: body })).status).toBe(403)
+
+    const res = await call(url, 'admin', { method: 'POST', json: body })
+    expect(res.status).toBe(202)
+    expect(res.data.target).toMatchObject({ created_via: 'recette', kind: 'ephemeral', mode: 'active', active_confirmed_by: 'admin' })
+    const left = new Date(res.data.target.expires_at).getTime() - Date.now()
+    expect(left).toBeGreaterThan(55 * 60_000)
+    expect(left).toBeLessThanOrEqual(61 * 60_000)
+    expect(await requestFiles()).toContain(target.id)
+    const a = await db.pool.query<{ details: Record<string, unknown> }>(`SELECT details FROM audit_log WHERE action = 'dast.target.recette.manual' AND target_id = $1`, [target.id])
+    expect(a.rows[0]?.details).toMatchObject({ url: target.url, previous_created_via: 'manual', not_production: true, ttl_minutes: 60, mode: 'active' })
+
+    // Jamais prolongée au-delà de l'échéance déclarée.
+    const soon = new Date(Date.now() + 30 * 60_000)
+    const short = (await createDastTarget(db.pool, input({ kind: 'ephemeral', expiresAt: soon }), actor())).target
+    await pin(short.id)
+    const r2 = await call(`/api/dast/targets/${short.id}/recette`, 'admin', { method: 'POST', json: { url: short.url, not_production: true, confirm: true, ttl_minutes: 1440 } })
+    expect(r2.status).toBe(202)
+    expect(new Date(r2.data.target.expires_at).getTime()).toBe(new Date(short.expires_at!).getTime())
   })
 
   it('authorizeDastScan : refus explicites, mode actif seulement confirmé', async () => {

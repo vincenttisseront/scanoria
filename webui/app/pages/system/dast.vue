@@ -95,6 +95,30 @@ async function confirmActive() {
   if (await act(target, 'active', '/active', 'POST', { confirm: true, url: target.url }, 'dast.activeDone')) activeOpen.value = false
 }
 
+// 1.1.41 : cible éphémère déclarée à la main utilisée comme recette (K11, K14),
+// sans la chaîne de déploiement. URL retapée, case « pas la production »,
+// durée courte, et accusé du mode actif.
+const recetteTarget = ref<DastTarget | null>(null)
+const recetteOpen = ref(false)
+const recetteUrl = ref('')
+const recetteNotProd = ref(false)
+const recetteTtl = ref(240)
+const recetteTtlItems = computed(() => [60, 240, 480, 1440].map(m => ({ label: t('dast.recetteModal.ttl', { hours: m / 60 }), value: m })))
+function askRecette(target: DastTarget) {
+  recetteTarget.value = target
+  recetteUrl.value = ''
+  recetteNotProd.value = false
+  recetteTtl.value = 240
+  recetteOpen.value = true
+}
+const recetteReady = computed(() => !!recetteTarget.value && recetteUrl.value.trim() === recetteTarget.value.url && recetteNotProd.value)
+async function confirmRecette() {
+  const target = recetteTarget.value
+  if (!target || !recetteReady.value) return
+  const body = { url: recetteUrl.value.trim(), not_production: true, confirm: true, ttl_minutes: recetteTtl.value }
+  if (await act(target, 'recette', '/recette', 'POST', body, 'dast.recetteDone')) recetteOpen.value = false
+}
+
 // Retrait
 const removeTarget = ref<DastTarget | null>(null)
 const removeOpen = ref(false)
@@ -245,6 +269,14 @@ function requestText(x: DastTarget): string | null {
                   :label="t('dast.kinds.ephemeral')"
                 />
                 <UBadge
+                  v-if="x.created_via === 'recette'"
+                  variant="subtle"
+                  color="info"
+                  icon="i-lucide-flask-conical"
+                  :label="t('dast.recetteBadge')"
+                  data-dast-recette
+                />
+                <UBadge
                   v-if="x.llm_app"
                   variant="outline"
                   color="neutral"
@@ -312,6 +344,17 @@ function requestText(x: DastTarget): string | null {
                   :label="t('dast.activate')"
                   data-dast-activate
                   @click="askActive(x)"
+                />
+                <UButton
+                  v-if="x.kind === 'ephemeral' && x.state === 'active' && x.created_via !== 'recette'"
+                  size="sm"
+                  color="warning"
+                  variant="outline"
+                  icon="i-lucide-flask-conical"
+                  :disabled="!x.addresses.length"
+                  :label="t('dast.useAsRecette')"
+                  data-dast-recette-use
+                  @click="askRecette(x)"
                 />
                 <UButton
                   v-if="x.mode === 'active'"
@@ -428,6 +471,57 @@ function requestText(x: DastTarget): string | null {
         <p class="text-xs text-muted">
           {{ t('dast.activeModal.never') }}
         </p>
+      </div>
+    </ConfirmModal>
+
+    <ConfirmModal
+      v-model:open="recetteOpen"
+      :title="t('dast.recetteModal.title', { name: recetteTarget?.name ?? '' })"
+      :body="t('dast.recetteModal.body')"
+      :ack="t('dast.activeModal.ack')"
+      :confirm-label="t('dast.recetteModal.confirm')"
+      color="warning"
+      :disabled="!recetteReady"
+      :loading="!!recetteTarget && isBusy(recetteTarget, 'recette')"
+      @confirm="confirmRecette"
+    >
+      <div
+        v-if="recetteTarget"
+        class="space-y-3 text-sm"
+        data-dast-recette-modal
+      >
+        <ul class="list-disc pl-5 text-xs">
+          <li class="font-mono break-all">
+            {{ recetteTarget.url }}
+          </li>
+          <li>{{ t('dast.addresses', { list: recetteTarget.addresses.join(', ') }) }}</li>
+          <li>{{ t('dast.activeModal.payloads') }}</li>
+          <li>{{ t('dast.activeModal.risk1') }}</li>
+          <li>{{ t('dast.activeModal.risk2') }}</li>
+        </ul>
+        <UFormField
+          :label="t('dast.recetteModal.url')"
+          :help="t('dast.recetteModal.urlHelp')"
+        >
+          <UInput
+            v-model="recetteUrl"
+            class="w-full font-mono"
+            autocomplete="off"
+            data-dast-recette-url
+          />
+        </UFormField>
+        <UFormField :label="t('dast.recetteModal.duration')">
+          <USelect
+            v-model="recetteTtl"
+            :items="recetteTtlItems"
+            class="w-full"
+          />
+        </UFormField>
+        <UCheckbox
+          v-model="recetteNotProd"
+          :label="t('dast.recetteModal.notProd')"
+          data-dast-recette-notprod
+        />
       </div>
     </ConfirmModal>
 
