@@ -350,7 +350,7 @@ onMounted(async () => {
               <span
                 v-if="p.nvd.matched > p.nvd.items.length"
                 class="text-xs text-muted"
-              > {{ t('veille.products.more', { n: p.nvd.matched - p.nvd.items.length }) }}</span>
+              >{{ ` ${t('veille.products.more', { n: p.nvd.matched - p.nvd.items.length })}` }}</span>
             </template>
           </p>
           <p
@@ -381,7 +381,7 @@ onMounted(async () => {
                   rel="noopener noreferrer"
                   class="font-mono hover:underline"
                 >{{ c.ref }}</a>
-                · {{ c.title }} · {{ fmt.date(c.revised_on) }}
+                · {{ c.title }} · {{ fmt.day(c.revised_on) }}
               </li>
             </ul>
           </div>

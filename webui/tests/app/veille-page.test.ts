@@ -192,6 +192,7 @@ describe('page Veille', () => {
     const pg = q('[data-testid="veille-product-postgresql"]')!
     expect(pg.textContent!.replace(/\s+/g, ' ')).toContain('3 CVE du NVD pour cette version : CVE-2026-2001 (8.8), CVE-2026-2002 (sans note) et 1 autre(s)')
     expect(pg.querySelector('[data-slot="certfr"] a')!.getAttribute('href')).toBe('https://cert.cyber.gouv.fr/avis/CERTFR-2026-AVI-0201/')
+    expect(pg.querySelector('[data-slot="certfr"] li')!.textContent!.replace(/\s+/g, ' ').trim()).toBe('CERTFR-2026-AVI-0201 · Vulnérabilité dans PostgreSQL · 1 déc. 2026')
     const ng = q('[data-testid="veille-product-nginx"]')!
     expect(ng.querySelector('[data-slot="no-version"]')!.textContent).toContain('version à saisir')
     expect(ng.querySelector('[data-slot="nvd-known"]')!.textContent).toContain('4 CVE connues du NVD pour ce produit, toutes versions')
