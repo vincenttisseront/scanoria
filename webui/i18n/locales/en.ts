@@ -4853,6 +4853,7 @@ export default {
     activeLine: 'Active mode confirmed by {by} on {date}.',
     resolving: 'Resolution by the system service…',
     scan: 'Scan (passive)',
+    scanActive: 'Scan (active)',
     activate: 'Switch to active mode',
     passive: 'Back to passive mode',
     resolve: 'Resolve again',
@@ -4926,6 +4927,7 @@ export default {
     scanModal: {
       title: 'Scan {name}',
       body: 'Passive DAST scan with the dast profile. Follow the result on the scan page.',
+      bodyActive: 'DAST scan in active mode with the dast profile: real attack payloads are sent to the target, and the modules that only act in active mode (browser agent, Xalgorix) run if the target is a test environment. The result follows on the scan page; AI module findings stay out of the verdict until someone confirms them.',
     },
     reasons: {
       'not-human': 'People only: an agent or bot account never declares or activates a target.',

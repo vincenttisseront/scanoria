@@ -168,6 +168,30 @@ describe('Système > Cibles DAST', () => {
     expect(document.body.querySelector('[data-dast-recette-use]')).toBeNull()
   })
 
+  it('admin : analyse active d’une cible en mode actif confirmé (1.1.42)', async () => {
+    setUser('admin')
+    route('GET', '/api/dast/targets', () => ({ targets: [base, { ...shared, created_via: 'recette', project_id: PROJECT, project_name: 'Boutique', request: null }] }))
+    route('POST', `/api/dast/targets/${ID2}/scans`, () => ({ scan_id: 's9', number: 9, url: '/scans/s9' }))
+    await mountIn(DastPage)
+    await settle()
+    // Seule la cible en mode actif a le bouton.
+    expect(document.body.querySelectorAll('[data-dast-scan-active]')).toHaveLength(1)
+    await click(document.body.querySelector('[data-dast-scan-active]')!)
+    expect(bodyText()).toContain('agent navigateur')
+    expect(document.body.querySelector('[data-dast-scan-active-url]')?.textContent).toContain(shared.url)
+    await click(buttons('Analyser (actif)').at(-1)!)
+    expect(callsTo('POST', `/api/dast/targets/${ID2}/scans`)[0]?.body).toEqual({ mode: 'active' })
+    expect(navigate).toHaveBeenCalledWith('/scans/s9')
+  })
+
+  it('opérateur : jamais d’analyse active', async () => {
+    setUser('operator')
+    route('GET', '/api/dast/targets', () => ({ targets: [shared] }))
+    await mountIn(DastPage)
+    await settle()
+    expect(document.body.querySelector('[data-dast-scan-active]')).toBeNull()
+  })
+
   it('admin : refus de la recette traduit en toast', async () => {
     setUser('admin')
     const eph = { ...shared, url: 'https://recette.exemple.test/', mode: 'passive', request: null }

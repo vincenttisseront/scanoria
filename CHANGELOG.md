@@ -10,6 +10,12 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.1.42 — non publiée
+
+### Ajouté
+
+- **Analyse active depuis la page Cibles DAST** : une cible en mode actif confirmé a désormais un bouton **Analyser (actif)** (administrateurs seulement), à côté de « Analyser (passif) ». La modale dit ce qui part vers la cible et que l’agent navigateur et Xalgorix tournent si la cible est une recette ; l’analyse s’ouvre ensuite dans sa page. Jusqu’ici la page ne lançait que des analyses passives, où ces modules sont toujours ignorés.
+
 ## 1.1.41 — non publiée
 
 ### Ajouté
