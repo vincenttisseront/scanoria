@@ -4,8 +4,9 @@
 // GET /api/scans/:id/browser (operator, 1.1.43) : journal par étape des
 // modules à navigateur confiné de l'analyse (agent navigateur) : heure,
 // action, réussite, chemin de la page, origine (exploration, sonde, modèle),
-// capture d'écran éventuelle. Relevé par le courtier : chemins seulement
-// (segments en forme de jeton masqués), jamais le texte saisi. Consultation tracée. → {modules: [{module_id, steps}]}, vide sans navigateur.
+// capture d'écran éventuelle, et depuis 1.1.44 le détail (élément visé, valeur
+// envoyée, adresse, statut, boîte de dialogue, sonde, raison du modèle), masqué
+// par le courtier (authentification de la cible et secrets courants). Consultation tracée. → {modules: [{module_id, steps}]}, vide sans navigateur.
 
 import { defineEventHandler, getRouterParam, setHeader } from 'h3'
 import { getPool } from '../../../utils/db'

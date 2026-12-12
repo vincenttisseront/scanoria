@@ -311,6 +311,7 @@ class Agent:
         self.steps = 0
         self.stopped = "complete"
         self.phase = "explore"  # origine déclarée au courtier pour son journal (explore, probe, model)
+        self.kind = "explore"   # 1.1.44 : nature de la sonde, pour le détail du journal
         self.refused = 0        # actions du courtier refusées ou en échec (cible injoignable, page bloquée…)
         self.last_refusal = ""
         tb = dastai.testbed()
@@ -324,7 +325,7 @@ class Agent:
     def call(self, action, **args):
         """Action du courtier ; None si elle est refusée ou échoue (le courtier reste joignable)."""
         try:
-            return self.b.call(action, origin=self.phase, **args)
+            return self.b.call(action, origin=self.phase, kind=self.kind, **args)
         except bc.BrowserError as e:
             self.refused += 1
             self.last_refusal = "%s: %s" % (action, str(e)[:160])
@@ -433,13 +434,16 @@ class Agent:
                 path = path_of(urllib.parse.urljoin(page_url, action or page_url))
                 key = "form:%s:%s:%s" % (method, path, field)
                 tok = self.canary("browser-agent/cwe-79", key, path, field)
+                self.kind = "xss"
                 after = self.submit(page_url, action, names, field, "\"'><img src=x onerror=alert('%s')>" % tok)
                 if after is not None:
                     self.check_dialogs(after.get("dialogs"), tok)
+                self.kind = "sql"
                 after = self.submit(page_url, action, names, field, "scanoria'\"")
                 m = SQL_ERROR_RE.search((after or {}).get("snapshot") or "")
                 if m:
                     # Même message avec une valeur bénigne : texte de la page, pas une erreur provoquée.
+                    self.kind = "sql-baseline"
                     base = self.submit(page_url, action, names, field, BENIGN)
                     if base is not None and not SQL_ERROR_RE.search(base.get("snapshot") or ""):
                         self.add("browser-agent/cwe-89", "medium", "A quote in field '%s' of %s makes the "
@@ -456,16 +460,20 @@ class Agent:
                 path = path_of(url)
                 key = "param:%s:%s" % (path, name)
                 tok = self.canary("browser-agent/cwe-79", key, path, name)
+                self.kind = "xss"
                 if self.call("goto", url=with_param(url, name, "\"'><img src=x onerror=alert('%s')>" % tok)):
                     page = self.call("read")
                     if page is not None:
                         self.check_dialogs(page.get("dialogs"), tok)
+                self.kind = "sql"
                 m = self.sql_error(url, name, "1'\"")
+                self.kind = "sql-baseline"
                 if m and not self.sql_error(url, name, "1"):
                     self.add("browser-agent/cwe-89", "medium", "A quote in parameter '%s' of %s makes the "
                              "application return a database error." % (name, path),
                              key="sql:" + key, tag="needs-manual-verification", examples=[m.group(0)])
                 if name.lower() in REDIRECT_PARAMS:
+                    self.kind = "redirect"
                     r = self.call("http", method="GET", url=with_param(url, name, "https://%s/" % REDIRECT_HOST))
                     loc = ((r or {}).get("http") or {}).get("headers", {}).get("location", "")
                     if host_of(loc) == REDIRECT_HOST:
@@ -550,7 +558,8 @@ class Agent:
         if name == "http":
             args.setdefault("method", "GET")
         try:
-            r = self.b.call(name, origin="model", **args)
+            note = self.mask(a.get("thought") or "", 200)
+            r = self.b.call(name, origin="model", kind="model", **(dict(args, note=note) if note else args))
         except bc.BrowserError as e:
             return "refused: %s" % str(e)[:200]
         for k in ("text", "url", "body"):
@@ -608,6 +617,8 @@ class Agent:
                 self.stopped = "deadline"
                 return
             self.phase = {"explore": "explore", "guided": "model"}.get(step.__name__, "probe")
+            self.kind = {"explore": "explore", "check_headers": "headers", "recheck_stored": "xss-stored",
+                         "guided": "model"}.get(step.__name__, "probe")
             try:
                 step()
             except bc.Unavailable:

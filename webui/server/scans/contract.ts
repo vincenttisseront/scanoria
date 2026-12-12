@@ -164,6 +164,16 @@ export const browserStepSchema = z.strictObject({
   path: z.string().max(200).optional(),
   origin: z.enum(['explore', 'probe', 'model']).optional(),
   shot: z.string().regex(/^[0-9]{4}\.jpg$/).optional(),
+  // 1.1.44 : détail de l'étape, masqué par le courtier.
+  kind: z.enum(['explore', 'headers', 'xss', 'xss-stored', 'sql', 'sql-baseline', 'redirect', 'model']).optional(),
+  method: z.enum(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']).optional(),
+  status: z.number().int().min(100).max(599).optional(),
+  target: z.string().max(160).optional(),
+  value: z.string().max(300).optional(),
+  url: z.string().max(300).optional(),
+  dialog: z.string().max(120).optional(),
+  note: z.string().max(200).optional(),
+  error: z.string().max(160).optional(),
 })
 export type BrowserStep = z.infer<typeof browserStepSchema>
 
