@@ -332,7 +332,7 @@ docs/                    # ARCHITECTURE, MODULES, SECURITE, TESTING, RELEASING, 
 - **Dépôt public, mais non annoncé** : rien dans le dépôt ne doit trahir une infrastructure réelle (principe 3), et aucun secret n'y entre jamais ; gitleaks bloque la CI au moindre doute.
 
 ## 13. Itérations
-Chaque fonctionnalité retenue de la section 15 (F1–F20, G1–G20, H1–H10, I1–I26, J1–J16, K1–K16, P1–P7, V1–V10) est rattachée à une itération.
+Chaque fonctionnalité retenue de la section 15 (F1–F20, G1–G20, H1–H10, I1–I26, J1–J16, K1–K16, P1–P7, V1–V10, W1–W20) est rattachée à une itération.
 
 | Version | Contenu |
 |---|---|
@@ -349,6 +349,7 @@ Chaque fonctionnalité retenue de la section 15 (F1–F20, G1–G20, H1–H10, I
 | 1.0 | LDAP/AD, OIDC et connexion unique aux modules, sauvegardes distantes, durcissement, documentation complète. **Raccordement à la supervision (J10)** |
 | 1.1 | Red team par IA : **OpenAnt (K12)**, **Augustus (K13)**, **DeepTeam (K15)**, **Spikee (K16)**, lancés selon le contenu détecté (langages pris en charge, application LLM). **Navigateur confiné** (contrat 60) et **agent navigateur Scanoria (K14)**, contre la seule recette éphémère J14, à la place de Strix, écarté (section 14) |
 | 1.2 | **Chemin critique** (étude `docs/CHEMIN-CRITIQUE.md`), une version par étape : **zones critiques (P1)**, **chemins d'attaque (P2)**, **chaînes toxiques et règles de gate facultatives (P3)**, **chaîne d'approvisionnement renforcée avec GuardDog (P4)**, **CI/CD multi-forges avec poutine (P5)**, **posture des comptes et dépôts avec Legitify (P6)**, **DAST guidé par le chemin critique (P7)** |
+| 1.3 | **Veille vulnérabilités** (étude `docs/VEILLE.md`), une version par étape : **OSV toutes les heures (W1)**, **avis modifiés ou retirés (W15)**, **fins de vie (W8)** ; puis **CVE V5 et Vulnrichment (W2)**, **EUVD (W4)**, **maturité d'exploitation (W7)**, **indice de menace (W14)** ; puis **page Veille (W12)**, **alerte immédiate (W13)**, **abonnements par défaut (W17)**, **couverture de veille (W20)** ; puis **CERT-FR (W5)**, **NVD et CPE (W3)**, **produits hors SBOM (W16)** ; puis **CSAF et VEX des éditeurs (W6)** ; puis **signaux des registres (W9)**, **notes de version amont (W10)**, **alertes des forges (W11)** ; enfin **résumé de veille IA (W18)** et **lot hors ligne de veille (W19)** |
 
 ## 14. Décisions
 **Prises**
@@ -377,11 +378,12 @@ Chaque fonctionnalité retenue de la section 15 (F1–F20, G1–G20, H1–H10, I
 - **Navigateur confiné et agent navigateur Scanoria (K14 réaffecté)** (2026-12-11, décision de Vincent, étude `navigateur-confine.md` des fichiers du projet, option A) : Strix ne peut pas être repris tel quel, même avec un navigateur, car son agent pilote le navigateur par le shell avec des appels d'outils natifs. Il est donc **écarté et remplacé** par : un Chromium sans tête fourni par l'appliance, dans un conteneur compagnon jetable relié à la seule cible ; un courtier au vocabulaire d'actions fermé, qui garde l'authentification de la cible ; un agent écrit par Scanoria (module `browser-agent`), qui n'a que le relais et propose ses actions au format d'un schéma JSON, quel que soit le modèle. Cet ensemble ne vise que la recette éphémère J14, en mode actif confirmé. Livré en 1.1.36 (navigateur) et 1.1.37 (agent).
 
 - **Chemin critique P1–P7** (2026-12-12, décision de Vincent, étude `docs/CHEMIN-CRITIQUE.md`) : toute la série 1.2 retenue. Le chemin critique est calculé **sans IA**, de façon déterministe et rattachée à l'arbre Git ; il relève la priorité, jamais ne baisse une gravité. Effet sur le verdict : les nouvelles règles de gate sont **vides par défaut**, la console simule leur effet (F9) et en propose des valeurs (I19), validées d'un clic par un administrateur. Modules ajoutés : **GuardDog**, **poutine** et **Legitify** (licences à revérifier à l'intégration). **Gato-X écarté** : outil d'attaque qui agit avec un jeton contre la forge, contraire aux principes 4 et 5.
+- **Veille vulnérabilités W1–W20** (2026-12-12, décision de Vincent, étude `docs/VEILLE.md`) : toute la série 1.3 retenue, après la série 1.2. Chaque nouvelle source est un module `feed` téléchargé par le seul helper root, transporté par le lot signé F17 et soumis à G16 ; aucune requête ne contient un composant de nos projets, sauf les registres (déjà le cas pour H5). **NVD** : téléchargement complet incrémental, sans clé (clé gratuite facultative), jamais de requête par CPE. **CERT-FR et EUVD** actifs par défaut. La maturité d'exploitation (W7) et l'indice de menace (W14) relèvent la priorité, jamais ne baissent une gravité, et n'ont d'effet sur le verdict que par une règle de gate **vide par défaut**, simulée (F9), suggérée (I19) et validée par un administrateur. L'application de forge J1 demande en plus la **lecture seule des alertes de sécurité** (W11). Les notes de version amont (texte public) peuvent partir vers l'IA après une détection par mots-clés sans IA (W10). Exploits : métadonnées seulement, aucun code d'exploit téléchargé. **Écartés** : VulnCheck, Snyk, Socket, Sonatype OSS Index (compte ou jeton obligatoire), agrégats de PoC non vérifiés.
 
 **Ouvertes**
 - Aucune à ce jour.
 
-## 15. Fonctionnalités retenues (F1–F20, G1–G20, H1–H10, I1–I26, J1–J16, K1–K16, P1–P7, V1–V10)
+## 15. Fonctionnalités retenues (F1–F20, G1–G20, H1–H10, I1–I26, J1–J16, K1–K16, P1–P7, V1–V10, W1–W20)
 
 ### Console
 | # | Fonctionnalité | Ce qu'elle doit faire |
@@ -562,6 +564,32 @@ Retenues le 2026-12-12 (décision de Vincent). Détail : `docs/CHEMIN-CRITIQUE.m
 | P5 | CI/CD multi-forges | Module **poutine** (GitHub Actions, GitLab CI et autres formats, sans réseau) ; règles sur les politiques de confiance OIDC vers le cloud ; détection des caractères Unicode invisibles et bidirectionnels (fichiers d'agents compris) ; runner auto-hébergé sur dépôt public |
 | P6 | Posture des comptes et dépôts | Module **Legitify** (GitHub, GitLab) en lecture seule par l'application J1 : 2FA imposée, administrateurs inactifs, webhooks sans secret, clés de déploiement en écriture ; contrôles équivalents pour Forgejo par son API ; zone critique modifiée sans revue approuvée, notifiée (F10) |
 | P7 | DAST guidé par le chemin critique | Routes Z1 qui mènent à Z2–Z4 visitées en premier par K14, ZAP et Nuclei ; test d'IDOR par K14 avec deux comptes de recette déclarés de rôles différents, preuve relevée par le navigateur ; recette J14 seulement |
+
+### Veille vulnérabilités (W1–W20)
+Retenues le 2026-12-12 (décision de Vincent). Détail : `docs/VEILLE.md`. But : savoir, sans réglage, quel avis publié touche un projet enregistré, pourquoi et quoi faire. Chaque source est un module `feed` (helper root seul à sortir, lot signé F17, âge et seuil G16, licence affichée) ; les croisements avec les SBOM sont faits localement et re-corrélés sans réanalyse (F3). Toutes **actives par défaut** (principe 8) ; aucune n'entre seule dans le verdict.
+
+| # | Fonctionnalité | Ce qu'elle doit faire |
+|---|---|---|
+| W1 | OSV toutes les heures | Deltas `modified_id.csv` d'OSV appliqués chaque heure en plus du vidage quotidien, re-corrélation F3 immédiate |
+| W2 | CVE V5 et Vulnrichment | Feed `cvelist` : enregistrements CVE de CVE.org et données ADP de la CISA (SSVC, CVSS, CWE) rattachés à chaque résultat, même avant l'analyse du NVD |
+| W3 | NVD et CPE | Feed `nvd-cpe` : base NVD complète, mise à jour incrémentale sans clé ; CVE par CPE pour les composants sans purl (CPE de Syft) |
+| W4 | EUVD | Feed `euvd` (ENISA) : identifiants EUVD, drapeau « exploitée », alias reliés aux CVE |
+| W5 | CERT-FR | Feed `cert-fr` : avis et alertes rattachés par CVE et par produit ; une alerte CERT-FR qui touche un projet compte comme KEV pour la priorité |
+| W6 | CSAF et VEX des éditeurs | Feed `csaf` : avis CSAF 2.0 des éditeurs présents dans les SBOM, VEX éditeur importé (H7) pour écarter les faux positifs des images |
+| W7 | Maturité d'exploitation | Feed `exploits` : PoC public (Exploit-DB), module Metasploit, modèle Nuclei, KEV, en un niveau à 4 crans ; métadonnées seulement |
+| W8 | Fins de vie | Feed `eol` (endoflife.date) : résultat `scanoria/eol/*` pour un runtime, framework, base ou OS hors support ou à moins de 90 jours de la fin |
+| W9 | Signaux des registres | Extension de H5 : version retirée, paquet déprécié, mainteneur changé, dépôt archivé, provenance absente |
+| W10 | Notes de version amont | Atom des releases des dépendances directes ; détection par mots-clés sans IA, puis lecture IA facultative (texte public seulement) qui propose « correctif de sécurité probable », marqué IA |
+| W11 | Alertes des forges | Alertes Dependabot, GitLab, Forgejo des dépôts enrôlés lues par J1 en lecture seule et comparées aux résultats ; « vu par la forge seulement » = trou de couverture (G15) |
+| W12 | Page Veille | Fil unique des avis qui touchent nos projets, dédupliqués par alias (CVE, GHSA, EUVD, CERTFR, OSV), avec composant, version, projets et chemin d'attaque P2 |
+| W13 | Alerte immédiate | Avis à haut risque (KEV, alerte CERT-FR, `MAL-`, exploit prêt W7) touchant un projet : notification F10, ticket H9/I26, PR H8 si un correctif existe |
+| W14 | Indice de menace | EPSS, KEV, SSVC, W7, EUVD, CERT-FR et P1 réunis en un indice expliqué ; relève la priorité, ne baisse jamais une gravité ; effet sur le verdict seulement par une règle de gate vide par défaut |
+| W15 | Avis modifiés ou retirés | Retrait, gravité révisée, version corrigée publiée : réévaluation du verdict sans réanalyse et historique sur la fiche résultat |
+| W16 | Produits hors SBOM | Produits utilisés sans être embarqués (base, serveur web, CI, Ollama…), proposés depuis F1, K7 et les Dockerfile, déclarables par projet et pour l'appliance ; surveillés par W3–W6 |
+| W17 | Abonnements par défaut | Chaque équipe reçoit ce qui touche ses fichiers (`CODEOWNERS`, F6) ; abonnement facultatif par composant, éditeur ou produit |
+| W18 | Résumé de veille hebdomadaire | Synthèse rédigée par l'IA à partir de données calculées sans IA, marquée IA, reprise dans le rapport mensuel I20 |
+| W19 | Lot hors ligne de veille | Toutes les bases W dans le lot signé F17, âge de chaque source affiché et soumis à G16 |
+| W20 | Couverture de veille | Sources qui ont couvert chaque composant ; composant qu'aucune source ne couvre signalé, jamais compté comme sain (G15) |
 
 ### Délais d'analyse (V1–V10)
 Retenus le 2026-11-24. Référence : **2 vCPU / 4 Go** (D6). Gains estimés, **mesurés** par une batterie de référence en CI (conteneurs bornés à 2 vCPU / 4 Go, même jeu de dépôts à chaque version) ; une régression de plus de 15 % est signalée. Aucune optimisation n'affaiblit G11 (reproductibilité), G13 (échec par défaut) ni le confinement (section 6.4). Complètent G17 et G18.
