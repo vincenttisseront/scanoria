@@ -356,7 +356,7 @@ export async function readBrowserTraces(logsDir: string, scanId: string): Promis
     return []
   }
   const out: { module_id: string, steps: BrowserStep[] }[] = []
-  for (const n of names.sort()) {
+  for (const n of names.sort((a, b) => a.localeCompare(b))) {
     const m = BROWSER_DIR_RE.exec(n)
     if (!m) continue
     const fh = await openContained(logsDir, join(logsDir, scanId, n, 'steps.json'))
