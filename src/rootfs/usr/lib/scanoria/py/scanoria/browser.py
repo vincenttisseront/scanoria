@@ -65,7 +65,8 @@ METHODS = ("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
 DETAIL_MAX = {"target": 160, "value": 300, "url": 300, "dialog": 120, "note": 200, "error": 160}
 CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
 # Adresse demandée : chemin de la cible, autre origine (refusée) ou schéma seul (« file:… »).
-URL_RE = re.compile(r"(?:/|https?://|[a-z][a-z0-9+.-]{0,20}:…\Z)")
+URL_PREFIXES = ("/", "http://", "https://")
+SCHEME_ONLY_RE = re.compile(r"[a-z][a-z0-9+.-]{0,20}:…")
 
 
 def clip16(v, n):
@@ -109,7 +110,7 @@ def _step(e, kept):
         v = e.get(k)
         if isinstance(v, str) and v and not CONTROL_RE.search(v):
             st[k] = clip16(v, n)
-    if "url" in st and not URL_RE.match(st["url"]):
+    if "url" in st and not (st["url"].startswith(URL_PREFIXES) or SCHEME_ONLY_RE.fullmatch(st["url"])):
         del st["url"]
     if e.get("kind") in KINDS:
         st["kind"] = e["kind"]
