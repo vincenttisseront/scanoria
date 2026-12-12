@@ -13,6 +13,7 @@ import { lstat, mkdir, open, readdir, readlink, realpath, rename, rm, unlink, ty
 import { join, relative, resolve, sep } from 'node:path'
 import { z } from 'zod'
 import { browserStepSchema, runnerStateSchema, scanResultSchema, type BrowserStep, type RunnerState, type ScanJob, type ScanResult } from './contract'
+import { MODULE_ID_RE } from '#shared/schemas'
 
 export const MAX_RESULT_BYTES = 4 * 1024 * 1024
 export const MAX_LOG_BYTES = 2 * 1024 * 1024
@@ -424,4 +425,41 @@ export async function purgeBrowserTraces(logsDir: string, now = Date.now(), maxA
     }
   }
   return purged
+}
+
+/** 1.1.45 : vue en direct, publiée par le runner pendant le passage (results/<tâche>/<module>/browser/live.json). */
+export const MAX_LIVE_BYTES = 2 * 1024 * 1024
+const liveSchema = z.object({
+  updated: z.string().max(40),
+  steps: z.array(browserStepSchema).max(500),
+})
+
+/** Journaux en direct des modules navigateur d'une tâche en cours ; vide si aucun. */
+export async function readBrowserLive(scansDir: string, jobId: string): Promise<{ module_id: string, updated: string, steps: BrowserStep[] }[]> {
+  const dir = resultDir(scansDir, jobId)
+  let names: string[]
+  try {
+    names = await readdir(dir)
+  }
+  catch {
+    return []
+  }
+  const out: { module_id: string, updated: string, steps: BrowserStep[] }[] = []
+  for (const n of names.filter(x => MODULE_ID_RE.test(x)).sort((a, b) => a.localeCompare(b))) {
+    const data = await readContainedFile(resultsRoot(scansDir), join(dir, n, 'browser', 'live.json'), MAX_LIVE_BYTES)
+    if (!Buffer.isBuffer(data)) continue
+    try {
+      const live = liveSchema.parse(JSON.parse(data.toString('utf8')))
+      out.push({ module_id: n, updated: live.updated, steps: live.steps })
+    }
+    catch {
+      // Fichier en cours de remplacement ou invalide : ignoré jusqu'à la lecture suivante.
+    }
+  }
+  return out
+}
+
+/** Capture d'une tâche en cours, lue dans le répertoire de résultat (mêmes contrôles que la copie). */
+export function readLiveShot(scansDir: string, jobId: string, moduleId: string, name: string): Promise<Buffer | null> {
+  return readShot(scansDir, jobId, moduleId, name)
 }

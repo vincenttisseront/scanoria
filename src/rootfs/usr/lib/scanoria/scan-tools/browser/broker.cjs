@@ -391,7 +391,11 @@ class Broker {
       fs.mkdirSync(SHOTS_DIR, { recursive: true, mode: 0o700 })
       this.shots += 1
       const name = `${String(this.shots).padStart(4, '0')}.jpg`
-      fs.writeFileSync(path.join(SHOTS_DIR, name), buf, { mode: 0o600, flag: 'wx' })
+      // Écrite sous un nom temporaire puis renommée : le runner, qui relève les captures en direct,
+      // ne voit jamais une capture à moitié écrite.
+      const tmp = path.join(SHOTS_DIR, `.${name}.tmp`)
+      fs.writeFileSync(tmp, buf, { mode: 0o600, flag: 'wx' })
+      fs.renameSync(tmp, path.join(SHOTS_DIR, name))
       return name
     }
     catch { return null }

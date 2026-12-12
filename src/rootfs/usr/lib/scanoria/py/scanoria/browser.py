@@ -26,7 +26,9 @@ import os
 import re
 import shutil
 import stat
+import sys
 import tempfile
+import threading
 import time
 
 from . import common, svcnet, testbed
@@ -67,6 +69,11 @@ CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
 # Adresse demandée : chemin de la cible, autre origine (refusée) ou schéma seul (« file:… »).
 URL_PREFIXES = ("/", "http://", "https://")
 SCHEME_ONLY_RE = re.compile(r"[a-z][a-z0-9+.-]{0,20}:…")
+# 1.1.45 : vue en direct. Pendant le passage, le journal par étape et les nouvelles captures sont publiés
+# toutes les LIVE_EVERY_S secondes dans keep_dir/browser/live.json (lu par la console), avec les mêmes
+# contrôles que le relevé final ; le fichier est retiré à la fermeture.
+LIVE_NAME = "live.json"
+LIVE_EVERY_S = 2.0
 
 
 def clip16(v, n):
@@ -140,6 +147,12 @@ class Companion:
         self.name = None
         self.started = False
         self.final = None
+        self._kept = []
+        self._rejected = set()
+        self._lock = threading.Lock()   # relevé des captures et publication : un seul à la fois
+        self._live_stop = threading.Event()
+        self._live = None
+        self._live_last = None
         # Répertoire du résultat du module : les captures y sont copiées sous browser/ à la fermeture.
         self.keep_dir = keep_dir
 
@@ -179,6 +192,42 @@ class Companion:
         if r.returncode != 0:
             raise Fail(E_BROWSER, "browser container could not start (exit %d)" % r.returncode)
         self._wait_ready()
+        if self.keep_dir:
+            self._live = threading.Thread(target=self._live_loop, name="browser-live", daemon=True)
+            self._live.start()
+
+    def _live_loop(self):
+        failed = False
+        while not self._live_stop.wait(LIVE_EVERY_S):
+            try:
+                with self._lock:
+                    if not self._live_stop.is_set():
+                        self._publish_live()
+            except Exception as e:  # noqa: BLE001 - la vue en direct ne gêne jamais le passage
+                if not failed:   # une seule ligne par passage : le relevé final reste la référence
+                    sys.stderr.write("scanoria-runner: browser live view not published: %s\n" % type(e).__name__)
+                    failed = True
+
+    def _publish_live(self):
+        import json
+        kept = self._keep_shots()
+        ev = [e for e in self._events() if "action" in e]
+        steps = [_step(e, set(kept)) for e in ev[:MAX_STEPS]]
+        if steps == self._live_last:
+            return
+        self._ensure_dest()
+        common.atomic_write(os.path.join(self.keep_dir, "browser", LIVE_NAME),
+                            json.dumps({"updated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                                        "steps": steps}).encode("utf-8"), 0o640)
+        self._live_last = steps
+
+    def _ensure_dest(self):
+        dest = os.path.join(self.keep_dir, "browser")
+        if not os.path.isdir(dest):
+            os.makedirs(dest, 0o750, exist_ok=True)
+            if not common.TEST_ROOT:
+                os.chown(dest, 0, common.scanoria_ids()[1])
+        return dest
 
     def _wait_ready(self):
         if common.TEST_ROOT and os.environ.get("SCANORIA_TEST_BROWSER_READY") == "1":
@@ -245,17 +294,19 @@ class Companion:
         """Copie les captures valides (nom attendu, fichier régulier sans lien, JPEG, taille bornée) dans
         keep_dir/browser/ ; noms gardés. Le courtier est un conteneur confiné, pas une source de confiance."""
         if not self.keep_dir or not self.logdir:
-            return []
+            return list(self._kept)
         src = os.path.join(self.logdir, SHOTS_NAME)
         try:
             if not stat.S_ISDIR(os.lstat(src).st_mode):
-                return []
+                return list(self._kept)
             names = sorted(n for n in os.listdir(src) if SHOT_RE.fullmatch(n))[:MAX_KEPT_SHOTS]
         except OSError:
-            return []
-        dest = os.path.join(self.keep_dir, "browser")
-        kept = []
+            return list(self._kept)
+        kept = list(self._kept)
+        done = set(kept) | self._rejected
         for name in names:
+            if name in done:
+                continue
             try:
                 fd = os.open(os.path.join(src, name), os.O_RDONLY | os.O_NOFOLLOW)
             except OSError:
@@ -263,25 +314,36 @@ class Companion:
             with os.fdopen(fd, "rb") as f:
                 st = os.fstat(f.fileno())
                 if not stat.S_ISREG(st.st_mode) or st.st_size > SHOT_MAX_BYTES:
+                    self._rejected.add(name)
                     continue
                 data = f.read(SHOT_MAX_BYTES + 1)
             if len(data) > SHOT_MAX_BYTES or not data.startswith(b"\xff\xd8\xff"):
+                self._rejected.add(name)
                 continue
-            if not kept:
-                os.makedirs(dest, 0o750, exist_ok=True)
-                if not common.TEST_ROOT:
-                    os.chown(dest, 0, common.scanoria_ids()[1])
-            common.atomic_write(os.path.join(dest, name), data, 0o640)
+            common.atomic_write(os.path.join(self._ensure_dest(), name), data, 0o640)
             kept.append(name)
+        self._kept = kept
         return kept
 
     def __exit__(self, *exc):
-        if self.logdir and self.final is None:
-            try:
-                kept = self._keep_shots()
-            except Exception:  # noqa: BLE001 - le compagnon est retiré quoi qu'il arrive
-                kept = []
-            self.final = self.summary(kept)
+        self._live_stop.set()
+        if self._live is not None:
+            self._live.join(timeout=30)
+            self._live = None
+        # Verrou : un relevé en direct encore en cours (thread au-delà de son délai) finit avant le
+        # relevé final, et ne publie plus rien ensuite (arrêt demandé, vérifié sous le verrou).
+        with self._lock:
+            if self.keep_dir:
+                try:
+                    os.unlink(os.path.join(self.keep_dir, "browser", LIVE_NAME))
+                except OSError:
+                    pass
+            if self.logdir and self.final is None:
+                try:
+                    kept = self._keep_shots()
+                except Exception:  # noqa: BLE001 - le compagnon est retiré quoi qu'il arrive
+                    kept = []
+                self.final = self.summary(kept)
         try:
             if self.started and self.name:
                 self.started = False

@@ -5,7 +5,7 @@
 // par étape, origine, refus, captures en vignettes et visionneuse), réservées
 // aux opérateurs ; rien sans navigateur ni pour un lecteur.
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount } from '@vue/test-utils'
 import { bodyText, button, callsTo, clearBody, click, mountIn, resetApi, route, setLocale, settle, setUser } from './helpers'
 import BrowserSteps from '~/components/scans/BrowserSteps.vue'
@@ -77,5 +77,38 @@ describe('Analyse > actions du navigateur', () => {
     await mountIn(BrowserSteps, { props: { scanId: SCAN } })
     await settle()
     expect(document.body.querySelector('[data-testid="browser-steps"]')).toBeNull()
+  })
+
+  it('1.1.45 : en direct pendant l’analyse, relu toutes les 3 s, puis relevé final', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      setUser('operator')
+      let n = 0
+      route('GET', `/api/scans/${SCAN}/browser`, () => {
+        n++
+        return n < 3
+          ? { live: true, modules: [{ module_id: 'browser-agent', updated: '2026-12-12T10:00:05Z', steps: steps.slice(0, n) }] }
+          : { live: false, modules: [{ module_id: 'browser-agent', steps }] }
+      })
+      const w = await mountIn(BrowserSteps, { props: { scanId: SCAN, live: true } })
+      await settle()
+      expect(document.body.querySelector('[data-browser-live]')).not.toBeNull()
+      expect(document.body.querySelector('[data-browser-live-view] img')!.getAttribute('src')).toContain('0001.jpg')
+      expect(document.body.querySelectorAll('[data-browser-step]')).toHaveLength(1)
+      await vi.advanceTimersByTimeAsync(3000)
+      await settle()
+      expect(document.body.querySelectorAll('[data-browser-step]')).toHaveLength(2)
+      expect(bodyText()).toContain('Sonde XSS')
+      await w.setProps({ live: false })
+      await settle()
+      expect(document.body.querySelector('[data-browser-live]')).toBeNull()
+      expect(document.body.querySelectorAll('[data-browser-step]')).toHaveLength(4)
+      await vi.advanceTimersByTimeAsync(9000)
+      await settle()
+      expect(callsTo('GET', `/api/scans/${SCAN}/browser`)).toHaveLength(3)
+    }
+    finally {
+      vi.useRealTimers()
+    }
   })
 })
