@@ -476,17 +476,19 @@ agent() { # genre origine mode socket → code de sortie
 		OPENAI_BASE_URL="https://127.0.0.1:$RPORT/v1" OPENAI_API_KEY="cle-relais-b61" SSL_CERT_FILE="$TMP/relay.crt" \
 		python3 -I "$DASTAI/browser_agent.py" "$TMP/aout/browser-agent.sarif" 5 2> "$TMP/agent.err"
 }
-rc=0; agent permanent manual active "$ABDIR/broker.sock" || rc=$?
-expect "agent : cible permanente refusée (code 3), rien envoyé au modèle" "$rc $([[ -f "$TMP/relay.log" ]] && wc -l < "$TMP/relay.log" || echo 0)" "3 0"
+rc=0; agent inconnu manual active "$ABDIR/broker.sock" || rc=$?
+expect "agent : genre de cible inconnu refusé (code 3), rien envoyé au modèle" "$rc $([[ -f "$TMP/relay.log" ]] && wc -l < "$TMP/relay.log" || echo 0)" "3 0"
+rc=0; agent permanent manual passive "$ABDIR/broker.sock" || rc=$?
+expect "agent : cible permanente en mode passif refusée (code 3)" "$rc" 3
 rc=0; agent ephemeral recette passive "$ABDIR/broker.sock" || rc=$?
 expect "agent : mode passif refusé (code 3)" "$rc" 3
 rc=0; agent ephemeral recette active "$TMP/absent.sock" || rc=$?
 expect "agent : courtier injoignable (code 3, module skipped)" "$rc" 3
 rc=0; agent ephemeral manual passive "$ABDIR/broker.sock" || rc=$?
 expect "agent : cible éphémère déclarée en mode passif refusée (code 3)" "$rc" 3
-# 1.1.46 : une cible éphémère déclarée à la main (pas seulement la recette J14) est acceptée en mode actif.
-rc=0; agent ephemeral manual active "$ABDIR/broker.sock" || rc=$?
-expect "agent : SARIF écrit sur une cible éphémère déclarée (code 0)" "$rc" 0
+# 1.2.1 : toute cible déclarée (permanente comprise, pas seulement la recette J14) est acceptée en mode actif.
+rc=0; agent permanent manual active "$ABDIR/broker.sock" || rc=$?
+expect "agent : SARIF écrit sur une cible permanente déclarée (code 0)" "$rc" 0
 [[ "$rc" -eq 0 ]] || cat "$TMP/agent.err"
 SARIF="$TMP/aout/browser-agent.sarif"
 r() { jq -c "[.runs[0].results[] | $1]" "$SARIF" 2> /dev/null; }

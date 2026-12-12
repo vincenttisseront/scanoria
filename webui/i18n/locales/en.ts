@@ -4515,6 +4515,7 @@ export default {
       activeWarning: 'Active mode: active probes (injections, submitted forms) will be sent to {url}.',
       activeConfirm: 'I confirm active mode on this target (recorded in the audit log).',
       activeNeedsConfirm: 'Launching will ask you to confirm active mode on this target.',
+      permanentWarning: 'Permanent target: the browser agent will submit forms and inject payloads. If this is production, real data can be written or changed.',
       confirmTitle: 'Confirm active mode on {name}',
       confirmBody: 'The DAST modules will send active probes to {url}: injections, submitted forms, data written into the application. Only this target is reached; its authentication stays in the appliance. The target stays in active mode after this scan until it is set back to passive (DAST page). The confirmation is recorded in the audit log.',
       confirmLaunch: 'Confirm and launch',
@@ -4993,7 +4994,8 @@ export default {
     scanModal: {
       title: 'Scan {name}',
       body: 'Passive DAST scan with the dast profile. Follow the result on the scan page.',
-      bodyActive: 'DAST scan in active mode with the dast profile: real attack payloads are sent to the target, and the modules that only act in active mode (browser agent, Xalgorix) run if the target is a test environment. The result follows on the scan page; AI module findings stay out of the verdict until someone confirms them.',
+      bodyActive: 'DAST scan in active mode with the dast profile: real attack payloads are sent to the target, and the modules that only act in active mode run: the browser agent on any target, Xalgorix on a test environment only. The result follows on the scan page; AI module findings stay out of the verdict until someone confirms them.',
+      permanentWarning: 'Permanent target: the browser agent will submit forms and inject payloads on {url}. If this is production, real data can be written or changed.',
     },
     reasons: {
       'not-human': 'People only: an agent or bot account never declares or activates a target.',

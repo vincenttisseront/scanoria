@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 Vincent Tisseront
 """Module browser-agent (1.1, K14 réaffecté, contrat 60) : agent de test
-d'intrusion par navigateur, écrit par Scanoria, contre une cible éphémère
-seulement : recette déployée par la CD (J14) ou cible éphémère déclarée (1.1.46).
+d'intrusion par navigateur, écrit par Scanoria, contre une cible DAST déclarée
+(recette J14, cible éphémère ou permanente depuis la 1.2.1), en mode actif.
 
 Usage (sous le pont du relais IA, réseau browser+ai-relay) :
   python3 -I /scanoria/browser_agent.py /out/browser-agent.sarif <max_minutes>
@@ -29,8 +29,8 @@ Déroulé, dans le délai du module :
 Tous les constats sont « IA » : hors verdict tant qu'une personne ne les a
 pas confirmés (contrat 32).
 
-Garde-fous de l'enveloppe, en plus de ceux du runner (cible éphémère, quelle
-que soit son origine depuis la 1.1.46, mode actif, contrat 49) : refus de toute autre cible ou du mode
+Garde-fous de l'enveloppe, en plus de ceux du runner (cible déclarée, mode
+actif confirmé, contrat 49) : refus de toute autre cible ou du mode
 passif ; budgets de pages, d'actions et d'appels au modèle ; textes masqués
 (Masker) et bornés avant tout envoi au modèle et dans le SARIF.
 
@@ -147,11 +147,11 @@ def parse_args(argv):
 
 
 def check_target(env=None):
-    """Cible du runner, revalidée : cible éphémère (recette J14 ou déclarée à la main) en mode actif seulement (défense en profondeur)."""
+    """Cible du runner, revalidée : genre connu et mode actif seulement (défense en profondeur)."""
     env = os.environ if env is None else env
     target = dastai.Target(env)
-    if env.get("SCANORIA_DAST_KIND") != "ephemeral":
-        raise dastai.Failure(3, "browser-agent only tests an ephemeral target")
+    if env.get("SCANORIA_DAST_KIND") not in ("ephemeral", "permanent"):
+        raise dastai.Failure(3, "browser-agent only tests a declared DAST target")
     if not target.active:
         raise dastai.Failure(3, "browser-agent only runs in confirmed active mode")
     return target

@@ -85,6 +85,8 @@ describe('lancement : section DAST', () => {
     vm.dast = { ...vm.dast, mode: 'active' }
     await settle()
     expect(dialog().querySelector('[data-scan-dast-active-warning]')).not.toBeNull()
+    // Cible permanente en mode actif : avertissement rouge (1.2.1).
+    expect(dialog().querySelector('[data-scan-dast-permanent-warning]')?.textContent).toContain('Cible permanente')
     await click(dialog().querySelector<HTMLButtonElement>('[data-scan-launch-submit]')!)
     await settle()
     // Modale de confirmation : rien n'est envoyé avant l'accusé.
@@ -107,6 +109,7 @@ describe('lancement : section DAST', () => {
     await settle()
     expect(status('browser-agent')).toBe('needs-recette')
     expect(dialog().querySelector('a[href="/system/dast"]')).not.toBeNull()
+    expect(dialog().querySelector('[data-scan-dast-permanent-warning]')).toBeNull()
     expect(dialog().textContent).toContain('Utiliser cette cible éphémère comme recette')
   })
 

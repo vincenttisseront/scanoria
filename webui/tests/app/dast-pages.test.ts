@@ -179,9 +179,23 @@ describe('Système > Cibles DAST', () => {
     await click(document.body.querySelector('[data-dast-scan-active]')!)
     expect(bodyText()).toContain('agent navigateur')
     expect(document.body.querySelector('[data-dast-scan-active-url]')?.textContent).toContain(shared.url)
+    // Cible éphémère : pas d'avertissement « cible permanente ».
+    expect(document.body.querySelector('[data-dast-scan-permanent-warning]')).toBeNull()
     await click(buttons('Analyser (actif)').at(-1)!)
     expect(callsTo('POST', `/api/dast/targets/${ID2}/scans`)[0]?.body).toEqual({ mode: 'active' })
     expect(navigate).toHaveBeenCalledWith('/scans/s9')
+  })
+
+  it('admin : analyse active d’une cible permanente, avertissement rouge (1.2.1)', async () => {
+    setUser('admin')
+    const perm = { ...shared, kind: 'permanent', expires_at: null, request: null }
+    route('GET', '/api/dast/targets', () => ({ targets: [perm] }))
+    await mountIn(DastPage)
+    await settle()
+    await click(document.body.querySelector('[data-dast-scan-active]')!)
+    const warn = document.body.querySelector('[data-dast-scan-permanent-warning]')
+    expect(warn?.textContent).toContain('Cible permanente')
+    expect(warn?.textContent).toContain(perm.url)
   })
 
   it('opérateur : jamais d’analyse active', async () => {

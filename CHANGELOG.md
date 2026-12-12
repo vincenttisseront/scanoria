@@ -14,7 +14,8 @@ jamais reconstruits : une version rejetée est remplacée par la suivante.
 
 ### Modifié
 
-- **Agent navigateur sur toute cible éphémère** (décision de Vincent du 2026-12-12) : `browser-agent` n'exige plus une cible créée par la recette (J14) ou passée par « Utiliser comme recette ». Une cible **éphémère** déclarée à la main par un administrateur suffit, toujours en **mode actif confirmé**. Le message `E_DAST_AI_REFUSED : … created via manual (allowed: recette)` disparaît donc pour ces cibles. Une cible permanente et le mode passif restent refusés, par le runner puis par l'agent. Le manifeste est resynchronisé par la mise à jour du catalogue (54), sans réinstaller le module. Xalgorix (K11) garde la recette seule.
+- **Agent navigateur sur toute cible déclarée** (décisions de Vincent du 2026-12-12) : `browser-agent` n'exige plus une cible créée par la recette (J14), ni même une cible éphémère. Toute cible DAST déclarée par un administrateur suffit, éphémère ou permanente, à la main ou proposée par la cartographie. Le **mode actif confirmé** reste obligatoire. Les refus `E_DAST_AI_REFUSED : … created via manual (allowed: recette)` et `… refuses a permanent target` disparaissent donc. Le mode passif reste refusé, par le runner puis par l'agent. Le manifeste est resynchronisé par la mise à jour du catalogue (54), sans réinstaller le module. Xalgorix (K11) garde la recette seule.
+- **Avertissement sur une cible permanente** : quand une analyse active vise une cible permanente, la modale « Analyser (actif) » de la page Cibles DAST et le choix DAST du lancement d'une analyse affichent un avertissement rouge. L'agent navigateur va soumettre des formulaires et injecter des charges : si c'est la production, des données réelles peuvent être écrites ou modifiées.
 
 ## 1.2.0 — non publiée
 

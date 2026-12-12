@@ -105,6 +105,8 @@ watch([target, needsActiveConfirm], ([tg, need]) => {
   }
 }, { immediate: true })
 
+/** Analyse active d'une cible permanente (l'agent navigateur l'accepte depuis la 1.2.1) : avertissement rouge. */
+const permanentActive = computed(() => target.value?.kind === 'permanent' && mode.value === 'active')
 const rows = computed(() => (data.value?.modules ?? []).map(m => ({
   module: m,
   status: dastModuleStatus(m, target.value, model.value.mode, data.value?.ai_connector === true, data.value?.project_no_send === true) as DastModuleStatus,
@@ -191,6 +193,14 @@ async function onCreated(created: DastTarget) {
         :title="t('scanLaunch.dast.activeWarning', { url: target!.url })"
         :description="t('scanLaunch.dast.activeNeedsConfirm')"
         data-scan-dast-active-warning
+      />
+      <UAlert
+        v-if="permanentActive"
+        color="error"
+        variant="subtle"
+        icon="i-lucide-triangle-alert"
+        :title="t('scanLaunch.dast.permanentWarning')"
+        data-scan-dast-permanent-warning
       />
       <ul
         class="space-y-2"
