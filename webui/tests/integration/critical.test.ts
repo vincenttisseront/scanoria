@@ -16,7 +16,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type pg from 'pg'
 import { createTestDatabase, DATABASE_URL, type TestDatabase } from '../helpers/db'
 import { recordCriticality, readTreePaths } from '../../server/critical/record'
-import { criticalView } from '../../server/critical/view'
+import { criticalView, findingAttackPaths } from '../../server/critical/view'
 import { listFindings } from '../../server/findings/triage'
 
 const SURFACE = readFileSync(fileURLToPath(new URL('../../../modules/surface-index/tests/recorded.sarif', import.meta.url)), 'utf8')
@@ -30,7 +30,7 @@ describe.skipIf(!DATABASE_URL)('chemin critique (P1, PostgreSQL réel)', () => {
   let project: string
   let scanNo = 0
 
-  async function scanWith(opts: { paths?: string | null, surface?: boolean, source?: string }): Promise<{ scanId: string, jobId: string, commit: string }> {
+  async function scanWith(opts: { paths?: string | null, surface?: boolean, source?: string, reach?: unknown }): Promise<{ scanId: string, jobId: string, commit: string }> {
     const jobId = randomUUID()
     const commit = randomBytes(20).toString('hex')
     const scanId = (await pool.query<{ id: string }>(
@@ -48,6 +48,15 @@ describe.skipIf(!DATABASE_URL)('chemin critique (P1, PostgreSQL réel)', () => {
         id: 'surface-index', version: '1.0.0', status: 'ok', error: null, image_digest: DIGEST, feeds: [],
         started_at: '2026-12-12T10:00:00Z', finished_at: '2026-12-12T10:00:05Z', exit_code: 0,
         outputs: { sarif: 'surface-index/surface.sarif' }, log: 'surface-index/module.log',
+      })
+    }
+    if (opts.reach) {
+      mkdirSync(join(d, 'reach-index'), { recursive: true })
+      writeFileSync(join(d, 'reach-index', 'reach.sarif'), JSON.stringify(opts.reach))
+      modules.push({
+        id: 'reach-index', version: '1.0.0', status: 'ok', error: null, image_digest: DIGEST, feeds: [],
+        started_at: '2026-12-12T10:00:00Z', finished_at: '2026-12-12T10:00:05Z', exit_code: 0,
+        outputs: { sarif: 'reach-index/reach.sarif' }, log: null,
       })
     }
     writeFileSync(join(d, 'result.json'), JSON.stringify({
@@ -156,6 +165,39 @@ describe.skipIf(!DATABASE_URL)('chemin critique (P1, PostgreSQL réel)', () => {
     expect(await recordCriticality(pool, { scanId: lost.scanId, projectId: project, scansDir })).toBe(false)
     expect(await recordCriticality(pool, { scanId: randomUUID(), projectId: project, scansDir })).toBe(false)
     expect(await recordCriticality(pool, { scanId: 'pas-un-uuid', projectId: project, scansDir })).toBe(false)
+  })
+
+  it('P2 : enregistre les chemins d’attaque d’une route vers un résultat SAST', async () => {
+    const edge = (from: string, to: string) => ({
+      ruleId: 'reach-index/local', properties: { module: to },
+      locations: [{ physicalLocation: { artifactLocation: { uri: from }, region: { startLine: 2 } } }],
+    })
+    const reachDoc = {
+      version: '2.1.0',
+      runs: [{ tool: { driver: { name: 'reach-index', version: '1.1.0' } },
+        properties: { 'scanoria/reach-index': { version: 1, languages: ['python'], files: 3, truncated: false, errors: 0, skipped: 0 } },
+        results: [edge('api/app.py', 'api/handlers.py'), edge('api/handlers.py', 'api/store.py')] }],
+    }
+    const { scanId } = await scanWith({ paths: 'api/app.py\napi/handlers.py\napi/store.py\n', surface: true, reach: reachDoc })
+    const sink = await finding(scanId, { path: 'api/store.py', severity: 'high', title: 'injection' })
+    const far = await finding(scanId, { path: 'lib/other.py', title: 'ailleurs' })
+    expect(await recordCriticality(pool, { scanId, projectId: project, scansDir })).toBe(true)
+
+    const out = await findingAttackPaths(pool, sink)
+    expect(out?.scan_id).toBe(scanId)
+    expect(out?.coverage).toEqual({ graph: true, entries: expect.any(Number), truncated: false })
+    expect(out?.paths).toHaveLength(1)
+    expect(out!.paths[0]).toMatchObject({ rank: 0, kind: 'sink', chain: ['api/app.py', 'api/handlers.py', 'api/store.py'], target: 'api/store.py' })
+    // Le banc d'essai surface-index a /health sans garde et /admin gardée : la route sans garde passe d'abord.
+    expect(out!.paths[0]!.entry).toMatchObject({ file: 'api/app.py', auth: 'not-seen' })
+    expect((await findingAttackPaths(pool, far))?.paths).toEqual([])
+
+    // Recalcul : remplacé ; suppression du calcul : chemins supprimés avec lui.
+    expect(await recordCriticality(pool, { scanId, projectId: project, scansDir })).toBe(true)
+    expect((await pool.query('SELECT 1 FROM critical_paths WHERE scan_id = $1', [scanId])).rowCount).toBe(1)
+    await pool.query('DELETE FROM critical_runs WHERE scan_id = $1', [scanId])
+    expect(await findingAttackPaths(pool, sink)).toEqual({ scan_id: null, coverage: null, paths: [] })
+    expect(await findingAttackPaths(pool, randomUUID())).toBeNull()
   })
 
   it('vue vide tant qu’aucun calcul n’existe', async () => {

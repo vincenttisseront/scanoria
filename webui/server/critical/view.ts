@@ -9,6 +9,7 @@
 import type { Queryable } from '../utils/db'
 import { CRITICAL_ZONES, type CriticalZone } from '#shared/critical'
 import type { CriticalCoverage } from './compute'
+import type { AttackEntry } from './paths'
 import { EFFECTIVE_STATUS } from '../findings/triage'
 
 /** Éléments affichés par zone ; le décompte complet est dans counts. */
@@ -65,4 +66,25 @@ export async function criticalView(db: Queryable, projectId: string): Promise<Cr
                CASE f.severity WHEN 'critical' THEN 5 WHEN 'high' THEN 4 WHEN 'medium' THEN 3 WHEN 'low' THEN 2 ELSE 1 END DESC, f.id
       LIMIT $3`, [run.scan_id, projectId, VIEW_FINDINGS])
   return { run, zones, findings: f.rows }
+}
+
+export interface FindingAttackPaths {
+  /** Analyse dont viennent les chemins (dernière analyse du résultat), ou null sans calcul. */
+  scan_id: string | null
+  coverage: { graph: boolean, entries: number, truncated: boolean } | null
+  paths: { rank: number, kind: 'sink' | 'dependency', entry: AttackEntry, chain: string[], target: string }[]
+}
+
+/** P2 : chemins d'attaque d'un résultat dans sa dernière analyse ; null si le résultat n'existe pas. */
+export async function findingAttackPaths(db: Queryable, findingId: string): Promise<FindingAttackPaths | null> {
+  const f = await db.query<{ scan_id: string | null, coverage: CriticalCoverage | null }>(
+    `SELECT c.scan_id, c.coverage FROM findings f LEFT JOIN critical_runs c ON c.scan_id = f.last_scan_id
+      WHERE f.id = $1`, [findingId])
+  const row = f.rows[0]
+  if (!row) return null
+  if (!row.scan_id) return { scan_id: null, coverage: null, paths: [] }
+  const p = await db.query<FindingAttackPaths['paths'][number]>(
+    `SELECT rank, kind, entry, chain, target FROM critical_paths
+      WHERE scan_id = $1 AND finding_id = $2 ORDER BY rank`, [row.scan_id, findingId])
+  return { scan_id: row.scan_id, coverage: row.coverage?.paths ?? null, paths: p.rows }
 }

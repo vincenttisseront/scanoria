@@ -16,6 +16,7 @@ import { readScanIndex } from '../ai/reach'
 import { readSurfaceOutput } from '../surface/index'
 import { parseConfigState } from '../config/refresh'
 import { computeCritical, type CriticalConfig, type FindingInput } from './compute'
+import { computeAttackPaths, type AttackPath } from './paths'
 
 export const TREE_PATHS_FILE = 'paths.txt'
 /** Mêmes bornes que le runner (treeindex.py). */
@@ -71,13 +72,17 @@ export async function recordCriticality(db: pg.Pool, input: RecordInput): Promis
       : undefined
     const config: CriticalConfig | null = fileAdd?.length ? { add: fileAdd } : null
     const f = await db.query<FindingInput>(
-      `SELECT id, path, category, package FROM findings WHERE project_id = $1 AND last_scan_id = $2`,
+      `SELECT id, path, category, package FROM findings WHERE project_id = $1 AND last_scan_id = $2 ORDER BY id`,
       [input.projectId, input.scanId])
     const out = computeCritical({ paths: tree?.paths ?? null, surface, reach, config, findings: f.rows })
     out.coverage.tree_truncated = !!tree?.truncated
+    // P2 : chemins d'attaque, même entrée, même analyse.
+    const attack = computeAttackPaths({ surface, reach, findings: f.rows })
+    out.coverage.paths = attack.coverage
 
     await withTransaction(db, async (q) => {
       await writeRun(q, input, out)
+      await writePaths(q, input.scanId, attack.paths)
     })
     return true
   }
@@ -85,6 +90,17 @@ export async function recordCriticality(db: pg.Pool, input: RecordInput): Promis
     console.error('[critical] not recorded:', (err as Error).message)
     return false
   }
+}
+
+async function writePaths(db: Queryable, scanId: string, paths: AttackPath[]): Promise<void> {
+  if (!paths.length) return
+  await db.query(
+    `INSERT INTO critical_paths (scan_id, finding_id, rank, kind, entry, chain, target)
+     SELECT $1, u.id, u.rank, u.kind, u.entry::jsonb, ARRAY(SELECT jsonb_array_elements_text(u.chain::jsonb)), u.target
+       FROM unnest($2::uuid[], $3::smallint[], $4::text[], $5::text[], $6::text[], $7::text[])
+         AS u (id, rank, kind, entry, chain, target)`,
+    [scanId, paths.map(p => p.finding_id), paths.map(p => p.rank), paths.map(p => p.kind),
+      paths.map(p => JSON.stringify(p.entry)), paths.map(p => JSON.stringify(p.chain)), paths.map(p => p.target.slice(0, 1024))])
 }
 
 async function writeRun(db: Queryable, input: RecordInput, out: ReturnType<typeof computeCritical>): Promise<void> {

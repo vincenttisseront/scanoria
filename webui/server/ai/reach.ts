@@ -40,11 +40,20 @@ export interface ReachEntry {
   excerpt: string
 }
 
+/** Import d'un fichier du dépôt par un autre (reach-index 1.1.0, chemin critique P2). */
+export interface ReachLocal {
+  from: string
+  to: string
+  line: number
+}
+
 export interface ReachIndex {
   languages: string[]
   files: number
   truncated: boolean
   entries: ReachEntry[]
+  /** Graphe des imports internes (Python, JavaScript, TypeScript) ; absent avant reach-index 1.1.0. */
+  local?: ReachLocal[]
 }
 
 const str = (v: unknown, max: number) => (typeof v === 'string' && v.length > 0 ? v.slice(0, max) : null)
@@ -69,15 +78,21 @@ export function artifactPath(uri: unknown): string | null {
 export function parseReachSarif(doc: unknown): ReachIndex | null {
   const run = (doc as { version?: unknown, runs?: unknown[] })?.runs?.[0] as Record<string, unknown> | undefined
   if ((doc as { version?: unknown })?.version !== '2.1.0' || !run || typeof run !== 'object') return null
-  const driver = (run.tool as { driver?: { name?: unknown } } | undefined)?.driver
+  const driver = (run.tool as { driver?: { name?: unknown, version?: unknown } } | undefined)?.driver
   if (driver?.name !== REACH_MODULE) return null
   const meta = ((run.properties as Record<string, unknown> | undefined)?.[REACH_PROPS] ?? {}) as Record<string, unknown>
   const languages = Array.isArray(meta.languages) ? meta.languages.filter((l): l is string => typeof l === 'string' && LANGUAGES.has(l)) : []
   const results = Array.isArray(run.results) ? run.results : []
   const entries: ReachEntry[] = []
+  const local: ReachLocal[] = []
   for (const r of results.slice(0, MAX_ENTRIES)) {
     if (!r || typeof r !== 'object') continue
     const o = r as Record<string, unknown>
+    if (o.ruleId === 'reach-index/local') {
+      const edge = localEdge(o)
+      if (edge) local.push(edge)
+      continue
+    }
     const kind = o.ruleId === 'reach-index/import' ? 'import' : o.ruleId === 'reach-index/call' ? 'call' : null
     const props = (o.properties ?? {}) as Record<string, unknown>
     const loc = (Array.isArray(o.locations) ? o.locations[0] : null) as { physicalLocation?: { artifactLocation?: { uri?: unknown }, region?: { startLine?: unknown, snippet?: { text?: unknown } } } } | null
@@ -102,7 +117,27 @@ export function parseReachSarif(doc: unknown): ReachIndex | null {
     truncated: meta.truncated === true || results.length > MAX_ENTRIES
       || (typeof meta.skipped === 'number' && meta.skipped > 0) || (typeof meta.errors === 'number' && meta.errors > 0),
     entries,
+    // Avant reach-index 1.1.0, aucune arête interne n'était relevée : graphe absent, pas vide.
+    ...(versionAtLeast(driver.version, [1, 1]) ? { local } : {}),
   }
+}
+
+function versionAtLeast(v: unknown, min: [number, number]): boolean {
+  const m = typeof v === 'string' ? /^(\d{1,4})\.(\d{1,4})(?:\.|$)/.exec(v) : null
+  if (!m) return false
+  const [maj, minor] = [Number(m[1]), Number(m[2])]
+  return maj > min[0] || (maj === min[0] && minor >= min[1])
+}
+
+function localEdge(o: Record<string, unknown>): ReachLocal | null {
+  const loc = (Array.isArray(o.locations) ? o.locations[0] : null) as { physicalLocation?: { artifactLocation?: { uri?: unknown }, region?: { startLine?: unknown } } } | null
+  const from = artifactPath(loc?.physicalLocation?.artifactLocation?.uri)
+  const line = loc?.physicalLocation?.region?.startLine
+  // La cible est un chemin du dépôt, non encodé : mêmes règles qu'un chemin d'artefact.
+  const raw = (o.properties as Record<string, unknown> | undefined)?.module
+  const to = typeof raw === 'string' && SAFE_PATH.test(raw) && !raw.startsWith('/') && !raw.split('/').includes('..') ? raw : null
+  if (!from || !to || from === to || typeof line !== 'number' || !Number.isInteger(line) || line < 1) return null
+  return { from, to, line }
 }
 
 /**

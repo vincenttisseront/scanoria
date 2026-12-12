@@ -65,6 +65,11 @@ points d'écoute, formulaires (noms de champ seulement, jamais les valeurs) et
 opérations OpenAPI, sans exécuter le code ni suivre de lien symbolique. Ses
 résultats n'entrent pas dans les résultats ni dans le verdict : ils alimentent
 la carte « Surface d'attaque » du projet et la tâche IA I22.
+Depuis la 1.2.1 (chemin critique P2), chaque route porte aussi `auth` :
+`seen` quand une garde d'authentification est visible à côté d'elle dans son
+fichier, `not-seen` sinon, absent quand le langage n'est pas lu. Avec les
+imports internes relevés par `reach-index` (`reach-index/local`), la console
+en déduit les chemins d'attaque affichés sur la fiche d'un résultat.
 
 `git-fetch` est un **module système** (catégorie `system`) : il n'analyse rien,
 n'entre dans aucun profil, et `scanoria-runner` l'utilise pour cloner les dépôts

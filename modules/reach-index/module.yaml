@@ -62,5 +62,7 @@ testbed:
     - { rule: reach-index/import, min: 5 }
     # Appels : minimist (cli.js), yaml.load (app.py), new Yaml() (App.java), parse.Do (main.go).
     - { rule: reach-index/call, min: 4 }
+    # Import interne : src/cli.js → src/report.js (1.1.0, chemin critique P2).
+    - { rule: reach-index/local, min: 1 }
 health: { command: ["python3", "--version"] }
 upgrade: { policy: on-demand }

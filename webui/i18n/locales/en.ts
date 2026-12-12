@@ -4212,6 +4212,21 @@ export default {
     },
   },
   critical: {
+    paths: {
+      title: 'Attack paths',
+      loading: 'Computing paths…',
+      failed: 'Attack paths unavailable.',
+      none: 'None of the {count} routes found leads to this finding through the repository imports.',
+      chain: 'Files traversed',
+      noGraph: 'Internal import graph unavailable for this scan: only the route file is examined.',
+      truncated: 'Incomplete indexes: other paths may exist.',
+      hint: 'Static presumption, without AI: the file is imported from the route, the function is not necessarily called. No effect on the verdict.',
+      auth: {
+        'seen': 'Authentication guard seen',
+        'not-seen': 'No guard seen in the file',
+        'unknown': 'Guard unknown',
+      },
+    },
     badge: 'Critical path',
     title: 'Critical path',
     help: 'Sensitive areas of the project, derived without AI from the last scanned commit: exposed files, authentication, data and secrets, dangerous code, imported dependencies, CI, delivery, AI. A finding in a zone ranks higher; no verdict depends on it.',

@@ -7,3 +7,6 @@ function main () {
 }
 
 module.exports = { main }
+
+// 1.1.0 : import interne au dépôt, relevé comme arête reach-index/local.
+module.exports.title = require('./report').title

@@ -4212,6 +4212,21 @@ export default {
     },
   },
   critical: {
+    paths: {
+      title: 'Chemins d’attaque',
+      loading: 'Calcul des chemins…',
+      failed: 'Chemins d’attaque indisponibles.',
+      none: 'Aucune des {count} routes relevées ne mène à ce résultat par les imports du dépôt.',
+      chain: 'Fichiers traversés',
+      noGraph: 'Graphe des imports internes indisponible pour cette analyse : seul le fichier de la route est examiné.',
+      truncated: 'Index incomplets : d’autres chemins peuvent exister.',
+      hint: 'Présomption statique, sans IA : le fichier est importé depuis la route, la fonction n’est pas forcément appelée. Aucun effet sur le verdict.',
+      auth: {
+        'seen': 'Garde d’authentification vue',
+        'not-seen': 'Aucune garde vue dans le fichier',
+        'unknown': 'Garde inconnue',
+      },
+    },
     badge: 'Chemin critique',
     title: 'Chemin critique',
     help: 'Zones sensibles du projet, déduites sans IA du dernier commit analysé : fichiers exposés, authentification, données et secrets, code dangereux, dépendances importées, CI, livraison, IA. Un résultat en zone passe plus haut dans le tri ; aucun verdict n’en dépend.',

@@ -25,6 +25,9 @@ Sortie : SARIF 2.1.0 dont chaque résultat est « informational » (SARIF
 résultat d'analyse) :
   ruleId reach-index/import | reach-index/call, emplacement et extrait de la
   ligne, properties { language, module, symbol } ;
+  ruleId reach-index/local (1.1.0, chemin critique P2) : import d'un autre
+  fichier du dépôt, properties { language, module = chemin du fichier importé,
+  symbol = "" } ; Python et JavaScript/TypeScript seulement ;
   runs[0].properties["scanoria/reach-index"] = { version, languages, files,
   truncated, errors }.
 """
@@ -37,12 +40,14 @@ import stat
 import sys
 from urllib.parse import quote
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 INDEX_VERSION = 1
 MAX_FILES = 20000
 MAX_FILE_BYTES = 1 << 20
 MAX_ENTRIES = 100000
 MAX_PER_FILE = 2000
+MAX_LOCAL = 50000  # arêtes fichier → fichier du dépôt
+MAX_LOCAL_PER_FILE = 500
 MAX_DEPTH = 40
 MAX_EXCERPT = 300
 MAX_NAME = 300
@@ -120,12 +125,19 @@ def index_python(text, emit):
                     root = a.name.split(".")[0]
                     bindings[root] = (root, root)
                 emit("import", node.lineno, a.name, a.asname or a.name, line_of(node.lineno))
-        elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+                emit("local", node.lineno, a.name, "", line_of(node.lineno))
+        elif isinstance(node, ast.ImportFrom) and node.level:
+            # Import relatif : toujours un fichier du dépôt (« from . import x », « from ..a import b »).
+            spec = "." * node.level + (node.module or "")
+            for a in node.names:
+                emit("local", node.lineno, spec, "" if a.name == "*" else a.name, line_of(node.lineno))
+        elif isinstance(node, ast.ImportFrom) and node.module:
             for a in node.names:
                 full = node.module if a.name == "*" else "%s.%s" % (node.module, a.name)
                 if a.name != "*":
                     bindings[a.asname or a.name] = (node.module, full)
                 emit("import", node.lineno, node.module, a.name, line_of(node.lineno))
+                emit("local", node.lineno, node.module, "" if a.name == "*" else a.name, line_of(node.lineno))
     for node in ast.walk(tree):
         if isinstance(node, ast.Call):
             name = dotted(node.func)
@@ -273,6 +285,7 @@ def index_js(text, emit):
     bindings = {}
     for keyword, pos, clause, spec in js_from_clauses(code):
         if is_relative(spec):
+            emit("local", lines.line(pos), spec, "", raw.excerpt(lines.line(pos)))
             continue
         line = lines.line(pos)
         if keyword == "export":
@@ -284,12 +297,15 @@ def index_js(text, emit):
     for rx in (JS_SIDE_RE, JS_DYNAMIC_RE):
         for m in rx.finditer(code):
             spec = m.group(1)
-            if not is_relative(spec):
-                line = lines.line(m.start())
+            line = lines.line(m.start())
+            if is_relative(spec):
+                emit("local", line, spec, "", raw.excerpt(line))
+            else:
                 emit("import", line, spec, "", raw.excerpt(line))
     for m in JS_REQUIRE_RE.finditer(code):
         spec = m.group(2)
         if is_relative(spec):
+            emit("local", lines.line(m.start()), spec, "", raw.excerpt(lines.line(m.start())))
             continue
         line = lines.line(m.start())
         target = m.group(1)
@@ -433,8 +449,114 @@ def walk(root, idx):
             yield rel.replace(os.sep, "/"), full, lang
 
 
+# --------------------------------------------------------------------------
+# Graphe des imports internes au dépôt (chemin critique P2)
+# --------------------------------------------------------------------------
+
+MAX_PY_ROOTS = 50
+# Bibliothèque standard : « import json » ne désigne jamais un app/json.py voisin (Python 3).
+PY_STDLIB = frozenset(getattr(sys, "stdlib_module_names", ()))
+JS_EXTS = (".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs")
+LOCAL_LANGS = {"python", "javascript", "typescript"}
+
+
+def norm_rel(path):
+    """Chemin relatif normalisé, ou None s'il sort du dépôt."""
+    path = os.path.normpath(path).replace(os.sep, "/")
+    if path in (".", "") or path == ".." or path.startswith("../") or path.startswith("/"):
+        return None
+    return path
+
+
+def resolve_js(rel, spec, paths):
+    if spec.startswith("/"):
+        return None  # chemin absolu de la machine, pas du dépôt
+    base = norm_rel(os.path.join(os.path.dirname(rel), spec.split("?", 1)[0]))
+    if base is None:
+        return None
+    cands = [base] + [base + e for e in JS_EXTS] + [base + "/index" + e for e in JS_EXTS]
+    stem, ext = os.path.splitext(base)
+    if ext in (".js", ".mjs", ".cjs", ".jsx"):
+        # Import ESM de TypeScript : « ./a.js » désigne « ./a.ts ».
+        cands += [stem + e for e in (".ts", ".tsx", ".mts", ".cts")]
+    for c in cands:
+        if c in paths:
+            return c
+    return None
+
+
+def py_module_paths(parts):
+    joined = "/".join(parts)
+    return [joined + ".py", joined + "/__init__.py"] if joined else ["__init__.py"]
+
+
+def resolve_python(rel, spec, symbol, paths, roots):
+    """Fichier .py du dépôt importé par « spec » (et « symbol » s'il est un sous-module)."""
+    level = len(spec) - len(spec.lstrip("."))
+    mod = [p for p in spec[level:].split(".") if p]
+    if level:
+        pkg = os.path.dirname(rel)
+        for _ in range(level - 1):
+            if not pkg:
+                return None
+            pkg = os.path.dirname(pkg)
+        bases = [pkg]
+    else:
+        if mod and mod[0] in PY_STDLIB:
+            return None
+        # Racines : celle du dépôt, le dossier du fichier (scripts) et les
+        # dossiers parents des paquets de premier niveau (src/, lib/…).
+        bases = [""] + [os.path.dirname(rel)] + roots
+    for base in bases:
+        prefix = [base] if base else []
+        for parts in ((mod + [symbol]) if symbol else None, mod):
+            if not parts:
+                continue
+            for c in py_module_paths(prefix + parts):
+                c = norm_rel(c)
+                if c and c in paths and c != rel:
+                    return c
+    return None
+
+
+def python_roots(paths):
+    """Dossiers parents des paquets de premier niveau (paquet sans __init__.py au-dessus)."""
+    roots = set()
+    for p in paths:
+        if not p.endswith("/__init__.py"):
+            continue
+        pkg = os.path.dirname(p)
+        parent = os.path.dirname(pkg)
+        if parent + "/__init__.py" not in paths and parent:
+            roots.add(parent)
+    return roots
+
+
+def add_local_edges(idx, pending, paths):
+    roots = sorted(python_roots(paths))
+    if len(roots) > MAX_PY_ROOTS:
+        idx.truncated = True
+        roots = roots[:MAX_PY_ROOTS]
+    seen = set()
+    per_file = {}
+    for rel, lang, line, spec, symbol, excerpt in pending:
+        target = resolve_js(rel, spec, paths) if lang in ("javascript", "typescript") \
+            else resolve_python(rel, spec, symbol, paths, roots)
+        if not target or target == rel or (rel, target) in seen:
+            continue
+        if len(seen) >= MAX_LOCAL or per_file.get(rel, 0) >= MAX_LOCAL_PER_FILE:
+            idx.truncated = True
+            continue
+        seen.add((rel, target))
+        per_file[rel] = per_file.get(rel, 0) + 1
+        if not idx.add("local", rel, line, target, "", excerpt, lang):
+            return
+
+
 def build(root):
     idx = Index()
+    pending = []  # (fichier, langage, ligne, spec, symbole, extrait) des imports peut-être internes
+    paths = set()
     for rel, full, lang in walk(root, idx):
         if idx.files >= MAX_FILES:
             idx.truncated = True
@@ -447,8 +569,16 @@ def build(root):
         idx.languages.add(lang)
         count = [0]
 
+        paths.add(rel)
+
         def emit(kind, line, module, symbol, excerpt, rel=rel, lang=lang, count=count):
             if not module or line < 1:
+                return True
+            if kind == "local":
+                if lang in LOCAL_LANGS and len(pending) >= MAX_LOCAL * 4:
+                    idx.truncated = True
+                elif lang in LOCAL_LANGS:
+                    pending.append((rel, lang, line, module[:MAX_NAME], (symbol or "")[:MAX_NAME], excerpt))
                 return True
             count[0] += 1
             if count[0] > MAX_PER_FILE:
@@ -462,6 +592,7 @@ def build(root):
             idx.errors += 1
         if idx.truncated and len(idx.results) >= MAX_ENTRIES:
             break
+    add_local_edges(idx, pending, paths)
     return idx
 
 
@@ -477,6 +608,8 @@ def sarif(idx):
                     {"id": "reach-index/import", "shortDescription": {"text": "Module imported by the code"},
                      "defaultConfiguration": {"level": "none"}},
                     {"id": "reach-index/call", "shortDescription": {"text": "Call through an imported module"},
+                     "defaultConfiguration": {"level": "none"}},
+                    {"id": "reach-index/local", "shortDescription": {"text": "Repository file imported by the code"},
                      "defaultConfiguration": {"level": "none"}},
                 ],
             }},

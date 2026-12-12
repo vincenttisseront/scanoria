@@ -149,6 +149,97 @@ grep -q 'admin-par-defaut\|Valeur-Secrete-42' "$TMP/out/h.sarif" && ko "valeur d
 expect "champ au nom invalide écarté" "$(jq -r '[.runs[0].results[] | select(.ruleId == "surface-index/form")][0].properties.fields | join(",")' "$TMP/out/h.sarif")" login,secret
 expect "aucun extrait de code (dépôt piégé)" "$(jq -r '[.runs[0].results[].locations[0].physicalLocation.region.snippet // empty] | length' "$TMP/out/h.sarif")" 0
 
+# --- 2 bis. Gardes d'authentification (1.1.0, chemin critique P2) ---------------------------
+G="$TMP/guards"
+mkdir -p "$G"
+cat > "$G/app.py" <<'EOF'
+from flask import Flask
+from flask_login import login_required
+app = Flask(__name__)
+@app.route("/admin")
+@login_required
+def admin(): pass
+@app.route("/open")
+def op(): pass
+EOF
+cat > "$G/api.py" <<'EOF'
+from fastapi import FastAPI, Depends
+app = FastAPI()
+@app.get("/me")
+def me(user=Depends(get_current_user)): pass
+@app.get("/items", dependencies=[Depends(verify_token)])
+def items(): pass
+@app.get("/pub")
+def pub(q: str = ""): pass
+EOF
+cat > "$G/server.js" <<'EOF'
+const express = require('express')
+const r = express.Router()
+r.post('/login', login)
+r.get('/me', requireAuth, (req, res) => res.json(req.user))
+r.get('/p', passport.authenticate('jwt'), handler)
+r.use(ensureAuthenticated)
+r.get('/after', getStuff)
+EOF
+cat > "$G/C.java" <<'EOF'
+import org.springframework.web.bind.annotation.*;
+@RestController
+public class C {
+  @PreAuthorize("hasRole('A')")
+  @GetMapping("/a") public String a(){return "";}
+  @GetMapping("/b") public String b(){return "";}
+}
+EOF
+cat > "$G/n.ts" <<'EOF'
+import { Controller, Get, UseGuards } from '@nestjs/common'
+@Controller('u')
+export class U {
+  @Get('a')
+  @UseGuards(AuthGuard)
+  a() { return 1 }
+  @Get('b')
+  b() { return 2 }
+}
+EOF
+cat > "$G/mount.js" <<'EOF'
+const express = require('express')
+const app = express()
+app.use('/auth', authRouter)
+app.get('/author/:id', getAuthor)
+app.get('/public/info', (req, res) => res.send('ok'))
+EOF
+cat > "$G/Two.java" <<'EOF'
+import org.springframework.web.bind.annotation.*;
+@PreAuthorize("hasRole('ADMIN')")
+@RestController
+class Admin {
+  @GetMapping("/admin/x") public String x(){return "";}
+}
+@RestController
+class Pub {
+  @GetMapping("/public/y") public String y(){return "";}
+}
+EOF
+cat > "$G/g.ts" <<'EOF'
+import { Controller, Get, UseGuards } from '@nestjs/common'
+@Controller('v')
+@UseGuards(AuthGuard)
+export class V {
+  @Get('all')
+  all() { return 1 }
+}
+EOF
+cat > "$G/main.go" <<'EOF'
+package main
+import "net/http"
+func main() { http.HandleFunc("/go", nil) }
+EOF
+run_tool "$G" "$TMP/out/g.sarif" > /dev/null
+GA=$(jq -r '.runs[0].results[] | select(.ruleId == "surface-index/route") | .properties.path + "=" + (.properties.auth // "inconnu")' "$TMP/out/g.sarif" | sort | tr '\n' ' ')
+expect "gardes : décorateur, Depends, middleware, use(), @PreAuthorize, @UseGuards (méthode, classe) ; montage, /author et autre classe non gardés ; Go inconnu" "$GA" \
+	"/a=seen /admin/x=seen /admin=seen /after=seen /author/:id=not-seen /b=not-seen /go=inconnu /items=seen /login=not-seen /me=seen /me=seen /open=not-seen /p=seen /pub=not-seen /public/info=not-seen /public/y=not-seen /u/a=seen /u/b=not-seen /v/all=seen "
+expect "gardes : version de l'outil" "$(jq -r '.runs[0].tool.driver.version' "$TMP/out/g.sarif")" 1.1.0
+
 # --- 3. Bornes et arguments -------------------------------------------------------------------
 B="$TMP/big"
 mkdir -p "$B"

@@ -101,8 +101,11 @@ head -3 "$SAST/rules/opengrep/scanoria-base.yaml" | grep -q 'AGPL-3.0-or-later' 
 # « ruleid »), vérifiés par le vrai moteur quand il est installé (banc -live sinon).
 SG=$(command -v opengrep || command -v semgrep || true)
 if [[ -n "$SG" ]]; then
-	"$SG" --metrics=off --test --config "$SAST/rules/opengrep/scanoria-base.yaml" "$ROOT/tests/fixtures/opengrep/sql-concat.ts" > "$TMP/sg-test.log" 2>&1 \
-		&& ok "règles maison : cas SQL annotés vérifiés par $(basename "$SG")" || ko "règles maison : cas SQL annotés en échec ($(grep -iE 'missed|incorrect' "$TMP/sg-test.log" | head -2 | tr '\n' ' '))"
+	# 1.2.1 (P2) : règles de teinte, un fichier par langage (le mode --test n'en prend qu'un).
+	for fx in sql-concat.ts taint.py taint.js; do
+		"$SG" --metrics=off --test --config "$SAST/rules/opengrep/scanoria-base.yaml" "$ROOT/tests/fixtures/opengrep/$fx" > "$TMP/sg-test.log" 2>&1 \
+			&& ok "règles maison : cas annotés $fx vérifiés par $(basename "$SG")" || ko "règles maison : cas annotés $fx en échec ($(grep -iE 'missed|incorrect' "$TMP/sg-test.log" | head -2 | tr '\n' ' '))"
+	done
 else
 	echo "-- règles maison : cas SQL annotés non vérifiés (ni opengrep ni semgrep installé)"
 fi

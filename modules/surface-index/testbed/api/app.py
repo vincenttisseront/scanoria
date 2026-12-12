@@ -1,4 +1,5 @@
 from flask import Flask, request
+from flask_login import login_required
 
 app = Flask(__name__)
 
@@ -11,6 +12,12 @@ def health():
 @app.route("/login", methods=["POST"])
 def login():
     return request.form.get("username", "")
+
+
+@app.get("/admin")
+@login_required
+def admin():
+    return "admin"
 
 
 @app.route("/items/<int:item_id>", methods=["GET", "POST"])
