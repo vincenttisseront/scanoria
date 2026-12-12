@@ -63,7 +63,30 @@ export class IntelImportError extends Error {
 }
 
 /** Lit l'export (gzip, une ligne JSON par CVE) ; lignes invalides comptées et ignorées. */
-export async function readExport(feed: IntelFeed, file: string): Promise<{ rows: Map<string, z.infer<(typeof LINE)[IntelFeed]>>, skipped: number, sha256: string }> {
+export function readExport(feed: IntelFeed, file: string): Promise<{ rows: Map<string, z.infer<(typeof LINE)[IntelFeed]>>, skipped: number, sha256: string }> {
+  return readExportWith(LINE[feed], file)
+}
+
+/** Une ligne vuln_intel sans aucune donnée (toutes sources confondues) est supprimée. */
+export const EMPTY_INTEL_ROW = `epss IS NULL AND epss_percentile IS NULL AND NOT kev AND cardinality(aliases) = 0
+  AND cvelist IS NULL AND euvd IS NULL AND exploitdb IS NULL AND metasploit IS NULL AND nuclei IS NULL`
+
+/** Lecture bornée d'un export (taille, taille décompressée, nombre de lignes), contrôlée par schema. */
+export async function readExportWith<S extends z.ZodType<{ vuln_id: string }>>(schema: S, file: string): Promise<{ rows: Map<string, z.infer<S>>, skipped: number, sha256: string }> {
+  const rows = new Map<string, z.infer<S>>()
+  const r = await scanExport(schema, file, (row) => {
+    rows.set(row.vuln_id, row as z.infer<S>)
+  })
+  return { rows, skipped: r.skipped, sha256: r.sha256 }
+}
+
+/**
+ * Parcourt un export ligne à ligne (gzip, une ligne JSON par CVE) : chaque ligne
+ * valide est passée à onRow, dans l'ordre, sans tout garder en mémoire ; les
+ * lignes invalides sont comptées et ignorées. Bornes : taille du fichier,
+ * taille décompressée, nombre de lignes, longueur d'une ligne.
+ */
+export async function scanExport<T>(schema: z.ZodType<T>, file: string, onRow: (row: T) => void | Promise<void>, maxLine = 4096): Promise<{ rows: number, skipped: number, sha256: string }> {
   const st = await lstat(file)
   if (!st.isFile()) throw new IntelImportError('not-regular')
   if (st.size > MAX_EXPORT_BYTES) throw new IntelImportError('too-large')
@@ -83,57 +106,91 @@ export async function readExport(feed: IntelFeed, file: string): Promise<{ rows:
   raw.on('error', fail)
   gunzip.on('error', fail)
   raw.pipe(gunzip).pipe(bound)
-  const rows = new Map<string, z.infer<(typeof LINE)[IntelFeed]>>()
   let skipped = 0
+  let valid = 0
   let n = 0
-  const schema = LINE[feed]
+  // Une erreur de onRow (base de données) remonte telle quelle, jamais comme fichier illisible.
+  let rowFailed = false
   try {
     for await (const line of createInterface({ input: bound, crlfDelay: Infinity })) {
       if (!line) continue
       if (++n > MAX_EXPORT_LINES) throw new IntelImportError('too-many-lines')
       let doc: unknown
       try {
-        doc = line.length <= 4096 ? JSON.parse(line) : null
+        doc = line.length <= maxLine ? JSON.parse(line) : null
       }
       catch {
         doc = null
       }
       const p = schema.safeParse(doc)
-      if (p.success) rows.set(p.data.vuln_id, p.data)
-      else skipped++
+      if (p.success) {
+        valid++
+        try {
+          await onRow(p.data)
+        }
+        catch (e) {
+          rowFailed = true
+          throw e
+        }
+      }
+      else {
+        skipped++
+      }
     }
   }
   catch (err) {
     raw.destroy()
-    if (err instanceof IntelImportError) throw err
+    if (err instanceof IntelImportError || rowFailed) throw err
     throw new IntelImportError('unreadable')
   }
-  return { rows, skipped, sha256: hash.digest('hex') }
+  return { rows: valid, skipped, sha256: hash.digest('hex') }
 }
 
 type Db = pg.Pool | Queryable
 
-async function inTransaction<T>(db: Db, fn: (q: Queryable) => Promise<T>): Promise<T> {
+/**
+ * Transaction d'un import : ouverte ici si db est un pool ; sinon point de
+ * sauvegarde, qui exige une transaction ouverte par l'appelant (PostgreSQL le
+ * refuse en autocommit : jamais d'import à moitié).
+ */
+export async function intelTransaction<T>(db: Db, fn: (q: Queryable) => Promise<T>, savepoint = 'intel_import'): Promise<T> {
   if ('connect' in db && typeof db.connect === 'function') return withTransaction(db as pg.Pool, fn)
-  // Client reçu : point de sauvegarde, qui exige une transaction ouverte par l'appelant
-  // (sinon PostgreSQL refuse : jamais d'import à moitié en autocommit).
-  await db.query('SAVEPOINT intel_import')
+  await db.query(`SAVEPOINT ${savepoint}`)
   try {
     const out = await fn(db)
-    await db.query('RELEASE SAVEPOINT intel_import')
+    await db.query(`RELEASE SAVEPOINT ${savepoint}`)
     return out
   }
   catch (err) {
-    await db.query('ROLLBACK TO SAVEPOINT intel_import').catch(() => {})
+    await db.query(`ROLLBACK TO SAVEPOINT ${savepoint}`).catch(() => {})
     throw err
   }
+}
+
+/** État d'import d'une source (appliance_settings), ou null. */
+export async function readImportState(db: Queryable, key: string): Promise<ImportState | null> {
+  const r = await db.query<{ value: ImportState }>('SELECT value FROM appliance_settings WHERE key = $1', [key])
+  return r.rows[0]?.value ?? null
+}
+
+/** Enregistre (ou efface, st = null) l'état d'import d'une source. */
+export async function writeImportState(db: Queryable, key: string, st: ImportState | null): Promise<void> {
+  if (!st) {
+    await db.query('DELETE FROM appliance_settings WHERE key = $1', [key])
+    return
+  }
+  await db.query(
+    `INSERT INTO appliance_settings (key, value, updated_at) VALUES ($1, $2::jsonb, now())
+     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
+    [key, JSON.stringify(st)],
+  )
 }
 
 export const settingKey = (feed: IntelFeed) => `intel.import_${feed}`
 
 /** Applique un export complet : upsert par lots puis retrait de ce qui n'y figure plus. */
 export async function applyIntel(db: Db, feed: IntelFeed, rows: Map<string, Record<string, unknown>>): Promise<{ changed: number, cleared: number }> {
-  return inTransaction(db, async (q) => {
+  return intelTransaction(db, async (q) => {
     await q.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`scanoria.intel.${feed}`])
     await q.query(`CREATE TEMP TABLE IF NOT EXISTS intel_import (vuln_id text PRIMARY KEY, a real, b real, d date) ON COMMIT DROP`)
     await q.query('TRUNCATE intel_import')
@@ -173,7 +230,7 @@ export async function applyIntel(db: Db, feed: IntelFeed, rows: Map<string, Reco
           WHERE v.kev AND NOT EXISTS (SELECT 1 FROM intel_import i WHERE i.vuln_id = v.vuln_id)`,
       )).rowCount ?? 0
     }
-    await q.query(`DELETE FROM vuln_intel WHERE epss IS NULL AND epss_percentile IS NULL AND NOT kev AND cardinality(aliases) = 0`)
+    await q.query(`DELETE FROM vuln_intel WHERE ${EMPTY_INTEL_ROW}`)
     return { changed, cleared }
   })
 }
@@ -183,22 +240,8 @@ export async function clearIntel(db: Db, feed: IntelFeed): Promise<number> {
   return applyIntel(db, feed, new Map()).then(r => r.cleared)
 }
 
-async function readState(db: Queryable, feed: IntelFeed): Promise<ImportState | null> {
-  const r = await db.query<{ value: ImportState }>('SELECT value FROM appliance_settings WHERE key = $1', [settingKey(feed)])
-  return r.rows[0]?.value ?? null
-}
-
-async function writeState(db: Queryable, feed: IntelFeed, st: ImportState | null): Promise<void> {
-  if (!st) {
-    await db.query('DELETE FROM appliance_settings WHERE key = $1', [settingKey(feed)])
-    return
-  }
-  await db.query(
-    `INSERT INTO appliance_settings (key, value, updated_at) VALUES ($1, $2::jsonb, now())
-     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
-    [settingKey(feed), JSON.stringify(st)],
-  )
-}
+const readState = (db: Queryable, feed: IntelFeed) => readImportState(db, settingKey(feed))
+const writeState = (db: Queryable, feed: IntelFeed, st: ImportState | null) => writeImportState(db, settingKey(feed), st)
 
 export interface SyncOutcome {
   feed: IntelFeed

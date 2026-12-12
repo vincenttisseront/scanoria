@@ -11,18 +11,13 @@
 // l'état publié et sans export) efface ce qu'il avait apporté. La console ne
 // lit jamais /var/lib/scanoria/feeds/.
 
-import { createHash } from 'node:crypto'
-import { createReadStream } from 'node:fs'
 import { lstat } from 'node:fs/promises'
 import { join } from 'node:path'
-import { createInterface } from 'node:readline'
-import { Transform } from 'node:stream'
-import { createGunzip } from 'node:zlib'
 import type pg from 'pg'
 import { z } from 'zod'
-import { withTransaction, type Queryable } from '../utils/db'
+import type { Queryable } from '../utils/db'
 import { readModulesState } from '../utils/catalog'
-import { feedsExportDir, MAX_EXPORT_BYTES, MAX_EXPORT_LINES, MAX_EXPORT_UNCOMPRESSED } from './import'
+import { feedsExportDir, intelTransaction, IntelImportError, readImportState, scanExport, writeImportState, type ImportState } from './import'
 import { basePurl } from '../sbom/ingest'
 
 export const VEILLE_FEEDS = ['osv-db', 'eol'] as const
@@ -75,97 +70,25 @@ export class VeilleImportError extends Error {
 
 /** Lit un export jsonl.gz borné ; chaque ligne valide passe à onLine, les autres sont comptées. */
 export async function readJsonlGz<T>(file: string, schema: z.ZodType<T>, onLine: (row: T) => void): Promise<{ skipped: number, sha256: string }> {
-  const st = await lstat(file)
-  if (!st.isFile()) throw new VeilleImportError('not-regular')
-  if (st.size > MAX_EXPORT_BYTES) throw new VeilleImportError('too-large')
-  const hash = createHash('sha256')
-  let inflated = 0
-  const raw = createReadStream(file, { flags: 'r' })
-  raw.on('data', chunk => hash.update(chunk))
-  const gunzip = createGunzip()
-  const bound = new Transform({
-    transform(chunk: Buffer, _enc, cb) {
-      inflated += chunk.length
-      if (inflated > MAX_EXPORT_UNCOMPRESSED) cb(new VeilleImportError('too-large'))
-      else cb(null, chunk)
-    },
-  })
-  const fail = (err: Error) => bound.destroy(err)
-  raw.on('error', fail)
-  gunzip.on('error', fail)
-  raw.pipe(gunzip).pipe(bound)
-  let skipped = 0
-  let n = 0
   try {
-    for await (const line of createInterface({ input: bound, crlfDelay: Infinity })) {
-      if (!line) continue
-      if (++n > MAX_EXPORT_LINES) throw new VeilleImportError('too-many-lines')
-      let doc: unknown = null
-      try {
-        doc = line.length <= MAX_LINE ? JSON.parse(line) : null
-      }
-      catch {
-        doc = null
-      }
-      const p = schema.safeParse(doc)
-      if (p.success) onLine(p.data)
-      else skipped++
-    }
+    const r = await scanExport(schema, file, onLine, MAX_LINE)
+    return { skipped: r.skipped, sha256: r.sha256 }
   }
   catch (err) {
-    raw.destroy()
-    if (err instanceof VeilleImportError) throw err
-    throw new VeilleImportError('unreadable')
+    if (err instanceof IntelImportError) throw new VeilleImportError(err.code)
+    throw err
   }
-  return { skipped, sha256: hash.digest('hex') }
-}
-
-interface ImportState {
-  failed?: { size: number, mtime_ms: number, error: string } | null
-  size: number
-  mtime_ms: number
-  sha256: string
-  rows: number
-  skipped: number
-  imported_at: string
-  source_updated_at: string | null
 }
 
 /** Clé d'appliance_settings (minuscules, chiffres et « _ » seulement) : intel.import_osv_db, intel.import_eol. */
 export const veilleSettingKey = (feed: VeilleFeed) => `intel.import_${feed.replace(/-/g, '_')}`
 
-async function readState(db: Queryable, feed: VeilleFeed): Promise<ImportState | null> {
-  const r = await db.query<{ value: ImportState }>('SELECT value FROM appliance_settings WHERE key = $1', [veilleSettingKey(feed)])
-  return r.rows[0]?.value ?? null
-}
-
-async function writeState(db: Queryable, feed: VeilleFeed, st: ImportState | null): Promise<void> {
-  if (!st) {
-    await db.query('DELETE FROM appliance_settings WHERE key = $1', [veilleSettingKey(feed)])
-    return
-  }
-  await db.query(
-    `INSERT INTO appliance_settings (key, value, updated_at) VALUES ($1, $2::jsonb, now())
-     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
-    [veilleSettingKey(feed), JSON.stringify(st)],
-  )
-}
+const readState = (db: Queryable, feed: VeilleFeed) => readImportState(db, veilleSettingKey(feed))
+const writeState = (db: Queryable, feed: VeilleFeed, st: ImportState | null) => writeImportState(db, veilleSettingKey(feed), st)
 
 type Db = pg.Pool | Queryable
 
-async function inTransaction<T>(db: Db, fn: (q: Queryable) => Promise<T>): Promise<T> {
-  if ('connect' in db && typeof db.connect === 'function') return withTransaction(db as pg.Pool, fn)
-  await db.query('SAVEPOINT veille_import')
-  try {
-    const out = await fn(db)
-    await db.query('RELEASE SAVEPOINT veille_import')
-    return out
-  }
-  catch (err) {
-    await db.query('ROLLBACK TO SAVEPOINT veille_import').catch(() => {})
-    throw err
-  }
-}
+const inTransaction = <T>(db: Db, fn: (q: Queryable) => Promise<T>) => intelTransaction(db, fn, 'veille_import')
 
 function chunks<T>(list: T[], size = BATCH): T[][] {
   const out: T[][] = []

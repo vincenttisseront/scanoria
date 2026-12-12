@@ -24,6 +24,9 @@ const GATE_RULES_05 = {
   ...JSON.parse(/'(\{[^']*"feed_max_age_days"[^']*\})'::jsonb/.exec(readFileSync(root('webui/server/db/migrations/012_offline.sql'), 'utf8'))![1]!),
   // 1.1.11 : tests déclassés par défaut (défaut du schéma, aucune migration des gates).
   count_test_paths: false,
+  // 1.3.1 (W7, W14, D4) : règles vides par défaut, aucune migration des gates.
+  exploit_maturity_block_from: null,
+  threat_block_from: null,
 }
 const schema = (name: string) => JSON.parse(readFileSync(root(`src/rootfs/usr/share/scanoria/schemas/${name}.schema.json`), 'utf8'))
 const quoted = (values: readonly string[]) => values.map(v => `'${v}'`).join(', ')

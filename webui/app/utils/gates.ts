@@ -57,6 +57,9 @@ const sevRank = (v: unknown) => (typeof v === 'string' ? SEVERITY_RANK[v] ?? 0 :
 /** Rang d'un nombre « plus souple quand plus grand », null le plus souple. */
 const upRank = (v: unknown) => (typeof v === 'number' ? v : Number.POSITIVE_INFINITY)
 
+/** Seuils « bloquant à partir de » numériques (les autres sont des gravités). */
+const NUMERIC_THRESHOLDS = new Set(['epss_block_from', 'exploit_maturity_block_from', 'threat_block_from'])
+
 /**
  * Règles que les règles candidates ASSOUPLISSENT par rapport aux règles
  * actuelles (I19 et F9 : signalées avant l'enregistrement).
@@ -68,10 +71,10 @@ export function loosenedRules(current: Record<string, unknown>, candidate: Recor
     const b = candidate[k]
     if (a === b) continue
     let looser = false
-    if (k.endsWith('_block_from') && k !== 'epss_block_from') looser = sevRank(b) > sevRank(a)
+    if (k.endsWith('_block_from') && !NUMERIC_THRESHOLDS.has(k)) looser = sevRank(b) > sevRank(a)
     else if (k === 'new_code_only') looser = b === true
     else if (typeof a === 'boolean' || typeof b === 'boolean') looser = a === true && b === false
-    else if (k === 'max_secrets' || k === 'epss_block_from' || k === 'feed_max_age_days') looser = upRank(b) > upRank(a)
+    else if (k === 'max_secrets' || NUMERIC_THRESHOLDS.has(k) || k === 'feed_max_age_days') looser = upRank(b) > upRank(a)
     else if (k === 'quarantine_days') looser = Number(b) < Number(a)
     if (looser) out.push(k)
   }

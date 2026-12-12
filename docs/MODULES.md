@@ -37,6 +37,11 @@ qui est risqué ou irréversible (licence restrictive, désinstallation).
 | `epss` | feed (exporté pour la console) | sca | format 1 | EPSS de FIRST (gratuit, attribution) | — |
 | `kev` | feed (exporté pour la console) | sca | format 1 | CC0-1.0 | — |
 | `eol` | feed (exporté pour la console) | sca | format 1 | MIT | — |
+| `cvelist` | feed (exporté pour la console) | sca | format 1 | conditions du programme CVE ; Vulnrichment CC0-1.0 | — |
+| `euvd` | feed (exporté pour la console) | sca | format 1 | avis juridique de l'ENISA (reproduction autorisée, source citée) | — |
+| `exploitdb` | feed (exporté pour la console) | sca | format 1 | GPL-2.0-only | — |
+| `metasploit-meta` | feed (exporté pour la console) | sca | format 1 | BSD-3-Clause | — |
+| `nuclei-cves` | feed (exporté pour la console) | sca | format 1 | MIT | — |
 | `git-fetch` | scanner (système) | system | 2.54.1 | GPL-2.0-only (Git) | — |
 | `syft` | scanner | sbom | 1.57.2 | Apache-2.0 | — |
 | `grype` | scanner | sca, sbom | 0.122.1 | Apache-2.0 | `grype-db` |
@@ -244,6 +249,11 @@ Disposition des bases fournies :
 | `epss` | aucun conteneur | `export.jsonl.gz` : `{vuln_id, epss, epss_percentile}` par CVE |
 | `kev` | aucun conteneur | `export.jsonl.gz` : `{vuln_id, kev: true, kev_added}` par CVE |
 | `eol` | aucun conteneur | `export.jsonl.gz` : `{product, label, category, purls, cpes, releases}` par produit d'endoflife.date qui a un purl ou un CPE |
+| `cvelist` | aucun conteneur | `export.jsonl.gz` : `{vuln_id, state, cvss, cvss_version, cvss_vector, cvss_by, cwe, ssvc_exploitation, ssvc_automatable, ssvc_impact, published, updated}` par CVE |
+| `euvd` | aucun conteneur | `export.jsonl.gz` : `{vuln_id, euvd_id, euvd_exploited, euvd_exploited_added, euvd_sources}` par CVE |
+| `exploitdb` | aucun conteneur | `export.jsonl.gz` : `{vuln_id, edb, edb_verified, edb_ids, edb_types, edb_first}` par CVE (métadonnées seulement) |
+| `metasploit-meta` | aucun conteneur | `export.jsonl.gz` : `{vuln_id, msf_exploit, msf_other, msf_rank, msf_modules}` par CVE |
+| `nuclei-cves` | aucun conteneur | `export.jsonl.gz` : `{vuln_id, nuclei, nuclei_templates}` par CVE |
 
 **Bases exportées pour la console (0.5, contrat 17).** Un `feed` peut déclarer
 `feed.export: {format: jsonl.gz}`. Après chaque mise à jour réussie, le helper
@@ -298,6 +308,31 @@ Tests : `tests/b62-veille.sh` (sans root : index, changements, minuteur horaire
 et base `eol` face à un faux serveur HTTPS), `webui/tests/unit/veille.test.ts`
 et `webui/tests/integration/veille.test.ts` (PostgreSQL réel : imports, gate,
 historique de l'avis, re-corrélation ciblée, résultats de fin de vie).
+
+**Menace réelle (1.3.1, `docs/VEILLE.md`).** Cinq bases exportées pour la
+console, déclarées `requires.appliance: ">=1.3.1"` (un helper antérieur ne sait
+pas les lire) et proposées dans la sélection conseillée :
+- `cvelist` (W2, format `cvelist-zip`) : la liste des releases du dépôt
+  `CVEProject/cvelistV5` (API GitHub, sans jeton) désigne l'archive complète la
+  plus récente, téléchargée une fois par jour (environ 500 Mo, au plus 2 Go,
+  archive dans l'archive comprise) ; seuls les fichiers `cves/<année>/<n>xxx/CVE-….json`
+  sont lus, un enregistrement invalide est ignoré, une archive sans
+  enregistrement publié est refusée ;
+- `euvd` (W4, format `euvd-dumps`) : vidages `dump/cve-euvd-mapping` (CSV) et
+  `kev/dump` (JSON) de l'ENISA ;
+- `exploitdb`, `metasploit-meta`, `nuclei-cves` (W7, formats `exploitdb-csv`,
+  `msf-json`, `nuclei-cves`) : un fichier chacun, réduit à des comptes et des
+  identifiants par CVE ; aucun code d'exploit n'est gardé.
+
+La console range chaque base dans sa colonne `jsonb` de `vuln_intel` (import en
+flux, lignes invalides ignorées, export presque vide refusé), en déduit la
+maturité d'exploitation et l'indice de menace des Résultats, et la fiche
+« menace réelle » d'un résultat (`GET /api/findings/{id}/threat`). Tests :
+`tests/b63-veille-menace.sh` (sans root : lecture des cinq formats face à un faux
+serveur HTTPS, manifestes), `webui/tests/unit/threat.test.ts`,
+`webui/tests/unit/intel-gate.test.ts` et `webui/tests/integration/menace.test.ts`
+(PostgreSQL réel : imports, maturité, indice identique en SQL et en TypeScript,
+règles de gate, fiche et API).
 
 En 0.2, les modules `feed` sont déclaratifs (manifeste seulement) : leur mise à
 jour planifiée et les lots hors ligne signés arrivent en 0.6 (§ 9).

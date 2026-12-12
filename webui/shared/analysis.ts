@@ -78,6 +78,11 @@ export const GateRules = z.object({
   // 1.1.11 : résultats SAST, IaC et qualité des chemins de tests comptés dans le verdict
   // (faux par défaut : déclassés, visibles et comptés à part ; shared/test-paths.ts).
   count_test_paths: z.boolean().default(false),
+  // 1.3.1 (W7, W14, décision D4) : vides par défaut, simulées (F9), suggérées (I19) et
+  // validées par un administrateur. Maturité d'exploitation 1 à 3 (1 preuve de
+  // concept, 2 exploit outillé, 3 exploitée) et indice de menace 1 à 100.
+  exploit_maturity_block_from: z.number().int().min(1).max(3).nullable().default(null),
+  threat_block_from: z.number().int().min(1).max(100).nullable().default(null),
 }).strict()
 export type GateRules = z.infer<typeof GateRules>
 
@@ -108,6 +113,8 @@ export const VerdictReason = z.object({
     'license-denied', 'license-review', 'kev', 'epss', 'quarantine', 'test-paths',
     // 1.3.0 (W15) : résultats sur un avis retiré de la base OSV, plus comptés (information).
     'advisory-withdrawn',
+    // 1.3.1 (W7, W14) : maturité d'exploitation ou indice de menace au-dessus du seuil du gate.
+    'exploit-maturity', 'threat',
   ]),
   blocking: z.boolean(),
   count: z.number().int().min(0),

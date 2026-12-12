@@ -26,7 +26,7 @@ import {
 } from '#shared/analysis'
 import { collapseCorrelated } from '../findings/correlation'
 import { excludeUnconfirmedAi } from '../findings/ai-findings'
-import { intelJoin } from '../intel/lookup'
+import { intelJoin, threatSql } from '../intel/lookup'
 import { applyGateFloor, planGateFloor } from '../profiles/locks'
 import { decideComponent, loadPolicy } from '../licenses/policy'
 import { pullRequestBaseline } from './pr-baseline'
@@ -64,6 +64,9 @@ export interface GateFinding {
   ai_confirmed_at?: string | null
   /** 1.3.0 (W15) : l'avis du résultat a été retiré de la base OSV (withdrawn). */
   withdrawn?: boolean | null
+  /** 1.3.1 (W7, W14) : maturité d'exploitation 0–3 et indice de menace 0–100 (null : inconnus). */
+  maturity?: number | null
+  threat?: number | null
 }
 
 export interface GateModule {
@@ -484,14 +487,25 @@ export function planFreshnessAt(plan: unknown): string | null {
  */
 export function intelReasons(vulns: GateFinding[], rules: GateRules): { reasons: Reason[], consumed: Set<string> } {
   const bySev = (list: GateFinding[]) => [...list].sort((a, b) => SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity]
-    || (b.epss ?? 0) - (a.epss ?? 0))
+    || (b.threat ?? 0) - (a.threat ?? 0) || (b.epss ?? 0) - (a.epss ?? 0))
   const kev = rules.kev_blocks ? vulns.filter(f => f.kev) : []
+  const taken = new Set(kev)
   const threshold = rules.epss_block_from
-  const epss = threshold === null ? [] : vulns.filter(f => !kev.includes(f) && typeof f.epss === 'number' && f.epss >= threshold)
+  const epss = threshold === null ? [] : vulns.filter(f => !taken.has(f) && typeof f.epss === 'number' && f.epss >= threshold)
+  epss.forEach(f => taken.add(f))
+  // 1.3.1 (W7, W14, D4) : règles vides par défaut ; une vulnérabilité déjà retenue
+  // par KEV ou EPSS n'est comptée qu'une fois.
+  const mat = rules.exploit_maturity_block_from ?? null
+  const maturity = mat === null ? [] : vulns.filter(f => !taken.has(f) && typeof f.maturity === 'number' && f.maturity >= mat)
+  maturity.forEach(f => taken.add(f))
+  const thr = rules.threat_block_from ?? null
+  const threat = thr === null ? [] : vulns.filter(f => !taken.has(f) && typeof f.threat === 'number' && f.threat >= thr)
   const reasons: Reason[] = []
   if (kev.length) reasons.push(reason('kev', true, bySev(kev), maxSeverity(kev), ['fix', 'request-exception']))
   if (epss.length) reasons.push(reason('epss', true, bySev(epss), maxSeverity(epss), ['fix', 'request-exception']))
-  return { reasons, consumed: new Set([...kev, ...epss].map(f => f.id)) }
+  if (maturity.length) reasons.push(reason('exploit-maturity', true, bySev(maturity), maxSeverity(maturity), ['fix', 'request-exception']))
+  if (threat.length) reasons.push(reason('threat', true, bySev(threat), maxSeverity(threat), ['fix', 'request-exception']))
+  return { reasons, consumed: new Set([...taken, ...threat].map(f => f.id)) }
 }
 
 /**
@@ -657,9 +671,13 @@ export async function loadGateInput(db: Queryable, scanId: string, now = new Dat
               f.origin, f.ai_confirmed_at::text AS ai_confirmed_at,
               -- 1.3.0 (W15) : la règle du résultat est l'avis retiré lui-même (OSV-Scanner), jamais
               -- un alias : un GHSA retiré comme doublon laisse la CVE et son autre avis valables.
-              EXISTS (SELECT 1 FROM advisories_withdrawn w WHERE w.advisory_id = f.rule_id) AS withdrawn
+              EXISTS (SELECT 1 FROM advisories_withdrawn w WHERE w.advisory_id = f.rule_id) AS withdrawn,
+              -- 1.3.1 (W7, W14) : maturité d'exploitation et indice de menace, avec le chemin
+              -- critique (P1) calculé pour cette analyse.
+              intel.maturity, CASE WHEN cardinality(f.vuln_ids) > 0 THEN ${threatSql('intel', 'fc.score')} END AS threat
          FROM scan_findings sf JOIN findings f ON f.id = sf.finding_id
          ${intelJoin('f')}
+         LEFT JOIN finding_criticality fc ON fc.finding_id = f.id AND fc.scan_id = sf.scan_id
         WHERE sf.scan_id = $1`,
       [scanId],
     ),

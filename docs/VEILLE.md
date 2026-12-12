@@ -54,7 +54,7 @@ Effort : **S** (≤ 1 PR simple), **M** (une PR conséquente), **L** (plusieurs 
 | W4 | **Feed `euvd`** : identifiants et drapeau d'exploitation ENISA, alias reliés aux CVE | vue européenne, utile NIS2 / CRA, second avis d'exploitation | S | W2 (alias) |
 | W5 | **Feed `cert-fr`** : avis et alertes rattachés par CVE et par produit ; une alerte CERT-FR qui touche un projet est traitée comme KEV pour la priorité | veille nationale en français, sans abonnement à lire soi-même | M | W2, W3 (produits sans CVE) |
 | W6 | **Feed `csaf`** : agrégateur CSAF 2.0 des éditeurs choisis automatiquement d'après les SBOM ; **VEX éditeur** importé (H7) | avis officiels et baisse des faux positifs sur les images | L | H7, W3 |
-| W7 | **Feed `exploits`** : maturité d'exploitation (PoC public, module Metasploit, modèle Nuclei, KEV) en un niveau à 4 crans | distingue « théorique » de « s'exploite demain matin » | M | H3 |
+| W7 | **Feeds `exploitdb`, `metasploit-meta`, `nuclei-cves`** : maturité d'exploitation (PoC public, module Metasploit, modèle Nuclei, KEV) en un niveau à 4 crans | distingue « théorique » de « s'exploite demain matin » | M | H3 |
 | W8 | **Feed `eol`** (endoflife.date) : résultat `scanoria/eol/*` pour tout runtime ou framework hors support ou à moins de 90 jours de la fin | dette de sécurité visible avant qu'elle ne devienne une CVE sans correctif | S | SBOM, F1 |
 | W9 | **Signaux des registres** étendus dans `pkgdates.py` : *yanked*, déprécié, mainteneur changé, dépôt archivé, provenance absente | repère les dépendances abandonnées ou reprises par un inconnu | M | H5, P4 |
 | W10 | **Notes de version amont** des dépendances directes : mots-clés sécurité détectés sans IA, puis lecture IA facultative (texte public seulement, jamais notre code) qui propose « correctif de sécurité probable, montée conseillée » marqué IA | anticipe les correctifs avant le CVE | M | J1 (lecture forge), H8 Renovate |
@@ -101,3 +101,18 @@ Effort : **S** (≤ 1 PR simple), **M** (une PR conséquente), **L** (plusieurs 
 | D5 | Droit de lecture des alertes de sécurité pour l'application de forge J1 (W11) ? | Oui, en lecture seule ; demandé à la prochaine reconnexion des applications existantes |
 | D6 | Notes de version amont (texte public) envoyées à l'IA (W10) ? | Oui, après une détection par mots-clés sans IA |
 | D7 | Sources gratuites avec compte obligatoire (VulnCheck, OSS Index) ? | Écartées : aucun compte tiers requis |
+
+## 7. Réalisation
+
+### 1.3.0 : W1, W15, W8
+- **W1** : le minuteur horaire `scanoria-feeds-delta` applique les avis de `modified_id.csv` d'OSV publiés depuis la dernière date connue de chaque écosystème ; le vidage quotidien reste la référence et rattrape toute panne.
+- **W15** : index des avis `osv-index.jsonl.gz` tenu par le helper, changements des 7 derniers jours exportés pour la console ; un avis retiré ne compte plus dans le gate (jamais un avis `MAL-`), et la fiche résultat montre l'historique de l'avis.
+- **W8** : feed `eol` (endoflife.date), résultats `scanoria/eol/<produit>` de l'outil synthétique `scanoria-eol`, qui ne bloquent jamais.
+
+### 1.3.1 : W2, W4, W7, W14
+- **W2** : feed `cvelist`. Le helper télécharge chaque jour l'archive complète publiée en release du dépôt `CVEProject/cvelistV5` (la plus récente des archives `…_all_CVEs_at_midnight`), plutôt que le journal des deltas, plus fragile ; chaque enregistrement est relu (un enregistrement au plus 4 Mo, identifiant vérifié). Gardés par CVE : CVSS (CNA d'abord, 4.0 puis 3.1, 3.0, 2.0 ; sinon la note de la CISA), au plus 5 CWE, décision SSVC de la CISA (Vulnrichment : exploitation, automatisable, impact technique), dates, état rejeté.
+- **W4** : feed `euvd`, deux vidages officiels de l'ENISA (`dump/cve-euvd-mapping` et `kev/dump`), sans aucune requête par élément ; un CVE prend le plus petit identifiant EUVD qui le cite, et le drapeau « exploitée » du KEV consolidé de l'ENISA.
+- **W7** : trois feeds, chacun avec sa licence : `exploitdb` (`files_exploits.csv`, GPL-2.0), `metasploit-meta` (`modules_metadata_base.json`, BSD-3-Clause) et `nuclei-cves` (`cves.json` de nuclei-templates, MIT). Seuls des comptes et des identifiants sont gardés, jamais de code d'exploit. Maturité : 3 exploitée (KEV de la CISA, EUVD exploitée ou SSVC `active`), 2 exploit outillé (module Metasploit d'exploitation ou modèle Nuclei), 1 preuve de concept (Exploit-DB, module d'audit Metasploit ou SSVC `poc`), 0 aucun connu. Sans aucune source d'exploits importée, la fiche dit « maturité inconnue » (G15).
+- **W14** : indice de 0 à 100, calculé sans IA : maturité (15, 30 ou 45 points), EPSS × 30, SSVC automatisable (10), impact technique total (5), chemin critique P1 (5 par cran) ; nul si aucune source ne connaît la vulnérabilité. La priorité des Résultats prend les points d'exploitation, jamais la gravité n'est baissée. Deux règles de gate **vides par défaut** : `exploit_maturity_block_from` (1 à 3) et `threat_block_from` (1 à 100), simulées par F9, suggérées par I19, comptées après KEV et EPSS sans doublon.
+- La console garde une colonne `jsonb` par source dans `vuln_intel` ; une valeur absente du nouvel export est effacée, une ligne sans plus aucune donnée est supprimée, un export presque vide est refusé et l'import précédent gardé.
+

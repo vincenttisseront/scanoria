@@ -190,6 +190,8 @@ const L = {
     'kev': ['Vulnérabilités exploitées activement (KEV)', 'Actively exploited vulnerabilities (KEV)'],
     'epss': ['Forte probabilité d\'exploitation (EPSS)', 'High exploit probability (EPSS)'],
     'quarantine': ['Dépendances trop récentes', 'Dependencies too recent'],
+    'exploit-maturity': ['Exploitation au-dessus du seuil', 'Exploitation above the threshold'],
+    'threat': ['Indice de menace au-dessus du seuil', 'Threat index above the threshold'],
   },
   verdicts: {
     passed: ['favorable', 'passed'],

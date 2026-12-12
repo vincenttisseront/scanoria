@@ -132,7 +132,8 @@ et ne sert que dans le conteneur du module.
 
 ### Données de vulnérabilités
 
-Les bases `epss`, `kev` et `eol` ne sont pas dans l'ISO : l'appliance les
+Les bases `epss`, `kev`, `eol`, `cvelist`, `euvd`, `exploitdb`,
+`metasploit-meta` et `nuclei-cves` ne sont pas dans l'ISO : l'appliance les
 télécharge après installation du module correspondant.
 
 | Données | Fournisseur | Conditions |
@@ -140,3 +141,9 @@ télécharge après installation du module correspondant.
 | EPSS (probabilité d'exploitation) | FIRST.org | Diffusion gratuite, sans inscription ; attribution demandée dans les produits : « EPSS, FIRST.org », affichée dans les Résultats et la page À propos |
 | Known Exploited Vulnerabilities | CISA | CC0-1.0 |
 | Fins de vie des produits (1.3.0, W8) | endoflife.date | MIT ; attribution affichée dans la page À propos |
+| Enregistrements CVE (1.3.1, W2) | CVE Program (MITRE, dépôt `CVEProject/cvelistV5`) | conditions d'utilisation du programme CVE (reproduction libre, mention du programme CVE) ; attribution affichée dans la page À propos |
+| Vulnrichment : SSVC, CVSS et CWE ajoutés par la CISA (1.3.1, W2) | CISA | CC0-1.0 |
+| Base européenne des vulnérabilités EUVD (1.3.1, W4) | ENISA | avis juridique de l'ENISA : reproduction autorisée si la source est citée ; attribution affichée dans la page À propos |
+| Exploits publics, métadonnées seulement (1.3.1, W7) | Exploit-DB (OffSec) | GPL-2.0-only |
+| Modules Metasploit, métadonnées seulement (1.3.1, W7) | Rapid7 | BSD-3-Clause |
+| Modèles Nuclei par CVE (1.3.1, W7) | ProjectDiscovery | MIT |
