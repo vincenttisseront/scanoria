@@ -58,6 +58,25 @@ MAX_STEPS = 500
 ORIGINS = ("explore", "probe", "model")
 ACTION_RE = re.compile(r"[a-z]{1,16}")
 TIME_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]{8,15}Z")
+# 1.1.44 : détail d'une étape (élément visé, valeur envoyée, adresse demandée, statut, boîte de dialogue,
+# nature de la sonde, raison du modèle, erreur), déjà masqué par le courtier ; bornes revérifiées ici.
+KINDS = ("explore", "headers", "xss", "xss-stored", "sql", "sql-baseline", "redirect", "model")
+METHODS = ("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
+DETAIL_MAX = {"target": 160, "value": 300, "url": 300, "dialog": 120, "note": 200, "error": 160}
+CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
+
+
+def clip16(v, n):
+    """Coupe à n unités UTF-16 (la longueur que comptent zod et le schéma côté console), jamais au milieu
+    d'une paire de substitution."""
+    out, used = [], 0
+    for ch in v:
+        w = 2 if ord(ch) > 0xFFFF else 1
+        if used + w > n:
+            break
+        out.append(ch)
+        used += w
+    return "".join(out)
 
 
 def uses(m):
@@ -179,7 +198,8 @@ class Companion:
 
     def summary(self, kept=()):
         """Actions faites par l'agent (G11, G20) : nombres, et depuis 1.1.43 le journal par étape (heure, action,
-        réussite, chemin de la page, origine, capture), jamais de contenu de page ni de texte saisi.
+        réussite, chemin de la page, origine, capture), et depuis 1.1.44 son détail (élément, valeur envoyée,
+        adresse, statut, boîte de dialogue, nature de la sonde, raison du modèle), masqué par le courtier.
 
         Relevé à la fermeture (le répertoire est alors supprimé) : lu ensuite dans self.final."""
         if self.logdir is None:
@@ -198,6 +218,18 @@ class Companion:
                 st["origin"] = e["origin"]
             if isinstance(e.get("shot"), str) and e["shot"] in kept:
                 st["shot"] = e["shot"]
+            for k, n in DETAIL_MAX.items():
+                v = e.get(k)
+                if isinstance(v, str) and v and not CONTROL_RE.search(v):
+                    st[k] = clip16(v, n)
+            if isinstance(st.get("url"), str) and not st["url"].startswith("/"):
+                del st["url"]
+            if e.get("kind") in KINDS:
+                st["kind"] = e["kind"]
+            if e.get("method") in METHODS:
+                st["method"] = e["method"]
+            if isinstance(e.get("status"), int) and not isinstance(e["status"], bool) and 100 <= e["status"] <= 599:
+                st["status"] = e["status"]
             steps.append(st)
         return {"actions": len(ev), "refused": sum(1 for e in ev if e.get("ok") is not True),
                 "steps": steps, "shots": len(kept)}

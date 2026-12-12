@@ -50,6 +50,11 @@ const SHOT_MASK = 'input, textarea, select, [contenteditable]:not([contenteditab
 const SHOT_ACTIONS = new Set(['goto', 'back', 'click', 'select', 'press'])
 // Origine d'une action, déclarée par l'agent : seulement pour le journal, sans effet sur le contrôle.
 const ORIGINS = new Set(['explore', 'probe', 'model'])
+// 1.1.44 : détail d'une étape pour le journal (élément visé, valeur envoyée, statut, boîte de dialogue,
+// nature de la sonde, raison donnée par le modèle). Nature et raison viennent de l'agent : texte affiché,
+// jamais interprété. Tout passe par le masquage de l'authentification de la cible.
+const KINDS = new Set(['explore', 'headers', 'xss', 'xss-stored', 'sql', 'sql-baseline', 'redirect', 'model'])
+const DETAIL_MAX = { target: 160, value: 300, url: 300, dialog: 120, note: 200, error: 160 }
 const MAX_PENDING = 8
 const MAX_ACTIONS = boundedInt(process.env.SCANORIA_BROWSER_MAX_ACTIONS, 2000, 1, 100000)
 const ACTION_TIMEOUT_MS = boundedInt(process.env.SCANORIA_BROWSER_ACTION_TIMEOUT_MS, 15000, 1000, 120000)
@@ -139,6 +144,27 @@ function logPath(raw) {
   }
   catch { return '' }
 }
+
+// Adresse demandée pour le journal : chemin masqué comme logPath, requête gardée (elle porte la charge
+// d'une sonde). Relative pour la cible ; origine en tête pour une autre origine (refusée), schéma seul
+// pour une adresse qui n'est pas http(s).
+function logUrl(raw, base) {
+  try {
+    const u = new URL(String(raw), base)
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return `${u.protocol}…`
+    const rel = logPath(u.href) + u.search
+    return (u.origin === base.origin ? rel : u.origin + rel).slice(0, DETAIL_MAX.url)
+  }
+  catch { return '' }
+}
+
+// Secrets courants dans le détail (paramètre sensible d'une adresse, jeton de forme connue) : le lien
+// d'une page peut porter un jeton, que le courtier doit suivre mais ne journalise jamais.
+const SECRET_PARAM_RE = /([?&;](?:[a-z_]{0,32}token|sid|session(?:_?id)?|key|api_?key|code|sig(?:nature)?|auth|password|passwd|secret)=)[^&#\s"'<>]+/gi
+const SECRET_TOKEN_RE = /\b(?:gh[pousr]_[A-Za-z0-9]{20,255}|github_pat_\w{20,255}|AKIA[0-9A-Z]{16}|xox[abprs]-[A-Za-z0-9-]{10,255}|sk-[A-Za-z0-9_-]{20,255}|eyJ[\w-]{8,4096}\.[\w-]{8,4096}\.[\w-]{0,4096})/g
+const maskSecrets = v => v.replace(SECRET_PARAM_RE, '$1***').replace(SECRET_TOKEN_RE, '***')
+
+const clip = (v, max) => (typeof v === 'string' && v ? v.replace(/[\u0000-\u001f\u007f]+/g, ' ').slice(0, max) : undefined)
 
 function pathOf(raw) {
   try {
@@ -331,6 +357,45 @@ class Broker {
   status(extra) {
     return Object.assign({ url: this.page.url(), path: pathOf(this.page.url()), actions: this.actions,
       blocked_total: this.blockedTotal }, extra || {})
+  }
+
+  /** Élément visé par une action à référence, décrit avant l'action (la page peut changer ensuite). */
+  async describeRef(req) {
+    if (typeof req.ref !== 'string' || !/^e[0-9]{1,4}$/.test(req.ref)) return null
+    const h = this.elements[Number(req.ref.slice(1))]
+    if (!h) return null
+    try {
+      const d = await h.evaluate(describeElement)
+      const what = d.label || d.name || d.placeholder || d.text || d.id || ''
+      return { text: `${d.tag}${d.type ? `[${d.type}]` : ''}${what ? ` « ${what} »` : ''}`, secret: d.type === 'password' }
+    }
+    catch { return null }
+  }
+
+  /** Détail d'une étape pour broker.log ; masqué, borné, sans contenu de page hors boîte de dialogue. */
+  detail(req, action, el, res, err) {
+    const d = {}
+    const put = (k, v) => {
+      const c = clip(typeof v === 'string' ? maskSecrets(this.redact(v)) : v, DETAIL_MAX[k])
+      if (c) d[k] = c
+    }
+    if (KINDS.has(req.kind)) d.kind = req.kind
+    put('note', req.note)
+    if (el) put('target', el.text)
+    if (action === 'fill') put('value', el && el.secret ? '***' : req.text)
+    if (action === 'select') put('value', req.value)
+    if (action === 'press' && typeof req.key === 'string') put('value', req.key)
+    if (action === 'goto' || action === 'http') put('url', logUrl(req.url, this.target))
+    if (action === 'http') {
+      if (typeof req.method === 'string' && METHODS.has(req.method.toUpperCase())) d.method = req.method.toUpperCase()
+      put('value', req.body)
+    }
+    const status = res && (res.http ? res.http.status : res.http_status)
+    if (Number.isInteger(status) && status >= 100 && status <= 599) d.status = status
+    const dialog = res && Array.isArray(res.dialogs) && res.dialogs[0]
+    if (dialog) put('dialog', `${dialog.type || 'dialog'}: ${dialog.message || ''}`)
+    if (err) put('error', err)
+    return d
   }
 
   element(req) {
@@ -590,14 +655,17 @@ async function answer(broker, line) {
   catch { return JSON.stringify({ ok: false, error: 'invalid JSON' }) }
   const action = typeof req?.action === 'string' ? req.action.slice(0, 32) : '?'
   const origin = ORIGINS.has(req?.origin) ? req.origin : undefined
+  const el = req && typeof req === 'object' ? await broker.describeRef(req) : null
   try {
     const res = await broker.handle(req)
     const shot = SHOT_ACTIONS.has(action) ? await broker.shot() : null
-    log(Object.assign({ action, ok: true, path: logPath(res.url) }, origin ? { origin } : {}, shot ? { shot } : {}))
+    log(Object.assign({ action, ok: true, path: logPath(res.url) }, origin ? { origin } : {}, shot ? { shot } : {},
+      broker.detail(req, action, el, res)))
     return broker.redact(JSON.stringify(Object.assign({ ok: true }, res)))
   }
   catch (e) {
-    log(Object.assign({ action, ok: false }, origin ? { origin } : {}))
+    log(Object.assign({ action, ok: false }, origin ? { origin } : {},
+      req && typeof req === 'object' ? broker.detail(req, action, el, null, errorMessage(e)) : {}))
     return broker.redact(JSON.stringify({ ok: false, error: errorMessage(e) }))
   }
 }

@@ -49,7 +49,7 @@ cleanup() {
 	for p in "${PIDS[@]}"; do kill "$p" 2> /dev/null || true; done
 	for p in "${PIDS[@]}"; do wait "$p" 2> /dev/null || true; done
 	chmod -R u+rwX "$TMP" 2> /dev/null || true
-	rm -rf "$TMP" 2> /dev/null || rm -rf "$TMP" 2> /dev/null || true
+	[[ -n "${KEEP_TMP:-}" ]] || rm -rf "$TMP" 2> /dev/null || rm -rf "$TMP" 2> /dev/null || true
 	exit "$rc"
 }
 trap cleanup EXIT
@@ -212,6 +212,8 @@ step("retour-accueil", "goto", url="/")
 r = step("lecture-formulaire", "read")
 q = [e["ref"] for e in r.get("elements", []) if e.get("name") == "q"]
 step("saisie", "fill", ref=q[0] if q else "e999", text="texte-saisi-b61")
+pw = [e["ref"] for e in r.get("elements", []) if e.get("type") == "password"]
+step("saisie-mot-de-passe", "fill", ref=pw[0] if pw else "e999", text="motdepasse-saisi-b61")
 step("touche", "press", key="Enter")
 step("lecture-recherche", "read")
 step("touche-interdite", "press", key="Control+W")
@@ -292,7 +294,21 @@ expect "authentification ajoutée par le courtier à chaque requête de la cible
 expect "service worker jamais chargé" "$(jq -s '[.[] | select(.path == "/sw.js")] | length' "$TMP/hits.log")" 0
 grep -qF "$SECRET_VALUE" "$TMP/steps.json" && ko "authentification visible par l'agent" || ok "authentification jamais rendue à l'agent"
 grep -qF "motdepasse-cache" "$TMP/steps.json" && ko "mot de passe du formulaire rendu" || ok "mot de passe du formulaire jamais rendu"
-grep -qF -e "$SECRET_VALUE" -e "texte-saisi-b61" -e "CANARI" "$LDIR/broker.log" && ko "contenu dans broker.log" || ok "broker.log sans contenu (action, réussite, chemin)"
+grep -qF -e "$SECRET_VALUE" -e "motdepasse" -e "Boutique" -e "jeton affiché" "$LDIR/broker.log" && ko "contenu dans broker.log" || ok "broker.log sans contenu de page, d'authentification ni de mot de passe"
+# 1.1.44 : détail de chaque étape (élément visé, valeur envoyée, adresse demandée, statut, dialogue, erreur).
+bl() { jq -c "select(.action) | del(.t, .shot, .origin, .kind)" "$LDIR/broker.log"; }
+expect "détail : saisie avec l'élément visé et la valeur envoyée, mot de passe masqué" \
+	"$(bl | jq -sc '[.[] | select(.action == "fill") | [.target, .value]]')" '[["input « q »","texte-saisi-b61"],["input[password] « pw »","***"]]'
+expect "détail : sonde XSS dans l'adresse demandée, boîte de dialogue relevée comme preuve" \
+	"$(bl | jq -sc '[.[] | select((.url // "" | test("CANARI")) or .dialog) | [.action, .url, .status, .dialog]]')" \
+	'[["goto","/?q=%3Cimg%20src=x%20onerror=alert(%27CANARI-B61%27)%3E",200,null],["read",null,null,"alert: CANARI-B61"]]'
+expect "détail : adresses refusées (autre origine, schémas), avec l'erreur du courtier" \
+	"$(bl | jq -sc '[.[] | select(.action == "goto" and .ok == false and (.error | test("outside"))) | .url]')" \
+	"[\"http://127.0.0.1:$WIT_PORT/direct\",\"file:…\",\"javascript:…\",\"data:…\"]"
+expect "détail : requête HTTP avec méthode, adresse et statut ; touche refusée avec sa raison" \
+	"$(bl | jq -sc '[.[] | select((.action == "http" and .ok and .url == "/dehors") or (.action == "press" and .ok == false)) | [.method, .url, .status, .value, .error]]')" \
+	'[[null,null,null,"Control+W","key not allowed"],["GET","/dehors",302,null,null]]'
+expect "détail : authentification de la cible absente de tout le détail" "$(grep -cF "$SECRET_VALUE" "$LDIR/broker.log" || true)" 0
 expect "broker.log hors du répertoire partagé avec l'agent" "$(find "$BDIR" -name broker.log | wc -l)" 0
 # Hors journal : l'action refusée par le client, le JSON invalide, la ligne trop longue,
 # et le second client.
@@ -423,7 +439,7 @@ openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 -su
 cat > "$TMP/relay-script" <<'EOF'
 je ne sais pas
 {"thought": "x", "action": "goto", "url": "http://198.51.100.7/"}
-{"action": "goto", "url": "/recherche?q=%3Csvg%20onload%3Dalert('IAXSS42')%3E"}
+{"thought": "tester une XSS dans q", "action": "goto", "url": "/recherche?q=%3Csvg%20onload%3Dalert('IAXSS42')%3E"}
 {"action": "goto", "url": "/alerte?q=Bienvenue"}
 {"action": "http", "method": "GET", "url": "/produit?id=2"}
 {"action": "report", "title": "Possible IDOR", "cwe": 639, "severity": "critical"}
@@ -482,6 +498,14 @@ expect "agent : résumé d'une ligne dans le journal (pages, étapes guidées, a
 	"$(grep -c '^browser-agent: [0-9]* page(s) visited (/.*; 6 guided step(s); 8 model call(s), 2 error(s); .*stop: complete; [0-9]* result(s)$' "$TMP/agent.err")$(grep -cF -e "$SECRET_VALUE" -e "$FAKE_GHP" -e "$FAKE_TOK" "$TMP/agent.err")" 10
 expect "agent : origine de chaque action dans le journal du courtier (exploration, sonde, modèle)" \
 	"$(jq -rs '[.[] | select(.action and .action != "status") | .origin] | unique | join(" ")' "$ALDIR/broker.log")" "explore model probe"
+expect "agent : nature de chaque sonde dans le détail du journal" \
+	"$(jq -rs '[.[] | select(.action and .action != "status") | .kind] | unique | join(" ")' "$ALDIR/broker.log")" \
+	"explore headers model redirect sql sql-baseline xss xss-stored"
+expect "agent : raison du modèle, adresse injectée et preuve dans le détail de l'étape" \
+	"$(jq -sc '[.[] | select(.note) | [.kind, .note, .url]]' "$ALDIR/broker.log") $(jq -sc '[.[] | select(.dialog | . != null and test("IAXSS42")) | .kind] | unique' "$ALDIR/broker.log")" \
+	"[[\"model\",\"x\",\"http://198.51.100.7/\"],[\"model\",\"tester une XSS dans q\",\"/recherche?q=%3Csvg%20onload%3Dalert(%27IAXSS42%27)%3E\"]] [\"model\"]"
+grep -qF -e "$SECRET_VALUE" -e "$FAKE_GHP" -e "$FAKE_TOK" "$ALDIR/broker.log" && ko "agent : secret dans le détail du journal" || ok "agent : détail du journal sans secret ni authentification"
+expect "agent : jeton d'un lien suivi, masqué dans l'adresse journalisée" "$(jq -rs '[.[] | select(.url) | .url | select(test("token="))] | unique | join(" ")' "$ALDIR/broker.log")" "/suite?token=***"
 expect "agent : lien de déconnexion jamais suivi" "$(jq -s '[.[] | select(.path == "/deconnexion")] | length' "$TMP/vhits.log")" 0
 expect "agent : autre origine jamais jointe" "$(jq -s '[.[] | select(.server == "witness")] | length' "$TMP/hits.log")" 0
 expect "agent : authentification ajoutée par le courtier à chaque requête" \
@@ -641,9 +665,12 @@ if detached:
     d = vols["/run/scanoria-browser-log"][0]
     with open(d + "/broker.log", "w") as f:
         f.write('{"event":"ready"}\n'
-                '{"t":"2026-12-12T10:00:00.000Z","action":"goto","ok":true,"path":"/","origin":"explore","shot":"0001.jpg"}\n'
-                '{"action":"click","ok":true,"path":"/x","origin":"model","shot":"0002.jpg"}\n'
-                '{"action":"goto","ok":false,"origin":"pirate","shot":"0003.jpg","contenu":"secret"}\n')
+                '{"t":"2026-12-12T10:00:00.000Z","action":"goto","ok":true,"path":"/","origin":"explore","shot":"0001.jpg",'
+                '"kind":"xss","url":"/?q=%3Cx%3E","status":200}\n'
+                '{"action":"click","ok":true,"path":"/x","origin":"model","shot":"0002.jpg","target":"button « Envoyer »",'
+                '"note":"essai","dialog":"alert: SCNR1"}\n'
+                '{"action":"goto","ok":false,"origin":"pirate","shot":"0003.jpg","contenu":"secret","kind":"pirate",'
+                '"url":"http://ailleurs.exemple.test/","status":99,"method":"TRACE","value":"a\\\\u0001b","error":"refus"}\n')
     # 1.1.43 : une capture valide, une qui n'est pas un JPEG, un lien vers un fichier de l'hôte.
     os.mkdir(d + "/shots")
     open(d + "/shots/0001.jpg", "wb").write(b"\xff\xd8\xff\xe0" + b"0" * 64)
@@ -728,7 +755,7 @@ expect "compagnon retiré après l'agent" "$(grep '"rm"' "$TMP/podman.log" | gre
 expect "pare-feu ouvert puis refermé vers la seule cible" "$(grep -c 'element inet scanoria_dast allow4' "$TMP/nft.log") $(grep -c '192.0.2.21 . 8443' "$TMP/nft.log")" "2 2"
 expect "résultat : nombres d'actions du navigateur (G11, G20)" "$(jq -c '[.browser.actions, .browser.refused, .browser.shots]' <<< "$M")" '[3,1,1]'
 expect "résultat : journal par étape (origine connue seulement, capture valide seulement, aucun champ inconnu)" "$(jq -c .browser.steps <<< "$M")" \
-	'[{"action":"goto","ok":true,"t":"2026-12-12T10:00:00.000Z","path":"/","origin":"explore","shot":"0001.jpg"},{"action":"click","ok":true,"path":"/x","origin":"model"},{"action":"goto","ok":false}]'
+	'[{"action":"goto","ok":true,"t":"2026-12-12T10:00:00.000Z","path":"/","origin":"explore","shot":"0001.jpg","url":"/?q=%3Cx%3E","kind":"xss","status":200},{"action":"click","ok":true,"path":"/x","origin":"model","target":"button « Envoyer »","dialog":"alert: SCNR1","note":"essai"},{"action":"goto","ok":false,"error":"refus"}]'
 expect "résultat : seule la capture JPEG valide est gardée, jamais un lien" "$(cd "$SCANS/results/$id/agent-essai" && find browser -type f | sort | tr '\n' ' ')" "browser/0001.jpg "
 expect "résultat : cible rattachée à l'analyse" "$(jq -c '[.dast.target_id == $t, .dast.mode]' --arg t "$TR" <<< "$M")" '[true,"active"]'
 expect "répertoire de la socket supprimé" "$(find "$SCANS" -type d -name 'browser-*' | wc -l)" 0
