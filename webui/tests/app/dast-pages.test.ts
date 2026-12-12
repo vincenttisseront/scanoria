@@ -133,6 +133,57 @@ describe('Système > Cibles DAST', () => {
     expect(callsTo('DELETE', `/api/dast/targets/${ID2}/active`)).toHaveLength(1)
   })
 
+  it('admin : cible éphémère utilisée comme recette (1.1.41), URL retapée et deux cases cochées', async () => {
+    setUser('admin')
+    const eph = { ...shared, url: 'https://recette.exemple.test/', mode: 'passive', active_confirmed_by: null, active_confirmed_at: null, request: null }
+    const done = { ...eph, created_via: 'recette', mode: 'active', active_confirmed_by: 'admin' }
+    let list = [base, eph]
+    route('GET', '/api/dast/targets', () => ({ targets: list }))
+    route('POST', `/api/dast/targets/${ID2}/recette`, () => {
+      list = [base, done]
+      return { target: done, request_id: 'r10' }
+    })
+    await mountIn(DastPage)
+    await settle()
+    // Une cible permanente n'a jamais le bouton.
+    expect(document.body.querySelectorAll('[data-dast-recette-use]')).toHaveLength(1)
+    await click(document.body.querySelector('[data-dast-recette-use]')!)
+    expect(document.body.querySelector('[data-dast-recette-modal]')).not.toBeNull()
+    const confirm = () => buttons('Utiliser comme recette').at(-1)!
+    for (const box of document.body.querySelectorAll<HTMLElement>('[role="dialog"] button[role="checkbox"], [role="dialog"] input[type="checkbox"]')) await click(box)
+    await settle()
+    // Cases cochées mais adresse pas retapée : toujours bloqué.
+    expect(confirm().disabled).toBe(true)
+    input('data-dast-recette-url', 'https://autre.exemple.test/')
+    await settle()
+    expect(confirm().disabled).toBe(true)
+    input('data-dast-recette-url', eph.url)
+    await settle()
+    expect(confirm().disabled).toBe(false)
+    await click(confirm())
+    expect(callsTo('POST', `/api/dast/targets/${ID2}/recette`)[0]?.body).toEqual({ url: eph.url, not_production: true, confirm: true, ttl_minutes: 240 })
+    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ color: 'info' }))
+    await settle()
+    expect(document.body.querySelector('[data-dast-recette]')).not.toBeNull()
+    expect(document.body.querySelector('[data-dast-recette-use]')).toBeNull()
+  })
+
+  it('admin : refus de la recette traduit en toast', async () => {
+    setUser('admin')
+    const eph = { ...shared, url: 'https://recette.exemple.test/', mode: 'passive', request: null }
+    route('GET', '/api/dast/targets', () => ({ targets: [eph] }))
+    route('POST', `/api/dast/targets/${ID2}/recette`, () => apiFail(409, 'E_PRECONDITION'))
+    await mountIn(DastPage)
+    await settle()
+    await click(document.body.querySelector('[data-dast-recette-use]')!)
+    for (const box of document.body.querySelectorAll<HTMLElement>('[role="dialog"] button[role="checkbox"], [role="dialog"] input[type="checkbox"]')) await click(box)
+    input('data-dast-recette-url', eph.url)
+    await settle()
+    await click(buttons('Utiliser comme recette').at(-1)!)
+    expect(errors()).toHaveLength(1)
+    expect(document.body.querySelector('[data-dast-recette-modal]')).not.toBeNull()
+  })
+
   it('admin : résolution changée à accepter, suspension, nouvelle résolution, retrait confirmé', async () => {
     setUser('admin')
     route('GET', '/api/dast/targets', () => ({ targets: [base, { ...shared, state: 'suspended' }] }))
