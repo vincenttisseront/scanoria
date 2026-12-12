@@ -24,6 +24,7 @@ import { BACKUP_OPS, backupSchemas } from '../backup/openapi'
 import { PRIVATE_CATALOG_OPS, privateCatalogSchemas } from '../catalog-private/openapi'
 import { SURFACE_OPS, surfaceSchemas } from '../surface/openapi'
 import { MONITORING_OPS } from '../metrics/openapi'
+import { CRITICAL_OPS } from '../critical/openapi'
 import { SSO_OPS, ssoSchemas } from '../sso/openapi'
 import { DTRACK_OPS, dtrackSchemas } from '../dtrack/openapi'
 import { IDENTITY_OPS } from '../auth/openapi'
@@ -180,6 +181,7 @@ const OPS: Record<string, Record<string, Op>> = {
   ...REMEDIATION_OPS,
   ...NOTIFY_OPS,
   ...MONITORING_OPS,
+  ...CRITICAL_OPS,
   ...TICKET_OPS,
   ...REGISTRY_OPS,
   ...DAST_OPS,

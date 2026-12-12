@@ -915,6 +915,9 @@ export class ScanWorker {
       [scanId, outcome.status, details.verdict, JSON.stringify(details), outcome.error ? JSON.stringify(outcome.error) : null])
     if (!r.rows[0]) return
     this.log(`scan ${scanId}: ${outcome.status}, verdict ${details.verdict}`)
+    // P1 (1.2) : chemin critique, avant les tâches IA et la publication ; sans effet sur le verdict.
+    await this.integrations.recordCriticality?.(this.pool, { scanId, projectId: r.rows[0].project_id, scansDir: this.cfg.scansDir })
+      ?.catch((e: unknown) => this.log(`scan ${scanId}: critical path: ${(e as Error).message}`))
     try {
       await this.integrations.enqueueAiTask(this.pool, {
         kind: 'explain-verdict', subjectType: 'scan', subjectId: scanId, projectId: r.rows[0].project_id, priority: 10,

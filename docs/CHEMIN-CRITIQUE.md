@@ -125,7 +125,9 @@ Taille : quelques centaines de lignes par arbre pour un dépôt courant ; les ar
 ### 5.1 Priorisation (active par défaut)
 Ordre proposé dans `triage.ts` :
 
-`malicious` > **chaîne toxique** > KEV > **criticité** × 2 + EPSS × 10 + gravité / 10 > gravité.
+`malicious` > **chaîne toxique** > KEV > EPSS × 10 + gravité / 10 + **criticité** × 0,075 > gravité.
+
+Un point de criticité vaut trois quarts de niveau de gravité : un `medium` en zone (score 2) passe devant un `high` hors zone, jamais devant un `critical` ; un secret de livraison (score 3) passe devant tout ce qui est hors zone.
 
 Effet visible : un `medium` d'injection SQL derrière une route publique passe devant un `high` dans un script de test. La fiche résultat affiche le chemin (« route `POST /api/login` → `auth/session.ts` → `pg` »), comme le graphe de dépendances le fait déjà.
 

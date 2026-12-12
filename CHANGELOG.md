@@ -10,6 +10,20 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.2.0 — non publiée
+
+### Ajouté
+
+- **Chemin critique des projets (P1, zones critiques)** : à la fin de chaque analyse, la console range les fichiers et les dépendances du projet dans huit zones (Z1 exposition, Z2 authentification et autorisation, Z3 données et secrets, Z4 code dangereux, Z5 dépendances atteignables, Z6 construction et CI, Z7 livraison et déploiement, Z8 IA et agents). Le calcul se fait **sans IA et sans rien exécuter**, à partir de la liste des fichiers de l’arbre, de surface-index, de reach-index et d’une table de signaux par chemin et par import. Chaque fichier garde le signal qui l’a placé dans sa zone. Il est rattaché à l’analyse, donc reproductible, et une couverture partielle est signalée : une zone non vue n’est jamais une zone sûre. Étude : `docs/CHEMIN-CRITIQUE.md`.
+- **Score de criticité des résultats** : 3 pour un secret dans la CI ou la livraison, 2 pour un fichier en zone ou une dépendance importée depuis une zone, 1 pour une dépendance importée ailleurs, 0 hors zone, « indéterminé » quand l’import ne peut pas être établi. Le **tri par défaut** des résultats en tient compte : un point vaut trois quarts de niveau de gravité, si bien qu’un `medium` en zone passe devant un `high` hors zone, jamais devant un `critical`. Les paquets malveillants, KEV et EPSS restent prioritaires. Badge « Chemin critique » dans la liste. **Aucun verdict n’en dépend.**
+- **Carte « Chemin critique »** sur la page du projet : zones avec leur décompte, fichiers et signaux, couverture des index et résultats ouverts les plus critiques. Nouvelle route `GET /api/projects/:id/critical`.
+- **`.scanoria.yml` : clé `critical.add`** pour ajouter des zones à la main (motif, zone, motif obligatoire). Le fichier ne peut que **relever** la criticité, jamais la baisser.
+- Le runner écrit la liste des fichiers de la source analysée (`paths.txt`, chemins seulement, 50 000 au plus) à côté du CODEOWNERS.
+
+### Modifié
+
+- `CLAUDE.md` : décision du 2026-12-12 et fonctionnalités P1 à P7 (série 1.2).
+
 ## 1.1.43 — non publiée
 
 ### Ajouté

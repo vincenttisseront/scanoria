@@ -53,6 +53,15 @@ export const repoConfigSchema = z.strictObject({
   }).optional(),
   exceptions: z.array(exceptionEntry).max(200).optional(),
   ignore: z.array(ignoreEntry).max(100).optional(),
+  /**
+   * P1 (1.2) : zones critiques ajoutées à la main (docs/CHEMIN-CRITIQUE.md, 3.2).
+   * Le fichier ne peut que RELEVER la criticité : il est écrit par l'auteur du
+   * commit, qui ne doit jamais pouvoir faire baisser la priorité de ses propres
+   * résultats ; une exclusion passera par la console.
+   */
+  critical: z.strictObject({
+    add: z.array(z.strictObject({ path: glob, zone: z.enum(['Z1', 'Z2', 'Z3', 'Z4', 'Z6', 'Z7', 'Z8']), reason })).max(100),
+  }).optional(),
 })
 export type RepoConfig = z.infer<typeof repoConfigSchema>
 
