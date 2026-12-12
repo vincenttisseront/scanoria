@@ -10,6 +10,19 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.3.1 — non publiée
+
+### Ajouté
+
+- **Menace réelle des vulnérabilités (veille, W2, W4, W7, W14).** Cinq nouvelles bases, téléchargées par l’appliance seule et sans aucune requête qui cite un composant de vos projets, proposées dans la sélection conseillée :
+  - `cvelist` (W2) : les enregistrements CVE du programme CVE, avec les données ajoutées par la CISA (Vulnrichment) : note CVSS, CWE et décision **SSVC** (exploitation, automatisable, impact technique), utiles même avant l’analyse du NVD ;
+  - `euvd` (W4) : base européenne de l’ENISA, identifiant EUVD et drapeau « exploitée » ;
+  - `exploitdb`, `metasploit-meta`, `nuclei-cves` (W7) : exploits publics, modules Metasploit et modèles Nuclei connus pour chaque CVE, **métadonnées seulement**, jamais de code d’exploit.
+- **Maturité d’exploitation (W7)** à quatre crans : exploitée (KEV de la CISA, EUVD ou SSVC « active »), exploit outillé, preuve de concept, aucun exploit connu. Sans source d’exploits installée, elle reste **inconnue**, jamais « aucune ».
+- **Indice de menace (W14)** de 0 à 100, calculé sans IA : maturité, EPSS, SSVC et chemin critique. Il relève la priorité des Résultats (badges « Exploitée », « Exploit outillé », « Menace N » dans la liste) et ne baisse jamais une gravité.
+- **Fiche « Menace réelle »** d’un résultat de vulnérabilité : indice et facteurs, note CVSS, décision SSVC, EUVD, exploits connus et date de chaque source. Nouvelle route `GET /api/findings/:id/threat`.
+- **Deux règles de quality gate, vides par défaut** : bloquer à partir d’une maturité d’exploitation (`exploit_maturity_block_from`) ou d’un indice de menace (`threat_block_from`). Le simulateur de quality gate rejoue leur effet, et les seuils suggérés par l’IA peuvent les proposer ; seul un administrateur les enregistre. Catalogue 56.
+
 ## 1.3.0 — non publiée
 
 ### Ajouté
