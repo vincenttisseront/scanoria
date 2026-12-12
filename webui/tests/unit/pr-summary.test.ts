@@ -136,4 +136,10 @@ describe('P3 (1.2.2) : chemin critique modifié par la PR', () => {
     expect(buildSummary(input({ criticalChanges: [] }))).not.toContain('Chemin critique')
     expect(buildSummary(input())).not.toContain('Chemin critique')
   })
+
+  it('chemin piégé : saut de ligne et contrôles retirés', () => {
+    const md = buildSummary(input({ criticalChanges: [{ zone: 'Z6', path: 'ci.yml\n# @admin' }] }))
+    expect(md).toContain('`ci.yml# @admin`')
+    expect(md).not.toContain('ci.yml\n')
+  })
 })

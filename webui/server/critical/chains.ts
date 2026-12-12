@@ -35,6 +35,7 @@ export const EPSS_CHAIN = 0.1
 export const INJECTION_CWES = new Set([22, 78, 89, 94, 95, 502, 611, 918])
 const CODEOWNERS_FILES = new Set(['CODEOWNERS', '.github/CODEOWNERS', 'docs/CODEOWNERS', '.gitlab/CODEOWNERS', '.gitea/CODEOWNERS', '.forgejo/CODEOWNERS'])
 const REVIEW_ZONES: CriticalZone[] = ['Z2', 'Z6', 'Z7']
+const KEEP_FIRST: CriticalChain[] = ['C4', 'C1', 'C2', 'C3', 'C6', 'C5']
 
 export interface ChainFinding {
   id: string
@@ -158,7 +159,11 @@ export function computeChains(input: ChainInput): { chains: ChainRow[], coverage
     }
   }
 
-  const order = (a: ChainRow, b: ChainRow) => a.chain.localeCompare(b.chain, 'en') || a.finding_id.localeCompare(b.finding_id, 'en')
-  out.sort(order)
-  return { chains: out.slice(0, MAX_CHAINS), coverage: { codeowners, truncated: out.length > MAX_CHAINS } }
+  // Au-delà de la borne, les chaînes les plus directement exploitables sont gardées d'abord
+  // (secret de livraison, PR externe, dépendance exploitée, injection, agent, revue) ; la
+  // troncature est signalée et rend non concluant un gate qui exige les chaînes.
+  const order = (a: ChainRow, b: ChainRow) => KEEP_FIRST.indexOf(a.chain) - KEEP_FIRST.indexOf(b.chain) || a.finding_id.localeCompare(b.finding_id, 'en')
+  const kept = [...out].sort(order).slice(0, MAX_CHAINS)
+  kept.sort((a, b) => a.chain.localeCompare(b.chain, 'en') || a.finding_id.localeCompare(b.finding_id, 'en'))
+  return { chains: kept, coverage: { codeowners, truncated: out.length > MAX_CHAINS } }
 }

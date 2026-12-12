@@ -150,4 +150,27 @@ describe('P3 : plans, verrous et suggestions', () => {
     expect(mergeSuggestedRules({}, { ...base, critical_block_from: 'medium', critical_chains_block: true })).toMatchObject({ critical_block_from: 'medium', critical_chains_block: true })
     expect(mergeSuggestedRules({ critical_block_from: 'low' }, { ...base, critical_block_from: 'none' })).toMatchObject({ critical_block_from: null })
   })
+
+  describe('P3 : relecture', () => {
+    it('F16 : la chaîne et la criticité d\'un doublon recoupé restent sur le représentant', () => {
+      const key = 'a'.repeat(64)
+      const best = gf({ severity: 'high', correlation_key: key })
+      const twin = gf({ severity: 'medium', correlation_key: key, chains: ['C3'], criticality: 3 })
+      const v = run({ findings: [best, twin] }, { critical_chains_block: true })
+      expect(v.reasons[0]).toMatchObject({ code: 'critical-chain', count: 1 })
+      const s = run({ findings: [gf({ severity: 'high', correlation_key: key }), gf({ severity: 'low', correlation_key: key, criticality: 2 })] }, { critical_block_from: 'high' })
+      expect(s.reasons[0]).toMatchObject({ code: 'critical-score', count: 1 })
+    })
+
+    it('chaînes coupées à la borne : non concluant si elles sont exigées', () => {
+      const c = { applicable: true, computed: true, complete: true, chainsTruncated: true }
+      expect(criticalCoverageReason({ critical: c } as GateInput, GateRules.parse({ critical_chains_block: true }))?.code).toBe('critical-coverage')
+      expect(criticalCoverageReason({ critical: c } as GateInput, GateRules.parse({}))).toBeNull()
+    })
+
+    it('module SAST prévu mais en échec : relancer plutôt qu\'installer', () => {
+      const r = criticalCoverageReason({ critical: { applicable: true, computed: true, complete: true, sensitiveZones: 2, sastRan: false, sastPlanned: true } } as GateInput, GateRules.parse({ critical_coverage_required: true }))
+      expect(r?.actions).toEqual(['rerun'])
+    })
+  })
 })

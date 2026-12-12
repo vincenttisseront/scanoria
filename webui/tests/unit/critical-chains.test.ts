@@ -125,4 +125,16 @@ describe('chaînes toxiques', () => {
     const long = run({ findings: [f({ id: 'q', cwe: ['CWE-22'] })], paths: [path('q', 'sink', { entry: { method: 'GET', route: `/${'x'.repeat(2000)}`, file: 'a.py', line: 1, framework: 'flask', auth: null, others: 0 } })] })
     expect(String(long.chains[0]!.evidence.route).length).toBe(400)
   })
+
+  it('à la borne, les chaînes les plus exploitables restent', () => {
+    const secrets = Array.from({ length: MAX_CHAINS - 1 }, (_, i) => f({ id: `z${String(i).padStart(5, '0')}`, secret_type: 't' }))
+    const wf = '.github/workflows/a.yml'
+    const findings = [...secrets, f({ id: 'a0', severity: 'high' }),
+      f({ id: 'b0', tool: 'zizmor', rule_id: 'zizmor/dangerous-triggers', path: wf }), f({ id: 'b1', tool: 'zizmor', rule_id: 'zizmor/artipacked', path: wf })]
+    const scores = [...secrets.map(x => ({ finding_id: x.id, score: 3 as const, zones: ['Z7'] as CriticalZone[] })), { finding_id: 'a0', score: 2 as const, zones: ['Z2'] as CriticalZone[] }]
+    const out = run({ findings, scores, tree: ['CODEOWNERS'] })
+    expect(out.coverage.truncated).toBe(true)
+    expect(out.chains.some(c => c.chain === 'C1')).toBe(true)
+    expect(out.chains.some(c => c.chain === 'C5')).toBe(false)
+  })
 })

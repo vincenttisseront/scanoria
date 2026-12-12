@@ -195,7 +195,10 @@ export function buildSummary(input: SummaryInput): string {
   const crit = input.criticalChanges ?? []
   if (crit.length) {
     out.push('', `#### ${t.critical} (${crit.length})`, `_${t.criticalNote}_`)
-    for (const c of crit.slice(0, 20)) out.push(`- ${escapeInline(c.zone, 4)} ${t.zones[c.zone] ?? ''} : \`${c.path.replace(/[`|]/g, '').slice(0, 200)}\``)
+    // Le chemin vient du dépôt : contrôles, sauts de ligne, backticks et barres retirés,
+    // puis mis en code (mentions et références sans effet dans un code inline).
+    // eslint-disable-next-line no-control-regex
+    for (const c of crit.slice(0, 20)) out.push(`- ${escapeInline(c.zone, 4)} ${t.zones[c.zone] ?? ''} : \`${c.path.replace(/[\u0000-\u001F\u007F`|]/g, '').slice(0, 200)}\``)
     if (crit.length > 20) out.push('', t.more(crit.length - 20))
   }
 

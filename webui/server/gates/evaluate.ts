@@ -121,7 +121,7 @@ export interface GateInput {
    * SAST du plan a fini sans erreur. Absent : règle critical_coverage_required
    * non appliquée.
    */
-  critical?: { applicable: boolean, computed: boolean, complete: boolean, sensitiveZones?: number, sastRan?: boolean }
+  critical?: { applicable: boolean, computed: boolean, complete: boolean, sensitiveZones?: number, sastRan?: boolean, sastPlanned?: boolean, chainsTruncated?: boolean }
 }
 
 /** Composant du SBOM vu par le gate (F8, H5). */
@@ -513,15 +513,20 @@ export function criticalReasons(counted: GateFinding[], rules: GateRules): { rea
  * P3 (1.2.2) : critical_coverage_required. Analyse de code source sans calcul
  * complet du chemin critique (count 0, relancer), ou dont les zones Z1–Z4 ne
  * sont vues par aucun module SAST (count = fichiers en zone, installer un
- * module) = non concluant (comme G13). Règle inactive, ou analyse sans code
+ * module, ou relancer s'il a échoué) = non concluant (comme G13). Aussi, si
+ * critical_chains_block est actif, des chaînes coupées à la borne du calcul.
+ * Règle inactive, ou analyse sans code
  * source (image, SBOM, re-corrélation, plan d'avant la 1.2.2) : rien.
  */
 export function criticalCoverageReason(input: GateInput, rules: GateRules): Reason | null {
   const c = input.critical
-  if (!rules.critical_coverage_required || !c?.applicable) return null
+  if (!c?.applicable) return null
   const make = (count: number, actions: Action[]): Reason => ({ code: 'critical-coverage', blocking: true, count, severity: null, module: null, finding_ids: [], actions })
+  // Chaînes exigées mais coupées à la borne : certaines n'ont pas pu être jugées.
+  if (rules.critical_chains_block && c.chainsTruncated) return make(0, ['request-exception'])
+  if (!rules.critical_coverage_required) return null
   if (!c.computed || !c.complete) return make(0, ['rerun'])
-  if ((c.sensitiveZones ?? 0) > 0 && c.sastRan === false) return make(c.sensitiveZones!, ['install-module'])
+  if ((c.sensitiveZones ?? 0) > 0 && c.sastRan === false) return make(c.sensitiveZones!, c.sastPlanned ? ['rerun'] : ['install-module'])
   return null
 }
 
@@ -692,7 +697,7 @@ export interface LoadedGate {
 }
 
 export async function loadGateInput(db: Queryable, scanId: string, now = new Date(), opts: GateLoadOptions = {}): Promise<LoadedGate> {
-  const scan = await db.query<{ project_id: string, gate_id: string, plan: unknown, coverage: unknown, gate_rules: unknown, today: string, trigger: string, sbom_source: string | null, source_code: boolean, critical_coverage: { tree_listed?: unknown, tree_truncated?: unknown } | null, critical_computed: boolean, critical_sensitive: number }>(
+  const scan = await db.query<{ project_id: string, gate_id: string, plan: unknown, coverage: unknown, gate_rules: unknown, today: string, trigger: string, sbom_source: string | null, source_code: boolean, critical_coverage: { tree_listed?: unknown, tree_truncated?: unknown, chains?: { truncated?: unknown } } | null, critical_computed: boolean, critical_sensitive: number }>(
     `SELECT s.project_id, s.gate_id, s.plan, s.coverage, g.rules AS gate_rules, s.trigger, s.sbom_source::text AS sbom_source,
             to_char(($2::timestamptz AT TIME ZONE current_setting('TimeZone'))::date, 'YYYY-MM-DD') AS today,
             (p.source_kind IN ('git', 'archive') AND s.registry_image_id IS NULL AND s.sbom_source IS NULL
@@ -768,6 +773,8 @@ export async function loadGateInput(db: Queryable, scanId: string, now = new Dat
       complete: row.critical_coverage?.tree_listed === true && row.critical_coverage?.tree_truncated !== true,
       sensitiveZones: row.critical_sensitive,
       sastRan: planSastModules(row.plan).some(id => modules.rows.some(m => m.module_id === id && m.status === 'ok')),
+      sastPlanned: planSastModules(row.plan).some(id => modules.rows.some(m => m.module_id === id && m.status !== 'not-applicable')),
+      chainsTruncated: row.critical_coverage?.chains?.truncated === true,
     },
   }
   return { input, projectId: row.project_id, plan: row.plan }
