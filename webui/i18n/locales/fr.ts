@@ -589,7 +589,7 @@ export default {
     sourceUnavailable: 'Le dépôt d’origine n’est pas connu de cette installation (update-source.json absent).',
     licenseLink: 'Texte de la licence',
     modulesNote: 'Chaque module du catalogue garde sa propre licence, affichée dans la console.',
-    dataNotices: 'Données de vulnérabilités : scores EPSS fournis par FIRST.org (EPSS, FIRST.org) ; catalogue Known Exploited Vulnerabilities de la CISA (CC0-1.0).',
+    dataNotices: 'Données de vulnérabilités : scores EPSS fournis par FIRST.org (EPSS, FIRST.org) ; catalogue Known Exploited Vulnerabilities de la CISA (CC0-1.0) ; dates de fin de support d’endoflife.date (MIT).',
   },
   updates: {
     title: 'Mises à jour',
@@ -2118,6 +2118,22 @@ export default {
     },
   },
   findings: {
+    advisories: {
+      title: 'Historique de l’avis',
+      loading: 'Chargement de l’historique de l’avis',
+      failed: 'L’historique de l’avis n’a pas pu être chargé.',
+      list: 'Changements de l’avis, du plus récent au plus ancien',
+      withdrawnTitle: 'Avis {id} retiré par sa source',
+      withdrawnOn: 'Retiré le {date} : ce résultat ne compte plus dans le quality gate.',
+      withdrawnUndated: 'Ce résultat ne compte plus dans le quality gate.',
+      truncated: 'Seuls les 50 changements les plus récents sont montrés.',
+      change: {
+        new: 'Publié',
+        modified: 'Modifié',
+        withdrawn: 'Retiré',
+        removed: 'Disparu de la base',
+      },
+    },
     paths: {
       unknownParent: 'parent inconnu dans le SBOM',
       versionMismatch: 'Version du résultat absente du SBOM : chemin montré pour la version relevée ({versions}).',
@@ -2785,6 +2801,7 @@ export default {
       'epss': 'Vulnérabilités à forte probabilité d’exploitation (EPSS) ×{count}',
       'quarantine': 'Dépendances trop récentes (quarantaine) ×{count}',
       'test-paths': 'Déclassés car dans les tests ×{count}',
+      'advisory-withdrawn': 'Avis retirés par leur source, plus comptés ×{count}',
     },
     actions: {
       'fix': 'Corriger',

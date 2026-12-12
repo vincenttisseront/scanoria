@@ -589,7 +589,7 @@ export default {
     sourceUnavailable: 'The source repository is unknown to this installation (update-source.json missing).',
     licenseLink: 'License text',
     modulesNote: 'Each catalog module keeps its own license, shown in the console.',
-    dataNotices: 'Vulnerability data: EPSS scores provided by FIRST.org (EPSS, FIRST.org); CISA Known Exploited Vulnerabilities catalog (CC0-1.0).',
+    dataNotices: 'Vulnerability data: EPSS scores provided by FIRST.org (EPSS, FIRST.org); CISA Known Exploited Vulnerabilities catalog (CC0-1.0); end-of-support dates from endoflife.date (MIT).',
   },
   updates: {
     title: 'Updates',
@@ -2118,6 +2118,22 @@ export default {
     },
   },
   findings: {
+    advisories: {
+      title: 'Advisory history',
+      loading: 'Loading the advisory history',
+      failed: 'The advisory history could not be loaded.',
+      list: 'Advisory changes, newest first',
+      withdrawnTitle: 'Advisory {id} withdrawn by its source',
+      withdrawnOn: 'Withdrawn on {date}: this finding no longer counts in the quality gate.',
+      withdrawnUndated: 'This finding no longer counts in the quality gate.',
+      truncated: 'Only the 50 most recent changes are shown.',
+      change: {
+        new: 'Published',
+        modified: 'Modified',
+        withdrawn: 'Withdrawn',
+        removed: 'Removed from the database',
+      },
+    },
     paths: {
       unknownParent: 'parent unknown in the SBOM',
       versionMismatch: 'The finding’s version is not in the SBOM: path shown for the recorded version ({versions}).',
@@ -2785,6 +2801,7 @@ export default {
       'epss': 'Vulnerabilities likely to be exploited (EPSS) ×{count}',
       'quarantine': 'Dependencies too recent (quarantine) ×{count}',
       'test-paths': 'Downgraded because in tests ×{count}',
+      'advisory-withdrawn': 'Advisories withdrawn by their source, no longer counted ×{count}',
     },
     actions: {
       'fix': 'Fix',

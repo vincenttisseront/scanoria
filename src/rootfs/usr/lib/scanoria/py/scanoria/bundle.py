@@ -711,6 +711,11 @@ def apply_feed(fe, m, dest):
     if isinstance(cur, str) and cur >= fe["updated_at"]:
         shutil.rmtree(dest, ignore_errors=True)
         return {"id": mid, "updated_at": cur, "applied": False, "reason": "not-newer"}
+    if feeds.feed_format(m) == "osv-zip":
+        # 1.3.0 (W1, W15) : index et changements recalculés contre la base locale,
+        # jamais repris du lot (l'appliance qui l'a produit avait une autre base).
+        details = feeds._osv_finish(mid, dest)
+        fe = dict(fe, details=dict(fe.get("details") if isinstance(fe.get("details"), dict) else {}, **details))
     feeds._readable(dest)
     final = os.path.join(feeds.store_dir(mid), "%s-%s" % (common.now().strftime("%Y%m%dT%H%M%SZ"),
                                                          secrets.token_hex(4)))
@@ -721,8 +726,7 @@ def apply_feed(fe, m, dest):
           "details": fe.get("details") if isinstance(fe.get("details"), dict) else {}}
     feeds.write_status(mid, st)
     feeds.prune(mid, previous)
-    if feeds.export_format(m):
-        feeds.publish_export(mid)
+    feeds.publish_export_of(m)
     return {"id": mid, "updated_at": fe["updated_at"], "applied": True, "reason": None}
 
 

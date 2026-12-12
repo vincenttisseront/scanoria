@@ -195,6 +195,8 @@ export const requestParamSchemas = {
   'refresh-feeds': z.strictObject({
     ids: z.array(z.string().regex(MODULE_ID_RE)).min(1).max(50)
       .refine(a => new Set(a).size === a.length, 'duplicate ids').optional(),
+    // 1.3.0 (W1) : mise à jour horaire incrémentale (timer du helper).
+    delta: z.boolean().optional(),
   }),
   // 0.5 (B, H5) : dates de publication d'un lot de purl, cherchées par le helper.
   'package-dates': z.strictObject({

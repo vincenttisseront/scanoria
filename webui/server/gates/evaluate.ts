@@ -62,6 +62,8 @@ export interface GateFinding {
   /** 0.7 (contrat 32) : origine (module, external, ai) et confirmation humaine d'un résultat IA. */
   origin?: string | null
   ai_confirmed_at?: string | null
+  /** 1.3.0 (W15) : l'avis du résultat a été retiré de la base OSV (withdrawn). */
+  withdrawn?: boolean | null
 }
 
 export interface GateModule {
@@ -261,7 +263,14 @@ export function computeVerdict(input: GateInput): VerdictDetails {
   const counted: GateFinding[] = []
   // 1.1.11 : analyse de code dans les tests, déclassée sauf count_test_paths ; comptée à part.
   const inTests: GateFinding[] = []
+  // 1.3.0 (W15) : avis retiré par sa source (doublon, erreur, faux paquet malveillant) :
+  // le résultat n'est plus compté, sans réanalyse, et le verdict le dit.
+  const withdrawn: GateFinding[] = []
   for (const f of excludeUnconfirmedAi(input.findings).kept) {
+    if (f.withdrawn) {
+      if (!triagedOut(f, input.today)) withdrawn.push(f)
+      continue
+    }
     if (f.malicious) {
       counted.push(f)
       continue
@@ -377,6 +386,7 @@ export function computeVerdict(input: GateInput): VerdictDetails {
 
   // 5 ter. 1.1.11 : résultats déclassés car dans les tests, signalés sans bloquer (réversible : count_test_paths).
   if (inTests.length) infoReasons.push(reason('test-paths', false, sortBySeverity(inTests), maxSeverity(inTests), []))
+  if (withdrawn.length) infoReasons.push(reason('advisory-withdrawn', false, sortBySeverity(withdrawn), maxSeverity(withdrawn), []))
 
   // 6. G15 : trous de couverture, signalés sans bloquer.
   const gaps = coverageGaps(input.coverage)
@@ -643,7 +653,8 @@ export async function loadGateInput(db: Queryable, scanId: string, now = new Dat
               f.package->>'name' AS package_name, f.malicious, f.secret_type, f.secret_state, f.status,
               to_char(f.status_until, 'YYYY-MM-DD') AS status_until, sf.is_new,
               round(intel.epss::numeric, 6)::float8 AS epss, intel.kev, f.correlation_key,
-              f.origin, f.ai_confirmed_at::text AS ai_confirmed_at
+              f.origin, f.ai_confirmed_at::text AS ai_confirmed_at,
+              EXISTS (SELECT 1 FROM advisories_withdrawn w WHERE w.advisory_id = f.rule_id) AS withdrawn
          FROM scan_findings sf JOIN findings f ON f.id = sf.finding_id
          ${intelJoin('f')}
         WHERE sf.scan_id = $1`,

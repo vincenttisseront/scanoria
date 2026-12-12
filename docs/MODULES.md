@@ -36,6 +36,7 @@ qui est risqué ou irréversible (licence restrictive, désinstallation).
 | `osv-db` | feed | sca | format 1 | CC-BY-4.0 | — |
 | `epss` | feed (exporté pour la console) | sca | format 1 | EPSS de FIRST (gratuit, attribution) | — |
 | `kev` | feed (exporté pour la console) | sca | format 1 | CC0-1.0 | — |
+| `eol` | feed (exporté pour la console) | sca | format 1 | MIT | — |
 | `git-fetch` | scanner (système) | system | 2.54.1 | GPL-2.0-only (Git) | — |
 | `syft` | scanner | sbom | 1.57.2 | Apache-2.0 | — |
 | `grype` | scanner | sca, sbom | 0.122.1 | Apache-2.0 | `grype-db` |
@@ -242,6 +243,7 @@ Disposition des bases fournies :
 | `osv-db` | `/feeds/osv-db` | `osv-scalibr/<écosystème>/all.zip` (export OSV) |
 | `epss` | aucun conteneur | `export.jsonl.gz` : `{vuln_id, epss, epss_percentile}` par CVE |
 | `kev` | aucun conteneur | `export.jsonl.gz` : `{vuln_id, kev: true, kev_added}` par CVE |
+| `eol` | aucun conteneur | `export.jsonl.gz` : `{product, label, category, purls, cpes, releases}` par produit d'endoflife.date qui a un purl ou un CPE |
 
 **Bases exportées pour la console (0.5, contrat 17).** Un `feed` peut déclarer
 `feed.export: {format: jsonl.gz}`. Après chaque mise à jour réussie, le helper
@@ -255,6 +257,38 @@ par ligne : une seule ligne invalide (colonne manquante, valeur hors de
 [0, 1], CVE mal formée, doublon, date impossible, nombre annoncé faux) refuse
 tout le fichier et garde la base précédente. Ces bases ne sont requises par
 aucun scanner : elles alimentent le quality gate (H3) et les Résultats.
+
+**Veille (1.3.0, `docs/VEILLE.md`).**
+- `eol` (W8, format `eol-json`) : liste complète d'endoflife.date (API v1
+  `products/full`), validée produit par produit (nom, cycles, dates, purl et
+  CPE) ; un produit invalide est ignoré, un document de moins de 50 produits
+  valides est refusé. La console compare les purls (sans version) aux
+  composants des SBOM : un cycle hors support, ou à moins de 90 jours de sa fin,
+  devient un résultat `scanoria/eol/<produit>` de l'outil synthétique
+  `scanoria-eol`, gravité `medium` (hors support) ou `low` (bientôt), catégorie
+  `vuln-management`, qui ne bloque jamais le gate. L'outil figure dans
+  `scan_modules` seulement si la base et un SBOM existent : sans eux, rien
+  n'est déclaré corrigé.
+- `osv-db` (W1, W15) : sans rien déclarer dans son manifeste (un helper
+  antérieur exigerait alors un export qu'il ne sait pas produire), le helper
+  tient l'index des avis `osv-index.jsonl.gz` à la racine de chaque version et
+  publie `osv-db.jsonl.gz` : une ligne `meta`, les changements (`new`,
+  `modified`, `withdrawn`, `removed`) des 7 derniers jours, puis les avis
+  retirés. Le minuteur `scanoria-feeds-delta` (chaque heure) applique les avis
+  de `modified_id.csv` publiés depuis la dernière date connue de chaque
+  écosystème (au plus 1 500 par passage) : nouvelle version avec liens
+  physiques vers les archives inchangées. Une panne garde la base active et
+  la mise à jour complète quotidienne rattrape ; un miroir hors ligne (F17)
+  n'est jamais interrogé par le minuteur. Un lot hors ligne recalcule l'index
+  et les changements contre la base locale. La console re-corrèle aussitôt les
+  seuls projets dont le dernier SBOM contient un paquet touché, et un résultat
+  dont la règle est un avis retiré ne compte plus dans le gate (raison
+  `advisory-withdrawn`, informative).
+
+Tests : `tests/b62-veille.sh` (sans root : index, changements, minuteur horaire
+et base `eol` face à un faux serveur HTTPS), `webui/tests/unit/veille.test.ts`
+et `webui/tests/integration/veille.test.ts` (PostgreSQL réel : imports, gate,
+historique de l'avis, re-corrélation ciblée, résultats de fin de vie).
 
 En 0.2, les modules `feed` sont déclaratifs (manifeste seulement) : leur mise à
 jour planifiée et les lots hors ligne signés arrivent en 0.6 (§ 9).

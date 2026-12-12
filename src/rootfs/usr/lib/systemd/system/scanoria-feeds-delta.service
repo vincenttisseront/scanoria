@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Vincent Tisseront
+#
+# 1.3.0 (W1) : mise à jour horaire des bases qui s'y prêtent (osv-db : avis
+# modifiés depuis la dernière mise à jour). Principe 8 :
+# automatique, sans réglage. Une panne garde la base active ; la mise à jour
+# quotidienne complète (scanoria-feeds-refresh) rattrape. Sans
+# Internet ou avec un miroir hors ligne, rien n'est fait.
+[Unit]
+Description=Scanoria hourly vulnerability database updates
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/scanoria-helper exec --origin timer --type refresh-feeds --params '{"delta":true}'
+UMask=0022
+PrivateTmp=yes
+ProtectHome=read-only
+# 1.0 (E, docs/SECURITE.md H02) : socle de durcissement des services root.
+ProtectKernelLogs=yes
+ProtectClock=yes
+RestrictRealtime=yes

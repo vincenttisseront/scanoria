@@ -94,7 +94,7 @@ const T = {
       'output-invalid': 'sortie d\'outil invalide', 'coverage-gap': 'trou de couverture', 'feed-stale': 'base de vulnérabilités trop ancienne',
       'license-denied': 'licence interdite', 'license-review': 'licence à revoir', 'kev': 'vulnérabilité exploitée activement (KEV)',
       'epss': 'probabilité d\'exploitation élevée (EPSS)', 'quarantine': 'dépendance trop récente (quarantaine)',
-      'test-paths': 'résultat déclassé car dans les tests',
+      'test-paths': 'résultat déclassé car dans les tests', 'advisory-withdrawn': 'avis retiré par sa source',
     } as Record<string, string>,
   },
   en: {
@@ -120,7 +120,7 @@ const T = {
       'output-invalid': 'invalid tool output', 'coverage-gap': 'coverage gap', 'feed-stale': 'vulnerability database too old',
       'license-denied': 'denied license', 'license-review': 'license to review', 'kev': 'actively exploited vulnerability (KEV)',
       'epss': 'high exploit probability (EPSS)', 'quarantine': 'dependency too recent (quarantine)',
-      'test-paths': 'finding downgraded because in tests',
+      'test-paths': 'finding downgraded because in tests', 'advisory-withdrawn': 'advisory withdrawn by its source',
     } as Record<string, string>,
   },
 }
