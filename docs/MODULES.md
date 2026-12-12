@@ -257,7 +257,7 @@ Disposition des bases fournies :
 | `metasploit-meta` | aucun conteneur | `export.jsonl.gz` : `{vuln_id, msf_exploit, msf_other, msf_rank, msf_modules}` par CVE |
 | `nuclei-cves` | aucun conteneur | `export.jsonl.gz` : `{vuln_id, nuclei, nuclei_templates}` par CVE |
 | `cert-fr` | aucun conteneur | `export.jsonl.gz` : `{ref, kind, title, first, revised, rev?, closed?, cves, products}` par avis ou alerte |
-| `nvd-cpe` | aucun conteneur | `export.jsonl.gz` : `{vuln_id, lm, status, cvss?, cvss_version?, m, truncated?}` par CVE (`m` : critères CPE vulnérables) |
+| `nvd-cpe` | aucun conteneur | `export.jsonl.gz` : `{vuln_id, lm, status, cvss?, cvss_version?, m, truncated?}` par CVE (`m` : au plus 500 critères CPE vulnérables, puis un critère `u` sans version par produit écarté, 100 au plus) |
 
 **Bases exportées pour la console (0.5, contrat 17).** Un `feed` peut déclarer
 `feed.export: {format: jsonl.gz}`. Après chaque mise à jour réussie, le helper
@@ -348,7 +348,8 @@ proposées dans la sélection conseillée :
   suivante ;
 - `nvd-cpe` (W3, format `nvd-api`) : API CVE 2.0 du NVD sans clé, une page de
   1 000 CVE toutes les 6,5 secondes, synchronisation complète reprise d'une mise
-  à jour à l'autre (état `state.json` de la version active), puis fenêtres
+  à jour à l'autre (état `state.json` de la version active, reprise une page
+  avant la position gardée), puis fenêtres
   incrémentales `lastModStartDate`/`lastModEndDate` ; un refus `403`, `429` ou
   `503` est retenté une fois après 30 secondes, puis la mise à jour s'arrête et
   garde la base active. Jamais de requête par CPE.

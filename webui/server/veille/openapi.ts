@@ -23,12 +23,12 @@ export const VEILLE_OPS: Record<string, Record<string, Op>> = {
   },
   '/api/veille/products': {
     get: { summary: 'Products used outside the SBOM (1.3.3, W16) of a project (?project_id=) or of the appliance (no project_id): CPE vendor, product, version, label; NVD CVEs whose vulnerable CPE criteria cover the declared version (null without a version; nvd_known counts all versions) and CERT-FR publications of the last 12 months naming the product (name match, to check)', role: 'viewer' },
-    post: { summary: 'Declare a product {project_id|null, vendor, product (CPE form, lowercase), version?, label, suggested_from?} → 201; already declared: version and label updated; at most 100 per scope (409 E_TOO_MANY_PRODUCTS). Operator for a project, admin for the appliance; audited. Declared products of a project with a version are matched against the NVD at each scan (findings of the tool scanoria-nvd, not counted by the gate until confirmed)', role: 'operator', status: 201 },
+    post: { summary: 'Declare a product {project_id|null, vendor, product (CPE form, lowercase), version?, label, suggested_from?} → 201; already declared: version and label updated; at most 100 per scope (409 E_PRECONDITION, reason E_TOO_MANY_PRODUCTS). Minimum role operator; admin required for the appliance (project_id null); audited. Declared products of a project with a version are matched against the NVD at each scan of that project (findings of the tool scanoria-nvd, not counted by the gate until confirmed); products of the appliance belong to no scan and are only listed here with their NVD CVEs and CERT-FR publications', role: 'operator', status: 201 },
   },
   '/api/veille/products/suggestions': {
     get: { summary: 'Products suggested and not yet declared (1.3.3, W16): from the project detection (runtimes, CI, IaC) and agent inventory (K7), or for the appliance (PostgreSQL and Node.js with their version, nginx, Podman, Ollama when the AI connector is on)', role: 'viewer' },
   },
   '/api/veille/products/{id}': {
-    delete: { summary: 'Remove a declared product; operator for a project, admin for the appliance; audited', role: 'operator' },
+    delete: { summary: 'Remove a declared product; minimum role operator, admin required for a product of the appliance; audited', role: 'operator' },
   },
 }

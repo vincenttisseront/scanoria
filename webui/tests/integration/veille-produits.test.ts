@@ -143,9 +143,17 @@ describe.skipIf(!DATABASE_URL)('veille 1.3.3 : CERT-FR, NVD par CPE, produits ho
     ])
     expect((await q(`SELECT count(*)::int AS n FROM nvd_cpe_matches`))[0]).toEqual({ n: 5 })
     // CVE-2026-3003 rejetée (absente), CVE-2026-3002 modifiée ; les autres ne sont pas réécrites.
-    await exportFile('nvd-cpe', NVD.filter(r => r.vuln_id !== 'CVE-2026-3003').map(r => (r.vuln_id === 'CVE-2026-3002' ? { ...r, lm: '2026-12-11T08:00:00', cvss: 6.1 } : r)))
-    expect((await sync())[1]).toMatchObject({ action: 'imported', rows: 4, changed: 1, cleared: 1 })
+    // CVE-2026-3005 : critères tronqués par le helper, produit gardé sans version (« u »).
+    const truncatedCve = { ...nvd('CVE-2026-3005', [{ v: 'exemple', n: 'autre', ver: '1.0' }]), truncated: true }
+    truncatedCve.m.push({ p: 'a', v: 'exemple', n: 'inconnu', u: true } as unknown as typeof truncatedCve.m[number])
+    await exportFile('nvd-cpe', [...NVD.filter(r => r.vuln_id !== 'CVE-2026-3003').map(r => (r.vuln_id === 'CVE-2026-3002' ? { ...r, lm: '2026-12-11T08:00:00', cvss: 6.1 } : r)), truncatedCve])
+    expect((await sync())[1]).toMatchObject({ action: 'imported', rows: 5, changed: 2, cleared: 1 })
     expect((await q(`SELECT cvss FROM nvd_cves WHERE vuln_id = 'CVE-2026-3002'`))[0]).toEqual({ cvss: 6.1 })
+    expect(await q(`SELECT c.truncated, m.product, m.version, m.unknown FROM nvd_cves c JOIN nvd_cpe_matches m USING (vuln_id)
+                     WHERE vuln_id = 'CVE-2026-3005' ORDER BY m.product`)).toEqual([
+      { truncated: true, product: 'autre', version: '1.0', unknown: false },
+      { truncated: true, product: 'inconnu', version: null, unknown: true },
+    ])
     expect((await q(`SELECT count(*)::int AS n FROM nvd_cpe_matches WHERE vuln_id = 'CVE-2026-3003'`))[0]).toEqual({ n: 0 })
   })
 
@@ -189,7 +197,7 @@ describe.skipIf(!DATABASE_URL)('veille 1.3.3 : CERT-FR, NVD par CPE, produits ho
     const r = await h.call('/api/veille?sort=risk', { client: viewer })
     expect(r.status).toBe(200)
     const item = r.data.items.find((i: { key: string }) => i.key === 'CVE-2026-3001')
-    expect(item).toMatchObject({ certfr: ['CERTFR-2026-AVI-0101', 'CERTFR-2026-ALE-001'], risk: ['exploited'] })
+    expect(item).toMatchObject({ certfr: ['CERTFR-2026-ALE-001', 'CERTFR-2026-AVI-0101'], risk: ['exploited'] })
     expect(r.data.items.find((i: { key: string }) => i.key === 'CVE-2026-3004').certfr).toEqual([])
     const s = await h.call('/api/veille?q=CERTFR-2026-ALE', { client: viewer })
     expect(s.data.items.map((i: { key: string }) => i.key)).toEqual(['CVE-2026-3001'])
@@ -278,7 +286,7 @@ describe.skipIf(!DATABASE_URL)('veille 1.3.3 : CERT-FR, NVD par CPE, produits ho
     await rm(join(dir, 'cert-fr.jsonl.gz'))
     await rm(join(dir, 'nvd-cpe.jsonl.gz'))
     await state([])
-    expect(await sync()).toEqual([{ feed: 'cert-fr', action: 'cleared', cleared: 3 }, { feed: 'nvd-cpe', action: 'cleared', cleared: 4 }])
+    expect(await sync()).toEqual([{ feed: 'cert-fr', action: 'cleared', cleared: 3 }, { feed: 'nvd-cpe', action: 'cleared', cleared: 5 }])
     expect(await q(`SELECT count(*)::int AS n FROM vuln_intel WHERE certfr IS NOT NULL`)).toEqual([{ n: 0 }])
     expect(await q(`SELECT count(*)::int AS n FROM nvd_cpe_matches`)).toEqual([{ n: 0 }])
   })

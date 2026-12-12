@@ -21,6 +21,8 @@ import type { Queryable } from '../utils/db'
 import { compareVersions } from '../sbom/versions'
 import { cpeKeys } from '../sbom/cpe'
 import type { ParsedFinding } from './parse'
+import { mergeCoverageGaps } from './coverage'
+import { SEVERITY_RANK } from '#shared/analysis'
 
 export const NVD_MODULE = 'scanoria-nvd'
 export const NVD_MODULE_VERSION = '1'
@@ -35,14 +37,21 @@ export interface CpeMatch {
   start_excl: string | null
   end_incl: string | null
   end_excl: string | null
+  /** Critères du produit tronqués par le helper : version non vérifiable. */
+  unknown?: boolean
   cvss: number | null
 }
 
 const norm = (v: string) => v.trim().replace(/^v(?=\d)/i, '').toLowerCase()
 
-/** La version d'un composant satisfait-elle un critère CPE (version exacte, plage, ou toutes versions) ? */
-export function versionMatches(m: Pick<CpeMatch, 'version' | 'start_incl' | 'start_excl' | 'end_incl' | 'end_excl'>, version: string | null): boolean {
+/**
+ * La version d'un composant satisfait-elle un critère CPE (version exacte,
+ * plage, ou toutes versions) ? Un critère « unknown » (liste tronquée) compte :
+ * « inconnu » n'est jamais « non touché » (G15), la correspondance le dit.
+ */
+export function versionMatches(m: Pick<CpeMatch, 'version' | 'start_incl' | 'start_excl' | 'end_incl' | 'end_excl' | 'unknown'>, version: string | null): boolean {
   if (!version) return false
+  if (m.unknown) return true
   if (m.version) return norm(version) === norm(m.version)
   if (m.start_incl && compareVersions(version, m.start_incl) < 0) return false
   if (m.start_excl && compareVersions(version, m.start_excl) <= 0) return false
@@ -78,8 +87,8 @@ type IngestFn = (q: Queryable, scanId: string, findings: SyntheticFinding[]) => 
 const fingerprintOf = (cve: string, s: NvdSubject) =>
   createHash('sha256').update(`scanoria-nvd\u0000${cve}\u0000${s.kind}\u0000${s.ecosystem}\u0000${s.name.toLowerCase()}\u0000${s.version ?? ''}`).digest('hex')
 
-/** Résultats d'une analyse ; pur, testé sans base. */
-export function buildNvdFindings(subjects: NvdSubject[], matches: CpeMatch[]): SyntheticFinding[] {
+/** Résultats d'une analyse ; pur, testé sans base. stats.total : correspondances avant la limite. */
+export function buildNvdFindings(subjects: NvdSubject[], matches: CpeMatch[], stats?: { total: number }): SyntheticFinding[] {
   const byKey = new Map<string, CpeMatch[]>()
   for (const m of matches) {
     const k = `${m.vendor}\u0000${m.product}`
@@ -87,21 +96,29 @@ export function buildNvdFindings(subjects: NvdSubject[], matches: CpeMatch[]): S
     if (list) list.push(m)
     else byKey.set(k, [m])
   }
-  const found = new Map<string, { subject: NvdSubject, cve: string, cvss: number | null, cpe: string }>()
+  const found = new Map<string, { subject: NvdSubject, cve: string, cvss: number | null, cpe: string, unknown: boolean }>()
   for (const s of subjects) {
     for (const k of s.keys) {
       for (const m of byKey.get(`${k.vendor}\u0000${k.product}`) ?? []) {
         if (!versionMatches(m, s.version)) continue
         const id = `${m.vuln_id}\u0000${s.kind}\u0000${s.ecosystem}\u0000${s.name}\u0000${s.version}`
-        if (!found.has(id)) found.set(id, { subject: s, cve: m.vuln_id, cvss: m.cvss, cpe: `${k.vendor}:${k.product}` })
+        const prev = found.get(id)
+        // Un critère vérifié l'emporte sur un critère tronqué de la même CVE.
+        if (!prev || (prev.unknown && !m.unknown)) found.set(id, { subject: s, cve: m.vuln_id, cvss: m.cvss, cpe: `${k.vendor}:${k.product}`, unknown: !!m.unknown })
       }
     }
   }
+  if (stats) stats.total = found.size
   const out: SyntheticFinding[] = []
-  const sorted = [...found.values()].sort((a, b) => a.cve.localeCompare(b.cve) || a.subject.name.localeCompare(b.subject.name) || a.subject.kind.localeCompare(b.subject.kind))
+  // Ordre stable (G11), les plus graves d'abord : la limite écarte les moins graves.
+  const sorted = [...found.values()].sort((a, b) => SEVERITY_RANK[severityOf(b.cvss)] - SEVERITY_RANK[severityOf(a.cvss)]
+    || a.cve.localeCompare(b.cve, 'en') || a.subject.name.localeCompare(b.subject.name, 'en') || a.subject.kind.localeCompare(b.subject.kind, 'en'))
   for (const f of sorted.slice(0, MAX_NVD_FINDINGS)) {
     const s = f.subject
     const what = s.kind === 'product' ? `declared product ${s.label} ${s.version}` : `${s.name}@${s.version}`
+    const how = f.unknown
+      ? `is named in ${f.cve} in the NVD (CPE ${f.cpe}), whose list of vulnerable versions is too long to be kept: the version could not be checked.`
+      : `matches the vulnerable CPE ${f.cpe} of ${f.cve} in the NVD.`
     out.push({
       fingerprint: fingerprintOf(f.cve, s),
       tool: NVD_MODULE,
@@ -110,7 +127,7 @@ export function buildNvdFindings(subjects: NvdSubject[], matches: CpeMatch[]): S
       nativeSeverity: f.cvss === null ? 'unscored' : `cvss:${f.cvss}`,
       severity: severityOf(f.cvss),
       title: `${f.cve} in ${s.kind === 'product' ? s.label : s.name} ${s.version}`.slice(0, 500),
-      message: `${what} matches the vulnerable CPE ${f.cpe} of ${f.cve} in the NVD. A CPE match is an estimate: confirm it before it counts in the quality gate. Source: NVD.`.slice(0, 4000),
+      message: `${what} ${how} A CPE match is an estimate: confirm it before it counts in the quality gate. Source: NVD.`.slice(0, 4000),
       path: s.path,
       startLine: null,
       endLine: null,
@@ -155,12 +172,16 @@ export async function recordNvdFindings(q: Queryable, scanId: string, ingest: In
   if (!subjects.length) return null
   const keys = subjects.flatMap(x => x.keys)
   const matches = await q.query<CpeMatch>(
-    `SELECT m.vuln_id, m.vendor, m.product, m.version, m.start_incl, m.start_excl, m.end_incl, m.end_excl, round(c.cvss::numeric, 1)::float8 AS cvss
+    `SELECT m.vuln_id, m.vendor, m.product, m.version, m.start_incl, m.start_excl, m.end_incl, m.end_excl, m.unknown,
+            round(c.cvss::numeric, 1)::float8 AS cvss
        FROM nvd_cpe_matches m JOIN nvd_cves c ON c.vuln_id = m.vuln_id
        JOIN unnest($1::text[], $2::text[]) AS k(vendor, product) ON k.vendor = m.vendor AND k.product = m.product`,
     [keys.map(k => k.vendor), keys.map(k => k.product)])
-  const findings = buildNvdFindings(subjects, matches.rows)
+  const stats = { total: 0 }
+  const findings = buildNvdFindings(subjects, matches.rows, stats)
   const res = await ingest(q, scanId, findings)
+  // Limite atteinte : signalée dans la couverture (G15), jamais tue.
+  await mergeCoverageGaps(q, scanId, stats.total > MAX_NVD_FINDINGS ? [{ kind: 'output-truncated', module: NVD_MODULE }] : [], ['output-truncated'], NVD_MODULE)
   const st = await q.query<{ updated: string | null }>(
     `SELECT COALESCE(value->>'source_updated_at', value->>'imported_at') AS updated
        FROM appliance_settings WHERE key = 'intel.import_nvd_cpe'`)

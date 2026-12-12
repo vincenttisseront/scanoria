@@ -88,6 +88,14 @@ async function load() {
   }
 }
 
+const SOURCES = new Set(['language', 'ci', 'iac', 'agents', 'appliance'])
+/** Origine lisible d'une proposition (« ci:jenkins » → « CI détectée : jenkins »). */
+function sourceText(from: string): string {
+  const i = from.indexOf(':')
+  const kind = i < 0 ? from : from.slice(0, i)
+  return SOURCES.has(kind) ? t(`veille.products.source.${kind}`, { name: i < 0 ? '' : from.slice(i + 1) }) : from
+}
+
 function prefill(s: Suggestion) {
   Object.assign(form, { label: s.label, vendor: s.vendor, product: s.product, version: s.version ?? '', suggested_from: s.suggested_from })
 }
@@ -215,7 +223,7 @@ onMounted(async () => {
             variant="outline"
             icon="i-lucide-plus"
             :label="s.version ? `${s.label} ${s.version}` : s.label"
-            :title="t('veille.products.from', { source: s.suggested_from })"
+            :title="t('veille.products.from', { source: sourceText(s.suggested_from) })"
             :data-testid="`veille-suggestion-${s.product}`"
             @click="prefill(s)"
           />

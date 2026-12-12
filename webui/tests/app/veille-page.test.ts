@@ -238,6 +238,7 @@ describe('page Veille', () => {
     await settle()
     expect(q('[data-testid="veille-products-scope"]')).toBeNull()
     expect(callsTo('GET', '/api/veille/products/suggestions')[0]!.query).toEqual({ project_id: PID })
+    expect(q('[data-testid="veille-suggestion-python"]')!.getAttribute('title')).toBe('Proposé d’après le langage détecté python')
     await click(q('[data-testid="veille-suggestion-python"]')!)
     await click(button('Déclarer'))
     expect(callsTo('POST', '/api/veille/products')[0]!.body).toEqual({ project_id: PID, vendor: 'python', product: 'python', version: '3.12', label: 'Python', suggested_from: 'language:python' })

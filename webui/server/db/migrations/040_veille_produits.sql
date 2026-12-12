@@ -40,7 +40,9 @@ CREATE TABLE nvd_cves (
 );
 
 -- Critères CPE vulnérables : éditeur et produit en minuscules, version exacte
--- ou plage (bornes incluses ou exclues), comparées par la console.
+-- ou plage (bornes incluses ou exclues), comparées par la console. unknown :
+-- produit dont le NVD liste plus de critères que le helper n'en garde (500) ;
+-- sa version ne peut pas être vérifiée, la correspondance est signalée comme telle.
 CREATE TABLE nvd_cpe_matches (
     vuln_id     text        NOT NULL REFERENCES nvd_cves (vuln_id) ON DELETE CASCADE,
     part        char(1)     NOT NULL CHECK (part IN ('a', 'o', 'h')),
@@ -50,7 +52,8 @@ CREATE TABLE nvd_cpe_matches (
     start_incl  text        CHECK (length(start_incl) BETWEEN 1 AND 64),
     start_excl  text        CHECK (length(start_excl) BETWEEN 1 AND 64),
     end_incl    text        CHECK (length(end_incl) BETWEEN 1 AND 64),
-    end_excl    text        CHECK (length(end_excl) BETWEEN 1 AND 64)
+    end_excl    text        CHECK (length(end_excl) BETWEEN 1 AND 64),
+    unknown     boolean     NOT NULL DEFAULT false
 );
 CREATE INDEX nvd_cpe_matches_product ON nvd_cpe_matches (vendor, product);
 CREATE INDEX nvd_cpe_matches_vuln ON nvd_cpe_matches (vuln_id);

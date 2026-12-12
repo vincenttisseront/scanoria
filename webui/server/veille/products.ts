@@ -106,7 +106,8 @@ export async function listProducts(db: Queryable, projectId: string | null): Pro
        FROM declared_products WHERE project_id IS NOT DISTINCT FROM $1::uuid ORDER BY label, vendor, product`, [projectId])
   if (!r.rows.length) return []
   const matches = await db.query<CpeMatch>(
-    `SELECT m.vuln_id, m.vendor, m.product, m.version, m.start_incl, m.start_excl, m.end_incl, m.end_excl, round(c.cvss::numeric, 1)::float8 AS cvss
+    `SELECT m.vuln_id, m.vendor, m.product, m.version, m.start_incl, m.start_excl, m.end_incl, m.end_excl, m.unknown,
+            round(c.cvss::numeric, 1)::float8 AS cvss
        FROM nvd_cpe_matches m JOIN nvd_cves c ON c.vuln_id = m.vuln_id
        JOIN unnest($1::text[], $2::text[]) AS k(vendor, product) ON k.vendor = m.vendor AND k.product = m.product`,
     [r.rows.map(p => p.vendor), r.rows.map(p => p.product)])
@@ -220,8 +221,9 @@ export async function productSuggestions(db: Queryable, projectId: string | null
 
 // ---- écriture -------------------------------------------------------------------------------
 
-/** Déclare un produit (déjà déclaré : version et libellé mis à jour). */
+/** Déclare un produit (déjà déclaré : version et libellé mis à jour). À appeler dans une transaction : le verrou rend la limite exacte. */
 export async function addProduct(db: Queryable, input: ProductCreate, actor: AuditActor): Promise<ProductView> {
+  await db.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['scanoria.veille.products'])
   if (input.project_id) {
     const p = await db.query('SELECT 1 FROM projects WHERE id = $1', [input.project_id])
     if (!p.rowCount) throw new ProductError('E_NOT_FOUND', 404)

@@ -56,6 +56,9 @@ MAX_TITLE = 300
 MAX_CVES = 1000
 MAX_PRODUCTS = 100
 MAX_MATCHES = 500
+# Produits dont des critères dépassent MAX_MATCHES : gardés sans version (« u »),
+# la console signale alors une version non vérifiée plutôt que de taire la CVE.
+MAX_OVERFLOW = 100
 
 CERTFR_WINDOW_DAYS = 365
 CERTFR_MAX_DETAILS = 1500
@@ -232,7 +235,7 @@ def certfr_sync(base, work, out, prev_dir, fetch, fetch_many, left, today=None, 
     started = time.monotonic()
     since = (today - datetime.timedelta(days=CERTFR_WINDOW_DAYS)).isoformat()
     prev = read_export(os.path.join(prev_dir, EXPORT_FILE) if prev_dir else None, "ref")
-    wanted = []
+    wanted, undated = [], 0
     for kind, path in (("avis", "avis/json/"), ("alerte", "alerte/json/")):
         dest = os.path.join(work, "%s-list.json" % kind)
         fetch(base + path, dest, MAX_LIST)
@@ -242,7 +245,10 @@ def certfr_sync(base, work, out, prev_dir, fetch, fetch_many, left, today=None, 
             raise Invalid("%s listing is not valid JSON" % kind)
         os.unlink(dest)
         for ref, rev in list_items(doc):
-            if kind == "avis" and (_day(rev) or "0000") < since:
+            if kind == "avis" and not _day(rev):
+                undated += 1
+                continue
+            if kind == "avis" and _day(rev) < since:
                 continue
             if (kind == "alerte") != ("-ALE-" in ref):
                 continue
@@ -259,6 +265,7 @@ def certfr_sync(base, work, out, prev_dir, fetch, fetch_many, left, today=None, 
             todo.append((kind, ref, rev))
     fetched = failed = 0
     pending = max(0, len(todo) - CERTFR_MAX_DETAILS)
+    later = todo[CERTFR_MAX_DETAILS:]
     todo = todo[:CERTFR_MAX_DETAILS]
     for i in range(0, len(todo), CERTFR_BATCH):
         try:
@@ -287,8 +294,9 @@ def certfr_sync(base, work, out, prev_dir, fetch, fetch_many, left, today=None, 
                     pass
         if i + CERTFR_BATCH < len(todo):
             _pause(CERTFR_PAUSE_S)
-    # Un avis pas encore relu (limite par passage) garde sa version précédente.
-    for kind, ref, _ in todo[fetched + failed:]:
+    # Une publication pas encore relue (délai ou limite par passage) garde sa
+    # version précédente : la console ne la supprime pas en attendant.
+    for kind, ref, _ in todo[fetched + failed:] + later:
         if ref in prev and ref not in rows:
             rows[ref] = prev[ref]
     if not rows:
@@ -304,7 +312,7 @@ def certfr_sync(base, work, out, prev_dir, fetch, fetch_many, left, today=None, 
     alerts = [r for r in rows.values() if r.get("kind") == "alerte"]
     return {"rows": written, "avis": written - len(alerts), "alertes": len(alerts),
             "open_alerts": sum(1 for r in alerts if not r.get("closed")),
-            "fetched": fetched, "reused": reused, "failed": failed, "pending": pending}
+            "fetched": fetched, "reused": reused, "failed": failed, "pending": pending, "undated": undated}
 
 
 # --------------------------------------------------------------------------
@@ -339,8 +347,11 @@ def _version(v):
 
 
 def cpe_matches(configurations):
-    """Critères CPE vulnérables d'une CVE (toutes configurations, nœuds non niés)."""
-    out = []
+    """Critères CPE vulnérables d'une CVE (toutes configurations, nœuds non niés).
+    Retourne (critères, tronqué) : au plus MAX_MATCHES critères, puis une entrée
+    « u » (version non gardée) par produit dont des critères ont été écartés."""
+    out, seen, overflow = [], set(), {}
+    truncated = False
     for conf in configurations or []:
         if not isinstance(conf, dict):
             continue
@@ -371,9 +382,18 @@ def cpe_matches(configurations):
                         val = _version(cm.get(key))
                         if val:
                             m[short] = val
-                if m not in out:
+                key = tuple(sorted(m.items()))
+                if key in seen:
+                    continue
+                seen.add(key)
+                if len(out) < MAX_MATCHES:
                     out.append(m)
-    return out
+                    continue
+                truncated = True
+                if len(overflow) < MAX_OVERFLOW:
+                    overflow.setdefault((part, vendor, product), None)
+    out.extend({"p": p, "v": v, "n": n, "u": True} for p, v, n in overflow)
+    return out, truncated
 
 
 def _cvss(metrics):
@@ -409,11 +429,11 @@ def nvd_record(item):
         raise Invalid("%s: unexpected status or date" % vid)
     if status == "rejected":
         return vid, None
-    matches = cpe_matches(cve.get("configurations"))
+    matches, truncated = cpe_matches(cve.get("configurations"))
     if not matches:
         return vid, None
-    row = {"vuln_id": vid, "lm": lm.group(1), "status": status, "m": matches[:MAX_MATCHES]}
-    if len(matches) > MAX_MATCHES:
+    row = {"vuln_id": vid, "lm": lm.group(1), "status": status, "m": matches}
+    if truncated:
         row["truncated"] = True
     cvss = _cvss(cve.get("metrics"))
     if cvss:
@@ -442,129 +462,138 @@ def nvd_sync(ref, work, out, prev_dir, fetch, left, now=None, budget=NVD_BUDGET_
     now = now or datetime.datetime.now(datetime.timezone.utc)
     started = time.monotonic()
     state = read_state(prev_dir)
-    db = sqlite3.connect(os.path.join(work, "nvd.sqlite"))
-    db.execute("CREATE TABLE cve (id TEXT PRIMARY KEY, line TEXT NOT NULL)")
-    prev_export = os.path.join(prev_dir, EXPORT_FILE) if prev_dir else None
-    if prev_export and os.path.isfile(prev_export):
-        with gzip.open(prev_export, "rt", encoding="ascii") as f:
-            batch = []
-            for line in f:
-                try:
-                    doc = json.loads(line)
-                except ValueError:
-                    continue
-                if isinstance(doc, dict) and isinstance(doc.get("vuln_id"), str) and len(line) <= MAX_LINE + 1:
-                    batch.append((doc["vuln_id"], line.rstrip("\n")))
-                if len(batch) >= 5000:
-                    db.executemany("INSERT OR REPLACE INTO cve VALUES (?, ?)", batch)
-                    batch = []
-            db.executemany("INSERT OR REPLACE INTO cve VALUES (?, ?)", batch)
-    else:
-        state = {}
-    full = state.get("mode") != "incremental"
-    if full and not state.get("full_started"):
-        state = {"mode": "full", "full_started": now.isoformat(), "next_index": 0}
-    stats = {"requests": 0, "pages": 0, "updated": 0, "removed": 0, "skipped": 0}
-    stop = None
-
-    def budget_left():
-        remaining = min(left(), budget - (time.monotonic() - started))
-        if remaining < 60:
-            raise Stop("time budget reached")
-
-    def page(url):
-        budget_left()
-        if stats["requests"]:
-            _pause(NVD_PAUSE_S)
-        dest = os.path.join(work, "page.json")
-        for attempt in (0, 1):
-            code = fetch(url, dest, MAX_PAGE)
-            stats["requests"] += 1
-            if code == 200:
-                break
-            if code in (403, 429, 503) and attempt == 0:
-                _pause(30)
-                continue
-            raise Stop("HTTP %d" % code)
-        try:
-            doc = common.load_json_file(dest, MAX_PAGE)
-        except (OSError, common.JsonError):
-            raise Invalid("API answer is not valid JSON")
-        finally:
-            try:
-                os.unlink(dest)
-            except FileNotFoundError:
-                pass
-        if not isinstance(doc, dict) or not isinstance(doc.get("vulnerabilities"), list):
-            raise Invalid("API answer has no vulnerability list")
-        total = doc.get("totalResults")
-        if isinstance(total, bool) or not isinstance(total, int) or total < 0:
-            raise Invalid("API answer has no result count")
-        for item in doc["vulnerabilities"]:
-            try:
-                vid, row = nvd_record(item)
-            except (Invalid, AttributeError, TypeError):
-                stats["skipped"] += 1
-                continue
-            if row is None:
-                stats["removed"] += db.execute("DELETE FROM cve WHERE id = ?", (vid,)).rowcount
-            else:
-                try:
-                    db.execute("INSERT OR REPLACE INTO cve VALUES (?, ?)", (vid, _line(row)))
-                    stats["updated"] += 1
-                except Invalid:
-                    stats["skipped"] += 1
-        stats["pages"] += 1
-        return total, len(doc["vulnerabilities"])
-
+    sqlite_path = os.path.join(work, "nvd.sqlite")
+    db = sqlite3.connect(sqlite_path)
     try:
+        db.execute("CREATE TABLE cve (id TEXT PRIMARY KEY, line TEXT NOT NULL)")
+        prev_export = os.path.join(prev_dir, EXPORT_FILE) if prev_dir else None
+        if prev_export and os.path.isfile(prev_export):
+            with gzip.open(prev_export, "rt", encoding="ascii") as f:
+                batch = []
+                for line in f:
+                    try:
+                        doc = json.loads(line)
+                    except ValueError:
+                        continue
+                    if isinstance(doc, dict) and isinstance(doc.get("vuln_id"), str) and len(line) <= MAX_LINE + 1:
+                        batch.append((doc["vuln_id"], line.rstrip("\n")))
+                    if len(batch) >= 5000:
+                        db.executemany("INSERT OR REPLACE INTO cve VALUES (?, ?)", batch)
+                        batch = []
+                db.executemany("INSERT OR REPLACE INTO cve VALUES (?, ?)", batch)
+        else:
+            state = {}
+        full = state.get("mode") != "incremental"
+        if full and not state.get("full_started"):
+            state = {"mode": "full", "full_started": now.isoformat(), "next_index": 0}
+        stats = {"requests": 0, "pages": 0, "updated": 0, "removed": 0, "skipped": 0}
+        stop = None
+
+        def budget_left():
+            remaining = min(left(), budget - (time.monotonic() - started))
+            if remaining < 60:
+                raise Stop("time budget reached")
+
+        def page(url):
+            budget_left()
+            if stats["requests"]:
+                _pause(NVD_PAUSE_S)
+            dest = os.path.join(work, "page.json")
+            for attempt in (0, 1):
+                code = fetch(url, dest, MAX_PAGE)
+                stats["requests"] += 1
+                if code == 200:
+                    break
+                if code in (403, 429, 503) and attempt == 0:
+                    _pause(30)
+                    continue
+                raise Stop("HTTP %d" % code)
+            try:
+                doc = common.load_json_file(dest, MAX_PAGE)
+            except (OSError, common.JsonError):
+                raise Invalid("API answer is not valid JSON")
+            finally:
+                try:
+                    os.unlink(dest)
+                except FileNotFoundError:
+                    pass
+            if not isinstance(doc, dict) or not isinstance(doc.get("vulnerabilities"), list):
+                raise Invalid("API answer has no vulnerability list")
+            total = doc.get("totalResults")
+            if isinstance(total, bool) or not isinstance(total, int) or total < 0:
+                raise Invalid("API answer has no result count")
+            for item in doc["vulnerabilities"]:
+                try:
+                    vid, row = nvd_record(item)
+                except (Invalid, AttributeError, TypeError):
+                    stats["skipped"] += 1
+                    continue
+                if row is None:
+                    stats["removed"] += db.execute("DELETE FROM cve WHERE id = ?", (vid,)).rowcount
+                else:
+                    try:
+                        db.execute("INSERT OR REPLACE INTO cve VALUES (?, ?)", (vid, _line(row)))
+                        stats["updated"] += 1
+                    except Invalid:
+                        stats["skipped"] += 1
+            stats["pages"] += 1
+            return total, len(doc["vulnerabilities"])
+
+        try:
+            if full:
+                index = int(state.get("next_index") or 0)
+                # Une page relue avant la position gardée : une CVE rejetée entre
+                # deux passages décale les suivantes (doublons sans effet).
+                if index:
+                    index = max(0, index - NVD_PAGE)
+                while True:
+                    total, count = page("%s?resultsPerPage=%d&startIndex=%d&noRejected" % (ref, NVD_PAGE, index))
+                    state["total"] = total
+                    index += count
+                    state["next_index"] = index
+                    if count == 0 or index >= total:
+                        break
+                # Synchronisation complète terminée : la suite ne lit que ce qui a changé
+                # depuis son début (CVE modifiées pendant qu'on la lisait comprises).
+                state = {"mode": "incremental", "high_water": state["full_started"]}
+                full = False
+            hw = _parse_iso(state.get("high_water"))
+            if not hw:
+                raise Invalid("invalid synchronisation state")
+            start = hw - NVD_MARGIN
+            while start < now:
+                end = min(start + datetime.timedelta(days=NVD_WINDOW_DAYS), now)
+                index = 0
+                while True:
+                    total, count = page("%s?resultsPerPage=%d&startIndex=%d&lastModStartDate=%s&lastModEndDate=%s"
+                                        % (ref, NVD_PAGE, index, _stamp(start), _stamp(end)))
+                    index += count
+                    if count == 0 or index >= total:
+                        break
+                state["high_water"] = end.isoformat()
+                start = end
+        except Stop as e:
+            # Aucune page lue : rien de neuf à publier, la base active reste (échec signalé).
+            if not stats["pages"]:
+                raise Invalid("NVD API unavailable (%s)" % e)
+            stop = str(e)
+        rows = 0
+        with gzip.GzipFile(out, "wb", mtime=0) as w:
+            for (line,) in db.execute("SELECT line FROM cve ORDER BY id"):
+                w.write((line + "\n").encode("ascii"))
+                rows += 1
+        write_state(os.path.dirname(out), state)
+        details = dict(stats, rows=rows, mode=state["mode"], complete=state["mode"] == "incremental")
         if full:
-            index = int(state.get("next_index") or 0)
-            while True:
-                total, count = page("%s?resultsPerPage=%d&startIndex=%d&noRejected" % (ref, NVD_PAGE, index))
-                state["total"] = total
-                index += count
-                state["next_index"] = index
-                if count == 0 or index >= total:
-                    break
-            # Synchronisation complète terminée : la suite ne lit que ce qui a changé
-            # depuis son début (CVE modifiées pendant qu'on la lisait comprises).
-            state = {"mode": "incremental", "high_water": state["full_started"]}
-            full = False
-        hw = _parse_iso(state.get("high_water"))
-        if not hw:
-            raise Invalid("invalid synchronisation state")
-        start = hw - NVD_MARGIN
-        while start < now:
-            end = min(start + datetime.timedelta(days=NVD_WINDOW_DAYS), now)
-            index = 0
-            while True:
-                total, count = page("%s?resultsPerPage=%d&startIndex=%d&lastModStartDate=%s&lastModEndDate=%s"
-                                    % (ref, NVD_PAGE, index, _stamp(start), _stamp(end)))
-                index += count
-                if count == 0 or index >= total:
-                    break
-            state["high_water"] = end.isoformat()
-            start = end
-    except Stop as e:
-        # Aucune page lue : rien de neuf à publier, la base active reste (échec signalé).
-        if not stats["pages"]:
-            db.close()
-            raise Invalid("NVD API unavailable (%s)" % e)
-        stop = str(e)
-    rows = 0
-    with gzip.GzipFile(out, "wb", mtime=0) as w:
-        for (line,) in db.execute("SELECT line FROM cve ORDER BY id"):
-            w.write((line + "\n").encode("ascii"))
-            rows += 1
-    db.close()
-    os.unlink(os.path.join(work, "nvd.sqlite"))
-    write_state(os.path.dirname(out), state)
-    details = dict(stats, rows=rows, mode=state["mode"], complete=state["mode"] == "incremental")
-    if full:
-        details.update(next_index=state.get("next_index"), total=state.get("total"))
-    else:
-        details["high_water"] = state.get("high_water")
-    if stop:
-        details["stopped"] = stop[:200]
-    return details
+            details.update(next_index=state.get("next_index"), total=state.get("total"))
+        else:
+            details["high_water"] = state.get("high_water")
+        if stop:
+            details["stopped"] = stop[:200]
+        return details
+    finally:
+        db.close()
+        try:
+            os.unlink(sqlite_path)
+        except FileNotFoundError:
+            pass

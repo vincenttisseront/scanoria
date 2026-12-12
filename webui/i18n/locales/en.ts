@@ -3333,6 +3333,7 @@ export default {
       appliance: 'The appliance itself',
       suggestions: 'Suggestions',
       from: 'Suggested from {source}',
+      source: { language: 'the detected language {name}', ci: 'the detected CI {name}', iac: 'the detected IaC tool {name}', agents: 'the agent inventory ({name})', appliance: 'the appliance ({name})' },
       label: 'Display name',
       vendor: 'Vendor (CPE)',
       product: 'Product (CPE)',

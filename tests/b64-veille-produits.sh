@@ -124,8 +124,18 @@ m = af.cpe_matches([{"nodes": [
         {"vulnerable": True, "criteria": cpe("acme", "web"), "versionEndIncluding": "a b"}]},
     {"negate": True, "cpeMatch": [{"vulnerable": True, "criteria": cpe("acme", "autre")}]}]}])
 check("CPE : version exacte (casse abaissée), plage, doublon, non vulnérable, joker, sans version et partie inconnue écartés",
-      m, [{"p": "a", "v": "acme", "n": "web", "ver": "2.4.1"}, {"p": "a", "v": "acme", "n": "web", "si": "2.0", "ee": "2.4.9"},
-          {"p": "a", "v": "acme", "n": "web"}])
+      m, ([{"p": "a", "v": "acme", "n": "web", "ver": "2.4.1"}, {"p": "a", "v": "acme", "n": "web", "si": "2.0", "ee": "2.4.9"},
+           {"p": "a", "v": "acme", "n": "web"}], False))
+af.MAX_MATCHES, af.MAX_OVERFLOW = 2, 2
+m = af.cpe_matches([{"nodes": [{"cpeMatch": [{"vulnerable": True, "criteria": cpe(v, n, ver)} for v, n, ver in
+    [("acme", "web", "1.0"), ("acme", "web", "1.0"), ("acme", "web", "1.1"), ("acme", "web", "1.2"), ("acme", "outil", "3.0"),
+     ("acme", "outil", "3.1"), ("autre", "x", "1"), ("encore", "y", "1")]]}]}])
+check("CPE : au-delà de la limite, un critère « version non gardée » par produit écarté (borné)",
+      m, ([{"p": "a", "v": "acme", "n": "web", "ver": "1.0"}, {"p": "a", "v": "acme", "n": "web", "ver": "1.1"},
+           {"p": "a", "v": "acme", "n": "web", "u": True}, {"p": "a", "v": "acme", "n": "outil", "u": True}], True))
+check("NVD : CVE aux critères tronqués signalée", af.nvd_record(nvd_item("CVE-2026-0009", matches=[
+    {"vulnerable": True, "criteria": cpe("acme", "web", str(i))} for i in range(3)]))[1].get("truncated"), True)
+af.MAX_MATCHES, af.MAX_OVERFLOW = 500, 100
 vid, row = af.nvd_record(nvd_item("cve-2026-0001", matches=[{"vulnerable": True, "criteria": cpe("acme", "web", "1.0")}]))
 check("NVD : CVE normalisée, CVSS principal, état", (vid, row["status"], row["cvss"], row["cvss_version"], row["lm"]),
       ("CVE-2026-0001", "analyzed", 7.5, "3.1", "2026-12-01T10:00:00"))
@@ -181,8 +191,8 @@ base2 = os.path.join(work, "b2"); os.makedirs(base2)
 calls = []
 delta = {0: page([v("CVE-2026-0002", ver="2.0"), nvd_item("CVE-2026-0003", status="Rejected")], 2)}
 d = af.nvd_sync(REF, work, os.path.join(base2, af.EXPORT_FILE), base1, nvd_net(full, delta, calls), lambda: 3000, now=now)
-check("NVD : reprise à l'index noté, puis fenêtre incrémentale", (calls[0].split("startIndex=")[1].split("&")[0], "lastModStartDate" in calls[1], d["complete"]),
-      ("4", True, True))
+check("NVD : reprise une page avant l'index noté (rejets entre deux passages), puis fenêtre incrémentale",
+      ([u.split("startIndex=")[1].split("&")[0] for u in calls[:2]], "lastModStartDate" in calls[2], d["complete"]), (["2", "4"], True, True))
 got = rows(os.path.join(base2, af.EXPORT_FILE))
 check("NVD : CVE modifiée remplacée, rejetée retirée, sans CPE jamais gardée", [(r["vuln_id"], r["m"][0].get("ver")) for r in got],
       [("CVE-2026-0001", "1.0"), ("CVE-2026-0002", "2.0"), ("CVE-2026-0005", "1.0")])
@@ -241,6 +251,17 @@ d = af.certfr_sync(BASE, work, os.path.join(c2, af.EXPORT_FILE), c1, fetch, many
 check("CERT-FR : seul l'avis révisé relu, nouvel avis en échec compté", (d["reused"], d["fetched"], d["failed"], d["open_alerts"]), (1, 1, 1, 0))
 check("CERT-FR : export trié, alerte close", [(r["ref"], r.get("closed")) for r in rows(os.path.join(c2, af.EXPORT_FILE))],
       [("CERTFR-2026-ALE-001", day(1)), ("CERTFR-2026-AVI-0010", None)])
+# Limite par passage : les publications non relues gardent leur version précédente.
+af.CERTFR_MAX_DETAILS = 1
+c3 = os.path.join(work, "c3"); os.makedirs(c3)
+lists["avis/json/"].append(listing([("CERTFR-2026-AVI-0012", None)])[0])
+lists["avis/json/"][0]["last_revision_date"] = recent + "T18:00:00"
+lists["alerte/json/"][0]["last_revision_date"] = day(0) + "T08:00:00"
+d = af.certfr_sync(BASE, work, os.path.join(c3, af.EXPORT_FILE), c2, *cert_net(lists, details, []), lambda: 3000)
+check("CERT-FR : une seule relue, les révisées en attente gardées, avis sans date compté",
+      (d["fetched"] + d["failed"], d["pending"], d["undated"], sorted(r["ref"] for r in rows(os.path.join(c3, af.EXPORT_FILE)))),
+      (1, 2, 1, ["CERTFR-2026-ALE-001", "CERTFR-2026-AVI-0010"]))
+af.CERTFR_MAX_DETAILS = 1500
 lists["avis/json/"] = {"erreur": "x"}
 raises("CERT-FR : liste inutilisable refusée", af.Invalid, af.certfr_sync, BASE, work, os.path.join(c2, "x.gz"), c1, *cert_net(lists, details, []), lambda: 3000)
 raises("CERT-FR : source sans « / » final refusée", af.Invalid, af.certfr_sync, "https://cert.exemple.test", work, os.path.join(c2, "x.gz"), c1, *cert_net(lists, details, []), lambda: 3000)
@@ -388,47 +409,6 @@ sum=$(sha nvd-cpe)
 rm -f "$SRV/nvd/delta-0.json"
 run "$NVD"
 expect "nvd-cpe : API injoignable → refus, export précédent gardé" "${R%% *}/$(sha nvd-cpe)" "E_FEED_UNAVAILABLE/$sum"
-
-# Synchronisation complète interrompue (temps écoulé) : ce qui est lu est publié,
-# et la mise à jour suivante reprend à la page suivante, sans tout relire.
-R=$(python3 - <<-'PY' 2> "$TMP/err" || true
-	import json, os, sys, tempfile, gzip
-	sys.path.insert(0, os.environ["PYLIB"])
-	sys.path.insert(0, os.environ["TMP"])
-	from scanoria import advisoryfeeds as af
-	from docs import nvd_item, page, cpe
-	items = [nvd_item("CVE-2026-%04d" % i, matches=[{"vulnerable": True, "criteria": cpe("acme", "outil")}]) for i in range(1, 4)]
-	urls = []
-	def fetch(url, dest, limit):
-	    urls.append(url.split("?", 1)[1])
-	    if "lastModStartDate" in url:
-	        doc = page([], 0)
-	    elif "startIndex=0&" in url:
-	        doc = page(items[:2], 3)
-	    else:
-	        doc = page(items[2:], 3, 2)
-	    json.dump(doc, open(dest, "w"))
-	    return 200
-	calls = {"n": 0}
-	def short():  # assez de temps pour une seule page
-	    calls["n"] += 1
-	    return 1000 if calls["n"] == 1 else 10
-	base = tempfile.mkdtemp(dir=os.environ["TMP"])
-	v1, v2, work = (os.path.join(base, d) for d in ("v1", "v2", "work"))
-	for d in (v1, v2, work):
-	    os.makedirs(d)
-	ref = "https://exemple.test/rest/json/cves/2.0"
-	d1 = af.nvd_sync(ref, work, os.path.join(v1, af.EXPORT_FILE), None, fetch, short)
-	first = list(urls)
-	urls.clear()
-	d2 = af.nvd_sync(ref, work, os.path.join(v2, af.EXPORT_FILE), v1, fetch, lambda: 1000)
-	rows = [json.loads(l)["vuln_id"] for l in gzip.open(os.path.join(v2, af.EXPORT_FILE), "rt")]
-	print(" ".join([d1["mode"], str(d1["rows"]), str(d1["next_index"]), str(d1["complete"]), "stopped" if d1.get("stopped") else "-",
-	                str(len(first)), urls[0].split("&noRejected")[0], d2["mode"], str(d2["rows"]), str(d2["complete"]), ",".join(rows)]))
-	PY
-)
-expect "nvd-cpe : synchronisation complète interrompue puis reprise à la page suivante" "$R" \
-	"full 2 2 False stopped 1 resultsPerPage=1000&startIndex=2 incremental 3 True CVE-2026-0001,CVE-2026-0002,CVE-2026-0003"
 
 # --- Manifestes du dépôt --------------------------------------------------------------
 if python3 -c 'import yaml' 2> /dev/null; then

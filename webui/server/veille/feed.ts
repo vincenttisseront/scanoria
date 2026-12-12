@@ -121,6 +121,18 @@ async function alertTimes(db: Queryable, ids: string[]): Promise<Map<string, Dat
   return new Map(r.rows.map(x => [x.finding_id, x.alerted_at]))
 }
 
+/** Publications CERT-FR de toutes les lignes, les plus récemment révisées d'abord (5 au plus). */
+function latestCertfr(rows: VeilleFindingRow[]): string[] {
+  const at = new Map<string, string>()
+  for (const f of rows) {
+    (f.certfr ?? []).forEach((ref, i) => {
+      const d = f.certfr_dates?.[i] ?? ''
+      if ((at.get(ref) ?? '') <= d) at.set(ref, d)
+    })
+  }
+  return [...at].sort((a, b) => b[1].localeCompare(a[1], 'en') || b[0].localeCompare(a[0], 'en')).slice(0, 5).map(([ref]) => ref)
+}
+
 function advisoryOf(key: string, ids: string[], rows: VeilleFindingRow[], mineOf: (f: VeilleFindingRow) => boolean, alerts: Map<string, Date>): VeilleAdvisory {
   const top = [...rows].sort((a, b) => (SEV_RANK[b.severity] ?? 0) - (SEV_RANK[a.severity] ?? 0) || a.id.localeCompare(b.id))[0]!
   const risk = new Set<AlertReason>()
@@ -155,7 +167,7 @@ function advisoryOf(key: string, ids: string[], rows: VeilleFindingRow[], mineOf
     threat: maxOf(rows.map(f => f.threat)),
     withdrawn: rows.every(f => f.withdrawn),
     attack_path: rows.some(f => f.attack_path),
-    certfr: [...new Set(rows.flatMap(f => f.certfr ?? []))].sort((a, b) => b.localeCompare(a, 'en')).slice(0, 5),
+    certfr: latestCertfr(rows),
     mine: rows.some(mineOf),
     findings: rows.length,
     first_seen_at: iso(new Date(Math.min(...rows.map(f => f.first_seen_at.getTime())))),

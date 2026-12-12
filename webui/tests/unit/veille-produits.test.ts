@@ -105,6 +105,23 @@ describe('correspondance avec les critères du NVD', () => {
     expect(new Set(out.map(f => f.fingerprint)).size).toBe(2)
     expect(buildNvdFindings([subject()], matches)[0]!.fingerprint).toBe(out[1]!.fingerprint)
   })
+
+  it('critères tronqués : version non vérifiée signalée, un critère vérifié l’emporte ; plus graves d’abord ; total compté', () => {
+    expect(versionMatches(match({ unknown: true }), '0.0.1')).toBe(true)
+    expect(versionMatches(match({ unknown: true }), null)).toBe(false)
+    const stats = { total: 0 }
+    const out = buildNvdFindings([subject()], [
+      match({ vuln_id: 'CVE-2026-2010', unknown: true, cvss: 5 }),
+      match({ vuln_id: 'CVE-2026-2011', unknown: true, cvss: 9.1 }),
+      match({ vuln_id: 'CVE-2026-2011', version: '2.4.1', cvss: 9.1 }),
+      match({ vuln_id: 'CVE-2026-2012', version: '9.9' }),
+    ], stats)
+    expect(stats.total).toBe(2)
+    expect(out.map(f => [f.ruleId, f.severity])).toEqual([['CVE-2026-2011', 'critical'], ['CVE-2026-2010', 'medium']])
+    expect(out[0]!.message).toContain('matches the vulnerable CPE exemple:serveur of CVE-2026-2011')
+    expect(out[1]!.message).toContain('the version could not be checked')
+    expect(out[1]!.message).toContain('confirm it before it counts in the quality gate')
+  })
 })
 
 describe('gate : correspondance CPE à confirmer', () => {

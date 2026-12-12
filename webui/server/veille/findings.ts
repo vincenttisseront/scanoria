@@ -34,7 +34,9 @@ export interface VeilleFindingRow {
   withdrawn: boolean
   attack_path: boolean
   /** 1.3.3 (W5) : avis et alertes CERT-FR qui citent l'un des identifiants (les plus récents). */
+  /** Publications du CERT-FR, les plus récentes d'abord (5 au plus), et leur date de révision. */
   certfr: string[]
+  certfr_dates: string[]
   first_seen_at: Date
   activity_at: Date
   /** Résultat d'une personne d'après CODEOWNERS (F6), quand un compte est donné. */
@@ -63,8 +65,10 @@ export function veilleColumns(): string {
        EXISTS (SELECT 1 FROM critical_paths cp WHERE cp.finding_id = f.id AND cp.scan_id = f.last_scan_id) AS attack_path,
        ARRAY(SELECT DISTINCT a FROM vuln_intel vi, unnest(vi.aliases || ARRAY[vi.euvd->>'euvd_id']) a
               WHERE vi.vuln_id = ANY (ARRAY(SELECT upper(v) FROM unnest(f.vuln_ids) AS v)) AND a IS NOT NULL LIMIT 30) AS aliases,
-       ARRAY(SELECT DISTINCT r FROM vuln_intel vi, jsonb_array_elements_text(COALESCE(vi.certfr->'refs', '[]'::jsonb)) r
-              WHERE vi.vuln_id = ANY (ARRAY(SELECT upper(v) FROM unnest(f.vuln_ids) AS v)) ORDER BY r DESC LIMIT 5) AS certfr,
+       ARRAY(SELECT cp.ref FROM certfr_publications cp WHERE cp.cves && ARRAY(SELECT upper(v) FROM unnest(f.vuln_ids) AS v)
+              ORDER BY cp.revised_on DESC, cp.ref DESC LIMIT 5) AS certfr,
+       ARRAY(SELECT to_char(cp.revised_on, 'YYYY-MM-DD') FROM certfr_publications cp WHERE cp.cves && ARRAY(SELECT upper(v) FROM unnest(f.vuln_ids) AS v)
+              ORDER BY cp.revised_on DESC, cp.ref DESC LIMIT 5) AS certfr_dates,
        f.created_at AS first_seen_at,
        GREATEST(f.created_at,
                 (SELECT max(ae.seen_at) FROM advisory_events ae WHERE ae.advisory_id = ANY (f.vuln_ids) OR ae.aliases && f.vuln_ids),

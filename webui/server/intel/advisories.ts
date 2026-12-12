@@ -54,6 +54,8 @@ const NvdMatch = z.object({
   se: CPE_VERSION.optional(),
   ei: CPE_VERSION.optional(),
   ee: CPE_VERSION.optional(),
+  // Produit dont des critères dépassaient la limite du helper : version non vérifiable.
+  u: z.literal(true).optional(),
 })
 const NvdLine = z.object({
   vuln_id: CVE,
@@ -62,11 +64,13 @@ const NvdLine = z.object({
   cvss: z.number().min(0).max(10).optional(),
   cvss_version: z.enum(['2.0', '3.0', '3.1', '4.0']).optional(),
   truncated: z.literal(true).optional(),
-  m: z.array(NvdMatch).min(1).max(500),
+  m: z.array(NvdMatch).min(1).max(600),
 })
 type NvdLine = z.infer<typeof NvdLine>
 
 const BATCH = 2000
+/** Critères CPE au plus par lot d'écriture (une CVE en porte jusqu'à 600). */
+const MATCH_BATCH = 20000
 const MAX_LINE = 65536
 
 type Result = { rows: number, skipped: number, changed: number, cleared: number }
@@ -134,9 +138,9 @@ async function writeNvd(q: Queryable, part: NvdLine[]): Promise<void> {
   )
   const matches = part.flatMap(r => r.m.map(m => ({ vuln_id: r.vuln_id, ...m })))
   await q.query(
-    `INSERT INTO nvd_cpe_matches (vuln_id, part, vendor, product, version, start_incl, start_excl, end_incl, end_excl)
-     SELECT x.vuln_id, x.p, lower(x.v), lower(x.n), x.ver, x.si, x.se, x.ei, x.ee
-       FROM jsonb_to_recordset($1::jsonb) AS x(vuln_id text, p text, v text, n text, ver text, si text, se text, ei text, ee text)`,
+    `INSERT INTO nvd_cpe_matches (vuln_id, part, vendor, product, version, start_incl, start_excl, end_incl, end_excl, unknown)
+     SELECT x.vuln_id, x.p, lower(x.v), lower(x.n), x.ver, x.si, x.se, x.ei, x.ee, COALESCE(x.u, false)
+       FROM jsonb_to_recordset($1::jsonb) AS x(vuln_id text, p text, v text, n text, ver text, si text, se text, ei text, ee text, u boolean)`,
     [JSON.stringify(matches)],
   )
 }
@@ -150,11 +154,13 @@ export async function applyNvdExport(db: Db, file: string): Promise<Result> {
       `SELECT vuln_id, to_char(last_modified, 'YYYY-MM-DD"T"HH24:MI:SS') AS lm FROM nvd_cves`)).rows) known.set(r.vuln_id, r.lm)
     const seen = new Set<string>()
     let batch: NvdLine[] = []
+    let batchMatches = 0
     let changed = 0
     const flush = async () => {
       if (!batch.length) return
       const part = batch
       batch = []
+      batchMatches = 0
       changed += part.length
       await writeNvd(q, part)
     }
@@ -163,7 +169,8 @@ export async function applyNvdExport(db: Db, file: string): Promise<Result> {
       seen.add(row.vuln_id)
       if (known.get(row.vuln_id) === row.lm) return
       batch.push(row)
-      if (batch.length >= BATCH) await flush()
+      batchMatches += row.m.length
+      if (batch.length >= BATCH || batchMatches >= MATCH_BATCH) await flush()
     }, MAX_LINE)
     if (read.rows === 0 || read.skipped > read.rows) throw new WatchImportError('mostly-invalid')
     await flush()
