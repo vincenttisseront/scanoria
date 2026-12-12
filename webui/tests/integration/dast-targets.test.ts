@@ -266,6 +266,14 @@ describe.skipIf(!DATABASE_URL)('cibles DAST (PostgreSQL réel)', () => {
     const r2 = await call(`/api/dast/targets/${short.id}/recette`, 'admin', { method: 'POST', json: { url: short.url, not_production: true, confirm: true, ttl_minutes: 1440 } })
     expect(r2.status).toBe(202)
     expect(new Date(r2.data.target.expires_at).getTime()).toBe(new Date(short.expires_at!).getTime())
+
+    // Échue mais pas encore marquée « expired » : refusée.
+    const late = (await createDastTarget(db.pool, input({ kind: 'ephemeral', expiresAt: in3days }), actor())).target
+    await pin(late.id)
+    await db.pool.query(`UPDATE dast_targets SET expires_at = now() - interval '1 minute' WHERE id = $1`, [late.id])
+    const r3 = await call(`/api/dast/targets/${late.id}/recette`, 'admin', { method: 'POST', json: { url: late.url, not_production: true, confirm: true } })
+    expect(r3.status).toBe(409)
+    expect(r3.data.data.reason).toBe('target-expired')
   })
 
   it('authorizeDastScan : refus explicites, mode actif seulement confirmé', async () => {

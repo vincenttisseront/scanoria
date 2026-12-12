@@ -413,17 +413,23 @@ export async function declareManualRecette(db: Queryable, id: string, input: z.i
   if (!parsed.success) throw new DastError('E_VALIDATION', 'confirmation')
   const t = await mustGet(db, id)
   if (t.kind !== 'ephemeral') throw new DastError('E_PRECONDITION', 'recette-permanent')
+  // Une recette de la chaîne de déploiement garde le mode décidé par sa politique (J14).
+  if (t.deployment_id) throw new DastError('E_PRECONDITION', 'recette-deployment')
   if (t.state !== 'active') throw new DastError('E_PRECONDITION', `target-${t.state}`)
   if (parsed.data.url.trim() !== t.url) throw new DastError('E_PRECONDITION', 'recette-url-mismatch')
   if (t.addresses.length === 0) throw new DastError('E_PRECONDITION', 'target-unresolved')
   const now = deps?.now ?? new Date()
+  if (t.expires_at && new Date(t.expires_at).getTime() <= now.getTime()) throw new DastError('E_PRECONDITION', 'target-expired')
   const wanted = new Date(now.getTime() + parsed.data.ttl_minutes * 60_000)
   // Jamais au-delà de l'échéance déjà déclarée : la recette ne prolonge pas la cible.
   const current = t.expires_at ? new Date(t.expires_at) : null
   const expiresAt = current && current.getTime() < wanted.getTime() ? current : wanted
-  await db.query(
+  // Gardé : une suspension, un retrait ou une échéance survenus entre-temps l'emportent.
+  const upd = await db.query(
     `UPDATE dast_targets SET created_via = 'recette', expires_at = $3, mode = 'active', active_confirmed_by = $2, active_confirmed_at = now()
-      WHERE id = $1`, [id, admin.id, expiresAt])
+      WHERE id = $1 AND state = 'active' AND kind = 'ephemeral' AND deployment_id IS NULL AND url = $4
+        AND (expires_at IS NULL OR expires_at > now())`, [id, admin.id, expiresAt, t.url])
+  if (!upd.rowCount) throw new DastError('E_PRECONDITION', 'target-changed')
   const requestId = await submitResolve(db, id, actor, deps)
   await writeAudit(db, {
     actor, action: 'dast.target.recette.manual', outcome: 'success', targetType: 'dast-target', targetId: id, requestId,

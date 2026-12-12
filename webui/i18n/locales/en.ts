@@ -4945,6 +4945,7 @@ export default {
       'expiry-too-far': 'The end date is more than 30 days away.',
       'expiry-permanent': 'A permanent target has no end date.',
       'project': 'Unknown project.',
+      'recette-deployment': 'This test environment comes from the deployment chain: its mode follows its test environment policy.',
       'recette-permanent': 'A permanent target can never be used as a test environment.',
       'recette-url-mismatch': 'The address typed does not match the target address.',
       'confirmation': 'Incomplete confirmation.',

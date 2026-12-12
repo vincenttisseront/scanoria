@@ -4945,6 +4945,7 @@ export default {
       'expiry-too-far': 'La fin de validité dépasse 30 jours.',
       'expiry-permanent': 'Une cible permanente n’a pas de fin de validité.',
       'project': 'Projet inconnu.',
+      'recette-deployment': 'Cette recette vient de la chaîne de déploiement : son mode suit sa politique de recette.',
       'recette-permanent': 'Une cible permanente ne peut jamais servir de recette.',
       'recette-url-mismatch': 'L’adresse retapée ne correspond pas à celle de la cible.',
       'confirmation': 'Confirmation incomplète.',
