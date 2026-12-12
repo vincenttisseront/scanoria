@@ -3,13 +3,15 @@
 //
 // 1.3.2 (docs/VEILLE.md) : résultats de dépendance ouverts, avec ce que la
 // veille sait de leur avis (EPSS, KEV, maturité W7, indice W14, retrait W15,
-// alias, chemin d'attaque P2 ; 1.3.3 : publications du CERT-FR). Lus par la page Veille (W12) et l'alerte
+// alias, chemin d'attaque P2 ; 1.3.3 : publications du CERT-FR ; 1.3.4 : avis
+// CSAF des éditeurs et leurs déclarations « non affecté »). Lus par la page Veille (W12) et l'alerte
 // immédiate (W13) ; aucune donnée n'est recalculée hors de ces sources.
 
 import type { Queryable } from '../utils/db'
 import { EFFECTIVE_STATUS } from '../findings/triage'
 import { intelJoin, threatSql } from '../intel/lookup'
 import { purlType, watchMatches, type WatchTarget } from '#shared/veille'
+import { vendorNotAffectedSql } from './csaf'
 
 export interface VeilleFindingRow {
   id: string
@@ -33,10 +35,13 @@ export interface VeilleFindingRow {
   threat: number | null
   withdrawn: boolean
   attack_path: boolean
-  /** 1.3.3 (W5) : avis et alertes CERT-FR qui citent l'un des identifiants (les plus récents). */
-  /** Publications du CERT-FR, les plus récentes d'abord (5 au plus), et leur date de révision. */
+  /** 1.3.3 (W5) : publications du CERT-FR qui citent l'un des identifiants, les plus récentes d'abord (5 au plus), et leur date de révision. */
   certfr: string[]
   certfr_dates: string[]
+  /** 1.3.4 (W6) : avis CSAF des éditeurs qui citent l'une des CVE, les plus récents d'abord (5 au plus). */
+  csaf: { publisher: string, id: string, url: string, released: string }[]
+  /** Un éditeur déclare le paquet, dans cette version, « non affecté » par l'une des CVE (information). */
+  vendor_not_affected: boolean
   first_seen_at: Date
   activity_at: Date
   /** Résultat d'une personne d'après CODEOWNERS (F6), quand un compte est donné. */
@@ -69,12 +74,19 @@ export function veilleColumns(): string {
               ORDER BY cp.revised_on DESC, cp.ref DESC LIMIT 5) AS certfr,
        ARRAY(SELECT to_char(cp.revised_on, 'YYYY-MM-DD') FROM certfr_publications cp WHERE cp.cves && ARRAY(SELECT upper(v) FROM unnest(f.vuln_ids) AS v)
               ORDER BY cp.revised_on DESC, cp.ref DESC LIMIT 5) AS certfr_dates,
+       COALESCE((SELECT jsonb_agg(s.x ORDER BY s.x->>'released' DESC, s.x->>'url') FROM (
+          SELECT jsonb_build_object('publisher', d.publisher, 'id', d.doc_id, 'url', d.url, 'released', to_char(d.released_on, 'YYYY-MM-DD')) AS x
+            FROM csaf_documents d WHERE d.cves && ARRAY(SELECT upper(v) FROM unnest(f.vuln_ids) AS v)
+           ORDER BY d.released_on DESC, d.url LIMIT 5) s), '[]'::jsonb) AS csaf,
+       (f.package->>'name' IS NOT NULL AND f.package->>'version' IS NOT NULL AND ${vendorNotAffectedSql('f')}) AS vendor_not_affected,
        f.created_at AS first_seen_at,
        GREATEST(f.created_at,
                 (SELECT max(ae.seen_at) FROM advisory_events ae WHERE ae.advisory_id = ANY (f.vuln_ids) OR ae.aliases && f.vuln_ids),
                 intel.kev_added::date::timestamptz,
                 (SELECT max(cp.revised_on)::timestamptz FROM certfr_publications cp
-                  WHERE cp.cves && ARRAY(SELECT upper(v) FROM unnest(f.vuln_ids) AS v))) AS activity_at,
+                  WHERE cp.cves && ARRAY(SELECT upper(v) FROM unnest(f.vuln_ids) AS v)),
+                (SELECT max(d.released_on)::timestamptz FROM csaf_documents d
+                  WHERE d.cves && ARRAY(SELECT upper(v) FROM unnest(f.vuln_ids) AS v))) AS activity_at,
        ($1::bigint IS NOT NULL AND EXISTS (SELECT 1 FROM unnest(f.owners) o
           WHERE lower(o) = ANY ($2::text[])
              OR EXISTS (SELECT 1 FROM owner_mappings m WHERE m.user_id = $1 AND lower(m.owner) = lower(o)

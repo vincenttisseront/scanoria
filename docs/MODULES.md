@@ -44,6 +44,7 @@ qui est risqué ou irréversible (licence restrictive, désinstallation).
 | `nuclei-cves` | feed (exporté pour la console) | sca | format 1 | MIT | — |
 | `cert-fr` | feed (exporté pour la console) | sca | format 1 | Licence Ouverte 2.0 (Etalab) | — |
 | `nvd-cpe` | feed (exporté pour la console) | sca | format 1 | conditions d'utilisation du NVD (données sans droit d'auteur, mention obligatoire) | — |
+| `csaf` | feed (exporté pour la console) | sca | format 1 | conditions de chaque éditeur CSAF (`LicenseRef-CSAF-provider-terms`) | — |
 | `git-fetch` | scanner (système) | system | 2.54.1 | GPL-2.0-only (Git) | — |
 | `syft` | scanner | sbom | 1.57.2 | Apache-2.0 | — |
 | `grype` | scanner | sca, sbom | 0.122.1 | Apache-2.0 | `grype-db` |
@@ -258,6 +259,7 @@ Disposition des bases fournies :
 | `nuclei-cves` | aucun conteneur | `export.jsonl.gz` : `{vuln_id, nuclei, nuclei_templates}` par CVE |
 | `cert-fr` | aucun conteneur | `export.jsonl.gz` : `{ref, kind, title, first, revised, rev?, closed?, cves, products}` par avis ou alerte |
 | `nvd-cpe` | aucun conteneur | `export.jsonl.gz` : `{vuln_id, lm, status, cvss?, cvss_version?, m, truncated?}` par CVE (`m` : au plus 500 critères CPE vulnérables, puis un critère `u` sans version par produit écarté, 100 au plus) |
+| `csaf` | aucun conteneur | `export.jsonl.gz` : `{url, ts, src, id, title, pub, ns, rel, cves, cpes, na, trunc?}` par document CSAF (`na` : au plus 500 déclarations « non affecté » `{c, t, ns, n, v, j}`) |
 
 **Bases exportées pour la console (0.5, contrat 17).** Un `feed` peut déclarer
 `feed.export: {format: jsonl.gz}`. Après chaque mise à jour réussie, le helper
@@ -363,6 +365,21 @@ root : lecture des deux formats face à un faux serveur HTTPS, reprise de la
 synchronisation complète, manifestes), `webui/tests/unit/veille-produits.test.ts`
 et `webui/tests/integration/veille-produits.test.ts` (PostgreSQL réel : imports,
 résultats CPE et gate, produits déclarés et droits, couverture).
+
+**CSAF et VEX des éditeurs (1.3.4, `docs/VEILLE.md`).** Base `csaf` (W6, format
+`csaf-providers`), déclarée `requires.appliance: ">=1.3.4"` et proposée dans la
+sélection conseillée : agrégateur CSAF du BSI, puis `provider-metadata.json` de
+chaque fournisseur de confiance et ses distributions publiques (répertoire
+`changes.csv` ou flux ROLIE TLP WHITE/CLEAR), documents des 365 derniers jours
+nouveaux ou changés seulement (3 000 par passage, 1 500 secondes au plus).
+Options : `extra_providers` (fournisseurs ajoutés, 20 au plus) et `skip`
+(préfixes d'adresses écartés, VEX de Red Hat par défaut). La console range les
+documents dans `csaf_documents` et `csaf_not_affected`, et résume par CVE dans la
+colonne `csaf` de `vuln_intel`. Tests : `tests/b65-veille-csaf.sh` (sans root :
+lecture face à un faux serveur HTTPS, reprise, refus des adresses non sûres,
+manifeste), `webui/tests/unit/veille-csaf.test.ts` et
+`webui/tests/integration/veille-csaf.test.ts` (PostgreSQL réel : import,
+rapprochement, demande d'exception, Veille et produits).
 
 En 0.2, les modules `feed` sont déclaratifs (manifeste seulement) : leur mise à
 jour planifiée et les lots hors ligne signés arrivent en 0.6 (§ 9).

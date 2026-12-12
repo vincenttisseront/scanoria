@@ -19,6 +19,7 @@ import { aiPaths, loadEndpoint } from '../ai/config'
 export const MAX_PRODUCTS = 100
 const MAX_NVD_ITEMS = 10
 const MAX_CERTFR_ITEMS = 5
+const MAX_CSAF_ITEMS = 5
 const CERTFR_DAYS = 365
 
 // eslint-disable-next-line no-control-regex
@@ -46,6 +47,8 @@ export class ProductError extends Error {
 
 export interface ProductAdvisory { vuln_id: string, cvss: number | null, severity: string }
 export interface ProductPublication { ref: string, kind: 'avis' | 'alerte', title: string, revised_on: string, closed_on: string | null }
+/** 1.3.4 (W6) : avis CSAF d'un éditeur dont l'arbre des produits cite le CPE éditeur:produit. */
+export interface ProductCsaf { url: string, publisher: string, doc_id: string, title: string, released_on: string }
 export interface ProductView {
   id: string
   project_id: string | null
@@ -61,6 +64,8 @@ export interface ProductView {
   nvd_known: number
   /** Publications du CERT-FR des 12 derniers mois qui nomment le produit (rapprochement par le nom, à vérifier). */
   certfr: ProductPublication[]
+  /** Avis CSAF des éditeurs qui citent le produit par son CPE (5 plus récents, rapprochement exact). */
+  csaf: ProductCsaf[]
 }
 
 export interface ProductSuggestion { vendor: string, product: string, version: string | null, label: string, suggested_from: string }
@@ -101,7 +106,7 @@ export function certfrMatches(p: Pick<ProductView, 'label' | 'product'>, product
 // ---- lecture --------------------------------------------------------------------------------
 
 export async function listProducts(db: Queryable, projectId: string | null): Promise<ProductView[]> {
-  const r = await db.query<Omit<ProductView, 'nvd' | 'nvd_known' | 'certfr'>>(
+  const r = await db.query<Omit<ProductView, 'nvd' | 'nvd_known' | 'certfr' | 'csaf'>>(
     `SELECT id::text, project_id::text, vendor, product, version, label, suggested_from, ${iso} AS created_at
        FROM declared_products WHERE project_id IS NOT DISTINCT FROM $1::uuid ORDER BY label, vendor, product`, [projectId])
   if (!r.rows.length) return []
@@ -114,6 +119,13 @@ export async function listProducts(db: Queryable, projectId: string | null): Pro
   const pubs = await db.query<ProductPublication & { products: { product: string, vendor?: string }[] }>(
     `SELECT ref, kind, title, to_char(revised_on, 'YYYY-MM-DD') AS revised_on, to_char(closed_on, 'YYYY-MM-DD') AS closed_on, products
        FROM certfr_publications WHERE revised_on >= current_date - ${CERTFR_DAYS} ORDER BY revised_on DESC, ref DESC`)
+  const csaf = await db.query<ProductCsaf & { pair: string }>(
+    `SELECT k.pair, d.url, d.publisher, d.doc_id, d.title, to_char(d.released_on, 'YYYY-MM-DD') AS released_on
+       FROM (SELECT DISTINCT unnest($1::text[]) AS pair) k
+       CROSS JOIN LATERAL (SELECT * FROM csaf_documents d WHERE d.cpes @> ARRAY[k.pair]
+                            ORDER BY d.released_on DESC, d.url LIMIT ${MAX_CSAF_ITEMS}) d
+      ORDER BY k.pair, d.released_on DESC, d.url`,
+    [r.rows.map(p => `${p.vendor}:${p.product}`)])
   return r.rows.map((p) => {
     const mine = matches.rows.filter(m => m.vendor === p.vendor && m.product === p.product)
     const known = new Set(mine.map(m => m.vuln_id))
@@ -127,7 +139,8 @@ export async function listProducts(db: Queryable, projectId: string | null): Pro
     }
     const certfr = pubs.rows.filter(x => Array.isArray(x.products) && certfrMatches(p, x.products))
       .slice(0, MAX_CERTFR_ITEMS).map(({ products: _products, ...x }) => x)
-    return { ...p, nvd, nvd_known: known.size, certfr }
+    const docs = csaf.rows.filter(x => x.pair === `${p.vendor}:${p.product}`).map(({ pair: _pair, ...x }) => x)
+    return { ...p, nvd, nvd_known: known.size, certfr, csaf: docs }
   })
 }
 
