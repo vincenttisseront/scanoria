@@ -62,6 +62,9 @@ export interface GateFinding {
   /** 0.7 (contrat 32) : origine (module, external, ai) et confirmation humaine d'un résultat IA. */
   origin?: string | null
   ai_confirmed_at?: string | null
+  /** 1.2.2 (P3) : score de criticité dans l'analyse (0–3, null indéterminé) et chaînes toxiques portées. */
+  criticality?: number | null
+  chains?: string[] | null
 }
 
 export interface GateModule {
@@ -110,6 +113,15 @@ export interface GateInput {
    * des bases comme à l'époque. Absent : contrôle de fraîcheur non appliqué.
    */
   freshnessAt?: string
+  /**
+   * 1.2.2 (P3) : calcul du chemin critique de l'analyse. applicable = analyse
+   * de code source (ni image, ni SBOM, ni re-corrélation, ni résultats
+   * externes) ; complete = liste des fichiers de l'arbre fournie et non
+   * tronquée ; sensitiveZones = fichiers en zone Z1–Z4 ; sastRan = un module
+   * SAST du plan a fini sans erreur. Absent : règle critical_coverage_required
+   * non appliquée.
+   */
+  critical?: { applicable: boolean, computed: boolean, complete: boolean, sensitiveZones?: number, sastRan?: boolean, sastPlanned?: boolean, chainsTruncated?: boolean }
 }
 
 /** Composant du SBOM vu par le gate (F8, H5). */
@@ -321,6 +333,18 @@ export function computeVerdict(input: GateInput): VerdictDetails {
   blockingReasons.push(...intel.reasons)
   if (intel.consumed.size) byFamily.set('vuln', (byFamily.get('vuln') ?? []).filter(f => !intel.consumed.has(f.id)))
 
+  // 3 ter. P3 (1.2.2) : chemin critique, règles inactives par défaut. Un résultat
+  //    retenu ici ne figure plus dans les raisons par gravité (sauf les secrets,
+  //    toujours comptés contre max_secrets).
+  const crit = criticalReasons(counted, rules)
+  blockingReasons.push(...crit.reasons)
+  if (crit.consumed.size) {
+    for (const fam of ['vuln', 'sast', 'iac', 'other'] as GateFamily[]) {
+      const list = byFamily.get(fam)
+      if (list) byFamily.set(fam, list.filter(f => !crit.consumed.has(f.id)))
+    }
+  }
+
   // 4. Vulnérabilités, SAST, IaC : une raison par famille et par gravité.
   const thresholds: [GateFamily, Reason['code'], Severity | null][] = [
     ['vuln', 'vuln', rules.vuln_block_from],
@@ -374,6 +398,10 @@ export function computeVerdict(input: GateInput): VerdictDetails {
   }
   moduleReasons.push(...fresh.blocking)
   infoReasons.push(...fresh.info)
+
+  // 5 bis bis. P3 (1.2.2) : chemin critique exigé (critical_coverage_required), non concluant sinon.
+  const critCov = criticalCoverageReason(input, rules)
+  if (critCov) moduleReasons.push(critCov)
 
   // 5 ter. 1.1.11 : résultats déclassés car dans les tests, signalés sans bloquer (réversible : count_test_paths).
   if (inTests.length) infoReasons.push(reason('test-paths', false, sortBySeverity(inTests), maxSeverity(inTests), []))
@@ -457,6 +485,49 @@ export function freshnessReasons(input: GateInput, rules: GateRules, exceptions:
     ;(isBlocking ? blocking : info).push(r)
   }
   return { blocking, info, applied }
+}
+
+/**
+ * P3 (1.2.2, docs/CHEMIN-CRITIQUE.md § 3.4) : résultats retenus bloqués par le
+ * chemin critique, malveillants exclus (H4, déjà bloquants) :
+ * - critical_chains_block : résultat porteur d'une chaîne toxique C1–C6 ;
+ * - critical_block_from : résultat de criticité ≥ 2 et de gravité au moins
+ *   égale au seuil (un score indéterminé ne compte pas : G15 le signale).
+ */
+export function criticalReasons(counted: GateFinding[], rules: GateRules): { reasons: Reason[], consumed: Set<string> } {
+  const sorted = (list: GateFinding[]) => [...list].sort((a, b) => SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity]
+    || (b.criticality ?? 0) - (a.criticality ?? 0))
+  const pool = counted.filter(f => !f.malicious)
+  const chains = rules.critical_chains_block ? pool.filter(f => (f.chains?.length ?? 0) > 0) : []
+  const from = rules.critical_block_from
+  const score = from === null
+    ? []
+    : pool.filter(f => !chains.includes(f) && typeof f.criticality === 'number' && f.criticality >= 2 && blocks(from, f.severity))
+  const reasons: Reason[] = []
+  if (chains.length) reasons.push(reason('critical-chain', true, sorted(chains), maxSeverity(chains), ['fix', 'request-exception']))
+  if (score.length) reasons.push(reason('critical-score', true, sorted(score), maxSeverity(score), ['fix', 'request-exception']))
+  return { reasons, consumed: new Set([...chains, ...score].map(f => f.id)) }
+}
+
+/**
+ * P3 (1.2.2) : critical_coverage_required. Analyse de code source sans calcul
+ * complet du chemin critique (count 0, relancer), ou dont les zones Z1–Z4 ne
+ * sont vues par aucun module SAST (count = fichiers en zone, installer un
+ * module, ou relancer s'il a échoué) = non concluant (comme G13). Aussi, si
+ * critical_chains_block est actif, des chaînes coupées à la borne du calcul.
+ * Règle inactive, ou analyse sans code
+ * source (image, SBOM, re-corrélation, plan d'avant la 1.2.2) : rien.
+ */
+export function criticalCoverageReason(input: GateInput, rules: GateRules): Reason | null {
+  const c = input.critical
+  if (!c?.applicable) return null
+  const make = (count: number, actions: Action[]): Reason => ({ code: 'critical-coverage', blocking: true, count, severity: null, module: null, finding_ids: [], actions })
+  // Chaînes exigées mais coupées à la borne : certaines n'ont pas pu être jugées.
+  if (rules.critical_chains_block && c.chainsTruncated) return make(0, ['request-exception'])
+  if (!rules.critical_coverage_required) return null
+  if (!c.computed || !c.complete) return make(0, ['rerun'])
+  if ((c.sensitiveZones ?? 0) > 0 && c.sastRan === false) return make(c.sensitiveZones!, c.sastPlanned ? ['rerun'] : ['install-module'])
+  return null
 }
 
 /** G16 : instant de référence figé dans le plan (plan.created_at), sinon null. */
@@ -571,6 +642,22 @@ export function rulesFromPlan(plan: unknown): GateRules | null {
   return parsed.success ? parsed.data : null
 }
 
+/** 1.2.2 (P3) : modules du plan qui couvrent la catégorie sast (hors modules d'appoint). */
+export function planSastModules(plan: unknown): string[] {
+  const list = (plan as { modules?: unknown } | null)?.modules
+  if (!Array.isArray(list)) return []
+  return list.flatMap((m) => {
+    const o = m as { id?: unknown, categories?: unknown, reason?: unknown } | null
+    return typeof o?.id === 'string' && o.reason !== 'companion' && Array.isArray(o.categories) && o.categories.includes('sast') ? [o.id] : []
+  })
+}
+
+/** 1.2.2 (P3) : plan figé avec les règles du chemin critique (le calcul existait). */
+export function planKnowsCritical(plan: unknown): boolean {
+  const rules = (plan as { gate?: { rules?: unknown } } | null)?.gate?.rules
+  return typeof rules === 'object' && rules !== null && 'critical_coverage_required' in rules
+}
+
 /** Identifiants des modules figés dans le plan : plan.modules[].id ou .module_id. */
 export function planModuleIds(plan: unknown): string[] {
   const list = (plan as { modules?: unknown } | null)?.modules
@@ -610,10 +697,16 @@ export interface LoadedGate {
 }
 
 export async function loadGateInput(db: Queryable, scanId: string, now = new Date(), opts: GateLoadOptions = {}): Promise<LoadedGate> {
-  const scan = await db.query<{ project_id: string, gate_id: string, plan: unknown, coverage: unknown, gate_rules: unknown, today: string, trigger: string, sbom_source: string | null }>(
+  const scan = await db.query<{ project_id: string, gate_id: string, plan: unknown, coverage: unknown, gate_rules: unknown, today: string, trigger: string, sbom_source: string | null, source_code: boolean, critical_coverage: { tree_listed?: unknown, tree_truncated?: unknown, chains?: { truncated?: unknown } } | null, critical_computed: boolean, critical_sensitive: number }>(
     `SELECT s.project_id, s.gate_id, s.plan, s.coverage, g.rules AS gate_rules, s.trigger, s.sbom_source::text AS sbom_source,
-            to_char(($2::timestamptz AT TIME ZONE current_setting('TimeZone'))::date, 'YYYY-MM-DD') AS today
-       FROM scans s JOIN gates g ON g.id = s.gate_id
+            to_char(($2::timestamptz AT TIME ZONE current_setting('TimeZone'))::date, 'YYYY-MM-DD') AS today,
+            (p.source_kind IN ('git', 'archive') AND s.registry_image_id IS NULL AND s.sbom_source IS NULL
+              AND s.external_source IS NULL AND s.trigger <> 'recorrelate') AS source_code,
+            cr.coverage AS critical_coverage, cr.scan_id IS NOT NULL AS critical_computed,
+            COALESCE((SELECT sum(CASE WHEN jsonb_typeof(cr.counts -> z) = 'number' THEN (cr.counts ->> z)::int ELSE 0 END)
+                        FROM unnest(ARRAY['Z1', 'Z2', 'Z3', 'Z4']) AS z), 0)::int AS critical_sensitive
+       FROM scans s JOIN gates g ON g.id = s.gate_id JOIN projects p ON p.id = s.project_id
+       LEFT JOIN critical_runs cr ON cr.scan_id = s.id
       WHERE s.id = $1`,
     [scanId, now.toISOString()],
   )
@@ -643,8 +736,11 @@ export async function loadGateInput(db: Queryable, scanId: string, now = new Dat
               f.package->>'name' AS package_name, f.malicious, f.secret_type, f.secret_state, f.status,
               to_char(f.status_until, 'YYYY-MM-DD') AS status_until, sf.is_new,
               round(intel.epss::numeric, 6)::float8 AS epss, intel.kev, f.correlation_key,
-              f.origin, f.ai_confirmed_at::text AS ai_confirmed_at
+              f.origin, f.ai_confirmed_at::text AS ai_confirmed_at,
+              fc.score AS criticality,
+              ARRAY(SELECT cc.chain FROM critical_chains cc WHERE cc.scan_id = sf.scan_id AND cc.finding_id = f.id ORDER BY cc.chain) AS chains
          FROM scan_findings sf JOIN findings f ON f.id = sf.finding_id
+         LEFT JOIN finding_criticality fc ON fc.scan_id = sf.scan_id AND fc.finding_id = f.id
          ${intelJoin('f')}
         WHERE sf.scan_id = $1`,
       [scanId],
@@ -670,6 +766,16 @@ export async function loadGateInput(db: Queryable, scanId: string, now = new Dat
     trigger: row.trigger,
     components: await loadGateComponents(db, scanId, row.sbom_source, row.project_id),
     freshnessAt: planFreshnessAt(row.plan) ?? now.toISOString().replace(/\.\d{3}Z$/, 'Z'),
+    critical: {
+      // G11 : un plan d'avant la 1.2.2 ne connaît pas le calcul ; rejoué (F9), il n'est pas exigé.
+      applicable: row.source_code && planKnowsCritical(row.plan),
+      computed: row.critical_computed,
+      complete: row.critical_coverage?.tree_listed === true && row.critical_coverage?.tree_truncated !== true,
+      sensitiveZones: row.critical_sensitive,
+      sastRan: planSastModules(row.plan).some(id => modules.rows.some(m => m.module_id === id && m.status === 'ok')),
+      sastPlanned: planSastModules(row.plan).some(id => modules.rows.some(m => m.module_id === id && m.status !== 'not-applicable')),
+      chainsTruncated: row.critical_coverage?.chains?.truncated === true,
+    },
   }
   return { input, projectId: row.project_id, plan: row.plan }
 }

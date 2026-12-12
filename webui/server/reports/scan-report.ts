@@ -190,6 +190,9 @@ const L = {
     'kev': ['Vulnérabilités exploitées activement (KEV)', 'Actively exploited vulnerabilities (KEV)'],
     'epss': ['Forte probabilité d\'exploitation (EPSS)', 'High exploit probability (EPSS)'],
     'quarantine': ['Dépendances trop récentes', 'Dependencies too recent'],
+    'critical-chain': ['Chaînes toxiques du chemin critique', 'Critical path toxic chains'],
+    'critical-score': ['Résultats en zone critique', 'Findings in a critical zone'],
+    'critical-coverage': ['Chemin critique non calculé en entier', 'Critical path not fully computed'],
   },
   verdicts: {
     passed: ['favorable', 'passed'],

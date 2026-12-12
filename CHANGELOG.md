@@ -10,6 +10,18 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.2.2 — non publiée
+
+### Ajouté
+
+- **Chaînes toxiques (chemin critique P3)** : à la fin de chaque analyse, la console repère, **sans IA**, six combinaisons qui rendent un résultat exploitable et les rattache au résultat qui les porte, avec leur preuve : C1 PR externe vers secret (déclencheur `pull_request_target` ou `workflow_run` et, dans le même workflow, un secret, une injection de gabarit, des droits trop larges ou un artefact exposé), C2 dépendance exploitée (KEV ou EPSS ≥ 0,1) importée depuis une route, C3 injection (commande, SQL, code, désérialisation, SSRF, chemin, XXE) atteinte depuis une route, C4 secret dans la CI ou la livraison, C5 zone d’authentification, de CI ou de livraison sans propriétaire `CODEOWNERS` (si le dépôt en a un), C6 agent ou serveur MCP avec un workflow ouvert à une entrée externe. La fiche résultat et l’onglet « Chemin critique » les montrent. Une chaîne ne change ni la gravité ni le score.
+- **Trois règles de quality gate facultatives, inactives par défaut** : « Résultats en zone critique bloquants à partir de » (gravité, résultats de criticité 2 ou plus), « Chaîne toxique bloquante » et « Chemin critique exigé » (analyse non concluante si le chemin critique n’a pas été calculé en entier, ou si une zone Z1–Z4 n’a été vue par aucun outil SAST). Elles suivent les règles habituelles (nouveau code, tri, exceptions datées) et les verrous de profil. Le simulateur montre leur effet sur l’historique, et la suggestion de seuils par l’IA peut proposer les deux premières ; l’enregistrement reste un clic d’administrateur. **Un gate existant ne change pas.**
+- **Commentaire de PR** : une PR qui modifie des fichiers d’authentification, de construction ou de livraison (zones Z2, Z6, Z7) reçoit une section « Chemin critique modifié » qui les liste.
+
+### Modifié
+
+- Le chemin critique est calculé **juste avant** le verdict, et non plus juste après, pour que les règles ci-dessus le lisent. Sans ces règles, le verdict est identique.
+
 ## 1.2.1 — non publiée
 
 ### Ajouté

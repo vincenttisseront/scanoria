@@ -155,12 +155,16 @@ export interface Correlated {
   correlation_key?: string | null
   kev?: boolean | null
   epss?: number | null
+  /** 1.2.2 (P3) : criticité et chaînes toxiques, réunies sur le représentant. */
+  criticality?: number | null
+  chains?: string[] | null
 }
 
 /**
  * F16 dans le quality gate : un groupe compte une seule fois, à la gravité la
  * plus haute du groupe (un paquet malveillant passe en tête). Le représentant
- * reçoit le KEV et l'EPSS le plus haut du groupe. Un résultat sans clé reste tel quel.
+ * reçoit le KEV et l'EPSS le plus haut du groupe, et depuis la 1.2.2 la
+ * criticité la plus haute et l'union des chaînes toxiques du groupe. Un résultat sans clé reste tel quel.
  */
 export function collapseCorrelated<T extends Correlated>(list: readonly T[]): T[] {
   const groups = new Map<string, T[]>()
@@ -185,7 +189,13 @@ export function collapseCorrelated<T extends Correlated>(list: readonly T[]): T[
       || SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity] || (a.id < b.id ? -1 : 1))[0]!
     const kev = members.some(m => m.kev)
     const epssList = members.map(m => m.epss).filter((e): e is number => typeof e === 'number')
-    return { ...best, kev, epss: epssList.length ? Math.max(...epssList) : (best.epss ?? null) }
+    const crit = members.map(m => m.criticality).filter((c): c is number => typeof c === 'number')
+    const chains = [...new Set(members.flatMap(m => m.chains ?? []))].sort((a, b) => a.localeCompare(b, 'en'))
+    return {
+      ...best, kev, epss: epssList.length ? Math.max(...epssList) : (best.epss ?? null),
+      ...(crit.length ? { criticality: Math.max(...crit) } : {}),
+      ...(chains.length ? { chains } : {}),
+    }
   })
 }
 

@@ -52,11 +52,14 @@ function looser(key: string): boolean {
     case 'new_code_only': return v === true && locked === false
     case 'license_denied_blocks':
     case 'kev_blocks':
-    case 'count_test_paths': return v === false && locked === true
+    case 'count_test_paths':
+    case 'critical_chains_block':
+    case 'critical_coverage_required': return v === false && locked === true
     case 'quarantine_days': return (v as number) < (locked as number)
     case 'vuln_block_from':
     case 'sast_block_from':
-    case 'iac_block_from': {
+    case 'iac_block_from':
+    case 'critical_block_from': {
       const r = (x: unknown) => (x === null ? Infinity : SEV_RANK[x as string] ?? Infinity)
       // SEVERITIES va de critical à info : un rang plus petit est plus souple.
       return r(v) === Infinity ? r(locked) !== Infinity : r(locked) !== Infinity && r(v) < r(locked)
@@ -156,6 +159,7 @@ function looser(key: string): boolean {
               <UInputNumber
                 :model-value="typeof floor[f.key] === 'number' ? floor[f.key] as number : undefined"
                 :min="f.min"
+                :max="f.max"
                 :step="f.key === 'epss_block_from' ? 0.01 : 1"
                 :disabled="disabled || floor[f.key] === null"
                 class="w-32"

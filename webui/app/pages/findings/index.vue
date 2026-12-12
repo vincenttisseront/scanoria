@@ -1228,7 +1228,7 @@ const setSecret = (state: 'to-revoke' | 'false-positive') => post('secret', { st
           </dl>
 
           <CriticalAttackPaths
-            v-if="['sast', 'sca', 'sbom'].includes(detail.category)"
+            v-if="['sast', 'sca', 'sbom', 'secrets', 'ci'].includes(detail.category)"
             :finding-id="detail.id"
           />
 

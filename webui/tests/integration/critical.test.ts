@@ -68,11 +68,14 @@ describe.skipIf(!DATABASE_URL)('chemin critique (P1, PostgreSQL réel)', () => {
     return { scanId, jobId, commit }
   }
 
-  async function finding(scanId: string, over: { path?: string | null, severity?: string, category?: string, title: string }): Promise<string> {
-    return (await pool.query<{ id: string }>(
-      `INSERT INTO findings (project_id, fingerprint, tool, rule_id, category, severity, title, path, start_line, last_scan_id, first_scan_id)
-       VALUES ($1, $2, 'opengrep', 'r', $3, $4, $5, $6, 1, $7, $7) RETURNING id::text`,
-      [project, randomBytes(32).toString('hex'), over.category ?? 'sast', over.severity ?? 'medium', over.title, over.path ?? null, scanId])).rows[0]!.id
+  async function finding(scanId: string, over: { path?: string | null, severity?: string, category?: string, title: string, tool?: string, cwe?: string[], secret_type?: string }): Promise<string> {
+    const id = (await pool.query<{ id: string }>(
+      `INSERT INTO findings (project_id, fingerprint, tool, rule_id, category, severity, title, path, start_line, last_scan_id, first_scan_id, cwe, secret_type)
+       VALUES ($1, $2, $8, 'r', $3, $4, $5, $6, 1, $7, $7, $9, $10) RETURNING id::text`,
+      [project, randomBytes(32).toString('hex'), over.category ?? 'sast', over.severity ?? 'medium', over.title, over.path ?? null, scanId,
+        over.tool ?? 'opengrep', over.cwe ?? [], over.secret_type ?? null])).rows[0]!.id
+    await pool.query('INSERT INTO scan_findings (scan_id, finding_id, is_new) VALUES ($1, $2, true)', [scanId, id])
+    return id
   }
 
   beforeAll(async () => {
@@ -89,6 +92,11 @@ describe.skipIf(!DATABASE_URL)('chemin critique (P1, PostgreSQL réel)', () => {
   afterAll(async () => {
     if (dir) rmSync(dir, { recursive: true, force: true })
     await db?.drop()
+  })
+
+  const edge = (from: string, to: string) => ({
+    ruleId: 'reach-index/local', properties: { module: to },
+    locations: [{ physicalLocation: { artifactLocation: { uri: from }, region: { startLine: 2 } } }],
   })
 
   it('lit paths.txt borné et sans chemin hors du dépôt', async () => {
@@ -168,10 +176,6 @@ describe.skipIf(!DATABASE_URL)('chemin critique (P1, PostgreSQL réel)', () => {
   })
 
   it('P2 : enregistre les chemins d’attaque d’une route vers un résultat SAST', async () => {
-    const edge = (from: string, to: string) => ({
-      ruleId: 'reach-index/local', properties: { module: to },
-      locations: [{ physicalLocation: { artifactLocation: { uri: from }, region: { startLine: 2 } } }],
-    })
     const reachDoc = {
       version: '2.1.0',
       runs: [{ tool: { driver: { name: 'reach-index', version: '1.1.0' } },
@@ -196,14 +200,49 @@ describe.skipIf(!DATABASE_URL)('chemin critique (P1, PostgreSQL réel)', () => {
     expect(await recordCriticality(pool, { scanId, projectId: project, scansDir })).toBe(true)
     expect((await pool.query('SELECT 1 FROM critical_paths WHERE scan_id = $1', [scanId])).rowCount).toBe(1)
     await pool.query('DELETE FROM critical_runs WHERE scan_id = $1', [scanId])
-    expect(await findingAttackPaths(pool, sink)).toEqual({ scan_id: null, coverage: null, paths: [] })
+    expect(await findingAttackPaths(pool, sink)).toEqual({ scan_id: null, coverage: null, paths: [], chains: [] })
     expect(await findingAttackPaths(pool, randomUUID())).toBeNull()
+  })
+
+  it('P3 : chaînes toxiques enregistrées, montrées et lues par le gate', async () => {
+    const reachDoc = {
+      version: '2.1.0',
+      runs: [{ tool: { driver: { name: 'reach-index', version: '1.1.0' } },
+        properties: { 'scanoria/reach-index': { version: 1, languages: ['python'], files: 3, truncated: false, errors: 0, skipped: 0 } },
+        results: [edge('api/app.py', 'api/store.py')] }],
+    }
+    const { scanId } = await scanWith({ paths: 'api/app.py\napi/store.py\n.github/workflows/deploy.yml\n', surface: true, reach: reachDoc })
+    const sqli = await finding(scanId, { path: 'api/store.py', severity: 'medium', title: 'sqli', cwe: ['CWE-89'] })
+    const secret = await finding(scanId, { path: '.github/workflows/deploy.yml', severity: 'high', category: 'secrets', tool: 'gitleaks', secret_type: 'aws-access-key', title: 'secret' })
+    const plain = await finding(scanId, { path: 'api/store.py', severity: 'medium', title: 'autre', cwe: ['CWE-79'] })
+    expect(await recordCriticality(pool, { scanId, projectId: project, scansDir })).toBe(true)
+
+    const rows = await pool.query<{ finding_id: string, chain: string }>('SELECT finding_id::text, chain FROM critical_chains WHERE scan_id = $1 ORDER BY chain', [scanId])
+    expect(rows.rows).toEqual([{ finding_id: sqli, chain: 'C3' }, { finding_id: secret, chain: 'C4' }])
+    const paths = await findingAttackPaths(pool, sqli)
+    expect(paths?.chains).toEqual([{ chain: 'C3', evidence: expect.objectContaining({ cwe: ['CWE-89'], file: 'api/app.py' }) }])
+    const view = await criticalView(pool, project)
+    expect(view.chains).toEqual([{ chain: 'C3', count: 1 }, { chain: 'C4', count: 1 }])
+    expect(view.findings.find(f => f.id === sqli)?.chains).toEqual(['C3'])
+
+    const { loadGateInput, computeVerdict } = await import('../../server/gates/evaluate')
+    const loaded = await loadGateInput(pool, scanId)
+    const byId = new Map(loaded.input.findings.map(f => [f.id, f]))
+    expect(byId.get(sqli)).toMatchObject({ chains: ['C3'] })
+    expect(byId.get(secret)).toMatchObject({ chains: ['C4'], criticality: 3 })
+    expect(byId.get(plain)).toMatchObject({ chains: [] })
+    // Analyse sans plan (d'avant la 1.2.2) : couverture non exigée au rejeu.
+    expect(loaded.input.critical).toMatchObject({ applicable: false, computed: true, complete: true, sastRan: false })
+    // Règles inactives (gate par défaut) : la chaîne ne bloque pas ; activée : elle bloque.
+    expect(computeVerdict(loaded.input).reasons.some(r => r.code === 'critical-chain')).toBe(false)
+    const strict = computeVerdict({ ...loaded.input, rules: { ...loaded.input.rules, critical_chains_block: true } })
+    expect(strict.reasons.find(r => r.code === 'critical-chain')).toMatchObject({ blocking: true, count: 2 })
   })
 
   it('vue vide tant qu’aucun calcul n’existe', async () => {
     const other = (await pool.query<{ id: string }>(
       `INSERT INTO projects (slug, name, source_kind, profile_id, gate_id)
        VALUES ('beta', 'beta', 'archive', (SELECT id FROM profiles WHERE slug = 'rapide'), (SELECT id FROM gates WHERE slug = 'defaut')) RETURNING id::text`)).rows[0]!.id
-    expect(await criticalView(pool, other)).toEqual({ run: null, zones: [], findings: [] })
+    expect(await criticalView(pool, other)).toEqual({ run: null, zones: [], chains: [], findings: [] })
   })
 })

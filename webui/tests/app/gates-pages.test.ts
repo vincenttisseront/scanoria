@@ -126,6 +126,20 @@ describe('détail d’un gate', () => {
     expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ title: 'Règles enregistrées.' }))
   })
 
+  it('P3 : règles du chemin critique présentes et inactives par défaut', async () => {
+    setUser('admin')
+    route('GET', `/api/gates/${GATE}`, () => detail())
+    await mount(GatePage, { route: `/gates/${GATE}` })
+    const text = bodyText()
+    for (const label of ['Résultats en zone critique bloquants à partir de', 'Chaîne toxique bloquante', 'Chemin critique exigé']) {
+      expect(text).toContain(label)
+    }
+    for (const key of ['critical_chains_block', 'critical_coverage_required']) {
+      expect(document.body.querySelector(`[data-testid="rule-${key}"] button[role="switch"]`)!.getAttribute('aria-checked')).toBe('false')
+    }
+    expect(document.body.querySelector('[data-testid="rule-critical_block_from"]')).not.toBeNull()
+  })
+
   it('lecteur : lecture seule, aucun bouton d’action', async () => {
     setUser('viewer')
     route('GET', `/api/gates/${GATE}`, () => detail())

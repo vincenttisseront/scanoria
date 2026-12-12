@@ -88,4 +88,22 @@ describe('chemins d\'attaque', () => {
     expect(bodyText()).toContain('Attack paths')
     expect(bodyText()).toContain('No guard seen in the file')
   })
+
+  it('P3 : chaînes toxiques du résultat, avec leur preuve, même sans calcul des chemins', async () => {
+    route('GET', path, () => ({
+      scan_id: 's1',
+      coverage: null,
+      paths: [],
+      chains: [{ chain: 'C4', evidence: { zones: ['Z6', 'Z7'], vide: null } }],
+    }))
+    const w = await mountIn(CriticalAttackPaths, { props: { findingId: 'f1' } })
+    await settle()
+    const text = bodyText()
+    expect(text).toContain('Secret de livraison')
+    expect(text).toContain('zones : Z6, Z7')
+    expect(text).not.toContain('vide')
+    expect(w.findAll('[data-chain="C4"]')).toHaveLength(1)
+    expect(w.findAll('[data-slot="attack-path"]')).toHaveLength(0)
+    expect(text).not.toContain('Aucune des')
+  })
 })

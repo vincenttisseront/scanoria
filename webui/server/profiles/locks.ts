@@ -14,6 +14,8 @@
 //   (null = jamais bloquant, le plus souple) ;
 // - license_denied_blocks, kev_blocks : true ;
 // - quarantine_days : nombre plus grand (0 = pas de quarantaine) ;
+// - critical_block_from : gravité plus basse (null = inactive) ; critical_chains_block,
+//   critical_coverage_required : true ;
 // - block_malicious, inconclusive_blocks : toujours true (H4, G13).
 
 import { CATEGORIES, GateRules, ProfileLocks, SEVERITY_RANK, type Category, type Severity } from '#shared/analysis'
@@ -38,6 +40,9 @@ export const RULE_DIRECTION: Record<keyof GateRules, Direction> = {
   quarantine_days: 'higher',
   feed_max_age_days: 'lower',
   count_test_paths: 'true',
+  critical_block_from: 'severity',
+  critical_chains_block: 'true',
+  critical_coverage_required: 'true',
 }
 
 /** Rang de sévérité d'un seuil : plus petit = plus strict ; null (jamais bloquant) = le plus souple. */
