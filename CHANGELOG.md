@@ -10,6 +10,16 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.1.41 — non publiée
+
+### Ajouté
+
+- **Utiliser une cible éphémère comme recette, depuis la page Cibles DAST** : l’agent navigateur (K14) et Xalgorix (K11) n’acceptent qu’une recette, qui ne naissait jusqu’ici que de la chaîne de déploiement (J14). Un administrateur peut désormais transformer en recette une cible **éphémère** déclarée à la main (bouton « Utiliser comme recette ») : la modale montre l’adresse, les adresses épinglées et les risques, demande de **retaper l’adresse**, de cocher « cet environnement n’est pas une production » et d’accepter le mode actif, puis fixe une durée courte (1 à 24 h dans la console, 15 min au moins par l’API, jamais au-delà de l’échéance déclarée). Une cible échue ou créée par la chaîne de déploiement est refusée. La cible passe en mode actif confirmé et porte le badge « Recette ». Une cible permanente ne le peut jamais, un compte agent ou bot non plus ; l’action est tracée dans l’audit (`dast.target.recette.manual`). Nouvelle route `POST /api/dast/targets/:id/recette`. La modale de lancement d’une analyse renvoie vers ce bouton quand la cible choisie est éphémère.
+
+### Modifié
+
+- Le type de cible « Recette éphémère » s’appelle désormais « Éphémère » : seule une cible confirmée comme recette porte le badge « Recette ».
+
 ## 1.1.40 — non publiée
 
 ### Ajouté

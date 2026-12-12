@@ -100,6 +100,16 @@ describe('lancement : section DAST', () => {
     expect(callsTo('POST', `/api/projects/${P}/scans`)[0]!.body).toEqual({ ref: 'main', profile: 'release', dast: { target_id: T1, mode: 'active' } })
   })
 
+  it('administrateur : cible éphémère sans recette, lien vers « Utiliser comme recette » (1.1.41)', async () => {
+    setUser('admin')
+    route('GET', `/api/projects/${P}/dast-readiness`, () => readiness({ ai_connector: true, targets: [target({ kind: 'ephemeral', expires_at: '2026-12-31T00:00:00Z' })] }))
+    await mountIn(ScanLaunchModal, { props })
+    await settle()
+    expect(status('browser-agent')).toBe('needs-recette')
+    expect(dialog().querySelector('a[href="/system/dast"]')).not.toBeNull()
+    expect(dialog().textContent).toContain('Utiliser cette cible éphémère comme recette')
+  })
+
   it('« Aucune cible » : aucun DAST demandé ; cible LLM d’un projet sans envoi à l’IA signalée', async () => {
     setUser('admin')
     route('GET', `/api/projects/${P}/dast-readiness`, () => readiness({ ai_connector: true, project_no_send: true, targets: [target({ llm_app: true })] }))
