@@ -42,6 +42,8 @@ qui est risqué ou irréversible (licence restrictive, désinstallation).
 | `exploitdb` | feed (exporté pour la console) | sca | format 1 | GPL-2.0-only | — |
 | `metasploit-meta` | feed (exporté pour la console) | sca | format 1 | BSD-3-Clause | — |
 | `nuclei-cves` | feed (exporté pour la console) | sca | format 1 | MIT | — |
+| `cert-fr` | feed (exporté pour la console) | sca | format 1 | Licence Ouverte 2.0 (Etalab) | — |
+| `nvd-cpe` | feed (exporté pour la console) | sca | format 1 | conditions d'utilisation du NVD (données sans droit d'auteur, mention obligatoire) | — |
 | `git-fetch` | scanner (système) | system | 2.54.1 | GPL-2.0-only (Git) | — |
 | `syft` | scanner | sbom | 1.57.2 | Apache-2.0 | — |
 | `grype` | scanner | sca, sbom | 0.122.1 | Apache-2.0 | `grype-db` |
@@ -254,6 +256,8 @@ Disposition des bases fournies :
 | `exploitdb` | aucun conteneur | `export.jsonl.gz` : `{vuln_id, edb, edb_verified, edb_ids, edb_types, edb_first}` par CVE (métadonnées seulement) |
 | `metasploit-meta` | aucun conteneur | `export.jsonl.gz` : `{vuln_id, msf_exploit, msf_other, msf_rank, msf_modules}` par CVE |
 | `nuclei-cves` | aucun conteneur | `export.jsonl.gz` : `{vuln_id, nuclei, nuclei_templates}` par CVE |
+| `cert-fr` | aucun conteneur | `export.jsonl.gz` : `{ref, kind, title, first, revised, rev?, closed?, cves, products}` par avis ou alerte |
+| `nvd-cpe` | aucun conteneur | `export.jsonl.gz` : `{vuln_id, lm, status, cvss?, cvss_version?, m, truncated?}` par CVE (`m` : critères CPE vulnérables) |
 
 **Bases exportées pour la console (0.5, contrat 17).** Un `feed` peut déclarer
 `feed.export: {format: jsonl.gz}`. Après chaque mise à jour réussie, le helper
@@ -333,6 +337,31 @@ serveur HTTPS, manifestes), `webui/tests/unit/threat.test.ts`,
 `webui/tests/unit/intel-gate.test.ts` et `webui/tests/integration/menace.test.ts`
 (PostgreSQL réel : imports, maturité, indice identique en SQL et en TypeScript,
 règles de gate, fiche et API).
+
+**CERT-FR, NVD et produits hors SBOM (1.3.3, `docs/VEILLE.md`).** Deux bases
+exportées pour la console, déclarées `requires.appliance: ">=1.3.3"` et
+proposées dans la sélection conseillée :
+- `cert-fr` (W5, format `certfr-json`) : listes `avis/json/` et `alerte/json/`
+  de l'API du CERT-FR, puis le détail des seules publications nouvelles ou
+  révisées (au plus 1 500 par passage, 900 secondes au plus) ; une publication
+  invalide est ignorée et comptée, l'export précédent sert de base à la
+  suivante ;
+- `nvd-cpe` (W3, format `nvd-api`) : API CVE 2.0 du NVD sans clé, une page de
+  1 000 CVE toutes les 6,5 secondes, synchronisation complète reprise d'une mise
+  à jour à l'autre (état `state.json` de la version active), puis fenêtres
+  incrémentales `lastModStartDate`/`lastModEndDate` ; un refus `403`, `429` ou
+  `503` est retenté une fois après 30 secondes, puis la mise à jour s'arrête et
+  garde la base active. Jamais de requête par CPE.
+
+La console range `cert-fr` dans `certfr_publications` et la colonne `certfr` de
+`vuln_intel`, `nvd-cpe` dans `nvd_cves` et `nvd_cpe_matches` (imports en flux,
+idempotents, export presque vide refusé), puis crée à chaque analyse les
+résultats `scanoria-nvd` des composants génériques à CPE et des produits
+déclarés (`declared_products`). Tests : `tests/b64-veille-produits.sh` (sans
+root : lecture des deux formats face à un faux serveur HTTPS, reprise de la
+synchronisation complète, manifestes), `webui/tests/unit/veille-produits.test.ts`
+et `webui/tests/integration/veille-produits.test.ts` (PostgreSQL réel : imports,
+résultats CPE et gate, produits déclarés et droits, couverture).
 
 En 0.2, les modules `feed` sont déclaratifs (manifeste seulement) : leur mise à
 jour planifiée et les lots hors ligne signés arrivent en 0.6 (§ 9).

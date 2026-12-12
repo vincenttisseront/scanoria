@@ -389,6 +389,47 @@ rm -f "$SRV/nvd/delta-0.json"
 run "$NVD"
 expect "nvd-cpe : API injoignable → refus, export précédent gardé" "${R%% *}/$(sha nvd-cpe)" "E_FEED_UNAVAILABLE/$sum"
 
+# Synchronisation complète interrompue (temps écoulé) : ce qui est lu est publié,
+# et la mise à jour suivante reprend à la page suivante, sans tout relire.
+R=$(python3 - <<-'PY' 2> "$TMP/err" || true
+	import json, os, sys, tempfile, gzip
+	sys.path.insert(0, os.environ["PYLIB"])
+	sys.path.insert(0, os.environ["TMP"])
+	from scanoria import advisoryfeeds as af
+	from docs import nvd_item, page, cpe
+	items = [nvd_item("CVE-2026-%04d" % i, matches=[{"vulnerable": True, "criteria": cpe("acme", "outil")}]) for i in range(1, 4)]
+	urls = []
+	def fetch(url, dest, limit):
+	    urls.append(url.split("?", 1)[1])
+	    if "lastModStartDate" in url:
+	        doc = page([], 0)
+	    elif "startIndex=0&" in url:
+	        doc = page(items[:2], 3)
+	    else:
+	        doc = page(items[2:], 3, 2)
+	    json.dump(doc, open(dest, "w"))
+	    return 200
+	calls = {"n": 0}
+	def short():  # assez de temps pour une seule page
+	    calls["n"] += 1
+	    return 1000 if calls["n"] == 1 else 10
+	base = tempfile.mkdtemp(dir=os.environ["TMP"])
+	v1, v2, work = (os.path.join(base, d) for d in ("v1", "v2", "work"))
+	for d in (v1, v2, work):
+	    os.makedirs(d)
+	ref = "https://exemple.test/rest/json/cves/2.0"
+	d1 = af.nvd_sync(ref, work, os.path.join(v1, af.EXPORT_FILE), None, fetch, short)
+	first = list(urls)
+	urls.clear()
+	d2 = af.nvd_sync(ref, work, os.path.join(v2, af.EXPORT_FILE), v1, fetch, lambda: 1000)
+	rows = [json.loads(l)["vuln_id"] for l in gzip.open(os.path.join(v2, af.EXPORT_FILE), "rt")]
+	print(" ".join([d1["mode"], str(d1["rows"]), str(d1["next_index"]), str(d1["complete"]), "stopped" if d1.get("stopped") else "-",
+	                str(len(first)), urls[0].split("&noRejected")[0], d2["mode"], str(d2["rows"]), str(d2["complete"]), ",".join(rows)]))
+	PY
+)
+expect "nvd-cpe : synchronisation complète interrompue puis reprise à la page suivante" "$R" \
+	"full 2 2 False stopped 1 resultsPerPage=1000&startIndex=2 incremental 3 True CVE-2026-0001,CVE-2026-0002,CVE-2026-0003"
+
 # --- Manifestes du dépôt --------------------------------------------------------------
 if python3 -c 'import yaml' 2> /dev/null; then
 	for spec in "cert-fr certfr-json https://cert.cyber.gouv.fr/ etalab-2.0" \
