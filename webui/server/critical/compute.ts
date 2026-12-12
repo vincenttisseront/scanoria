@@ -91,6 +91,8 @@ export interface CriticalInput {
 const FILE_ZONES_FOR_DEPS: readonly CriticalZone[] = ['Z1', 'Z2', 'Z3', 'Z4']
 const ORDER: readonly CriticalZone[] = ['Z1', 'Z2', 'Z3', 'Z4', 'Z5', 'Z6', 'Z7', 'Z8']
 const DEP_CATEGORIES = new Set(['sca', 'sbom'])
+// Ordre stable et indépendant de la locale du serveur (Sonar S2871).
+const byText = (a: string, b: string): number => a.localeCompare(b, 'en')
 
 function norm(path: string): string {
   return path.replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\/+/, '')
@@ -188,7 +190,7 @@ export function computeCritical(input: CriticalInput): CriticalResult {
     for (const mod of modules) if (moduleMatches(eco, name, mod)) for (const p of byModule.get(mod)!) where.add(p)
     let res: { score: CriticalScore, files: string[] }
     if (where.size) {
-      const inZone = [...where].filter(p => fileZones(p).some(z => FILE_ZONES_FOR_DEPS.includes(z))).sort()
+      const inZone = [...where].filter(p => fileZones(p).some(z => FILE_ZONES_FOR_DEPS.includes(z))).sort(byText)
       res = inZone.length ? { score: 2, files: inZone } : { score: 1, files: [] }
     }
     else {
@@ -224,7 +226,7 @@ export function computeCritical(input: CriticalInput): CriticalResult {
 
   const counts = Object.fromEntries(ORDER.map(z => [z, 0])) as Record<CriticalZone, number>
   const rows: ZoneRow[] = []
-  for (const p of [...files.keys()].sort()) {
+  for (const p of [...files.keys()].sort(byText)) {
     const m = files.get(p)!
     for (const z of ORDER) {
       const v = m.get(z)
@@ -251,7 +253,7 @@ export function computeCritical(input: CriticalInput): CriticalResult {
       surface: !!surface,
       reach: !!reach,
       reach_truncated: !!reach?.truncated,
-      reach_languages: reach ? [...reach.languages].sort() : [],
+      reach_languages: reach ? [...reach.languages].sort(byText) : [],
       config_rejected: rejected,
     },
   }
