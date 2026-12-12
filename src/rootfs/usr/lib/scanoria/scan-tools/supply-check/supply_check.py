@@ -28,6 +28,7 @@ fichiers bornés en nombre et en taille, sortie déterministe et écrite de faç
 atomique.
 """
 
+import bisect
 import json
 import os
 import re
@@ -81,7 +82,7 @@ pillow matplotlib scipy scapy scikit-learn tensorflow torch keras opencv-python 
 langchain colorama typer paramiko fabric ansible docker kubernetes pyopenssl pycryptodome bcrypt
 passlib python-dotenv pyserial protobuf grpcio google-cloud-storage azure-storage-blob awscli simplejson
 ujson orjson marshmallow werkzeug itsdangerous wtforms flask-login djangorestframework django-cors-headers
-tzdata arrow pendulum chardet babel sphinx docutils pygments networkx sympy spacy gensim xgboost
+psycopg tzdata arrow pendulum chardet babel sphinx docutils pygments networkx sympy spacy gensim xgboost
 lightgbm seaborn plotly streamlit jupyter ipython notebook virtualenv pipenv poetry twine cython numba
 pyarrow tables openpyxl xlrd xlsxwriter python-multipart websockets pyzmq tornado twisted gevent eventlet
 greenlet psutil pywin32 pexpect termcolor tabulate pyinstaller jsonschema toml tomli filelock
@@ -125,15 +126,20 @@ def host_of(url):
     return host.lower() if host else None
 
 
+TOKEN_SEGMENT_RE = re.compile(r"(?=[^/]*\d)(?=[^/]*[A-Za-z])[A-Za-z0-9_.~%+=-]{20,}")
+
+
 def show_url(url):
-    """URL affichable : schéma, hôte et chemin seulement, jamais d'identifiants ni de requête."""
+    """URL affichable : schéma, hôte et chemin seulement, jamais d'identifiants ni de requête ; un
+    segment de chemin qui ressemble à un jeton (20 caractères ou plus, lettres et chiffres) devient « … »."""
     try:
         parts = urlsplit(url.strip())
         host = parts.hostname or ""
         port = ":%d" % parts.port if parts.port else ""
     except ValueError:
         return "(unreadable URL)"
-    path = parts.path if len(parts.path) <= 80 else parts.path[:79] + "…"
+    path = "/".join("…" if TOKEN_SEGMENT_RE.fullmatch(seg) else seg for seg in parts.path[:400].split("/"))
+    path = path if len(path) <= 80 else path[:79] + "…"
     return clean("%s://%s%s%s" % (parts.scheme or "?", host, port, path), 160)
 
 
@@ -141,10 +147,48 @@ def is_http(url):
     return isinstance(url, str) and url.strip().lower().startswith("http://")
 
 
-def line_of(text, needle, start=0):
-    """Numéro de ligne (1…) de la première occurrence de needle à partir de start ; 1 si absente."""
-    i = text.find(needle, start) if needle else -1
-    return text.count("\n", 0, i) + 1 if i >= 0 else 1
+QUOTED_RE = re.compile(r'"[^"\n]{0,300}"')
+TOML_NAME_RE = re.compile(r'^name = "[^"\n]{0,300}"', re.M)
+
+
+class TextIndex:
+    """Index d'un fichier, construit une fois : débuts de ligne, première position de chaque chaîne
+    entre guillemets et de chaque « name = "…" » (TOML). Sans lui, chercher la ligne de chaque entrée
+    d'un gros lockfile serait quadratique."""
+
+    def __init__(self, text):
+        self.text = text
+        self.newlines = [m.start() for m in re.finditer("\n", text)]
+        self.first = None
+
+    def line(self, pos):
+        return bisect.bisect_left(self.newlines, pos) + 1
+
+    def find(self, needle):
+        if self.first is None:
+            self.first = {}
+            for rx in (QUOTED_RE, TOML_NAME_RE):
+                for m in rx.finditer(self.text):
+                    self.first.setdefault(m.group(0), m.start())
+        pos = self.first.get(needle)
+        if pos is None:
+            pos = self.text.find(needle) if needle else -1
+            self.first[needle] = pos
+        return self.line(pos) if pos >= 0 else 1
+
+
+_INDEX = [None]
+
+
+def index_of(text):
+    if _INDEX[0] is None or _INDEX[0].text is not text:
+        _INDEX[0] = TextIndex(text)
+    return _INDEX[0]
+
+
+def line_of(text, needle):
+    """Numéro de ligne (1…) de la première occurrence de needle (ou needle s'il est déjà un numéro) ; 1 si absente."""
+    return needle if isinstance(needle, int) else index_of(text).find(needle)
 
 
 class Report:
@@ -157,6 +201,7 @@ class Report:
         self.skipped = 0
         self.truncated = False
         self.per_file = {}
+        self.unreadable = []
 
     def add(self, rule, path, line, message, props=None):
         key = (rule, path, message)
@@ -186,19 +231,54 @@ NPMRC_SCOPE_RE = re.compile(r"^[ \t]*(@[a-z0-9][a-z0-9._-]{0,213}):registry[ \t]
 NPMRC_REG_RE = re.compile(r"^[ \t]*registry[ \t]*=[ \t]*(\S+)", re.I)
 
 
+YARN_SCOPE_RE = re.compile(r"^([ \t]+)[\"']?([a-z0-9][a-z0-9._-]{0,213})[\"']?:[ \t]*$", re.I)
+YARN_SERVER_RE = re.compile(r"^[ \t]*npmRegistryServer:[ \t]*[\"']?([^\s\"']+)", re.I)
+
+
+def private_scope(ctx, rel, scope, url, n):
+    """Portée privée déclarée par la configuration rel : elle ne vaut que pour les lockfiles du même
+    dossier et de ses sous-dossiers (un .npmrc d'un sous-projet ne parle pas des autres)."""
+    host = host_of(url)
+    if host and host not in PUBLIC_NPM_HOSTS:
+        base = rel.rsplit("/", 1)[0] + "/" if "/" in rel else ""
+        ctx["private_scopes"].setdefault((base, scope), (rel, n))
+
+
+def scope_source(ctx, rel, scope):
+    """Configuration qui déclare scope privée pour le lockfile rel, ou None."""
+    for (base, s), src in sorted(ctx["private_scopes"].items()):
+        if s == scope and rel.startswith(base):
+            return src
+    return None
+
+
 def scan_npmrc(rel, text, rep, ctx):
-    """.npmrc / .yarnrc / .yarnrc.yml : portées privées et registres en http://."""
+    """.npmrc / .yarnrc / .yarnrc.yml : portées privées (@portée:registry=, npmScopes de Yarn 2+)
+    et registres en http://."""
+    yarn_scope, scopes_indent = None, None
     for n, line in enumerate(text.splitlines(), 1):
-        m = NPMRC_SCOPE_RE.match(line)
+        if len(line) > 4000:
+            continue
         url = None
+        m = NPMRC_SCOPE_RE.match(line)
         if m:
-            scope, url = m.group(1).lower(), m.group(2).strip("\"'")
-            host = host_of(url)
-            if host and host not in PUBLIC_NPM_HOSTS:
-                ctx["private_scopes"].setdefault(scope, (rel, n))
-        else:
-            m = NPMRC_REG_RE.match(line) or re.match(r"^[ \t]*npmRegistryServer:[ \t]*[\"']?(\S+?)[\"']?[ \t]*$", line)
+            url = m.group(2).strip("\"'")
+            private_scope(ctx, rel, m.group(1).lower(), url, n)
+        elif re.match(r"^npmScopes:[ \t]*$", line):
+            scopes_indent, yarn_scope = 0, None
+            continue
+        elif scopes_indent is not None:
+            ms = YARN_SCOPE_RE.match(line)
+            if line.strip() and not line[0].isspace():
+                scopes_indent, yarn_scope = None, None
+            elif ms and (scopes_indent == 0 or len(ms.group(1)) <= scopes_indent):
+                scopes_indent, yarn_scope = len(ms.group(1)), "@" + ms.group(2).lower().lstrip("@")
+                continue
+        if url is None:
+            m = NPMRC_REG_RE.match(line) or YARN_SERVER_RE.match(line)
             url = m.group(1).strip("\"'") if m else None
+            if url and yarn_scope and line.lstrip().lower().startswith("npmregistryserver"):
+                private_scope(ctx, rel, yarn_scope, url, n)
         if url and is_http(url):
             rep.add("insecure-source", rel, n, "Registry %s is configured over plain HTTP." % show_url(url))
 
@@ -232,13 +312,13 @@ def scan_package_lock(rel, text, rep, ctx):
                 if isinstance(meta, dict):
                     entries.append((name, name, meta))
                     stack.append(meta.get("dependencies"))
-    lock_entries(rel, text, rep, ctx, [(n, '"%s"' % k, m.get("resolved"), m.get("integrity"),
+    lock_entries(rel, text, rep, ctx, [(n, line_of(text, '"%s"' % k), m.get("resolved"), m.get("integrity"),
                                         bool(m.get("link")) or bool(m.get("bundled")))
                                        for n, k, m in entries])
 
 
 def lock_entries(rel, text, rep, ctx, entries):
-    """Entrées npm communes (package-lock, yarn, pnpm) : (nom, aiguille, resolved, integrity, ignorée)."""
+    """Entrées npm communes (package-lock, yarn, pnpm) : (nom, ligne, resolved, integrity, ignorée)."""
     hosts = {}
     for name, needle, resolved, integrity, skip in entries:
         if skip or not isinstance(name, str):
@@ -253,9 +333,10 @@ def lock_entries(rel, text, rep, ctx, entries):
         if host and not integrity and "#" not in resolved:
             rep.add("lockfile-integrity", rel, line_of(text, needle),
                     "%s has no integrity hash in the lockfile." % name, {"package": name})
-        scope = npm_scope(name)
-        if host in PUBLIC_NPM_HOSTS and scope in ctx["private_scopes"]:
-            src, n = ctx["private_scopes"][scope]
+        src = scope_source(ctx, rel, npm_scope(name)) if host in PUBLIC_NPM_HOSTS and npm_scope(name) else None
+        if src:
+            scope, n = npm_scope(name), src[1]
+            src = src[0]
             rep.add("dependency-confusion", rel, line_of(text, needle),
                     "%s belongs to the private scope %s (%s line %d) but is resolved from the public registry %s."
                     % (name, scope, src, n, host), {"package": name})
@@ -287,17 +368,18 @@ def scan_yarn_lock(rel, text, rep, ctx):
         body = text[m.end(): heads[i + 1].start() if i + 1 < len(heads) else len(text)]
         first = head.split(",")[0].strip().strip("\"")
         name = first[: first.rfind("@")] if first.rfind("@") > 0 else first
-        res = re.search(r"^\s+resolved:?\s+\"?([^\"\s]+)", body, re.M)
-        integ = re.search(r"^\s+(integrity|checksum):?\s+\S", body, re.M)
-        resolution = re.search(r"^\s+resolution:\s+\"?([^\"\n]+)", body, re.M)
+        res = re.search(r"^[ \t]+resolved:?[ \t]+\"?([^\"\s]+)", body, re.M)
+        integ = re.search(r"^[ \t]+(integrity|checksum):?[ \t]+\S", body, re.M)
+        resolution = re.search(r"^[ \t]+resolution:[ \t]+\"?([^\"\n]+)", body, re.M)
+        line = index_of(text).line(m.start())
         resolved = res.group(1) if res else None
         if resolved is None and resolution and "@npm:" in resolution.group(1):
             # yarn 2+ : pas d'URL, seulement la somme de contrôle.
             if not integ:
-                rep.add("lockfile-integrity", rel, line_of(text, m.group(0)),
+                rep.add("lockfile-integrity", rel, line,
                         "%s has no checksum in the lockfile." % name, {"package": name})
             continue
-        entries.append((name, m.group(0), resolved, bool(integ), False))
+        entries.append((name, line, resolved, bool(integ), False))
     lock_entries(rel, text, rep, ctx, entries)
 
 
@@ -305,7 +387,13 @@ PNPM_KEY_RE = re.compile(r"^  (['\"]?)(/?[^\s'\"]+)\1:[ \t]*$")
 
 
 def pnpm_name(key):
+    """Nom du paquet d'une clé pnpm : « name@version » (v6 récent, v9), « /name@version », ou
+    « /name/version » et « /@scope/name/version » (v5, suffixe de pairs « _… » compris)."""
     key = key.lstrip("/").split("(", 1)[0]
+    parts = key.split("/")
+    scoped = parts[0].startswith("@")
+    if len(parts) == (3 if scoped else 2) and parts[-1][:1].isdigit():
+        return "/".join(parts[:-1])
     at = key.rfind("@")
     return key[:at] if at > 0 else key
 
@@ -317,16 +405,16 @@ def scan_pnpm_lock(rel, text, rep, ctx):
     entries = []
     section = None
     current = None
-    for line in text.splitlines():
+    for n, line in enumerate(text.splitlines(), 1):
         if line and not line[0].isspace():
             section = line.split(":", 1)[0].strip()
             current = None
             continue
-        if section != "packages":
+        if section != "packages" or len(line) > 4000:
             continue
         m = PNPM_KEY_RE.match(line)
         if m:
-            current = [pnpm_name(m.group(2)), line.strip(), None]
+            current = [pnpm_name(m.group(2)), n, None]
             entries.append(current)
             continue
         if current is not None and current[2] is None and "resolution:" in line:
@@ -340,27 +428,27 @@ def scan_pnpm_lock(rel, text, rep, ctx):
             out.append((name, needle, tarball.group(1), "integrity:" in inner, False))
         elif "integrity:" not in inner:
             # Sans tarball, le registre vient de .npmrc : l'hôte n'est pas connu ici, seule l'empreinte compte.
-            rep.add("lockfile-integrity", rel, line_of(text, needle), "%s has no integrity hash in the lockfile." % name,
+            rep.add("lockfile-integrity", rel, needle, "%s has no integrity hash in the lockfile." % name,
                     {"package": name})
     lock_entries(rel, text, rep, ctx, out)
 
 
 # --- Python ----------------------------------------------------------------------------------------
 
-PIP_OPT_RE = re.compile(r"(?:^|\s)(--extra-index-url|--index-url|-i|--trusted-host|extra-index-url|index-url)"
-                        r"[ \t]*[= \t][ \t]*(\S+)", re.I)
+PIP_OPT_RE = re.compile(r"(?:^|(?<=\s))(--extra-index-url|--index-url|-i|--trusted-host|extra-index-url|index-url)"
+                        r"(?:[ \t]*=[ \t]*|[ \t]+)(\S+)", re.I)
 
 
 def scan_pip_config(rel, text, rep):
     """requirements*.txt, pip.conf, pip.ini, Dockerfile et workflows : index pip."""
     for n, line in enumerate(text.splitlines(), 1):
-        if line.lstrip().startswith("#"):
+        if len(line) > 4000 or line.lstrip().startswith("#"):
             continue
         for m in PIP_OPT_RE.finditer(line):
             opt, url = m.group(1).lower().lstrip("-"), m.group(2).strip("\"'")
             if opt == "trusted-host":
                 rep.add("insecure-source", rel, n,
-                        "pip trusts %s without TLS verification (--trusted-host)." % clean(url, 120))
+                        "pip trusts %s without TLS verification (--trusted-host)." % (host_of("//" + url) or "an index"))
                 continue
             if "$" in url or "{" in url:
                 continue
@@ -492,14 +580,14 @@ def near(a, b):
 
 def look_alike(name, popular, separators):
     """Paquet populaire dont name semble une copie, ou None. Un nom à portée npm n'est comparé qu'aux
-    noms à portée, un nom sans portée qu'aux noms sans portée ; les noms de moins de 5 caractères ne
+    noms à portée, un nom sans portée qu'aux noms sans portée ; les noms de moins de 6 caractères ne
     sont jamais des cibles (trop de voisins légitimes)."""
     if name in popular:
         return None
     scoped = name.startswith("@")
     flat = re.sub(r"[-_.]", "", name)
     for p in sorted(popular):
-        if len(p) < 5 or p.startswith("@") != scoped:
+        if len(p) < 6 or p.startswith("@") != scoped:
             continue
         if near(name, p) or (separators and flat == re.sub(r"[-_.]", "", p)):
             return p
@@ -507,10 +595,10 @@ def look_alike(name, popular, separators):
 
 
 def typosquat(rel, text, rep, names, popular, separators):
-    for name in names:
+    for name in names[:2000]:
         p = look_alike(name, popular, separators)
         if p:
-            rep.add("typosquat", rel, line_of(text, name),
+            rep.add("typosquat", rel, line_of(text, '"%s"' % name if separators else name),
                     "Dependency %s looks like the popular package %s (one character away): check that it is the "
                     "intended package." % (clean(name, 120), p), {"package": name, "similar_to": p})
 
@@ -601,9 +689,30 @@ FROM_RE = re.compile(r"^[ \t]*FROM[ \t]+((?:--[a-z-]+=\S+[ \t]+)*)(\S+)(?:[ \t]+
 
 
 def scan_dockerfile(rel, text, rep):
+    """FROM sans empreinte ; les lignes continuées (« \\ ») sont jointes en gardant le numéro de la
+    première, et le contenu d'un heredoc (<<EOF … EOF) n'est jamais lu comme une instruction."""
     stages = set()
-    joined = re.sub(r"\\\r?\n", " ", text)
-    for line in joined.splitlines():
+    logical, buf, start, heredoc = [], "", 0, None
+    for n, raw in enumerate(text.splitlines(), 1):
+        if heredoc is not None:
+            if raw.strip() == heredoc:
+                heredoc = None
+            continue
+        if not buf:
+            start = n
+        if len(raw) > 4000:
+            buf = ""
+            continue
+        if raw.endswith("\\"):
+            buf += raw[:-1] + " "
+            continue
+        line = buf + raw
+        buf = ""
+        logical.append((start, line))
+        h = re.search(r"<<-?[ \t]*[\"']?([A-Za-z_][A-Za-z0-9_]{0,40})[\"']?", line)
+        if h and not FROM_RE.match(line):
+            heredoc = h.group(1)
+    for n, line in logical:
         m = FROM_RE.match(line)
         if not m:
             continue
@@ -611,7 +720,7 @@ def scan_dockerfile(rel, text, rep):
         low = image.lower()
         # Une étape précédente (FROM build), scratch ou une image paramétrée (ARG) ne se juge pas ici.
         if low != "scratch" and low not in stages and "$" not in image and "@sha256:" not in low:
-            rep.add("unpinned-base-image", rel, line_of(text, line.strip()[:60]),
+            rep.add("unpinned-base-image", rel, n,
                     "Base image %s is not pinned by digest." % clean(image, 200), {"image": clean(image, 200)})
         if alias:
             stages.add(alias.lower())
@@ -688,6 +797,9 @@ def walk(root, rep):
         keep = []
         for d in sorted(dirs):
             if d in SKIP_DIRS:
+                # Couverture (G15) : un dossier de dépendances ou de construction ignoré est compté.
+                if d not in (".git", ".hg", ".svn", "__pycache__"):
+                    rep.skipped += 1
                 continue
             if os.path.islink(os.path.join(base, d)) or depth >= MAX_DEPTH:
                 rep.skipped += 1
@@ -742,10 +854,13 @@ def build(root):
             rep.skipped += 1
             continue
         rep.files += 1
+        before = rep.errors
         try:
             SCANNERS[kind](rel, text, rep, ctx)
         except (ValueError, TypeError, KeyError, AttributeError, RecursionError, MemoryError):
             rep.errors += 1
+        if rep.errors > before and len(rep.unreadable) < 100:
+            rep.unreadable.append(rel)
     rep.results.sort(key=lambda r: (r["locations"][0]["physicalLocation"]["artifactLocation"]["uri"],
                                     r["locations"][0]["physicalLocation"]["region"]["startLine"],
                                     r["ruleId"], r["message"]["text"]))
@@ -773,6 +888,16 @@ def sarif(rep):
                 "files": rep.files, "lockfiles": rep.lockfiles, "truncated": rep.truncated,
                 "errors": rep.errors, "skipped": rep.skipped,
             }},
+            # Fichier illisible (lockfile en conflit, JSON ou TOML invalide) : signalé dans
+            # l'invocation, jamais compté comme « sain » ; les autres fichiers sont tout de même lus.
+            "invocations": [{
+                "executionSuccessful": True,
+                "toolExecutionNotifications": [{
+                    "level": "warning",
+                    "message": {"text": "File could not be parsed: its dependencies were not checked."},
+                    "locations": [{"physicalLocation": {"artifactLocation": {"uri": quote(r, safe="/._-~+@")}}}],
+                } for r in rep.unreadable],
+            }],
             "results": rep.results,
         }],
     }

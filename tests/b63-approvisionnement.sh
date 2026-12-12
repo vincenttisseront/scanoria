@@ -63,7 +63,9 @@ run_tool "$TB" "$TMP/out/tb.sarif" > "$TMP/tb.log"
 O="$TMP/out/tb.sarif"
 expect "banc d'essai : SARIF 2.1.0" "$(jq -r .version "$O")" 2.1.0
 expect "banc d'essai : outil supply-check" "$(jq -r '.runs[0].tool.driver.name' "$O")" supply-check
-expect "banc d'essai : sortie identique à recorded.sarif" "$(jq -S -c . "$O")" "$(jq -S -c . "$ROOT/modules/supply-check/tests/recorded.sarif")"
+if diff <(jq -S . "$O") <(jq -S . "$ROOT/modules/supply-check/tests/recorded.sarif") > "$TMP/diff.txt"; then
+	ok "banc d'essai : sortie identique à recorded.sarif"
+else ko "banc d'essai : sortie différente de recorded.sarif ($(head -c 600 "$TMP/diff.txt"))"; fi
 expect "gravités ≤ medium (gate par défaut inchangé)" \
 	"$(jq -r '[.runs[0].results[].properties["security-severity"] | tonumber | select(. >= 7)] | length' "$O")" 0
 expect "chaque règle porte sa gravité et son aide" \
@@ -309,6 +311,67 @@ json.dump({"lockfileVersion": 3, "packages": pk}, open(sys.argv[1] + "/package-l
 run_tool "$TMP/c" "$TMP/out/m.sarif" > /dev/null
 expect "plus de 200 résultats dans un fichier : borné et signalé" \
 	"$(jq -r '[(.runs[0].results | length == 200), .runs[0].properties["scanoria/supply"].truncated] | map(tostring) | join(",")' "$TMP/out/m.sarif")" true,true
+
+# --- 5. Relecture : formats anciens, monorepo, identifiants, voisins légitimes, performance -------
+case_dir
+mkdir -p "$TMP/c/v6" "$TMP/c/berry" "$TMP/c/apps/a" "$TMP/c/apps/b" "$TMP/c/py" "$TMP/c/docker" "$TMP/c/dist"
+cat > "$TMP/c/v6/pnpm-lock.yaml" <<'EOF'
+lockfileVersion: 5.4
+
+packages:
+
+  /left-pad/1.3.0:
+    resolution: {tarball: https://registry.npmjs.org/left-pad/-/left-pad-1.3.0.tgz}
+
+  /@corp/ui/2.0.1_react@18.0.0:
+    resolution: {integrity: sha512-AAAA, tarball: https://registry.npmjs.org/@corp/ui/-/ui-2.0.1.tgz}
+EOF
+printf '@corp:registry=https://npm.exemple.test/\n' > "$TMP/c/v6/.npmrc"
+cat > "$TMP/c/berry/.yarnrc.yml" <<'EOF'
+nodeLinker: node-modules
+npmScopes:
+  corp:
+    npmRegistryServer: "https://npm.exemple.test"
+EOF
+cat > "$TMP/c/berry/yarn.lock" <<'EOF'
+"@corp/lib@npm:^1.0.0":
+  version: 1.0.0
+  resolved: "https://registry.yarnpkg.com/@corp/lib/-/lib-1.0.0.tgz"
+  checksum: 10c0/aaaa
+EOF
+printf '@corp:registry=https://npm.exemple.test/\n' > "$TMP/c/apps/a/.npmrc"
+printf '{"lockfileVersion": 3, "packages": {"node_modules/@corp/x": {"resolved": "https://registry.npmjs.org/@corp/x/-/x-1.tgz", "integrity": "sha512-AAAA"}}}\n' > "$TMP/c/apps/b/package-lock.json"
+printf 'pip install --trusted-host user:s3cr3tpass@pypi.exemple.test x\n--extra-index-url https://pypi.exemple.test/AbCdEf0123456789XyZ0123/simple\nattr==0.3\npsycopg==3.2\n' > "$TMP/c/py/requirements.txt"
+printf 'FROM \\\n  python:3.13-slim\nRUN cat <<EOT > /x\nFROM evil:1\nEOT\n' > "$TMP/c/docker/Dockerfile"
+printf '{"lockfileVersion": 3, "packages": {"node_modules/a": {"resolved": "https://registry.npmjs.org/a/-/a-1.tgz"}}}\n' > "$TMP/c/dist/package-lock.json"
+printf '<<<<<<< HEAD\n{"lockfileVersion": 3}\n=======\n>>>>>>> autre\n' > "$TMP/c/package-lock.json"
+run_tool "$TMP/c" "$TMP/out/v.sarif" > /dev/null
+V="$TMP/out/v.sarif"
+E=$(entries "$V")
+has "$E" "lockfile-integrity v6/pnpm-lock.yaml left-pad" && ok "pnpm v5 : clé /nom/version lue (left-pad)" || ko "pnpm v5 : nom mal lu ($(grep pnpm <<< "$E" | tr '\n' ';'))"
+has "$E" "dependency-confusion v6/pnpm-lock.yaml @corp/ui" && ok "pnpm v5 : /@portée/nom/version_pairs lu" || ko "pnpm v5 : portée mal lue"
+has "$E" "dependency-confusion berry/yarn.lock @corp/lib" && ok "Yarn 2+ : npmScopes de .yarnrc.yml" || ko "Yarn 2+ : npmScopes non lu"
+grep -q "apps/b" <<< "$E" && ko "monorepo : .npmrc d'un sous-projet appliqué à un autre" || ok "monorepo : portée limitée au dossier de son .npmrc"
+grep -q 's3cr3tpass\|AbCdEf0123456789XyZ0123' "$V" && ko "identifiant de --trusted-host ou jeton de chemin recopié" || ok "--trusted-host : hôte seul ; segment de chemin en forme de jeton masqué"
+grep -q "typosquat py/requirements.txt" <<< "$E" && ko "attr ou psycopg signalé comme typosquat" || ok "voisins légitimes (attr, psycopg) : rien"
+expect "Dockerfile : ligne continuée rapportée à son FROM, heredoc ignoré" \
+	"$(jq -r '[.runs[0].results[] | select(.ruleId == "supply-check/unpinned-base-image") | "\(.properties.image):\(.locations[0].physicalLocation.region.startLine)"] | join(",")' "$V")" "python:3.13-slim:1"
+grep -q "dist/" <<< "$E" && ko "dossier dist lu" || ok "dossier dist ignoré"
+expect "dossiers ignorés comptés dans la couverture" "$(jq -r '.runs[0].properties["scanoria/supply"].skipped >= 1' "$V")" true
+expect "lockfile en conflit : signalé dans l'invocation" \
+	"$(jq -r '[.runs[0].invocations[0].toolExecutionNotifications[].locations[0].physicalLocation.artifactLocation.uri] | join(",")' "$V")" package-lock.json
+
+case_dir
+python3 -c 'import json, sys
+pk = {"": {}}
+for i in range(60000):
+    pk["node_modules/pkg-%d" % i] = {"version": "1.0.0", "resolved": "https://registry.npmjs.org/pkg-%d/-/p-1.0.0.tgz" % i}
+json.dump({"lockfileVersion": 3, "packages": pk}, open(sys.argv[1] + "/package-lock.json", "w"), indent=2)' "$TMP/c"
+mkdir -p "$TMP/c/s" && python3 -c 'import sys; open(sys.argv[1], "w").write("-i" + " " * 3000 + "x\n" + ("-i" + " " * 3990 + "\n") * 1500)' "$TMP/c/s/requirements.txt"
+start=$SECONDS
+rc=0; timeout 120 bash -c "$(declare -f run_tool); TMP='$TMP' TOOL='$TOOL' run_tool '$TMP/c' '$TMP/out/p.sarif'" > /dev/null 2>&1 || rc=$?
+el=$((SECONDS - start))
+[[ "$rc" -eq 0 && "$el" -le 30 ]] && ok "lockfile de 60 000 entrées et lignes d'espaces : $el s (≤ 30 s)" || ko "gros lockfile : code $rc, $el s"
 
 rc=0; run_tool > /dev/null 2>&1 || rc=$?
 expect "sans argument : refusé (code 2)" "$rc" 2

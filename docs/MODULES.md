@@ -86,7 +86,14 @@ servi par un registre privé quand d'autres viennent du public ;
 embarquée, voisins légitimes compris dans la liste) et `unpinned-base-image`
 (`FROM` sans `@sha256:`, hors `scratch`, étapes précédentes et images
 paramétrées). Gravités **medium** au plus : le gate par défaut ne change pas.
-Les identifiants et la requête d'une URL ne sont jamais recopiés.
+Les identifiants et la requête d'une URL ne sont jamais recopiés, ni un segment
+de chemin qui ressemble à un jeton. Une portée déclarée dans un `.npmrc` ou un
+`.yarnrc.yml` (`npmScopes`) ne vaut que pour les lockfiles de son dossier et de
+ses sous-dossiers. Limites : un lockfile pnpm 9 ou Yarn 2+ sans URL de
+téléchargement ne dit pas de quel registre vient un paquet, la confusion n'y est
+donc vérifiée que par les `tarball` ou `resolved` présents ; un registre privé
+par défaut (`registry=` seul) ne déclare aucune portée. Un fichier illisible
+(lockfile en conflit, JSON ou TOML invalide) est signalé dans l'invocation SARIF.
 
 `git-fetch` est un **module système** (catégorie `system`) : il n'analyse rien,
 n'entre dans aucun profil, et `scanoria-runner` l'utilise pour cloner les dépôts

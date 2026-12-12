@@ -172,6 +172,7 @@ describe('détection F1', () => {
     const supply = { id: 'supply-check', name: 'supply-check', type: 'scanner', categories: ['sca'] }
     expect(moduleRelevance(supply, raw)).toBe('lockfiles')
     expect(moduleRelevance(supply, await detectRepository(input({ Dockerfile: 'FROM scratch' }).value))).toBe('lockfiles')
+    expect(moduleRelevance(supply, await detectRepository(input({ '.github/workflows/ci.yml': '' }).value))).toBe('workflows')
     expect(moduleRelevance(supply, await detectRepository(input({ 'README.md': '' }).value))).toBeNull()
 
     const bare = suggestModules(await detectRepository(input({ 'README.md': '' }).value), CATALOG, [])
