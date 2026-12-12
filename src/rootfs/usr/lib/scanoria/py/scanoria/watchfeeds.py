@@ -48,8 +48,14 @@ BASELINE_RE = re.compile(r"([0-9]{4}-[0-9]{2}-[0-9]{2})_all_CVEs_at_midnight\.zi
 RELEASES_REF_RE = re.compile(r"https://([A-Za-z0-9.-]+(?::[0-9]{1,5})?)/repos/([A-Za-z0-9_.-]{1,100})/([A-Za-z0-9_.-]{1,100})/releases(?:/latest|\?per_page=[0-9]{1,3})?\Z")
 
 MAX_RECORD = 4 << 20
-MAX_RECORDS = 1_500_000
-MAX_INNER_ZIP = 4 << 30
+MAX_RECORDS = 1_000_000
+MAX_INNER_ZIP = 2 << 30
+# Somme des tailles décompressées déclarées des enregistrements lus (zipfile ne
+# lit jamais au-delà de la taille déclarée d'un membre) : borne la décompression.
+MAX_INFLATED = 16 << 30
+EDB_ID_RE = re.compile(r"[0-9]{1,9}")  # ASCII seulement (str.isdigit accepte « ² »)
+MAX_LINE = 4000
+CHECK_EVERY = 1000
 MAX_CWE = 5
 MAX_LIST = 5
 MAX_ROWS = 2_000_000
@@ -98,7 +104,7 @@ def write_rows(out, rows):
         for vid in sorted(rows):
             line = json.dumps(dict(rows[vid], vuln_id=vid), separators=(",", ":"), ensure_ascii=True,
                               sort_keys=True)
-            if len(line) > 4000:
+            if len(line) > MAX_LINE:
                 raise Invalid("%s: line too long" % vid)
             w.write((line + "\n").encode("ascii"))
 
@@ -278,8 +284,9 @@ def _inner_zip(path, work):
     return dest
 
 
-def parse_cvelist_zip(path, out, work):
-    """Vidage CVE (zip, éventuellement imbriqué) → out ; retourne les détails."""
+def parse_cvelist_zip(path, out, work, check=None):
+    """Vidage CVE (zip, éventuellement imbriqué) → out ; retourne les détails.
+    check : appelé tous les CHECK_EVERY membres (délai), lève pour arrêter."""
     inner = _inner_zip(path, work)
     if inner:
         os.unlink(path)
@@ -290,7 +297,11 @@ def parse_cvelist_zip(path, out, work):
         infos = z.infolist()
         if len(infos) > MAX_RECORDS:
             raise Invalid("too many entries")
-        for info in infos:
+        if sum(i.file_size for i in infos if i.file_size <= MAX_RECORD and CVE_MEMBER_RE.search(i.filename)) > MAX_INFLATED:
+            raise Invalid("archive inflates too much")
+        for n, info in enumerate(infos):
+            if check and n % CHECK_EVERY == 0:
+                check()
             m = CVE_MEMBER_RE.search(info.filename)
             if not m or info.is_dir():
                 continue
@@ -307,16 +318,16 @@ def parse_cvelist_zip(path, out, work):
                     AttributeError, ValueError, KeyError):
                 skipped += 1
                 continue
-            if vid in rows:
+            # Ligne déjà sérialisée : quelques centaines d'octets par CVE en mémoire.
+            line = json.dumps(dict(row, vuln_id=vid), separators=(",", ":"), ensure_ascii=True, sort_keys=True)
+            if vid in rows or len(line) > MAX_LINE:
                 skipped += 1
                 continue
             if row["state"] == "rejected":
                 rejected += 1
             else:
                 published += 1
-            # Ligne déjà sérialisée : quelques centaines d'octets par CVE en mémoire.
-            rows[vid] = json.dumps(dict(row, vuln_id=vid), separators=(",", ":"), ensure_ascii=True,
-                                   sort_keys=True)
+            rows[vid] = line
     if not published:
         raise Invalid("no published CVE record")
     with gzip.GzipFile(out, "wb", mtime=0) as w:
@@ -440,7 +451,7 @@ def parse_exploitdb(path, out, limit_bytes):
                 skipped += 1
                 continue
             edb = cols[idx["id"]].strip()
-            if not edb.isdigit() or len(edb) > 9:
+            if not EDB_ID_RE.fullmatch(edb):
                 skipped += 1
                 continue
             entries += 1

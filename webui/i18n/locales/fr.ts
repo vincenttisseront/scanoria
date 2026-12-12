@@ -2163,6 +2163,7 @@ export default {
         'nuclei-cves': 'Modèles Nuclei',
       },
       metadataOnly: 'Métadonnées seulement : aucun code d’exploit n’est téléchargé.',
+      truncated: 'Seuls les 20 premiers identifiants sont détaillés ; la maturité et l’indice les comptent tous.',
     },
     advisories: {
       title: 'Historique de l’avis',

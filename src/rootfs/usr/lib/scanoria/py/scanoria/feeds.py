@@ -1384,7 +1384,7 @@ def fetch_watch(fmt, ref, work, deadline):
             os.unlink(listing)
             archive = os.path.join(work, "cves.zip")
             _expect_200(curl(url, archive, MAX_CVELIST_ZIP, deadline.left()), "CVE list")
-            details = watchfeeds.parse_cvelist_zip(archive, out, work)
+            details = watchfeeds.parse_cvelist_zip(archive, out, work, check=deadline.left)
             return dict(details, baseline=day)
         limit = MAX_WATCH_FILE[fmt]
         if fmt == "euvd-dumps":

@@ -21,7 +21,7 @@ import type pg from 'pg'
 import { z } from 'zod'
 import type { Queryable } from '../utils/db'
 import { readModulesState } from '../utils/catalog'
-import { EMPTY_INTEL_ROW, feedsExportDir, intelTransaction, IntelImportError, readImportState, scanExport, writeImportState, type ImportState } from './import'
+import { EMPTY_INTEL_ROW, feedsExportDir, intelTransaction, IntelImportError, MAX_EXPORT_BYTES, readImportState, scanExport, writeImportState, type ImportState } from './import'
 
 export const WATCH_FEEDS = ['cvelist', 'euvd', 'exploitdb', 'metasploit-meta', 'nuclei-cves'] as const
 export type WatchFeed = (typeof WATCH_FEEDS)[number]
@@ -114,21 +114,22 @@ export async function applyWatchExport(db: Db, feed: WatchFeed, file: string): P
     await q.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`scanoria.intel.${feed}`])
     await q.query('CREATE TEMP TABLE IF NOT EXISTS watch_import (vuln_id text PRIMARY KEY, doc jsonb NOT NULL) ON COMMIT DROP')
     await q.query('TRUNCATE watch_import')
-    let batch: { id: string, doc: string }[] = []
+    // Un identifiant répété dans un même lot ferait échouer ON CONFLICT : la dernière ligne gagne.
+    let batch = new Map<string, string>()
     const flush = async () => {
-      if (!batch.length) return
+      if (!batch.size) return
       const part = batch
-      batch = []
+      batch = new Map()
       await q.query(
         `INSERT INTO watch_import (vuln_id, doc) SELECT * FROM unnest($1::text[], $2::jsonb[])
          ON CONFLICT (vuln_id) DO UPDATE SET doc = EXCLUDED.doc`,
-        [part.map(r => r.id), part.map(r => r.doc)],
+        [[...part.keys()], [...part.values()]],
       )
     }
     const read = await scanExport(LINES[feed] as z.ZodType<{ vuln_id: string }>, file, async (row) => {
       const { vuln_id, ...doc } = row as { vuln_id: string } & Record<string, unknown>
-      batch.push({ id: vuln_id, doc: JSON.stringify(doc) })
-      if (batch.length >= BATCH) await flush()
+      batch.set(vuln_id, JSON.stringify(doc))
+      if (batch.size >= BATCH) await flush()
     })
     await flush()
     if (read.rows === 0 || read.skipped > read.rows) throw new WatchImportError('mostly-invalid')
@@ -203,6 +204,7 @@ export async function syncWatch(db: Db, opts: { modulesStateFile: string, export
     }
     try {
       if (!st.isFile()) throw new IntelImportError('not-regular')
+      if (st.size > MAX_EXPORT_BYTES) throw new IntelImportError('too-large')
       const sha256 = await sha256File(file)
       if (prev && prev.sha256 === sha256) {
         await writeImportState(db as Queryable, key, { ...prev, failed: null, size: st.size, mtime_ms: mtime })
@@ -217,10 +219,16 @@ export async function syncWatch(db: Db, opts: { modulesStateFile: string, export
       out.push({ feed, action: 'imported', ...r })
     }
     catch (err) {
-      const error = err instanceof IntelImportError || err instanceof WatchImportError ? err.code : (err as Error).message
-      // Mémorisé : le même fichier n'est pas relu chaque minute ; les valeurs précédentes restent.
-      await writeImportState(db as Queryable, key, { ...(prev ?? EMPTY_STATE), failed: { size: st.size, mtime_ms: mtime, error: error.slice(0, 200) } })
-      out.push({ feed, action: 'error', error })
+      // Fichier refusé : mémorisé, le même fichier n'est pas relu chaque minute ; les
+      // valeurs précédentes restent. Autre erreur (base indisponible…) : passagère,
+      // le fichier est relu au passage suivant.
+      if (err instanceof IntelImportError || err instanceof WatchImportError) {
+        await writeImportState(db as Queryable, key, { ...(prev ?? EMPTY_STATE), failed: { size: st.size, mtime_ms: mtime, error: err.code } })
+        out.push({ feed, action: 'error', error: err.code })
+      }
+      else {
+        out.push({ feed, action: 'error', error: String((err as Error)?.message ?? err).slice(0, 200) })
+      }
     }
   }
   return out

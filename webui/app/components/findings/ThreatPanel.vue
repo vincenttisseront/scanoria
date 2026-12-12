@@ -36,6 +36,7 @@ interface ThreatOut {
   criticality: number | null
   threat: { score: number, factors: ThreatFactor[] } | null
   vulns: ThreatVuln[]
+  truncated?: boolean
   sources: { id: string, imported_at: string | null }[]
 }
 
@@ -64,11 +65,10 @@ watch(() => props.findingId, async (id) => {
 const EXPLOIT_SOURCES = new Set(['exploitdb', 'metasploit-meta', 'nuclei-cves'])
 /** Aucune source d'exploits importée : la maturité 0 ne veut rien dire. */
 const noExploitSource = computed(() => !!data.value && !data.value.sources.some(s => EXPLOIT_SOURCES.has(s.id) && s.imported_at))
+// Maturité inconnue (null) : aucune source d'exploits, ou CVE rejetée ; jamais « aucun exploit ».
 const maturityLabel = computed(() => {
   const m = data.value?.maturity
-  if (typeof m !== 'number') return null
-  if (m === 0 && noExploitSource.value) return null
-  return t(`intel.maturity.${m}`)
+  return typeof m === 'number' ? t(`intel.maturity.${m}`) : null
 })
 const scoreColor = computed(() => {
   const s = data.value?.threat?.score ?? 0
@@ -208,6 +208,13 @@ const known = computed(() => (data.value?.vulns ?? []).map(v => ({ id: v.vuln_id
           </ul>
         </li>
       </ul>
+      <p
+        v-if="data.truncated"
+        class="text-xs text-muted"
+        data-slot="threat-truncated"
+      >
+        {{ t('findings.threat.truncated') }}
+      </p>
 
       <details class="text-xs text-muted">
         <summary class="cursor-pointer">

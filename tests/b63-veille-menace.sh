@@ -190,6 +190,36 @@ json.dump([{"ID": "CVE-2026-0003", "file_path": "http/cves/2026/CVE-2026-0003.ya
 check("Nuclei : liste JSON acceptée", wf.parse_nuclei(nu, out, 1 << 20)["rows"], 1)
 open(nu, "w").write('{"ID":"GHSA-x"}\n')
 raises("Nuclei : aucun modèle lié à une CVE refusé", wf.Invalid, wf.parse_nuclei, nu, out, 1 << 20)
+
+open(e, "w").write('id,file,description,date_published,author,type,platform,port,date_added,date_updated,verified,codes,tags\n'
+                   '\u00b2,exploits/x/s.c,chiffre exposant,2026-11-01,auteur,remote,linux,,,,0,CVE-2026-0005,\n'
+                   '104,exploits/x/104.c,ok,2026-11-01,auteur,remote,linux,,,,0,CVE-2026-0006,\n')
+det = wf.parse_exploitdb(e, out, 1 << 20)
+check("Exploit-DB : identifiant en chiffre non ASCII ignoré", (det["rows"], det["skipped"]), (1, 1))
+
+cz = os.path.join(w, "cves.zip")
+with zipfile.ZipFile(cz, "w", zipfile.ZIP_DEFLATED) as z:
+    for n in range(1, 4):
+        cve = "CVE-2026-%04d" % n
+        z.writestr("cvelistV5-main/cves/2026/0xxx/%s.json" % cve, json.dumps(record(cve)))
+    big = record("CVE-2026-0009")
+    big["containers"]["cna"]["problemTypes"] = [{"descriptions": [{"type": "CWE", "cweId": "CWE-%d" % i, "lang": "en"} for i in range(1, 6)]}]
+    z.writestr("cvelistV5-main/cves/2026/0xxx/CVE-2026-0009.json", json.dumps(big))
+calls = []
+det = wf.parse_cvelist_zip(cz, os.path.join(w, "cve.gz"), w, check=lambda: calls.append(1))
+check("vidage CVE : délai contrôlé pendant la lecture", (det["rows"], len(calls)), (4, 1))
+saved = wf.MAX_INFLATED
+wf.MAX_INFLATED = 100
+raises("vidage CVE : décompression au-delà du budget refusée", wf.Invalid, wf.parse_cvelist_zip, cz, os.path.join(w, "cve.gz"), w)
+wf.MAX_INFLATED = saved
+saved = wf.MAX_LINE
+wf.MAX_LINE = 120
+det = wf.parse_cvelist_zip(cz, os.path.join(w, "cve.gz"), w)
+check("vidage CVE : ligne trop longue ignorée, jamais publiée", (det["rows"], det["skipped"]), (3, 1))
+wf.MAX_LINE = saved
+def stop():
+    raise RuntimeError("délai")
+raises("vidage CVE : délai dépassé arrête la lecture", RuntimeError, wf.parse_cvelist_zip, cz, os.path.join(w, "cve.gz"), w, stop)
 PY
 while IFS= read -r line; do
 	case "$line" in

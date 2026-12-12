@@ -7,6 +7,8 @@
 
 import { describe, expect, it } from 'vitest'
 import { epssPoints, threatIndex, MATURITY_POINTS } from '#shared/threat'
+import { EXPLOIT_SOURCE_KEYS } from '../../server/intel/lookup'
+import { watchSettingKey } from '../../server/intel/watch'
 
 describe('indice de menace (W14)', () => {
   it('aucune source : null, jamais 0', () => {
@@ -51,5 +53,9 @@ describe('indice de menace (W14)', () => {
     expect(epssPoints(0.05)).toBe(2) // 1.5 → 2 (moitié arrondie vers le haut, comme round() de numeric)
     expect(epssPoints(0.42)).toBe(13)
     expect(epssPoints(1)).toBe(30)
+  })
+
+  it('sources d’exploits : mêmes clés d’import que les feeds W7', () => {
+    expect([...EXPLOIT_SOURCE_KEYS]).toEqual((['exploitdb', 'metasploit-meta', 'nuclei-cves'] as const).map(watchSettingKey))
   })
 })

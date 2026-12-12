@@ -13,17 +13,30 @@
 export const EXPLOITED_SQL = `(vi.kev OR COALESCE((vi.euvd->>'euvd_exploited')::boolean, false) OR vi.cvelist->>'ssvc_exploitation' = 'active')`
 
 /**
+ * Clés d'import des sources d'exploits (W7) : sans aucune importée, l'absence
+ * d'exploit connu ne veut rien dire (G15). Même nommage que watchSettingKey.
+ */
+export const EXPLOIT_SOURCE_KEYS = ['intel.import_exploitdb', 'intel.import_metasploit_meta', 'intel.import_nuclei_cves'] as const
+
+/** Vrai si au moins une source d'exploits a été importée (sous-requête évaluée une fois). */
+export const EXPLOIT_SOURCES_SQL = `EXISTS (SELECT 1 FROM appliance_settings s
+      WHERE s.key IN (${EXPLOIT_SOURCE_KEYS.map(k => `'${k}'`).join(', ')}) AND COALESCE(s.value->>'imported_at', '') <> '')`
+
+/**
  * W7 : maturité d'exploitation de « vi », de 0 (aucune connue) à 3 (exploitée) ;
  * 2 : module Metasploit d'exploitation ou modèle Nuclei ; 1 : exploit public
  * (Exploit-DB), module d'audit Metasploit ou SSVC « poc ». Même échelle que
- * shared/threat.ts.
+ * shared/threat.ts. Inconnue (NULL) pour une CVE rejetée, et sans preuve
+ * tant qu'aucune source d'exploits n'est importée : jamais 0 par défaut.
  */
 export const MATURITY_SQL = `CASE
+      WHEN vi.cvelist->>'state' = 'rejected' THEN NULL
       WHEN ${EXPLOITED_SQL} THEN 3
       WHEN COALESCE((vi.metasploit->>'msf_exploit')::int, 0) > 0 OR COALESCE((vi.nuclei->>'nuclei')::int, 0) > 0 THEN 2
       WHEN COALESCE((vi.exploitdb->>'edb')::int, 0) > 0 OR COALESCE((vi.metasploit->>'msf_other')::int, 0) > 0
         OR vi.cvelist->>'ssvc_exploitation' = 'poc' THEN 1
-      ELSE 0 END`
+      WHEN ${EXPLOIT_SOURCES_SQL} THEN 0
+      ELSE NULL END`
 
 /**
  * Jointure latérale qui expose intel.epss, intel.epss_percentile, intel.kev

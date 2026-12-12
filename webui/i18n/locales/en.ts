@@ -2163,6 +2163,7 @@ export default {
         'nuclei-cves': 'Nuclei templates',
       },
       metadataOnly: 'Metadata only: no exploit code is downloaded.',
+      truncated: 'Only the first 20 identifiers are detailed; maturity and the index count them all.',
     },
     advisories: {
       title: 'Advisory history',

@@ -45,6 +45,7 @@ describe('menace réelle (fiche)', () => {
         vuln('GHSA-aaaa-bbbb-cccc'),
       ],
       sources: SOURCES(['epss', 'cvelist', 'euvd', 'exploitdb']),
+      truncated: true,
     }))
     await mountIn(ThreatPanel, { props: { findingId: ID } })
     await settle()
@@ -64,6 +65,7 @@ describe('menace réelle (fiche)', () => {
     expect(text).toContain('Nuclei : 1 modèle(s)')
     expect(text).toContain('CVE rejetée par le programme CVE')
     expect(q('[data-slot="threat-no-source"]')).toBeNull()
+    expect(q('[data-slot="threat-truncated"]')!.textContent).toContain('Seuls les 20 premiers identifiants sont détaillés')
     const sources = q('[data-slot="threat-sources"]')!.textContent!.replace(/\s+/g, ' ')
     expect(sources).toContain('EPSS (FIRST) : importée le')
     expect(sources).toContain('Metasploit : jamais importée')
@@ -73,7 +75,7 @@ describe('menace réelle (fiche)', () => {
   it('sans source d’exploits : maturité inconnue, jamais « aucun exploit » ; anglais', async () => {
     await setLocale('en')
     route('GET', `/api/findings/${ID}/threat`, () => ({
-      maturity: 0, exploited: false, criticality: null, threat: { score: 3, factors: [{ code: 'epss', points: 3 }] },
+      maturity: null, exploited: false, criticality: null, threat: { score: 3, factors: [{ code: 'epss', points: 3 }] },
       vulns: [vuln('CVE-2026-0103', { cvelist: { state: 'published', cvss: 5, cvss_version: '4.0', cvss_by: 'cna' }, euvd: { euvd_id: 'EUVD-2026-1003' } })],
       sources: SOURCES(['epss', 'cvelist']),
     }))

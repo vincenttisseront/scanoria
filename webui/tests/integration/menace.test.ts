@@ -38,7 +38,7 @@ describe.skipIf(!DATABASE_URL)('maturité d’exploitation et indice de menace (
   let gateId: string
   let server: Server
   let base: string
-  const ids: Record<string, string> = {}
+  const ids = {} as Record<'exploited' | 'weaponized' | 'poc' | 'unknown' | 'sast', string>
   let tick = 0
 
   async function state(feeds: string[], available = true) {
@@ -127,8 +127,10 @@ describe.skipIf(!DATABASE_URL)('maturité d’exploitation et indice de menace (
     await state([])
     expect((await sync()).map(o => o.action)).toEqual(FEEDS.map(() => 'absent'))
     expect((await watchStatus(db.pool)).map(s => [s.id, s.imported_at])).toEqual(FEEDS.map(f => [f, null]))
+    // Sans source d'exploits importée : maturité inconnue, jamais 0 ; l'indice ne compte que l'EPSS.
     const t = await findingThreat(db.pool, ids.unknown)
-    expect(t).toMatchObject({ maturity: 0, exploited: false, threat: { score: 1, factors: [{ code: 'epss', points: 1 }] } })
+    expect(t).toMatchObject({ maturity: null, exploited: false, threat: { score: 1, factors: [{ code: 'epss', points: 1 }] }, truncated: false })
+    expect((await listFindings(db.pool, { limit: 50, offset: 0 })).items.find(i => i.id === ids.unknown)).toMatchObject({ maturity: null, threat: 1 })
   })
 
   it('import des cinq sources, lignes invalides ignorées', async () => {
@@ -174,17 +176,21 @@ describe.skipIf(!DATABASE_URL)('maturité d’exploitation et indice de menace (
     expect(by[ids.poc]).toMatchObject({ maturity: 1, exploited: false, threat: 15 + 10 + 5 })
     expect(by[ids.unknown]).toMatchObject({ maturity: 0, threat: 1 })
     expect(by[ids.sast]).toMatchObject({ threat: null })
+    // CVE rejetée par le programme CVE : maturité et indice inconnus.
+    const rejected = await finding({ vuln_ids: ['CVE-2026-0105'], package: JSON.stringify({ ecosystem: 'npm', name: 'rejected-lib', version: '1.0.0', fixed: [] }) })
+    expect(await findingThreat(db.pool, rejected)).toMatchObject({ maturity: null, threat: null })
+    await db.pool.query('DELETE FROM findings WHERE id = $1', [rejected])
     for (const id of [ids.exploited, ids.weaponized, ids.poc, ids.unknown]) {
       const t = await findingThreat(db.pool, id!)
       expect(t!.threat!.score).toBe(by[id!]!.threat)
     }
-    const t = await findingThreat(db.pool, ids.weaponized!)
+    const t = await findingThreat(db.pool, ids.weaponized)
     expect(t!.threat).toEqual(threatIndex({ maturity: 2, epss: 0.5, criticality: 2 }))
     expect(t!.threat!.factors.map(f => f.code)).toEqual(['weaponized', 'epss', 'critical-path'])
     // Tri : l'exploitée passe devant (comme le KEV), la vulnérabilité outillée devant le SAST high.
     const order = all.items.map(i => i.id)
     expect(order[0]).toBe(ids.exploited)
-    expect(order.indexOf(ids.weaponized!)).toBeLessThan(order.indexOf(ids.sast!))
+    expect(order.indexOf(ids.weaponized)).toBeLessThan(order.indexOf(ids.sast))
   })
 
   it('quality gate : règles vides par défaut sans effet, puis maturité et menace bloquantes', async () => {
@@ -200,13 +206,17 @@ describe.skipIf(!DATABASE_URL)('maturité d’exploitation et indice de menace (
   })
 
   it('fiche « menace réelle » : sources par identifiant, sources consultées ; API (viewer, 404)', async () => {
-    const t = (await findingThreat(db.pool, ids.exploited!))!
+    const t = (await findingThreat(db.pool, ids.exploited))!
     expect(t.vulns.map(v => v.vuln_id)).toEqual(['CVE-2026-0101'])
     expect(t.vulns[0]).toMatchObject({ euvd: { euvd_id: 'EUVD-2026-1001', euvd_exploited: true }, cvelist: { cvss: 9.8, cwe: ['CWE-502'] } })
     expect(t.sources.map(s => s.id)).toEqual(['epss', 'kev', ...FEEDS])
     expect(await findingThreat(db.pool, '00000000-0000-4000-8000-000000000999')).toBeNull()
-    const sast = (await findingThreat(db.pool, ids.sast!))!
+    const sast = (await findingThreat(db.pool, ids.sast))!
     expect(sast).toMatchObject({ maturity: null, threat: null, vulns: [] })
+    // Plus de 20 identifiants : les premiers seulement détaillés, signalé.
+    const many = await finding({ vuln_ids: Array.from({ length: 25 }, (_, i) => `CVE-2026-${String(2000 + i)}`) })
+    expect(await findingThreat(db.pool, many)).toMatchObject({ truncated: true, vulns: [] })
+    await db.pool.query('DELETE FROM findings WHERE id = $1', [many])
 
     const ok = await fetch(`${base}/api/findings/${ids.poc}/threat`, { headers: { 'x-test-user': 'lecteur' } })
     expect(ok.status).toBe(200)
@@ -214,6 +224,15 @@ describe.skipIf(!DATABASE_URL)('maturité d’exploitation et indice de menace (
     expect((await fetch(`${base}/api/findings/${ids.poc}/threat`)).status).toBe(401)
     expect((await fetch(`${base}/api/findings/pas-un-uuid/threat`, { headers: { 'x-test-user': 'lecteur' } })).status).toBe(404)
     expect((await fetch(`${base}/api/findings/00000000-0000-4000-8000-000000000999/threat`, { headers: { 'x-test-user': 'lecteur' } })).status).toBe(404)
+  })
+
+  it('identifiant répété dans l’export : la dernière ligne gagne, sans erreur', async () => {
+    await exportFile('nuclei-cves', [
+      { vuln_id: 'CVE-2026-0102', nuclei: 1, nuclei_templates: ['http/cves/2026/CVE-2026-0102.yaml'] },
+      { vuln_id: 'CVE-2026-0102', nuclei: 2, nuclei_templates: ['http/cves/2026/CVE-2026-0102.yaml', 'network/cves/2026/CVE-2026-0102.yaml'] },
+    ])
+    expect((await sync())[4]).toMatchObject({ feed: 'nuclei-cves', action: 'imported', rows: 2, changed: 1 })
+    expect((await intel('CVE-2026-0102')).nuclei).toMatchObject({ nuclei: 2 })
   })
 
   it('export presque vide refusé, valeurs gardées ; échec mémorisé', async () => {
@@ -251,5 +270,15 @@ describe.skipIf(!DATABASE_URL)('maturité d’exploitation et indice de menace (
     expect((await watchStatus(db.pool))[1]).toMatchObject({ id: 'euvd', imported_at: null })
     const ex = (await listFindings(db.pool, { limit: 50, offset: 0 })).items.find(i => i.id === ids.exploited)
     expect(ex).toMatchObject({ maturity: null, exploited: false, threat: null })
+  })
+
+  it('sources d’exploits désinstallées : maturité redevenue inconnue', async () => {
+    await state(['cvelist'])
+    for (const f of ['exploitdb', 'metasploit-meta', 'nuclei-cves']) await rm(join(dir, `${f}.jsonl.gz`))
+    const out = await sync()
+    expect(out.filter(o => o.action === 'cleared').map(o => o.feed)).toEqual(['exploitdb', 'metasploit-meta', 'nuclei-cves'])
+    const all = (await listFindings(db.pool, { limit: 50, offset: 0 })).items
+    expect(all.find(i => i.id === ids.poc)).toMatchObject({ maturity: null, threat: null })
+    expect(all.find(i => i.id === ids.weaponized)).toMatchObject({ maturity: null, threat: 15 + 10 })
   })
 })
