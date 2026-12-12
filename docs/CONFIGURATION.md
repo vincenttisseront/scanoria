@@ -27,6 +27,11 @@ exceptions:          # des DEMANDES : un administrateur les approuve (F5, J15)
 ignore:              # chemins ignorés, notés dans la couverture (G15)
   - "docs/**"
   - { path: "vendor/**", reason: "Code tiers", until: 2027-02-01 }
+critical:            # zones du chemin critique ajoutées à la main (P1)
+  add:
+    - path: "src/paiement/**"
+      zone: Z3
+      reason: "Traitement des paiements"
 ```
 
 Règles :
@@ -44,6 +49,11 @@ Règles :
   64 Kio, chemin hors du dépôt ou couvrant tout le dépôt) : signalé sur la
   page du projet, et la **configuration précédente** reste appliquée.
 - Dates de fin : obligatoires, ramenées à un an au plus.
+- **Chemin critique (P1).** `critical.add` ne peut que **relever** la
+  criticité : les fichiers qui correspondent au motif entrent dans la zone
+  indiquée (Z1–Z4, Z6–Z8 ; Z5 est toujours calculée). Le fichier ne retire
+  jamais une zone, puisque l'auteur du commit ne doit pas pouvoir faire
+  baisser la priorité de ses propres résultats. Voir `CHEMIN-CRITIQUE.md`.
 - L'état de la dernière lecture (commit, empreinte, problèmes, demandes
   déposées) est affiché sur la page du projet (`projects.config_state`).
 

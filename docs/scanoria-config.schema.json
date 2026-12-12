@@ -207,6 +207,53 @@
           }
         ]
       }
+    },
+    "critical": {
+      "type": "object",
+      "properties": {
+        "add": {
+          "maxItems": 100,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512,
+                "pattern": "^[^\\0\\n\\r]+$"
+              },
+              "zone": {
+                "type": "string",
+                "enum": [
+                  "Z1",
+                  "Z2",
+                  "Z3",
+                  "Z4",
+                  "Z6",
+                  "Z7",
+                  "Z8"
+                ]
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 3,
+                "maxLength": 2000
+              }
+            },
+            "required": [
+              "path",
+              "zone",
+              "reason"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "add"
+      ],
+      "additionalProperties": false
     }
   },
   "required": [

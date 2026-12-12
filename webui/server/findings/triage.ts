@@ -87,6 +87,9 @@ export interface FindingRow {
   /** F6 (0.7) : responsables (CODEOWNERS). F4 (0.7) : règle de tri qui a posé le statut. */
   owners: string[]
   triage_rule_id: string | null
+  /** P1 (1.2) : score de criticité dans la dernière analyse (0–3, null indéterminé ou non calculé) et zones. */
+  criticality?: number | null
+  critical_zones?: string[]
 }
 
 const TS = (col: string) => `to_char(${col} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')`
@@ -132,6 +135,7 @@ const LIST_COLUMNS = `f.id, f.project_id, p.slug AS project_slug, p.name AS proj
   ${TS('f.created_at')} AS first_seen_at, ${TS('f.updated_at')} AS updated_at,
   ${INTEL_COLUMNS}, f.correlation_key,
   f.owners, f.triage_rule_id,
+  fc.score AS criticality, COALESCE(fc.zones, '{}') AS critical_zones,
   f.origin, (SELECT s.external_source FROM scans s WHERE s.id = f.last_scan_id AND f.origin = 'external') AS external_source`
 
 const SEV_RANK = `CASE f.severity WHEN 'critical' THEN 5 WHEN 'high' THEN 4 WHEN 'medium' THEN 3 WHEN 'low' THEN 2 ELSE 1 END`
@@ -141,7 +145,16 @@ const SEV_RANK = `CASE f.severity WHEN 'critical' THEN 5 WHEN 'high' THEN 4 WHEN
  * autres résultats sont rangés par gravité. Décidé ligne par ligne.
  */
 const VULN_ROW = `f.category IN ('sca', 'container', 'sbom')`
-const PRIORITY = `CASE WHEN ${VULN_ROW} THEN COALESCE(round(intel.epss::numeric, 6), 0) * 10 + ${SEV_RANK} / 10.0 ELSE ${SEV_RANK} / 10.0 END`
+/**
+ * P1 (1.2) : chemin critique, score de la dernière analyse du résultat
+ * (docs/CHEMIN-CRITIQUE.md, 5.1). Un point de criticité vaut trois quarts de
+ * niveau de gravité : un « medium » en zone (score 2) passe devant un « high »
+ * hors zone, jamais devant un « critical » ; un secret de livraison (score 3)
+ * « high » passe devant un « critical » hors zone. EPSS reste prépondérant pour les
+ * vulnérabilités, et les paquets malveillants et KEV restent en tête.
+ */
+const CRIT_JOIN = 'LEFT JOIN finding_criticality fc ON fc.finding_id = f.id AND fc.scan_id = f.last_scan_id'
+const PRIORITY = `COALESCE(fc.score, 0) * 0.075 + CASE WHEN ${VULN_ROW} THEN COALESCE(round(intel.epss::numeric, 6), 0) * 10 + ${SEV_RANK} / 10.0 ELSE ${SEV_RANK} / 10.0 END`
 
 function orderBy(): string {
   return 'ORDER BY x.malicious DESC, x.kev DESC, x.priority DESC, x.sev_rank DESC, x.updated_at DESC, x.id'
@@ -150,7 +163,7 @@ function orderBy(): string {
 export async function listFindings(db: Queryable, filter: FindingFilter): Promise<{ items: FindingRow[], total: number, tests_hidden: number }> {
   const params: unknown[] = []
   const clause = findingsWhere(filter, params)
-  const from = `FROM findings f JOIN projects p ON p.id = f.project_id ${intelJoin('f')} ${clause}`
+  const from = `FROM findings f JOIN projects p ON p.id = f.project_id ${intelJoin('f')} ${CRIT_JOIN} ${clause}`
   // F16 : en mode groupé, un seul résultat par (projet, clé de recoupement) : le plus grave.
   const group = `PARTITION BY f.project_id, COALESCE(f.correlation_key, f.id::text)`
   const total = await db.query<{ n: string }>(
@@ -234,6 +247,7 @@ export async function getFinding(db: Queryable, id: string): Promise<FindingDeta
             CASE WHEN f.secret_state = 'to-revoke' THEN (current_date - f.created_at::date) END AS revoke_pending_days
        FROM findings f JOIN projects p ON p.id = f.project_id
        ${intelJoin('f')}
+       ${CRIT_JOIN}
        LEFT JOIN users ub ON ub.id = f.status_by
        LEFT JOIN users us ON us.id = f.secret_state_by
       WHERE f.id = $1`,

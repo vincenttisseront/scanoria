@@ -53,6 +53,8 @@ interface FindingRow {
   epss_percentile?: number | null
   kev?: boolean
   kev_added?: string | null
+  criticality?: number | null
+  critical_zones?: string[]
   group?: { confirmations: number, tools: string[], members: { id: string, tool: string, severity: string, status: string }[] } | null
   // 0.6 (J6) : résultat externe et sa source.
   origin?: 'module' | 'external' | 'ai'
@@ -369,7 +371,7 @@ const columns = computed<TableColumn<FindingRow>[]>(() => [
     id: 'intel',
     header: withTerm(t('intel.epss'), 'epss'),
     meta: { class: { th: 'hidden lg:table-cell', td: 'hidden lg:table-cell align-top' } },
-    cell: ({ row }) => h(IntelBadges, { epss: row.original.epss, epssPercentile: row.original.epss_percentile, kev: row.original.kev, kevAdded: row.original.kev_added }),
+    cell: ({ row }) => h(IntelBadges, { epss: row.original.epss, epssPercentile: row.original.epss_percentile, kev: row.original.kev, kevAdded: row.original.kev_added, criticality: row.original.criticality, criticalZones: row.original.critical_zones }),
   },
   {
     accessorKey: 'status',
