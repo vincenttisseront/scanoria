@@ -112,6 +112,9 @@ const execNotes = computed(() => {
 })
 const verdictJson = computed(() => JSON.stringify(scan.value?.verdict_details ?? {}, null, 2))
 const duration = (ms: number | null | undefined) => formatDuration(ms)
+// 1.1.45 : vue en direct du navigateur seulement si l'analyse fait tourner un module à navigateur confiné.
+const BROWSER_MODULES = ['browser-agent']
+const browserLive = computed(() => active.value && !!scan.value?.modules.some(m => BROWSER_MODULES.includes(m.module_id)))
 const moduleRow = (moduleId: string) => scan.value?.modules.find(m => m.module_id === moduleId)
 
 // --- Exécution en direct (1.0.8) ---
@@ -440,10 +443,10 @@ const reasonText = (m: PlanModule) => (m.reason === 'included'
         v-if="failed"
         :scan-id="scan.id"
       />
-      <!-- 1.1.43 : actions et captures du navigateur confiné (agent navigateur), s'il y en a. -->
+      <!-- 1.1.43 : actions et captures du navigateur confiné (agent navigateur), s'il y en a ; en direct pendant l'analyse (1.1.45). -->
       <ScansBrowserSteps
-        v-if="!active"
         :scan-id="scan.id"
+        :live="browserLive"
       />
       <!-- K7 (0.7) : inventaire des workflows d'agents, s'il y en a un. -->
       <ScansAgentInventory

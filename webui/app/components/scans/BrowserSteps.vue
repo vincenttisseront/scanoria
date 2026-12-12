@@ -29,9 +29,11 @@ interface Step {
   note?: string
   error?: string
 }
-interface Trace { module_id: string, steps: Step[] }
+interface Trace { module_id: string, steps: Step[], updated?: string }
 
-const props = defineProps<{ scanId: string }>()
+// live (1.1.45) : analyse en cours, journal relu toutes les LIVE_EVERY_MS ; à la fin, relevé final.
+const props = defineProps<{ scanId: string, live?: boolean }>()
+const LIVE_EVERY_MS = 3000
 const { t } = useI18n()
 const { api } = useApi()
 const fmt = useFormat()
@@ -40,20 +42,56 @@ const traces = ref<Trace[]>([])
 const loading = ref(false)
 const viewer = ref<{ module: string, shots: Step[], index: number } | null>(null)
 
-onMounted(async () => {
+const isLive = ref(false)
+let timer: ReturnType<typeof setTimeout> | undefined
+let polling = false
+
+async function load(first = false) {
   if (!session.can('operator')) return
-  loading.value = true
+  if (first) loading.value = true
   try {
-    traces.value = (await api<{ modules: Trace[] }>(`/api/scans/${encodeURIComponent(props.scanId)}/browser`)).modules
-      .filter(m => m.steps.length)
+    const r = await api<{ live?: boolean, modules: Trace[] }>(`/api/scans/${encodeURIComponent(props.scanId)}/browser`)
+    traces.value = r.modules.filter(m => m.steps.length)
+    isLive.value = r.live === true
   }
   catch {
-    traces.value = []
+    if (first) traces.value = []
   }
   finally {
     loading.value = false
   }
+}
+
+// Relecture enchaînée après chaque réponse (jamais deux requêtes à la fois), suspendue onglet masqué.
+function schedule() {
+  timer = setTimeout(async () => {
+    if (!polling) return
+    if (!document.hidden) await load()
+    if (polling) schedule()
+  }, LIVE_EVERY_MS)
+}
+
+function poll(on: boolean) {
+  polling = on
+  if (timer) clearTimeout(timer)
+  timer = undefined
+  if (on) schedule()
+}
+
+onMounted(async () => {
+  await load(true)
+  poll(!!props.live)
 })
+watch(() => props.live, (on, was) => {
+  poll(!!on)
+  // Fin de l'analyse : relevé final (copié par le worker), à la place du direct.
+  if (was && !on) void load()
+})
+onBeforeUnmount(() => poll(false))
+
+/** Dernière étape avec capture, mise en avant pendant le direct (image et texte de la même étape). */
+const latest = (trace: Trace): Step | null => [...trace.steps].reverse().find(s => s.shot) ?? null
+const liveViews = computed(() => new Map(traces.value.map(tr => [tr.module_id, latest(tr)])))
 
 const shotUrl = (module: string, shot: string) =>
   `/api/scans/${encodeURIComponent(props.scanId)}/modules/${encodeURIComponent(module)}/shots/${encodeURIComponent(shot)}`
@@ -102,12 +140,47 @@ function move(delta: number) {
     data-testid="browser-steps"
   >
     <template #header>
-      <h2 class="font-semibold">
+      <h2 class="flex items-center gap-2 font-semibold">
         {{ t('scans.browser.title', { module: trace.module_id }) }}
+        <UBadge
+          v-if="isLive"
+          size="sm"
+          color="error"
+          variant="soft"
+          icon="i-lucide-radio"
+          :label="t('scans.browser.live')"
+          data-browser-live
+        />
       </h2>
       <p class="text-sm text-muted">
         {{ t('scans.browser.help', counts(trace.steps)) }}
       </p>
+    </template>
+    <template
+      v-for="step in [liveViews.get(trace.module_id)]"
+      :key="step?.shot ?? 'none'"
+    >
+      <div
+        v-if="isLive && step?.shot"
+        class="mb-3 grid gap-3 md:grid-cols-[2fr_1fr]"
+        data-browser-live-view
+      >
+        <img
+          :src="shotUrl(trace.module_id, step.shot)"
+          :alt="t('scans.browser.liveAlt', { path: step.path ?? '' })"
+          class="w-full rounded border border-default"
+        >
+        <div class="space-y-1 text-sm">
+          <p class="text-xs text-muted">
+            {{ t('scans.browser.liveHelp', { time: trace.updated ? fmt.time(trace.updated) : '—' }) }}
+          </p>
+          <p class="font-medium">
+            {{ t(`scans.browser.actions.${step.action}`, step.action) }}
+            <span class="font-mono text-xs text-muted">{{ step.path ?? '' }}</span>
+          </p>
+          <ScansBrowserStepDetail :step="step" />
+        </div>
+      </div>
     </template>
     <div class="max-h-[32rem] overflow-auto">
       <table class="w-full text-sm">

@@ -687,6 +687,15 @@ if detached:
     os.symlink("/etc/hostname", d + "/shots/0003.jpg")
     print("identifiant-du-conteneur")
     sys.exit(0)
+# 1.1.45 : vue en direct, relevée par le runner pendant que l'agent tourne.
+if os.path.exists("$TMP/expect-live"):
+    import glob, shutil, time
+    for _ in range(150):
+        seen = glob.glob("$SCANS/results/*/agent-essai/browser/live.json")
+        if seen:
+            shutil.copy(seen[0], "$TMP/live-seen.json")
+            break
+        time.sleep(0.1)
 out = vols["/out"][0]
 open(out + "/xalgorix.sarif", "w").write(json.dumps({"version": "2.1.0", "runs": [{"tool": {"driver": {"name": "agent"}}, "results": [{"ruleId": "agent/essai", "message": {"text": "m"}}]}]}))
 sys.exit(0)
@@ -730,7 +739,9 @@ job() { # id cible mode [auth]
 mod() { jq -c '.modules[] | select(.id == "agent-essai")' "$SCANS/results/$1/result.json" 2> /dev/null || echo '{}'; }
 "$RUNNER" --once 2> /dev/null || true   # arborescence
 
+touch "$TMP/expect-live"
 id=$(uuid); job "$id" "$TR" active "$AUTH"
+rm -f "$TMP/expect-live"
 M=$(mod "$id"); [[ "$(jq -r .status <<< "$M")" == ok ]] || jq -c . <<< "$M"
 expect "agent : ok contre la recette, marqué ai_relay" "$(jq -r '.status + " " + (.ai_relay | tostring)' <<< "$M")" "ok true"
 COMP=$(grep '^\["run"' "$TMP/podman.log" | grep -F '"--detach"' | head -n 1)
@@ -765,6 +776,8 @@ expect "pare-feu ouvert puis refermé vers la seule cible" "$(grep -c 'element i
 expect "résultat : nombres d'actions du navigateur (G11, G20)" "$(jq -c '[.browser.actions, .browser.refused, .browser.shots]' <<< "$M")" '[3,1,1]'
 expect "résultat : journal par étape (origine connue seulement, capture valide seulement, aucun champ inconnu)" "$(jq -c .browser.steps <<< "$M")" \
 	'[{"action":"goto","ok":true,"t":"2026-12-12T10:00:00.000Z","path":"/","origin":"explore","shot":"0001.jpg","url":"/?q=%3Cx%3E","kind":"xss","status":200},{"action":"click","ok":true,"path":"/x","origin":"model","target":"button « Envoyer »","dialog":"alert: SCNR1","note":"essai"},{"action":"goto","ok":false,"url":"http://ailleurs.exemple.test/","error":"refus"}]'
+expect "en direct : journal par étape et capture publiés pendant le passage, mêmes contrôles" \
+	"$(jq -c '[.steps == $f, (.updated | test("^[0-9-]{10}T[0-9:]{8}Z$"))]' --argjson f "$(jq -c .browser.steps <<< "$M")" "$TMP/live-seen.json" 2> /dev/null)" '[true,true]'
 expect "résultat : seule la capture JPEG valide est gardée, jamais un lien" "$(cd "$SCANS/results/$id/agent-essai" && find browser -type f | sort | tr '\n' ' ')" "browser/0001.jpg "
 expect "résultat : cible rattachée à l'analyse" "$(jq -c '[.dast.target_id == $t, .dast.mode]' --arg t "$TR" <<< "$M")" '[true,"active"]'
 expect "répertoire de la socket supprimé" "$(find "$SCANS" -type d -name 'browser-*' | wc -l)" 0
