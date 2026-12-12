@@ -77,7 +77,7 @@ has "$E" "dependency-confusion api/requirements.txt -" && ok "pip --extra-index-
 has "$E" "dependency-confusion api/pyproject.toml -" && ok "source Poetry supplemental" || ko "source Poetry : non signalée"
 has "$E" "insecure-source web/package-lock.json left-pad" && ok "archive en http://" || ko "archive en http:// : non signalée"
 has "$E" "lockfile-integrity web/package-lock.json left-pad" && ok "package-lock : entrée sans integrity" || ko "package-lock : integrity absente non signalée"
-has "$E" "lockfile-integrity api/poetry.lock charset-normalizer" && ok "poetry.lock : paquet sans hash" || ko "poetry.lock : hash absent non signalé"
+has "$E" "lockfile-integrity api/poetry.lock exemple-sans-hash" && ok "poetry.lock : paquet sans hash" || ko "poetry.lock : hash absent non signalé"
 for p in reqeust cross_env; do
 	has "$E" "typosquat web/package.json $p" && ok "typosquat npm : $p" || ko "typosquat npm : $p absent"
 done
@@ -85,7 +85,7 @@ has "$E" "typosquat api/pyproject.toml reqests" && ok "typosquat PyPI : reqests"
 has "$E" "unpinned-base-image Dockerfile python:3.13-slim" && ok "image non épinglée : python:3.13-slim" || ko "python:3.13-slim non signalée"
 has "$E" "unpinned-base-image Dockerfile nginx:latest" && ok "image non épinglée : nginx:latest" || ko "nginx:latest non signalée"
 expect "scratch, étape build et image épinglée exclues" "$(count "$O" unpinned-base-image)" 2
-grep -q "lodash\|certifi\|local-tool" <<< "$E" && ko "paquet sain signalé" || ok "paquets sains, lien local : rien"
+grep -q "lodash\|exemple-sain\|local-tool" <<< "$E" && ko "paquet sain signalé" || ok "paquets sains, lien local : rien"
 expect "propriétés : fichiers et lockfiles lus, aucune erreur" \
 	"$(jq -r '.runs[0].properties["scanoria/supply"] | [.files, .lockfiles, .errors, .truncated] | map(tostring) | join(",")' "$O")" 7,2,0,false
 run_tool "$TB" "$TMP/out/tb2.sarif" > /dev/null

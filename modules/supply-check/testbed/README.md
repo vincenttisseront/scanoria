@@ -10,7 +10,7 @@ empreintes factices (`sha512-AAAA…`, `sha256:0000…`).
 | `web/package.json` | `reqeust` et `cross_env` (typosquats de `request` et `cross-env`) |
 | `api/requirements.txt` | `--extra-index-url` (confusion) |
 | `api/pyproject.toml` | source Poetry `supplemental` (confusion), `reqests` (typosquat de `requests`) |
-| `api/poetry.lock` | `charset-normalizer` sans empreinte |
+| `api/poetry.lock` | `exemple-sans-hash` sans empreinte |
 | `Dockerfile` | `python:3.13-slim` et `nginx:latest` non épinglés ; `scratch`, l'étape `build` et l'image épinglée ne sont pas signalés |
 
 Les typosquats ne figurent que dans des manifestes dont le lockfile ne les contient pas : le graphe de

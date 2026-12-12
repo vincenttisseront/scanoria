@@ -6,7 +6,7 @@ authors = ["Exemple <dev@exemple.test>"]
 
 [tool.poetry.dependencies]
 python = "^3.12"
-certifi = "*"
+exemple-sain = "*"
 reqests = "^1.0"
 
 [[tool.poetry.source]]
