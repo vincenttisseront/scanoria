@@ -4,10 +4,11 @@
 # Module browser-agent (1.1, K14 réaffecté, contrat 60) : agent de test
 # d'intrusion par navigateur écrit par Scanoria, qui remplace Strix (mis de
 # côté le 2026-12-05 : outils à effets, shell et bac à sable Docker). Il ne
-# vise que l'environnement de recette éphémère déployé par la CD (J14) :
-# cible « ephemeral » créée par la recette, en mode actif confirmé. Le runner
-# le refuse pour toute autre cible (scan.dast ci-dessous), et l'agent le
-# refuse une seconde fois.
+# vise qu'une cible « ephemeral » en mode actif confirmé : la recette déployée
+# par la CD (J14) ou, depuis la 1.1.46 (décision de Vincent du 2026-12-12),
+# une cible éphémère déclarée à la main par un administrateur, quelle que soit
+# son origine. Le runner le refuse pour toute autre cible (scan.dast
+# ci-dessous), et l'agent le refuse une seconde fois.
 #
 # Deux conteneurs de la même image (réseau « browser+ai-relay », docs/MODULES.md
 # § 12.1) :
@@ -30,7 +31,7 @@
 id: browser-agent
 name: Agent navigateur Scanoria
 description:
-  fr: Agent de test d'intrusion par navigateur confiné (Chromium sans tête), contre l'environnement de recette éphémère seulement, en mode actif confirmé.
+  fr: Agent de test d'intrusion par navigateur confiné (Chromium sans tête), contre une cible éphémère seulement (recette J14 ou cible éphémère déclarée), en mode actif confirmé.
   en: Penetration-testing agent driving a confined headless browser (Chromium), against the ephemeral acceptance environment only, in confirmed active mode.
 type: scanner
 categories: [dast]
@@ -73,7 +74,7 @@ scan:
     PYTHONDONTWRITEBYTECODE: "1"
   timeout_s: 3600
   network: browser+ai-relay
-  dast: { llm_app: false, kinds: [ephemeral], created_via: [recette], modes: [active] }
+  dast: { llm_app: false, kinds: [ephemeral], created_via: [manual, surface, recette], modes: [active] }
   exit_codes_ok: [0]
   severity_map: { critical: critical, high: high, medium: medium, low: low, info: info }
 outputs:

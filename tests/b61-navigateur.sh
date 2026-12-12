@@ -482,8 +482,11 @@ rc=0; agent ephemeral recette passive "$ABDIR/broker.sock" || rc=$?
 expect "agent : mode passif refusé (code 3)" "$rc" 3
 rc=0; agent ephemeral recette active "$TMP/absent.sock" || rc=$?
 expect "agent : courtier injoignable (code 3, module skipped)" "$rc" 3
-rc=0; agent ephemeral recette active "$ABDIR/broker.sock" || rc=$?
-expect "agent : SARIF écrit (code 0)" "$rc" 0
+rc=0; agent ephemeral manual passive "$ABDIR/broker.sock" || rc=$?
+expect "agent : cible éphémère déclarée en mode passif refusée (code 3)" "$rc" 3
+# 1.1.46 : une cible éphémère déclarée à la main (pas seulement la recette J14) est acceptée en mode actif.
+rc=0; agent ephemeral manual active "$ABDIR/broker.sock" || rc=$?
+expect "agent : SARIF écrit sur une cible éphémère déclarée (code 0)" "$rc" 0
 [[ "$rc" -eq 0 ]] || cat "$TMP/agent.err"
 SARIF="$TMP/aout/browser-agent.sarif"
 r() { jq -c "[.runs[0].results[] | $1]" "$SARIF" 2> /dev/null; }

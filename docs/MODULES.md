@@ -993,7 +993,7 @@ refusé, cible injoignable ; job CI `dast-live`).
 | `augustus` (K13, 1.1) | 0.14.57 | Apache-2.0 (praetorian-inc/augustus, relevée le 2026-12-04) | application LLM déclarée, dépôt d'application LLM (clé `llm`) | passif ; coercition d'outils et détournement d'agents en actif |
 | `deepteam` (K15, 1.1) | 1.0.9 | Apache-2.0 (confident-ai/deepteam, relevée le 2026-12-05) | application LLM déclarée, dépôt d'application LLM (clé `llm`) | passif ; agentivité, injections de commandes et SQL, SSRF en actif |
 | `spikee` (K16, 1.1) | 0.9.5 | Apache-2.0 (ReversecLabs/spikee, relevée le 2026-12-05) | application LLM déclarée, dépôt d'application LLM (clé `llm`) | passif ; faux contexte RAG rédigé par le modèle (rag_poisoner) en actif |
-| `browser-agent` (K14 réaffecté, 1.1) | 1.0.1 | AGPL-3.0-or-later (Scanoria ; playwright-core Apache-2.0, Chromium BSD-3-Clause) | recette éphémère (J14) seulement, par le navigateur confiné (§ 12.1) | actif confirmé seulement |
+| `browser-agent` (K14 réaffecté, 1.1) | 1.0.1 | AGPL-3.0-or-later (Scanoria ; playwright-core Apache-2.0, Chromium BSD-3-Clause) | cible éphémère seulement (recette J14 ou déclarée, 1.1.46), par le navigateur confiné (§ 12.1) | actif confirmé seulement |
 
 Images construites par la CI (§ 8) et épinglées par empreinte. Les adaptateurs de
 l'appliance (`scan-tools/dast-ai/`) lancent l'outil, le relient à la cible et
@@ -1016,6 +1016,8 @@ emplacement de fichier, avec au plus trois exemples bornés et masqués.
   dast: { llm_app: true, kinds: [permanent, ephemeral], created_via: [manual, surface, recette], modes: [passive, active] }
   # xalgorix
   dast: { llm_app: false, kinds: [ephemeral], created_via: [recette], modes: [active] }
+  # browser-agent (1.1.46)
+  dast: { llm_app: false, kinds: [ephemeral], created_via: [manual, surface, recette], modes: [active] }
   ```
 
   Une cible refusée laisse le module `skipped` (`E_DAST_AI_REFUSED`) sans
@@ -1168,11 +1170,13 @@ bouchons).
 
 Agent de test d'intrusion écrit par Scanoria (`scan-tools/dast-ai/browser_agent.py`),
 qui remplace Strix (mis de côté le 2026-12-05). Il n'agit sur la cible que par le
-courtier du § 12.1 et ne vise que la recette éphémère (J14) en mode actif confirmé :
-le runner refuse toute autre cible (`scan.dast`), et l'agent la refuse une seconde
+courtier du § 12.1 et ne vise qu'une cible **éphémère** en mode actif confirmé :
+la recette (J14) ou, depuis la 1.1.46 (décision de Vincent du 2026-12-12), une cible
+éphémère déclarée à la main par un administrateur, quelle que soit son origine. Le
+runner refuse toute autre cible (`scan.dast`), et l'agent la refuse une seconde
 fois (code 3, module « skipped »). Il tourne donc à chaque release quand la
-politique de recette du projet est en **DAST actif** (1.1.40, docs/DEPLOIEMENT.md) ;
-la modale de lancement d'une analyse le signale « Recette seulement » sinon. Dans
+politique de recette du projet est en **DAST actif** (1.1.40, docs/DEPLOIEMENT.md),
+et à la demande sur une cible éphémère active (« Analyser (actif) »). Dans
 le délai `max_minutes` :
 
 1. **exploration sans modèle** : pages et formulaires de l'origine, en largeur

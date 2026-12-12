@@ -10,6 +10,12 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.2.1 — non publiée
+
+### Modifié
+
+- **Agent navigateur sur toute cible éphémère** (décision de Vincent du 2026-12-12) : `browser-agent` n'exige plus une cible créée par la recette (J14) ou passée par « Utiliser comme recette ». Une cible **éphémère** déclarée à la main par un administrateur suffit, toujours en **mode actif confirmé**. Le message `E_DAST_AI_REFUSED : … created via manual (allowed: recette)` disparaît donc pour ces cibles. Une cible permanente et le mode passif restent refusés, par le runner puis par l'agent. Le manifeste est resynchronisé par la mise à jour du catalogue (54), sans réinstaller le module. Xalgorix (K11) garde la recette seule.
+
 ## 1.2.0 — non publiée
 
 ### Ajouté
