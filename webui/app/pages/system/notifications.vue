@@ -28,7 +28,7 @@ interface Channel {
   secret: { hint: string, rotated_at: string | null } | null
   stats: { pending: number, sent: number, failed: number, dead: number }
 }
-interface Subscription { id: string, channel_id: string, channel_name: string, event: string, project_id: string | null, project_name: string | null, user_id: number | null, username: string | null }
+interface Subscription { id: string, channel_id: string, channel_name: string, event: string, project_id: string | null, project_name: string | null, user_id: number | null, username: string | null, scope?: 'all' | 'mine' }
 interface Delivery { id: string, channel_name: string, event: string, username: string | null, status: string, attempts: number, error: string | null, created_at: string, sent_at: string | null }
 interface Project { id: string, name: string }
 
@@ -462,6 +462,7 @@ const statusColor = (s: string) => (s === 'sent' ? 'success' : s === 'dead' ? 'e
               · {{ s.channel_name }}
               · {{ s.project_name ?? t('notify.allProjects') }}
               <template v-if="s.username">· {{ t('notify.personalOf', { user: s.username }) }}</template>
+              <template v-if="s.scope === 'mine'">· {{ t('notify.mine.mineTag') }}</template>
             </span>
             <UButton
               size="xs"

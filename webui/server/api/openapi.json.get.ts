@@ -25,6 +25,7 @@ import { PRIVATE_CATALOG_OPS, privateCatalogSchemas } from '../catalog-private/o
 import { SURFACE_OPS, surfaceSchemas } from '../surface/openapi'
 import { MONITORING_OPS } from '../metrics/openapi'
 import { CRITICAL_OPS } from '../critical/openapi'
+import { VEILLE_OPS } from '../veille/openapi'
 import { SSO_OPS, ssoSchemas } from '../sso/openapi'
 import { DTRACK_OPS, dtrackSchemas } from '../dtrack/openapi'
 import { IDENTITY_OPS } from '../auth/openapi'
@@ -182,6 +183,7 @@ const OPS: Record<string, Record<string, Op>> = {
   ...NOTIFY_OPS,
   ...MONITORING_OPS,
   ...CRITICAL_OPS,
+  ...VEILLE_OPS,
   ...TICKET_OPS,
   ...REGISTRY_OPS,
   ...DAST_OPS,

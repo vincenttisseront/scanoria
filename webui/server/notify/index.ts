@@ -10,7 +10,10 @@
 //   sa valeur, § 3.5) avant d'être enregistrée ;
 // - un destinataire personnel ne reçoit que ce que son rôle lui permet de voir ;
 // - une même dedupKey n'est envoyée qu'une fois par canal et par destinataire ;
-// - un événement en rafale est regroupé par fenêtre de 10 minutes.
+// - un événement en rafale est regroupé par fenêtre de 10 minutes ;
+// - 1.3.2 (W17) : un abonnement personnel de portée « mine » ne reçoit que les
+//   événements dont il fait partie du public (audience : responsables des
+//   fichiers touchés d'après CODEOWNERS, personnes qui suivent le composant).
 
 import { createHash } from 'node:crypto'
 import type { Queryable } from '../utils/db'
@@ -35,6 +38,8 @@ export interface NotifyInput {
    * produites une fois par portée (vue consolidée de la semaine).
    */
   exactScope?: boolean
+  /** W17 : comptes concernés ; seuls eux reçoivent l'envoi par un abonnement de portée « mine ». */
+  audience?: number[]
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -85,6 +90,7 @@ export async function notify(db: Queryable, input: NotifyInput): Promise<number>
     const data = prepareData(input.data)
     if (!data) return 0
     const at = input.occurredAt ?? new Date()
+    const audience = (input.audience ?? []).filter(n => Number.isSafeInteger(n) && n > 0).slice(0, 5000)
     const { rows } = await db.query<Target>(
       `SELECT DISTINCT s.channel_id::text, c.kind, s.user_id::text, u.role, u.is_active, u.email
          FROM notification_subscriptions s
@@ -93,8 +99,9 @@ export async function notify(db: Queryable, input: NotifyInput): Promise<number>
         WHERE s.event = $1 AND (CASE WHEN $4::boolean THEN s.project_id IS NOT DISTINCT FROM $2::uuid ELSE (s.project_id IS NULL OR s.project_id = $2) END)
           -- L'instant de l'événement vient de JavaScript (à la milliseconde) : un abonnement
           -- créé dans la même milliseconde, juste avant, ne doit pas être écarté.
-          AND date_trunc('milliseconds', s.created_at) <= $3`,
-      [input.event, projectId, at, input.exactScope === true])
+          AND date_trunc('milliseconds', s.created_at) <= $3
+          AND (s.scope = 'all' OR s.user_id = ANY($5::bigint[]))`,
+      [input.event, projectId, at, input.exactScope === true, audience])
     const sha = payloadSha256(input.event, data)
     let n = 0
     for (const t of rows) {

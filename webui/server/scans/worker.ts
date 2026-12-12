@@ -922,6 +922,13 @@ export class ScanWorker {
     catch (e) {
       this.log(`scan ${scanId}: critical path: ${(e as Error).message}`)
     }
+    // 1.3.2 (W20) : couverture de veille du SBOM ; sans effet sur le verdict.
+    try {
+      await this.integrations.recordWatchCoverage?.(this.pool, { scanId })
+    }
+    catch (e) {
+      this.log(`scan ${scanId}: watch coverage: ${(e as Error).message}`)
+    }
     try {
       await this.integrations.enqueueAiTask(this.pool, {
         kind: 'explain-verdict', subjectType: 'scan', subjectId: scanId, projectId: r.rows[0].project_id, priority: 10,

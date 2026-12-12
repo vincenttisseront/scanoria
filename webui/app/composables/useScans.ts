@@ -86,6 +86,8 @@ export interface CoverageGap {
   sample?: string[] | string
   /** output-error (1.1.12) : sortie en cause (sarif, cyclonedx). */
   output?: string | null
+  /** watch-uncovered (1.3.2, W20) : composants non couverts par type de purl. */
+  types?: Record<string, number>
 }
 
 /** 1.0.8 : avancement relevé par le runner pendant l'analyse. */

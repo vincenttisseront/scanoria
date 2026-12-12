@@ -26,6 +26,8 @@ export const NOTIFY_EVENTS = [
   'findings.weekly',
   // 1.1 : mise à jour d'un module en échec (version précédente gardée ou retour arrière).
   'module.update-failed',
+  // 1.3.2 (W13) : avis à haut risque (exploité, exploit outillé, MAL-) qui touche un projet.
+  'veille.alert',
 ] as const
 export type NotifyEvent = (typeof NOTIFY_EVENTS)[number]
 
@@ -58,6 +60,7 @@ export const EVENT_MIN_ROLE: Record<NotifyEvent, NotifyRole> = {
   'login.failed': 'admin',
   'findings.weekly': 'viewer',
   'module.update-failed': 'admin',
+  'veille.alert': 'viewer',
 }
 
 export function roleAllows(role: string, event: NotifyEvent): boolean {
@@ -69,9 +72,15 @@ export function roleAllows(role: string, event: NotifyEvent): boolean {
 export const BURST_EVENTS: ReadonlySet<NotifyEvent> = new Set<NotifyEvent>([
   'secret.new', 'finding.kev', 'finding.malicious', 'scan.failed', 'gate.blocked',
   'exception.requested', 'secret.unrevoked', 'remediation.opened', 'module.vulnerable',
-  'login.failed',
+  'login.failed', 'veille.alert',
 ])
 export const BURST_WINDOW_MS = 10 * 60_000
+
+/**
+ * 1.3.2 (W17) : événements qui portent leur public (comptes concernés) ; seuls
+ * eux acceptent un abonnement personnel de portée « mine ».
+ */
+export const AUDIENCE_EVENTS: ReadonlySet<NotifyEvent> = new Set<NotifyEvent>(['veille.alert'])
 
 /**
  * Texte IA joint au moment de l'envoi, par événement : le résumé de
@@ -214,6 +223,7 @@ const EVENT_LABELS: Record<'fr' | 'en', Record<NotifyEvent, Labels>> = {
     'login.failed': { subject: 'Compte verrouillé', intro: 'Un compte est verrouillé après des échecs de connexion répétés.' },
     'findings.weekly': { subject: 'Vue consolidée de la semaine', intro: 'Problèmes de sécurité ouverts, un par ligne avec les outils qui le confirment. Le fichier CSV est joint au courriel.' },
     'module.update-failed': { subject: 'Mise à jour de module en échec', intro: 'La mise à jour d\'un module a échoué ou a été différée : la version précédente est gardée (retour arrière automatique si besoin).' },
+    'veille.alert': { subject: 'Alerte de veille', intro: 'Un avis à haut risque touche un projet : vulnérabilité exploitée, exploit outillé publié ou paquet malveillant. Un ticket et une PR de montée de version suivent quand ils sont possibles.' },
   },
   en: {
     'scan.failed': { subject: 'Scan failed', intro: 'A scan could not complete.' },
@@ -236,6 +246,7 @@ const EVENT_LABELS: Record<'fr' | 'en', Record<NotifyEvent, Labels>> = {
     'login.failed': { subject: 'Account locked', intro: 'An account is locked after repeated failed sign-ins.' },
     'findings.weekly': { subject: 'Weekly consolidated view', intro: 'Open security problems, one per line with the tools that confirm it. The CSV file is attached to the email.' },
     'module.update-failed': { subject: 'Module update failed', intro: 'A module update failed or was postponed: the previous version is kept (automatic rollback when needed).' },
+    'veille.alert': { subject: 'Vulnerability watch alert', intro: 'A high-risk advisory affects a project: exploited vulnerability, weaponized exploit published or malicious package. A ticket and an upgrade PR follow when possible.' },
   },
 }
 
@@ -278,6 +289,18 @@ const FACT_LABELS: Record<string, { fr: string, en: string }> = {
   open_high: { fr: 'Dont élevés', en: 'Of which high' },
   new_this_week: { fr: 'Nouveaux cette semaine', en: 'New this week' },
   truncated: { fr: 'Liste partielle (plus de 20 000 problèmes)', en: 'Partial list (more than 20,000 problems)' },
+  advisory: { fr: 'Avis', en: 'Advisory' },
+  aliases: { fr: 'Alias', en: 'Aliases' },
+  reasons: { fr: 'Raison', en: 'Reason' },
+  maturity: { fr: 'Maturité d\'exploitation (0 à 3)', en: 'Exploit maturity (0 to 3)' },
+  threat: { fr: 'Indice de menace', en: 'Threat index' },
+}
+
+/** 1.3.2 (W13) : raisons d'une alerte de veille, traduites au rendu. */
+const REASON_LABELS: Record<string, { fr: string, en: string }> = {
+  malicious: { fr: 'paquet malveillant (avis MAL-)', en: 'malicious package (MAL- advisory)' },
+  exploited: { fr: 'exploitée activement (KEV, KEV de l\'ENISA ou SSVC « active »)', en: 'actively exploited (KEV, ENISA KEV or SSVC "active")' },
+  weaponized: { fr: 'exploit outillé publié (Metasploit ou Nuclei)', en: 'weaponized exploit published (Metasploit or Nuclei)' },
 }
 
 const MAX_ITEMS_SHOWN = 20
@@ -307,6 +330,13 @@ function block(event: NotifyEvent, d: NotifyData, ctx: RenderContext): Block {
     if (k === 'cause' && typeof v === 'string' && (FAILURE_CAUSES as readonly string[]).includes(v)) {
       lines.push(`${FACT_LABELS.cause![ctx.locale]}${sep}${CAUSE_LABELS[v as FailureCause][ctx.locale]}`)
       continue
+    }
+    if (k === 'reasons' && typeof v === 'string') {
+      const known = v.split(',').map(r => REASON_LABELS[r]?.[ctx.locale]).filter((x): x is string => !!x)
+      if (known.length) {
+        lines.push(`${FACT_LABELS.reasons![ctx.locale]}${sep}${known.join(ctx.locale === 'fr' ? ' ; ' : '; ')}`)
+        continue
+      }
     }
     lines.push(`${FACT_LABELS[k]?.[ctx.locale] ?? k.replace(/_/g, ' ')}${sep}${c(v === null ? '—' : v, 200)}`)
   }
