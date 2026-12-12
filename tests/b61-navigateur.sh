@@ -40,10 +40,17 @@ DASTAI="$ROOT/src/rootfs/usr/lib/scanoria/scan-tools/dast-ai"
 BRIDGE="$ROOT/src/rootfs/usr/lib/scanoria/scan-tools/ai-relay/bridge.py"
 TMP=$(mktemp -d)
 PIDS=()
+# Sous set -e, une commande en échec dans le piège EXIT fixe le code de sortie :
+# Chromium et les serveurs tués peuvent encore écrire dans $TMP pendant la
+# suppression (fichier disparu entre la lecture et le chmod). On attend leur
+# fin, puis la suppression ne change jamais le verdict des contrôles.
 cleanup() {
+	local rc=$?
 	for p in "${PIDS[@]}"; do kill "$p" 2> /dev/null || true; done
-	chmod -R u+rwX "$TMP" 2> /dev/null
-	rm -rf "$TMP"
+	for p in "${PIDS[@]}"; do wait "$p" 2> /dev/null || true; done
+	chmod -R u+rwX "$TMP" 2> /dev/null || true
+	rm -rf "$TMP" 2> /dev/null || rm -rf "$TMP" 2> /dev/null || true
+	exit "$rc"
 }
 trap cleanup EXIT
 
