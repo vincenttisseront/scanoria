@@ -30,12 +30,13 @@ describe.skipIf(!DATABASE_URL)('chemin critique (P1, PostgreSQL réel)', () => {
   let project: string
   let scanNo = 0
 
-  async function scanWith(opts: { paths?: string | null, surface?: boolean, source?: string }): Promise<{ scanId: string, jobId: string }> {
+  async function scanWith(opts: { paths?: string | null, surface?: boolean, source?: string }): Promise<{ scanId: string, jobId: string, commit: string }> {
     const jobId = randomUUID()
+    const commit = randomBytes(20).toString('hex')
     const scanId = (await pool.query<{ id: string }>(
       `INSERT INTO scans (project_id, number, trigger, priority, ref, commit_sha, profile_id, gate_id, status, verdict, job_id, finished_at)
        SELECT $1, $2, 'manual', 50, 'main', $3, profile_id, gate_id, 'done', 'passed', $4, now() FROM projects WHERE id = $1 RETURNING id::text`,
-      [project, ++scanNo, randomBytes(20).toString('hex'), jobId])).rows[0]!.id
+      [project, ++scanNo, commit, jobId])).rows[0]!.id
     const d = join(scansDir, 'results', jobId)
     mkdirSync(join(d, 'surface-index'), { recursive: true })
     if (opts.paths != null) writeFileSync(join(d, 'paths.txt'), opts.paths)
@@ -55,7 +56,7 @@ describe.skipIf(!DATABASE_URL)('chemin critique (P1, PostgreSQL réel)', () => {
       source: { kind: opts.source ?? 'archive', commit: null, history: 'none', files: 9, bytes: 100, skipped: [] },
       modules,
     }))
-    return { scanId, jobId }
+    return { scanId, jobId, commit }
   }
 
   async function finding(scanId: string, over: { path?: string | null, severity?: string, category?: string, title: string }): Promise<string> {
@@ -88,12 +89,14 @@ describe.skipIf(!DATABASE_URL)('chemin critique (P1, PostgreSQL réel)', () => {
     expect(await readTreePaths(scansDir, none.jobId)).toBeNull()
   })
 
+  const configAt = (key: string) => pool.query(`UPDATE projects SET config_state = $2 WHERE id = $1`, [project, JSON.stringify({
+    version: 1, status: 'ok', read_at: '2026-12-12T10:00:00Z', read_key: key, sha256: null, issues: [], config_key: key, requests: null,
+    config: { version: 1, critical: { add: [{ path: 'src/pay/**', zone: 'Z3', reason: 'Paiements' }] } },
+  })])
+
   it('enregistre zones et scores, relève le tri, alimente la vue', async () => {
-    await pool.query(`UPDATE projects SET config_state = $2 WHERE id = $1`, [project, JSON.stringify({
-      version: 1, status: 'ok', read_at: '2026-12-12T10:00:00Z', read_key: 'main', sha256: null, issues: [], config_key: null, requests: null,
-      config: { version: 1, critical: { add: [{ path: 'src/pay/**', zone: 'Z3', reason: 'Paiements' }] } },
-    })])
-    const { scanId } = await scanWith({ paths: 'src/auth/login.py\nsrc/pay/charge.py\nsrc/util.py\n.github/workflows/ci.yml\n', surface: true })
+    const { scanId, commit } = await scanWith({ paths: 'src/auth/login.py\nsrc/pay/charge.py\nsrc/util.py\n.github/workflows/ci.yml\n', surface: true })
+    await configAt(commit)
     const high = await finding(scanId, { path: 'src/util.py', severity: 'high', title: 'hors zone' })
     const med = await finding(scanId, { path: 'src/auth/login.py', severity: 'medium', title: 'auth' })
     const pay = await finding(scanId, { path: 'src/pay/charge.py', severity: 'low', title: 'paiement' })
@@ -122,6 +125,27 @@ describe.skipIf(!DATABASE_URL)('chemin critique (P1, PostgreSQL réel)', () => {
     expect(await recordCriticality(pool, { scanId, projectId: project, scansDir })).toBe(true)
     const n = await pool.query('SELECT 1 FROM finding_criticality WHERE scan_id = $1', [scanId])
     expect(n.rowCount).toBe(4)
+  })
+
+  it('n’applique pas un .scanoria.yml lu à un autre commit (G11)', async () => {
+    const { scanId } = await scanWith({ paths: 'src/pay/charge.py\n' })
+    await configAt(randomBytes(20).toString('hex'))
+    const pay = await finding(scanId, { path: 'src/pay/charge.py', title: 'paiement ancien' })
+    expect(await recordCriticality(pool, { scanId, projectId: project, scansDir })).toBe(true)
+    const r = await pool.query<{ score: number }>('SELECT score FROM finding_criticality WHERE finding_id = $1', [pay])
+    expect(r.rows[0]!.score).toBe(0)
+  })
+
+  it('signale une liste de fichiers tronquée et une exception échue reste dans la vue', async () => {
+    const lines = Array.from({ length: 50_000 }, (_, i) => `src/auth/f${i}.py`).join('\n') + '\n'
+    const { scanId } = await scanWith({ paths: lines })
+    const f = await finding(scanId, { path: 'src/auth/f1.py', title: 'exception échue' })
+    await pool.query(`UPDATE findings SET status = 'accepted', status_until = current_date - 1, status_reason = 'r' WHERE id = $1`, [f])
+    expect(await recordCriticality(pool, { scanId, projectId: project, scansDir })).toBe(true)
+    const view = await criticalView(pool, project)
+    expect(view.run?.coverage.tree_truncated).toBe(true)
+    expect(view.run?.truncated).toBe(true)
+    expect(view.findings.map(x => x.title)).toContain('exception échue')
   })
 
   it('ignore une analyse d’image ou sans résultat, et ne lève jamais', async () => {

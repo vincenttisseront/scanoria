@@ -4211,6 +4211,7 @@ export default {
     scan: 'Analyse n° {n}, commit {sha}',
     gaps: 'Couverture partielle : une zone non vue n’est pas une zone sûre',
     gapTree: 'liste des fichiers absente',
+    gapTreeTruncated: 'liste des fichiers tronquée (50 000 au plus)',
     gapSurface: 'surface-index absent',
     gapReach: 'reach-index absent (imports non relevés)',
     gapReachTruncated: 'index des imports tronqué',

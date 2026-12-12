@@ -27,6 +27,11 @@ export const MAX_CONFIG_ENTRIES = 100
 
 export type ZoneSource = 'auto' | 'config'
 
+/**
+ * add : .scanoria.yml (repo-config.ts), qui ne peut que relever la criticité.
+ * exclude : réservé à une décision prise dans la console (P3 et suivantes),
+ * jamais lu depuis le dépôt.
+ */
 export interface CriticalConfig {
   add?: { path: string, zone: CriticalZone, reason: string }[]
   exclude?: { path: string, reason: string }[]
@@ -60,6 +65,8 @@ export interface CriticalCoverage {
   reach: boolean
   reach_truncated: boolean
   reach_languages: string[]
+  /** Liste des fichiers tronquée à la borne du runner (renseigné par record.ts). */
+  tree_truncated?: boolean
   /** Motifs de .scanoria.yml refusés (trop riches, « .. »…). */
   config_rejected: number
 }
@@ -200,7 +207,8 @@ export function computeCritical(input: CriticalInput): CriticalResult {
     const name = f.package?.name ?? ''
     if (DEP_CATEGORIES.has(f.category) && eco && name) {
       const d = depScore(eco, name)
-      if (d.score !== null && d.score >= 1) deps.set(`${eco.toLowerCase()}/${name}`, d.score === 2 ? 'reach:import-from-zone' : 'reach:import')
+      const purl = `${eco.toLowerCase()}/${name}`
+      if (d.score !== null && d.score >= 1 && purl.length <= 1024) deps.set(purl, d.score === 2 ? 'reach:import-from-zone' : 'reach:import')
       scores.push({ finding_id: f.id, score: d.score, zones: d.score !== null && d.score >= 1 ? ['Z5'] : [] })
       continue
     }

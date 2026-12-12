@@ -9,7 +9,8 @@
 // projet (.scanoria.yml). N'influence jamais le verdict ; ne lève jamais.
 
 import { join } from 'node:path'
-import type { Queryable } from '../utils/db'
+import type pg from 'pg'
+import { withTransaction, type Queryable } from '../utils/db'
 import { readContainedFile, readResult, resultDir, resultsRoot } from '../scans/files'
 import { readScanIndex } from '../ai/reach'
 import { readSurfaceOutput } from '../surface/index'
@@ -23,15 +24,21 @@ export const MAX_TREE_BYTES = 4 * 1024 * 1024
 
 /** Liste des fichiers de l'arbre écrite par le runner ; null si absente, refusée ou trop grande. */
 export async function readTreePaths(scansDir: string, jobId: string): Promise<string[] | null> {
+  return (await readTree(scansDir, jobId))?.paths ?? null
+}
+
+/** Liste et indicateur de troncature (borne du runner atteinte : liste incomplète, G15). */
+export async function readTree(scansDir: string, jobId: string): Promise<{ paths: string[], truncated: boolean } | null> {
   const raw = await readContainedFile(resultsRoot(scansDir), join(resultDir(scansDir, jobId), TREE_PATHS_FILE), MAX_TREE_BYTES)
   if (!Buffer.isBuffer(raw)) return null
   const out: string[] = []
-  for (const line of raw.toString('utf8').split('\n')) {
-    if (!line || line.length > 1024 || line.includes('\0') || line.startsWith('/') || line.split('/').includes('..')) continue
+  const lines = raw.toString('utf8').split('\n').filter(Boolean)
+  for (const line of lines) {
+    if (line.length > 1024 || line.includes('\0') || line.startsWith('/') || line.split('/').includes('..')) continue
     out.push(line)
     if (out.length >= MAX_TREE_PATHS) break
   }
-  return out
+  return { paths: out, truncated: lines.length >= MAX_TREE_PATHS || raw.length >= MAX_TREE_BYTES - 1024 }
 }
 
 export interface RecordInput {
@@ -41,50 +48,62 @@ export interface RecordInput {
 }
 
 /** Calcule et range les zones critiques d'une analyse terminée. Ne lève jamais. */
-export async function recordCriticality(db: Queryable, input: RecordInput): Promise<boolean> {
+export async function recordCriticality(db: pg.Pool, input: RecordInput): Promise<boolean> {
   try {
-    const s = await db.query<{ job_id: string | null, config_state: unknown }>(
-      `SELECT s.job_id, p.config_state FROM scans s JOIN projects p ON p.id = s.project_id
+    const s = await db.query<{ job_id: string | null, commit_sha: string | null, config_state: unknown }>(
+      `SELECT s.job_id, s.commit_sha, p.config_state FROM scans s JOIN projects p ON p.id = s.project_id
         WHERE s.id = $1 AND s.project_id = $2`, [input.scanId, input.projectId])
     const row = s.rows[0]
     if (!row?.job_id) return false
     const res = await readResult(input.scansDir, row.job_id)
     if (res.kind !== 'ok' || res.result.source.kind === 'sbom' || res.result.source.kind === 'image') return false
-    const [paths, surface, reach] = await Promise.all([
-      readTreePaths(input.scansDir, row.job_id),
+    const [tree, surface, reach] = await Promise.all([
+      readTree(input.scansDir, row.job_id),
       readSurfaceOutput(input.scansDir, row.job_id, input.scanId),
       readScanIndex(input.scansDir, row.job_id),
     ])
     // Le fichier du dépôt ne peut qu'ajouter des zones (jamais en retirer : voir repo-config.ts).
-    const fileAdd = (parseConfigState(row.config_state)?.config as { critical?: CriticalConfig } | null)?.critical?.add
+    // Seulement s'il a été lu au commit analysé (G11) : une analyse d'un ancien commit n'hérite
+    // pas d'un ajout plus récent.
+    const state = parseConfigState(row.config_state)
+    const fileAdd = state && row.commit_sha && state.config_key === row.commit_sha
+      ? (state.config as { critical?: CriticalConfig } | null)?.critical?.add
+      : undefined
     const config: CriticalConfig | null = fileAdd?.length ? { add: fileAdd } : null
     const f = await db.query<FindingInput>(
       `SELECT id, path, category, package FROM findings WHERE project_id = $1 AND last_scan_id = $2`,
       [input.projectId, input.scanId])
-    const out = computeCritical({ paths, surface, reach, config, findings: f.rows })
+    const out = computeCritical({ paths: tree?.paths ?? null, surface, reach, config, findings: f.rows })
+    out.coverage.tree_truncated = !!tree?.truncated
 
-    await db.query('DELETE FROM critical_runs WHERE scan_id = $1', [input.scanId])
-    await db.query(
-      `INSERT INTO critical_runs (scan_id, project_id, counts, coverage, truncated) VALUES ($1, $2, $3, $4, $5)`,
-      [input.scanId, input.projectId, JSON.stringify(out.counts), JSON.stringify(out.coverage), out.truncated])
-    if (out.zones.length) {
-      await db.query(
-        `INSERT INTO critical_zones (scan_id, zone, path, purl, signal, source)
-         SELECT $1, * FROM unnest($2::text[], $3::text[], $4::text[], $5::text[], $6::text[])`,
-        [input.scanId, out.zones.map(z => z.zone), out.zones.map(z => z.path), out.zones.map(z => z.purl),
-          out.zones.map(z => z.signal), out.zones.map(z => z.source)])
-    }
-    if (out.findings.length) {
-      await db.query(
-        `INSERT INTO finding_criticality (finding_id, scan_id, score, zones)
-         SELECT u.id, $1, u.score, string_to_array(u.zones, ',')::text[]
-           FROM unnest($2::uuid[], $3::smallint[], $4::text[]) AS u (id, score, zones)`,
-        [input.scanId, out.findings.map(x => x.finding_id), out.findings.map(x => x.score), out.findings.map(x => x.zones.join(','))])
-    }
+    await withTransaction(db, async (q) => {
+      await writeRun(q, input, out)
+    })
     return true
   }
   catch (err) {
     console.error('[critical] not recorded:', (err as Error).message)
     return false
+  }
+}
+
+async function writeRun(db: Queryable, input: RecordInput, out: ReturnType<typeof computeCritical>): Promise<void> {
+  await db.query('DELETE FROM critical_runs WHERE scan_id = $1', [input.scanId])
+  await db.query(
+    `INSERT INTO critical_runs (scan_id, project_id, counts, coverage, truncated) VALUES ($1, $2, $3, $4, $5)`,
+    [input.scanId, input.projectId, JSON.stringify(out.counts), JSON.stringify(out.coverage), out.truncated])
+  if (out.zones.length) {
+    await db.query(
+      `INSERT INTO critical_zones (scan_id, zone, path, purl, signal, source)
+       SELECT $1, * FROM unnest($2::text[], $3::text[], $4::text[], $5::text[], $6::text[])`,
+      [input.scanId, out.zones.map(z => z.zone), out.zones.map(z => z.path), out.zones.map(z => z.purl),
+        out.zones.map(z => z.signal), out.zones.map(z => z.source)])
+  }
+  if (out.findings.length) {
+    await db.query(
+      `INSERT INTO finding_criticality (finding_id, scan_id, score, zones)
+       SELECT u.id, $1, u.score, string_to_array(u.zones, ',')::text[]
+         FROM unnest($2::uuid[], $3::smallint[], $4::text[]) AS u (id, score, zones)`,
+      [input.scanId, out.findings.map(x => x.finding_id), out.findings.map(x => x.score), out.findings.map(x => x.zones.join(','))])
   }
 }

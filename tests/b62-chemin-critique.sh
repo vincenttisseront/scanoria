@@ -62,7 +62,7 @@ python3 -I -c 'import os, sys
 for i in range(50010): open(os.path.join(sys.argv[1], "f%05d" % i), "w").close()' "$L"
 expect "au plus 50 000 chemins" "$(capture "$L" | cut -d' ' -f1)" "50000"
 
-expect "source absente : aucune exception, 0 et liste vide" "$(capture "$TMP/absent")" "0 0o640 "
+expect "source absente : aucune exception, aucune liste écrite" "$(capture "$TMP/absent")" "0 - -"
 
 printf '\n%d ok, %d échec(s)\n' "$PASS" "$FAIL"
 [[ $FAIL -eq 0 ]]

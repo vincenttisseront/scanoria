@@ -20,10 +20,6 @@ jamais reconstruits : une version rejetée est remplacée par la suivante.
 - **`.scanoria.yml` : clé `critical.add`** pour ajouter des zones à la main (motif, zone, motif obligatoire). Le fichier ne peut que **relever** la criticité, jamais la baisser.
 - Le runner écrit la liste des fichiers de la source analysée (`paths.txt`, chemins seulement, 50 000 au plus) à côté du CODEOWNERS.
 
-### Modifié
-
-- `CLAUDE.md` : décision du 2026-12-12 et fonctionnalités P1 à P7 (série 1.2).
-
 ## 1.1.43 — non publiée
 
 ### Ajouté

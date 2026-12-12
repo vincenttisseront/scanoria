@@ -24,7 +24,7 @@ interface View {
     computed_at: string
     truncated: boolean
     counts: Record<CriticalZone, number>
-    coverage: { tree_listed: boolean, surface: boolean, reach: boolean, reach_truncated: boolean, reach_languages: string[], config_rejected: number }
+    coverage: { tree_listed: boolean, tree_truncated?: boolean, surface: boolean, reach: boolean, reach_truncated: boolean, reach_languages: string[], config_rejected: number }
   } | null
   zones: { zone: CriticalZone, count: number, items: Item[] }[]
   findings: { id: string, title: string, severity: string, category: string, path: string | null, score: number, zones: string[] }[]
@@ -57,6 +57,7 @@ const gaps = computed(() => {
   if (!c) return []
   const out: string[] = []
   if (!c.tree_listed) out.push(t('critical.gapTree'))
+  else if (c.tree_truncated) out.push(t('critical.gapTreeTruncated'))
   if (!c.surface) out.push(t('critical.gapSurface'))
   if (!c.reach) out.push(t('critical.gapReach'))
   else if (c.reach_truncated) out.push(t('critical.gapReachTruncated'))

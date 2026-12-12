@@ -9,6 +9,7 @@
 import type { Queryable } from '../utils/db'
 import { CRITICAL_ZONES, type CriticalZone } from '#shared/critical'
 import type { CriticalCoverage } from './compute'
+import { EFFECTIVE_STATUS } from '../findings/triage'
 
 /** Éléments affichés par zone ; le décompte complet est dans counts. */
 export const VIEW_ITEMS_PER_ZONE = 100
@@ -59,7 +60,7 @@ export async function criticalView(db: Queryable, projectId: string): Promise<Cr
   const f = await db.query<CriticalView['findings'][number]>(
     `SELECT f.id, f.title, f.severity, f.category, f.path, fc.score, fc.zones
        FROM finding_criticality fc JOIN findings f ON f.id = fc.finding_id
-      WHERE fc.scan_id = $1 AND f.project_id = $2 AND fc.score >= 2 AND f.status IN ('new', 'confirmed')
+      WHERE fc.scan_id = $1 AND f.project_id = $2 AND fc.score >= 2 AND (${EFFECTIVE_STATUS}) IN ('new', 'confirmed')
       ORDER BY fc.score DESC,
                CASE f.severity WHEN 'critical' THEN 5 WHEN 'high' THEN 4 WHEN 'medium' THEN 3 WHEN 'low' THEN 2 ELSE 1 END DESC, f.id
       LIMIT $3`, [run.scan_id, projectId, VIEW_FINDINGS])

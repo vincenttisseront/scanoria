@@ -150,7 +150,7 @@ const VULN_ROW = `f.category IN ('sca', 'container', 'sbom')`
  * (docs/CHEMIN-CRITIQUE.md, 5.1). Un point de criticité vaut trois quarts de
  * niveau de gravité : un « medium » en zone (score 2) passe devant un « high »
  * hors zone, jamais devant un « critical » ; un secret de livraison (score 3)
- * passe devant tout ce qui est hors zone. EPSS reste prépondérant pour les
+ * « high » passe devant un « critical » hors zone. EPSS reste prépondérant pour les
  * vulnérabilités, et les paquets malveillants et KEV restent en tête.
  */
 const CRIT_JOIN = 'LEFT JOIN finding_criticality fc ON fc.finding_id = f.id AND fc.scan_id = f.last_scan_id'

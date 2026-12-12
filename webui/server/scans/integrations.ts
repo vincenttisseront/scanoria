@@ -58,7 +58,7 @@ export interface Integrations {
   /** 0.5, chantier D : I11 (index reach-index) et I18 (licences du SBOM) après le verdict ; ne lève jamais. */
   enqueueAfterVerdict?: (db: Queryable, args: { scanId: string, projectId: string, scansDir: string }) => Promise<unknown>
   /** P1 (1.2) : zones critiques et score de criticité des résultats, après le verdict ; ne lève jamais. */
-  recordCriticality?: (db: Queryable, args: { scanId: string, projectId: string, scansDir: string }) => Promise<unknown>
+  recordCriticality?: (db: pg.Pool, args: { scanId: string, projectId: string, scansDir: string }) => Promise<unknown>
   /** 0.7, chantier D (contrat 33) : « nouveau » d'une PR relatif à sa base (G18). */
   applyPullRequestBaseline?: (db: pg.Pool, scanId: string) => Promise<unknown>
   /** 0.7, chantier D (contrats 30, 35) : statut, commentaire et annotations dans la forge ; ne lève jamais. */

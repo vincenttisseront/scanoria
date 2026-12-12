@@ -72,7 +72,7 @@ Constat : la priorité est recalculée à chaque requête, l'atteignabilité vit
    - 2 : dans une zone Z1–Z8 sans chemin complet démontré ;
    - 1 : dépendance critique transitive sans appel vu ;
    - 0 : hors zone ; `null` : indéterminé.
-5. **Ajustements humains** : `.scanoria.yml` reçoit une clé `critical` (`add` et `exclude`, par motif de chemin, motif obligatoire). Une zone proposée par l'IA (par exemple un gestionnaire d'authentification maison non reconnu) n'entre qu'après un clic d'une personne ayant le rôle `operator`. Un profil verrouillé (G8) peut imposer des zones qu'un projet ne retire pas.
+5. **Ajustements humains** : `.scanoria.yml` reçoit une clé `critical.add` (motif de chemin, zone, motif obligatoire). Le fichier ne peut que **relever** la criticité, car il est écrit par l'auteur du commit ; une exclusion se décidera dans la console, par une personne qui a le rôle requis. Une zone proposée par l'IA (par exemple un gestionnaire d'authentification maison non reconnu) n'entre qu'après un clic d'une personne ayant le rôle `operator`. Un profil verrouillé (G8) peut imposer des zones qu'un projet ne retire pas.
 
 ### 3.3 Chaînes toxiques
 Certaines combinaisons sont graves alors que chaque élément pris seul est moyen. Elles produisent un résultat de synthèse, règle `scanoria/critical-chain/<id>`, qui cite les résultats d'origine (F16) :
@@ -127,7 +127,7 @@ Ordre proposé dans `triage.ts` :
 
 `malicious` > **chaîne toxique** > KEV > EPSS × 10 + gravité / 10 + **criticité** × 0,075 > gravité.
 
-Un point de criticité vaut trois quarts de niveau de gravité : un `medium` en zone (score 2) passe devant un `high` hors zone, jamais devant un `critical` ; un secret de livraison (score 3) passe devant tout ce qui est hors zone.
+Un point de criticité vaut trois quarts de niveau de gravité : un `medium` en zone (score 2) passe devant un `high` hors zone, jamais devant un `critical` ; un secret de livraison `high` (score 3) passe devant un `critical` hors zone.
 
 Effet visible : un `medium` d'injection SQL derrière une route publique passe devant un `high` dans un script de test. La fiche résultat affiche le chemin (« route `POST /api/login` → `auth/session.ts` → `pg` »), comme le graphe de dépendances le fait déjà.
 
@@ -233,6 +233,7 @@ Tests prévus pour chaque étape : jeu d'essai piégé (dépôt avec route expos
 
 - **Faux sentiment de sécurité** : un chemin non vu n'est pas un chemin absent. Parade : état `indéterminé` explicite, couverture G15, jamais de baisse de gravité, seulement des hausses de priorité.
 - **Bruit** : une table de signaux trop large rend tout critique. Parade : score borné, plafonds par zone, retours I24, mesure du taux de fichiers critiques par projet (alerte au-delà de 30 %).
+- **Chemins non classés** : les fichiers de tests et le code vendorisé (`node_modules`, `vendor`, `dist`…) ne reçoivent que les zones Z6 et Z8, ou aucune. Déplacer un fichier sous `tests/` baisse donc sa priorité ; cela n'a aucun effet sur le verdict, et le déclassement des tests par le gate (1.1.26) suit déjà la même règle.
 - **Langages** : `reach-index` ne couvre que Python, JavaScript, Go et Java ; ailleurs, seules les zones par nom de fichier et F1 s'appliquent.
 - **Verdict** : les règles de gate restent facultatives par défaut (décision du 2026-12-12), pour ne pas bloquer des releases du jour au lendemain.
 - **Jetons de forge** : Legitify et le signal « modifié sans revue » lisent des réglages d'organisation ; il faut des droits de lecture supplémentaires dans l'application J1 (affichés, confirmés une fois).

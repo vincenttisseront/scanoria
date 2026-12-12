@@ -4211,6 +4211,7 @@ export default {
     scan: 'Scan #{n}, commit {sha}',
     gaps: 'Partial coverage: a zone not seen is not a safe zone',
     gapTree: 'file list missing',
+    gapTreeTruncated: 'file list truncated (50,000 at most)',
     gapSurface: 'surface-index missing',
     gapReach: 'reach-index missing (imports not indexed)',
     gapReachTruncated: 'import index truncated',

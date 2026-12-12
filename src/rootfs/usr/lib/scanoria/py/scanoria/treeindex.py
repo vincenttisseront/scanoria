@@ -13,7 +13,9 @@ Bornes : 50 000 chemins et 4 Mio au plus ; un chemin de plus de 1 024
 octets, non UTF-8 ou contenant un saut de ligne est omis. Les dossiers .git et
 les dépendances vendorisées (node_modules) ne sont pas parcourus. Une liste
 incomplète est sans conséquence : la console classe aussi les fichiers cités
-par les résultats et les index. Ne lève jamais.
+par les résultats et les index, et la signale (borne atteinte). Une source
+illisible n'écrit AUCUNE liste : la console note alors l'absence de liste
+(couverture), au lieu de croire à un arbre vide. Ne lève jamais.
 """
 
 import os
@@ -31,7 +33,9 @@ def list_paths(src):
     """Chemins relatifs triés des fichiers ordinaires de src (sans suivre de lien), bornés."""
     out = []
     size = 0
-    for d, dirs, names in os.walk(src, topdown=True, followlinks=False):
+    def fail(err):
+        raise err
+    for d, dirs, names in os.walk(src, topdown=True, followlinks=False, onerror=fail):
         dirs[:] = sorted(n for n in dirs if n not in SKIP_DIRS and not os.path.islink(os.path.join(d, n)))
         reld = os.path.relpath(d, src)
         for n in sorted(names):
