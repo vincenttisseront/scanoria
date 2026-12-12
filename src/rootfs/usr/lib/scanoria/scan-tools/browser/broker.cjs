@@ -39,6 +39,17 @@ const SOCKET = path.join(DIR, 'broker.sock')
 // Journal hors du répertoire partagé avec l'agent : il ne peut pas le réécrire.
 const LOG = path.join(process.env.SCANORIA_BROWSER_LOG_DIR || DIR, 'broker.log')
 const MAX_LINE = 256 * 1024
+// 1.1.43 : captures d'écran par étape, écrites par le courtier seul (jamais par l'agent ni envoyées au
+// modèle), dans le répertoire du journal, hors du répertoire partagé ; nombre et taille bornés.
+const SHOTS_DIR = path.join(process.env.SCANORIA_BROWSER_LOG_DIR || DIR, 'shots')
+const MAX_SHOTS = boundedInt(process.env.SCANORIA_BROWSER_MAX_SHOTS, 80, 0, 500)
+const SHOT_QUALITY = 45
+const SHOT_MAX_BYTES = 1024 * 1024
+// Actions qui changent la page : une capture après chacune.
+const SHOT_MASK = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])'
+const SHOT_ACTIONS = new Set(['goto', 'back', 'click', 'select', 'press'])
+// Origine d'une action, déclarée par l'agent : seulement pour le journal, sans effet sur le contrôle.
+const ORIGINS = new Set(['explore', 'probe', 'model'])
 const MAX_PENDING = 8
 const MAX_ACTIONS = boundedInt(process.env.SCANORIA_BROWSER_MAX_ACTIONS, 2000, 1, 100000)
 const ACTION_TIMEOUT_MS = boundedInt(process.env.SCANORIA_BROWSER_ACTION_TIMEOUT_MS, 15000, 1000, 120000)
@@ -118,8 +129,14 @@ function makeRedactor(secrets) {
 }
 
 // Chemin seul pour le journal : la requête peut porter ce que l'agent a saisi.
+// Un segment qui ressemble à un jeton (long, ou chiffres et lettres mêlés sur
+// 16 caractères ou plus) est remplacé par « … » : /reset/<jeton> → /reset/…
 function logPath(raw) {
-  try { return new URL(String(raw)).pathname.slice(0, 200) }
+  try {
+    return new URL(String(raw)).pathname.split('/')
+      .map(seg => (seg.length > 40 || (seg.length >= 16 && /[0-9]/.test(seg) && /[A-Za-z]/.test(seg)) ? '…' : seg))
+      .join('/').slice(0, 200)
+  }
   catch { return '' }
 }
 
@@ -174,6 +191,7 @@ class Broker {
     this.redact = makeRedactor(this.auth ? [this.auth.value, `${this.auth.name}: ${this.auth.value}`] : [])
     this.executable = env.SCANORIA_BROWSER_EXECUTABLE || undefined
     this.actions = 0
+    this.shots = 0
     this.blocked = []
     this.blockedTotal = 0
     this.dialogs = []
@@ -288,6 +306,26 @@ class Broker {
     if (this.actions >= MAX_ACTIONS) throw new Refused('action budget exhausted')
     this.actions += 1
     return fn.call(this, req)
+  }
+
+  /**
+   * Capture JPEG de la page après une action ; nom du fichier ou null. Tous
+   * les champs de saisie (input, textarea, select, contenteditable) sont
+   * masqués : ce que l'agent tape n'apparaît jamais sur une capture.
+   */
+  async shot() {
+    if (this.shots >= MAX_SHOTS) return null
+    try {
+      const buf = await this.page.screenshot({ type: 'jpeg', quality: SHOT_QUALITY, timeout: ACTION_TIMEOUT_MS,
+        animations: 'disabled', caret: 'hide', mask: [this.page.locator(SHOT_MASK)] })
+      if (!buf || buf.length > SHOT_MAX_BYTES) return null
+      fs.mkdirSync(SHOTS_DIR, { recursive: true, mode: 0o700 })
+      this.shots += 1
+      const name = `${String(this.shots).padStart(4, '0')}.jpg`
+      fs.writeFileSync(path.join(SHOTS_DIR, name), buf, { mode: 0o600, flag: 'wx' })
+      return name
+    }
+    catch { return null }
   }
 
   status(extra) {
@@ -551,13 +589,15 @@ async function answer(broker, line) {
   try { req = JSON.parse(line) }
   catch { return JSON.stringify({ ok: false, error: 'invalid JSON' }) }
   const action = typeof req?.action === 'string' ? req.action.slice(0, 32) : '?'
+  const origin = ORIGINS.has(req?.origin) ? req.origin : undefined
   try {
     const res = await broker.handle(req)
-    log({ action, ok: true, path: logPath(res.url) })
+    const shot = SHOT_ACTIONS.has(action) ? await broker.shot() : null
+    log(Object.assign({ action, ok: true, path: logPath(res.url) }, origin ? { origin } : {}, shot ? { shot } : {}))
     return broker.redact(JSON.stringify(Object.assign({ ok: true }, res)))
   }
   catch (e) {
-    log({ action, ok: false })
+    log(Object.assign({ action, ok: false }, origin ? { origin } : {}))
     return broker.redact(JSON.stringify({ ok: false, error: errorMessage(e) }))
   }
 }

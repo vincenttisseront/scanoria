@@ -1188,7 +1188,7 @@ def run_module(job, entry, spec, ws, rdir, reg, secrets, ctx=None):
                 try:
                     comp = stack.enter_context(browser.Companion(
                         m, ws, dl.args(["--network=none"], add_hosts=True), secret_env=dl.secret_env(),
-                        budget_s=timeout + 60))
+                        budget_s=timeout + 60, keep_dir=mdir))
                 except (Fail, OSError) as f:
                     stack.close()
                     return finish("error", _err(browser.E_BROWSER, "infra", getattr(f, "message", str(f))))

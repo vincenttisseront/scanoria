@@ -11,7 +11,8 @@
 import { constants } from 'node:fs'
 import { lstat, mkdir, open, readdir, readlink, realpath, rename, rm, unlink, type FileHandle } from 'node:fs/promises'
 import { join, relative, resolve, sep } from 'node:path'
-import { runnerStateSchema, scanResultSchema, type RunnerState, type ScanJob, type ScanResult } from './contract'
+import { z } from 'zod'
+import { browserStepSchema, runnerStateSchema, scanResultSchema, type BrowserStep, type RunnerState, type ScanJob, type ScanResult } from './contract'
 
 export const MAX_RESULT_BYTES = 4 * 1024 * 1024
 export const MAX_LOG_BYTES = 2 * 1024 * 1024
@@ -277,4 +278,150 @@ export async function copyModuleLog(
     await out.close()
   }
   return `${scanId}/${moduleId}.log`
+}
+
+// 1.1.43 : journal par étape et captures d'écran du navigateur confiné (contrat 60), copiés à côté du
+// journal du module : scan-logs/<scan>/<module>.browser/{steps.json, NNNN.jpg}. Chemins de page seulement,
+// jamais de contenu ; captures JPEG vérifiées (signature, taille), jamais de lien suivi.
+export const MAX_SHOT_BYTES = 1024 * 1024
+const SHOT_NAME_RE = /^[0-9]{4}\.jpg$/
+const BROWSER_DIR_RE = /^([a-z0-9][a-z0-9-]{1,40})\.browser$/
+
+export const browserDir = (logsDir: string, scanId: string, moduleId: string) => join(logsDir, scanId, `${moduleId}.browser`)
+
+async function readShot(scansDir: string, jobId: string, moduleId: string, name: string): Promise<Buffer | null> {
+  if (!SHOT_NAME_RE.test(name)) return null
+  const src = resultFile(scansDir, jobId, `${moduleId}/browser/${name}`)
+  if (!src) return null
+  const fh = await openContained(resultsRoot(scansDir), src)
+  if (fh === undefined || fh === 'not-regular') return null
+  try {
+    const st = await fh.stat()
+    if (!st.isFile() || st.size > MAX_SHOT_BYTES || st.size < 4) return null
+    const data = Buffer.alloc(st.size)
+    const { bytesRead } = await fh.read(data, 0, st.size, 0)
+    const buf = data.subarray(0, bytesRead)
+    return buf[0] === 0xFF && buf[1] === 0xD8 && buf[2] === 0xFF ? buf : null
+  }
+  finally {
+    await fh.close()
+  }
+}
+
+async function writeNew(dest: string, data: string | Buffer): Promise<void> {
+  await rm(dest, { force: true })
+  const out = await open(dest, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600)
+  try {
+    await out.writeFile(data)
+  }
+  finally {
+    await out.close()
+  }
+}
+
+/** Copie le journal par étape et ses captures ; une capture absente ou invalide est retirée de l'étape. */
+export async function copyBrowserTrace(
+  scansDir: string, jobId: string, moduleId: string, logsDir: string, scanId: string, steps: BrowserStep[],
+): Promise<number> {
+  const dir = browserDir(logsDir, scanId, moduleId)
+  await rm(dir, { recursive: true, force: true })
+  await mkdir(dir, { recursive: true, mode: 0o700 })
+  const out: BrowserStep[] = []
+  let shots = 0
+  for (const s of steps.slice(0, 500)) {
+    const step = { ...s }
+    if (step.shot) {
+      const data = await readShot(scansDir, jobId, moduleId, step.shot)
+      if (data) {
+        await writeNew(join(dir, step.shot), data)
+        shots++
+      }
+      else {
+        delete step.shot
+      }
+    }
+    out.push(step)
+  }
+  await writeNew(join(dir, 'steps.json'), JSON.stringify(out))
+  return shots
+}
+
+/** Journaux par étape des modules navigateur d'une analyse (vide sans navigateur). */
+export async function readBrowserTraces(logsDir: string, scanId: string): Promise<{ module_id: string, steps: BrowserStep[] }[]> {
+  let names: string[]
+  try {
+    names = await readdir(join(logsDir, scanId))
+  }
+  catch {
+    return []
+  }
+  const out: { module_id: string, steps: BrowserStep[] }[] = []
+  for (const n of names.sort((a, b) => a.localeCompare(b))) {
+    const m = BROWSER_DIR_RE.exec(n)
+    if (!m) continue
+    const fh = await openContained(logsDir, join(logsDir, scanId, n, 'steps.json'))
+    if (fh === undefined || fh === 'not-regular') continue
+    try {
+      const st = await fh.stat()
+      if (!st.isFile() || st.size > 512 * 1024) continue
+      const parsed = z.array(browserStepSchema).max(500).safeParse(JSON.parse((await fh.readFile()).toString('utf8')))
+      if (parsed.success) out.push({ module_id: m[1]!, steps: parsed.data })
+    }
+    catch { /* illisible : ignoré */ }
+    finally {
+      await fh.close()
+    }
+  }
+  return out
+}
+
+/** Une capture d'écran copiée par le worker ; null si absente ou invalide. */
+export async function readBrowserShot(logsDir: string, scanId: string, moduleId: string, name: string): Promise<Buffer | null> {
+  if (!SHOT_NAME_RE.test(name) || !/^[a-z0-9][a-z0-9-]{1,40}$/.test(moduleId)) return null
+  const fh = await openContained(logsDir, join(browserDir(logsDir, scanId, moduleId), name))
+  if (fh === undefined || fh === 'not-regular') return null
+  try {
+    const st = await fh.stat()
+    if (!st.isFile() || st.size > MAX_SHOT_BYTES) return null
+    return await fh.readFile()
+  }
+  finally {
+    await fh.close()
+  }
+}
+
+/** Rétention des captures du navigateur : 30 jours, le journal de l'analyse reste. */
+export const BROWSER_TRACE_MAX_AGE_MS = 30 * 24 * 3600_000
+
+/**
+ * Purge quotidienne (1.1.43) : les dossiers `<module>.browser` plus anciens
+ * que la rétention sont supprimés ; un lien n'est jamais suivi (lstat), seul
+ * un vrai dossier au nom attendu est retiré.
+ */
+export async function purgeBrowserTraces(logsDir: string, now = Date.now(), maxAgeMs = BROWSER_TRACE_MAX_AGE_MS): Promise<number> {
+  let scans: string[]
+  try {
+    scans = await readdir(logsDir)
+  }
+  catch {
+    return 0
+  }
+  let purged = 0
+  for (const scan of scans) {
+    let entries: string[]
+    try {
+      entries = await readdir(join(logsDir, scan))
+    }
+    catch {
+      continue
+    }
+    for (const name of entries.filter(e => e.endsWith('.browser'))) {
+      const dir = join(logsDir, scan, name)
+      const st = await lstat(dir).catch(() => null)
+      if (!st?.isDirectory() || now - st.mtimeMs < maxAgeMs) continue
+      await rm(dir, { recursive: true, force: true })
+      purged++
+    }
+  }
+  return purged
 }

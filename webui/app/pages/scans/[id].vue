@@ -440,6 +440,11 @@ const reasonText = (m: PlanModule) => (m.reason === 'included'
         v-if="failed"
         :scan-id="scan.id"
       />
+      <!-- 1.1.43 : actions et captures du navigateur confiné (agent navigateur), s'il y en a. -->
+      <ScansBrowserSteps
+        v-if="!active"
+        :scan-id="scan.id"
+      />
       <!-- K7 (0.7) : inventaire des workflows d'agents, s'il y en a un. -->
       <ScansAgentInventory
         v-if="scan.status === 'done'"

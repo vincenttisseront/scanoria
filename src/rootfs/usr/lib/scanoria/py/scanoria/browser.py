@@ -23,7 +23,9 @@ pour « target+ai-relay » : genre, origine, mode, application LLM.
 """
 
 import os
+import re
 import shutil
+import stat
 import tempfile
 import time
 
@@ -46,6 +48,16 @@ READY_TIMEOUT_S = 60
 POLL_S = 0.5
 E_BROWSER = "E_BROWSER_START"
 NOBODY = testbed.NOBODY
+# 1.1.43 : journal des actions par étape et captures d'écran, relevés dans le répertoire du journal (écrit par
+# le courtier seul) et gardés avec le résultat du module : chemins seulement, jamais de contenu de page.
+SHOTS_NAME = "shots"
+SHOT_RE = re.compile(r"[0-9]{4}\.jpg")
+SHOT_MAX_BYTES = 1 << 20
+MAX_KEPT_SHOTS = 500
+MAX_STEPS = 500
+ORIGINS = ("explore", "probe", "model")
+ACTION_RE = re.compile(r"[a-z]{1,16}")
+TIME_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]{8,15}Z")
 
 
 def uses(m):
@@ -66,7 +78,7 @@ class Companion:
     les « --env NOM » des secrets ; env : variables en clair ; secret_env : valeurs de ces secrets,
     passées à podman par son environnement, jamais dans l'argv (authentification de la cible)."""
 
-    def __init__(self, manifest, work, network, env=None, secret_env=None, budget_s=3600):
+    def __init__(self, manifest, work, network, env=None, secret_env=None, budget_s=3600, keep_dir=None):
         self.m = manifest
         self.work = work
         self.network = list(network)
@@ -78,6 +90,8 @@ class Companion:
         self.name = None
         self.started = False
         self.final = None
+        # Répertoire du résultat du module : les captures y sont copiées sous browser/ à la fermeture.
+        self.keep_dir = keep_dir
 
     def __enter__(self):
         try:
@@ -163,18 +177,72 @@ class Companion:
         return ["--volume", "%s:%s:rw" % (self.dir, DIR_MOUNT),
                 "--env", "SCANORIA_BROWSER_SOCKET=%s/%s" % (DIR_MOUNT, SOCKET_NAME)]
 
-    def summary(self):
-        """Actions faites par l'agent (G11, G20) : nombres seulement, jamais de contenu.
+    def summary(self, kept=()):
+        """Actions faites par l'agent (G11, G20) : nombres, et depuis 1.1.43 le journal par étape (heure, action,
+        réussite, chemin de la page, origine, capture), jamais de contenu de page ni de texte saisi.
 
         Relevé à la fermeture (le répertoire est alors supprimé) : lu ensuite dans self.final."""
         if self.logdir is None:
             return self.final
         ev = [e for e in self._events() if "action" in e]
-        return {"actions": len(ev), "refused": sum(1 for e in ev if e.get("ok") is not True)}
+        kept = set(kept)
+        steps = []
+        for e in ev[:MAX_STEPS]:
+            st = {"action": e["action"] if isinstance(e.get("action"), str) and ACTION_RE.fullmatch(e["action"]) else "?",
+                  "ok": e.get("ok") is True}
+            if isinstance(e.get("t"), str) and TIME_RE.fullmatch(e["t"]):
+                st["t"] = e["t"]
+            if isinstance(e.get("path"), str) and e["path"].startswith("/"):
+                st["path"] = e["path"][:200]
+            if e.get("origin") in ORIGINS:
+                st["origin"] = e["origin"]
+            if isinstance(e.get("shot"), str) and e["shot"] in kept:
+                st["shot"] = e["shot"]
+            steps.append(st)
+        return {"actions": len(ev), "refused": sum(1 for e in ev if e.get("ok") is not True),
+                "steps": steps, "shots": len(kept)}
+
+    def _keep_shots(self):
+        """Copie les captures valides (nom attendu, fichier régulier sans lien, JPEG, taille bornée) dans
+        keep_dir/browser/ ; noms gardés. Le courtier est un conteneur confiné, pas une source de confiance."""
+        if not self.keep_dir or not self.logdir:
+            return []
+        src = os.path.join(self.logdir, SHOTS_NAME)
+        try:
+            if not stat.S_ISDIR(os.lstat(src).st_mode):
+                return []
+            names = sorted(n for n in os.listdir(src) if SHOT_RE.fullmatch(n))[:MAX_KEPT_SHOTS]
+        except OSError:
+            return []
+        dest = os.path.join(self.keep_dir, "browser")
+        kept = []
+        for name in names:
+            try:
+                fd = os.open(os.path.join(src, name), os.O_RDONLY | os.O_NOFOLLOW)
+            except OSError:
+                continue
+            with os.fdopen(fd, "rb") as f:
+                st = os.fstat(f.fileno())
+                if not stat.S_ISREG(st.st_mode) or st.st_size > SHOT_MAX_BYTES:
+                    continue
+                data = f.read(SHOT_MAX_BYTES + 1)
+            if len(data) > SHOT_MAX_BYTES or not data.startswith(b"\xff\xd8\xff"):
+                continue
+            if not kept:
+                os.makedirs(dest, 0o750, exist_ok=True)
+                if not common.TEST_ROOT:
+                    os.chown(dest, 0, common.scanoria_ids()[1])
+            common.atomic_write(os.path.join(dest, name), data, 0o640)
+            kept.append(name)
+        return kept
 
     def __exit__(self, *exc):
         if self.logdir and self.final is None:
-            self.final = self.summary()
+            try:
+                kept = self._keep_shots()
+            except Exception:  # noqa: BLE001 - le compagnon est retiré quoi qu'il arrive
+                kept = []
+            self.final = self.summary(kept)
         try:
             if self.started and self.name:
                 self.started = False

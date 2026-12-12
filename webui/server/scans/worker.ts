@@ -21,7 +21,7 @@ import { gitRef, scanJobSchema, type JobCredential, type RunnerError, type ScanJ
 import { checkEarlyFailure } from './early'
 import { isPullRequestScan } from '../gates/pr-baseline'
 import { copyActivity } from './activity'
-import { copyModuleLog, jobPending, listIncomingJobs, readResult, readRunnerState, resultDir, withdrawJob, writeJob } from './files'
+import { copyBrowserTrace, copyModuleLog, purgeBrowserTraces, jobPending, listIncomingJobs, readResult, readRunnerState, resultDir, withdrawJob, writeJob } from './files'
 import { defaultIntegrations, pendingGate, type Integrations } from './integrations'
 import {
   PLAN_VERSION, incrementalFiles, parsePlan, prBase, planHistory, planTimeout, readPlanCatalog, replayAvailability, resolveProfile,
@@ -724,6 +724,11 @@ export class ScanWorker {
           this.log(`scan ${scan.id} module ${m.id}: log copy failed: ${(e as Error).message}`)
         }
       }
+      // 1.1.43 : journal par étape et captures du navigateur confiné, à côté du journal du module.
+      if (m.browser?.steps?.length) {
+        await copyBrowserTrace(this.cfg.scansDir, scan.job_id, m.id, this.cfg.scanLogsDir, scan.id, m.browser.steps)
+          .catch((e: unknown) => this.log(`scan ${scan.id} module ${m.id}: browser trace copy failed: ${(e as Error).message}`))
+      }
       await this.pool.query(
         `UPDATE scan_modules SET status = $3, error_class = $4, image_digest = COALESCE($5, image_digest), feeds = $6,
                 results_count = $7, duration_ms = $8, log_path = $9, started_at = $10, finished_at = $11,
@@ -1000,6 +1005,8 @@ export class ScanWorker {
     catch {
       return 0
     }
+    // 1.1.43 : captures du navigateur au-delà de leur rétention.
+    await purgeBrowserTraces(this.cfg.scanLogsDir).catch(() => 0)
     const ids = names.filter(n => UUID_V4_RE.test(n))
     if (!ids.length) return 0
     const r = await this.pool.query<{ id: string }>('SELECT id FROM scans WHERE id = ANY($1::uuid[])', [ids])

@@ -452,7 +452,26 @@
             "description": "1.1 (contrat 60, G11, G20) : navigateur confiné d'un module « browser+ai-relay » ; nombre d'actions de l'agent et d'actions refusées par le courtier, jamais leur contenu.",
             "properties": {
               "actions": { "type": "integer", "minimum": 0 },
-              "refused": { "type": "integer", "minimum": 0 }
+              "refused": { "type": "integer", "minimum": 0 },
+              "shots": { "type": "integer", "minimum": 0, "maximum": 500, "description": "1.1.43 : captures gardées sous <module>/browser/." },
+              "steps": {
+                "type": "array",
+                "maxItems": 500,
+                "description": "1.1.43 : journal par étape relevé par le courtier ; chemin de page seulement, jamais de contenu.",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["action", "ok"],
+                  "properties": {
+                    "t": { "type": "string", "maxLength": 40 },
+                    "action": { "type": "string", "pattern": "^([a-z]{1,16}|\\?)$" },
+                    "ok": { "type": "boolean" },
+                    "path": { "type": "string", "maxLength": 200 },
+                    "origin": { "enum": ["explore", "probe", "model"] },
+                    "shot": { "type": "string", "pattern": "^[0-9]{4}\\.jpg$" }
+                  }
+                }
+              }
             }
           }
         }

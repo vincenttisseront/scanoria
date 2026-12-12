@@ -40,10 +40,17 @@ DASTAI="$ROOT/src/rootfs/usr/lib/scanoria/scan-tools/dast-ai"
 BRIDGE="$ROOT/src/rootfs/usr/lib/scanoria/scan-tools/ai-relay/bridge.py"
 TMP=$(mktemp -d)
 PIDS=()
+# Sous set -e, une commande en échec dans le piège EXIT fixe le code de sortie :
+# Chromium et les serveurs tués peuvent encore écrire dans $TMP pendant la
+# suppression (fichier disparu entre la lecture et le chmod). On attend leur
+# fin, puis la suppression ne change jamais le verdict des contrôles.
 cleanup() {
+	local rc=$?
 	for p in "${PIDS[@]}"; do kill "$p" 2> /dev/null || true; done
-	chmod -R u+rwX "$TMP" 2> /dev/null
-	rm -rf "$TMP"
+	for p in "${PIDS[@]}"; do wait "$p" 2> /dev/null || true; done
+	chmod -R u+rwX "$TMP" 2> /dev/null || true
+	rm -rf "$TMP" 2> /dev/null || rm -rf "$TMP" 2> /dev/null || true
+	exit "$rc"
 }
 trap cleanup EXIT
 
@@ -290,6 +297,20 @@ expect "broker.log hors du répertoire partagé avec l'agent" "$(find "$BDIR" -n
 # Hors journal : l'action refusée par le client, le JSON invalide, la ligne trop longue,
 # et le second client.
 expect "broker.log : une ligne par action reçue" "$(grep -c '"action"' "$LDIR/broker.log")" "$(($(jq length "$TMP/steps.json") - 4))"
+# 1.1.43 : captures d'écran prises par le courtier après chaque action qui change la page.
+N_CHG=$(jq -s '[.[] | select(.ok == true and (.action | IN("goto", "back", "click", "select", "press")))] | length' "$LDIR/broker.log")
+N_SHOT=$(find "$LDIR/shots" -name '*.jpg' | wc -l)
+expect "captures : au plus une par action réussie qui change la page, chacune référencée, hors du répertoire partagé" \
+	"$((N_SHOT >= 1 && N_SHOT <= N_CHG)) $(jq -s '[.[] | select(.shot)] | length' "$LDIR/broker.log") $(find "$BDIR" -name '*.jpg' | wc -l)" "1 $N_SHOT 0"
+expect "captures : signature JPEG et nom référencé dans broker.log" \
+	"$(for f in "$LDIR"/shots/*.jpg; do head -c 3 "$f" | od -An -tx1 | tr -d ' \n'; echo; done | sort -u) $(jq -rs '[.[] | select(.shot) | .shot] | first' "$LDIR/broker.log")" "ffd8ff 0001.jpg"
+expect "captures : aucune après une lecture ou une action refusée" "$(jq -s '[.[] | select(.shot and (.ok != true or .action == "read" or .action == "http"))] | length' "$LDIR/broker.log")" 0
+expect "captures : tous les champs de saisie masqués (input, textarea, select, contenteditable)" \
+	"$(node -e 'const s=require("fs").readFileSync(process.argv[1],"utf8");const m=s.match(/const SHOT_MASK = (.*)\n/);console.log(m&&/mask: \[this\.page\.locator\(SHOT_MASK\)\]/.test(s)?eval(m[1]):"absent")' "$BROKER")" \
+	'input, textarea, select, [contenteditable]:not([contenteditable="false"])'
+expect "journal : segment en forme de jeton masqué dans le chemin" \
+	"$(node -e 'const s=require("fs").readFileSync(process.argv[1],"utf8");eval(s.match(/function logPath[\s\S]*?\n}\n/)[0]);console.log([logPath("https://192.0.2.1/reset/a1b2c3d4e5f6a7b8c9d0?x=1"),logPath("https://192.0.2.1/produit/42"),logPath("https://192.0.2.1/"+"a".repeat(41))].join(" "))' "$BROKER")" \
+	"/reset/… /produit/42 /…"
 
 # --- 2 bis. Agent browser-agent (dast-ai/browser_agent.py) avec le vrai courtier ------------------
 # Application vulnérable (XSS réfléchie et stockée, erreur SQL, redirection ouverte, alerte propre
@@ -459,6 +480,8 @@ expect "agent : bilan (tours guidés, appels et réponses rejetées)" \
 	"$(jq -c '.runs[0].properties | [.guided_steps, .model_calls, .model_errors, .stopped]' "$SARIF")" '[6,8,2,"complete"]'
 expect "agent : résumé d'une ligne dans le journal (pages, étapes guidées, appels, arrêt), sans secret" \
 	"$(grep -c '^browser-agent: [0-9]* page(s) visited (/.*; 6 guided step(s); 8 model call(s), 2 error(s); .*stop: complete; [0-9]* result(s)$' "$TMP/agent.err")$(grep -cF -e "$SECRET_VALUE" -e "$FAKE_GHP" -e "$FAKE_TOK" "$TMP/agent.err")" 10
+expect "agent : origine de chaque action dans le journal du courtier (exploration, sonde, modèle)" \
+	"$(jq -rs '[.[] | select(.action and .action != "status") | .origin] | unique | join(" ")' "$ALDIR/broker.log")" "explore model probe"
 expect "agent : lien de déconnexion jamais suivi" "$(jq -s '[.[] | select(.path == "/deconnexion")] | length' "$TMP/vhits.log")" 0
 expect "agent : autre origine jamais jointe" "$(jq -s '[.[] | select(.server == "witness")] | length' "$TMP/hits.log")" 0
 expect "agent : authentification ajoutée par le courtier à chaque requête" \
@@ -617,7 +640,15 @@ if detached:
         sys.exit(125)
     d = vols["/run/scanoria-browser-log"][0]
     with open(d + "/broker.log", "w") as f:
-        f.write('{"event":"ready"}\n{"action":"goto","ok":true,"path":"/"}\n{"action":"goto","ok":false}\n')
+        f.write('{"event":"ready"}\n'
+                '{"t":"2026-12-12T10:00:00.000Z","action":"goto","ok":true,"path":"/","origin":"explore","shot":"0001.jpg"}\n'
+                '{"action":"click","ok":true,"path":"/x","origin":"model","shot":"0002.jpg"}\n'
+                '{"action":"goto","ok":false,"origin":"pirate","shot":"0003.jpg","contenu":"secret"}\n')
+    # 1.1.43 : une capture valide, une qui n'est pas un JPEG, un lien vers un fichier de l'hôte.
+    os.mkdir(d + "/shots")
+    open(d + "/shots/0001.jpg", "wb").write(b"\xff\xd8\xff\xe0" + b"0" * 64)
+    open(d + "/shots/0002.jpg", "wb").write(b"<html>pas une image</html>")
+    os.symlink("/etc/hostname", d + "/shots/0003.jpg")
     print("identifiant-du-conteneur")
     sys.exit(0)
 out = vols["/out"][0]
@@ -695,7 +726,10 @@ grep -qF "${AUTH#*: }" "$TMP/podman.log" && ko "authentification dans les argume
 grep -rqF "${AUTH#*: }" "$SCANS/results/$id" && ko "authentification dans le journal ou result.json" || ok "authentification absente du journal et de result.json"
 expect "compagnon retiré après l'agent" "$(grep '"rm"' "$TMP/podman.log" | grep -c 'scanoria-browser-')" 1
 expect "pare-feu ouvert puis refermé vers la seule cible" "$(grep -c 'element inet scanoria_dast allow4' "$TMP/nft.log") $(grep -c '192.0.2.21 . 8443' "$TMP/nft.log")" "2 2"
-expect "résultat : nombres d'actions du navigateur (G11, G20)" "$(jq -c .browser <<< "$M")" '{"actions":2,"refused":1}'
+expect "résultat : nombres d'actions du navigateur (G11, G20)" "$(jq -c '[.browser.actions, .browser.refused, .browser.shots]' <<< "$M")" '[3,1,1]'
+expect "résultat : journal par étape (origine connue seulement, capture valide seulement, aucun champ inconnu)" "$(jq -c .browser.steps <<< "$M")" \
+	'[{"action":"goto","ok":true,"t":"2026-12-12T10:00:00.000Z","path":"/","origin":"explore","shot":"0001.jpg"},{"action":"click","ok":true,"path":"/x","origin":"model"},{"action":"goto","ok":false}]'
+expect "résultat : seule la capture JPEG valide est gardée, jamais un lien" "$(cd "$SCANS/results/$id/agent-essai" && find browser -type f | sort | tr '\n' ' ')" "browser/0001.jpg "
 expect "résultat : cible rattachée à l'analyse" "$(jq -c '[.dast.target_id == $t, .dast.mode]' --arg t "$TR" <<< "$M")" '[true,"active"]'
 expect "répertoire de la socket supprimé" "$(find "$SCANS" -type d -name 'browser-*' | wc -l)" 0
 
