@@ -263,11 +263,12 @@ export function computeVerdict(input: GateInput): VerdictDetails {
   const counted: GateFinding[] = []
   // 1.1.11 : analyse de code dans les tests, déclassée sauf count_test_paths ; comptée à part.
   const inTests: GateFinding[] = []
-  // 1.3.0 (W15) : avis retiré par sa source (doublon, erreur, faux paquet malveillant) :
-  // le résultat n'est plus compté, sans réanalyse, et le verdict le dit.
+  // 1.3.0 (W15) : avis retiré par sa source (doublon, erreur) : le résultat n'est plus
+  // compté, sans réanalyse, et le verdict le dit. Un paquet malveillant (H4) reste
+  // bloquant sans exception possible, même retiré : la prochaine analyse tranche.
   const withdrawn: GateFinding[] = []
   for (const f of excludeUnconfirmedAi(input.findings).kept) {
-    if (f.withdrawn) {
+    if (f.withdrawn && !f.malicious) {
       if (!triagedOut(f, input.today)) withdrawn.push(f)
       continue
     }
@@ -654,6 +655,8 @@ export async function loadGateInput(db: Queryable, scanId: string, now = new Dat
               to_char(f.status_until, 'YYYY-MM-DD') AS status_until, sf.is_new,
               round(intel.epss::numeric, 6)::float8 AS epss, intel.kev, f.correlation_key,
               f.origin, f.ai_confirmed_at::text AS ai_confirmed_at,
+              -- 1.3.0 (W15) : la règle du résultat est l'avis retiré lui-même (OSV-Scanner), jamais
+              -- un alias : un GHSA retiré comme doublon laisse la CVE et son autre avis valables.
               EXISTS (SELECT 1 FROM advisories_withdrawn w WHERE w.advisory_id = f.rule_id) AS withdrawn
          FROM scan_findings sf JOIN findings f ON f.id = sf.finding_id
          ${intelJoin('f')}

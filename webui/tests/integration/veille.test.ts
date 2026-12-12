@@ -160,6 +160,13 @@ describe.skipIf(!DATABASE_URL)('veille vulnérabilités 1.3.0 (PostgreSQL réel)
     await db.pool.query(`UPDATE findings SET status = 'false-positive' WHERE id = $1`, [withdrawn])
     v = await evaluateGate(db.pool, sid)
     expect(v.reasons.some(r => r.code === 'advisory-withdrawn')).toBe(false)
+    // H4 : un paquet malveillant reste bloquant même si son avis est retiré.
+    await db.pool.query(`UPDATE findings SET status = 'fixed' WHERE id = $1`, [live])
+    const mal = await finding(pid, sid, { rule_id: 'GHSA-gone-0002', malicious: true, severity: 'low' })
+    v = await evaluateGate(db.pool, sid)
+    expect(v.verdict).toBe('failed')
+    expect(v.reasons.find(r => r.blocking)?.finding_ids).toEqual([mal])
+    await db.pool.query(`UPDATE findings SET status = 'fixed' WHERE id = $1`, [mal])
     // Fiche résultat : historique par identifiant de règle et alias, drapeau du gate.
     const h = await findingAdvisories(db.pool, withdrawn)
     expect(h?.withdrawn).toMatchObject({ advisory_id: 'GHSA-gone-0002', ecosystem: 'npm', withdrawn_at: '2026-12-11T00:00:00.000Z' })

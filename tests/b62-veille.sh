@@ -160,7 +160,9 @@ csv = os.path.join(w, "modified_id.csv")
 open(csv, "w").write("2026-12-12T16:10:46.496124842Z,GHSA-new1\n2026-12-12T10:00:00Z,GHSA-new2\n2026-12-11T00:00:00Z,GHSA-old\n2026-12-01T00:00:00Z,GHSA-older\n")
 check("modified_id.csv : depuis la date, seconde comprise", oi.recent_ids(csv, "2026-12-11T00:00:00Z", 100),
       ([("2026-12-12T16:10:46Z", "GHSA-new1"), ("2026-12-12T10:00:00Z", "GHSA-new2"), ("2026-12-11T00:00:00Z", "GHSA-old")], "2026-12-12T16:10:46Z", True))
-check("modified_id.csv : liste coupée par la limite non complète", oi.recent_ids(csv, "2026-12-01T00:00:00Z", 2)[2], False)
+check("modified_id.csv : au-delà de la limite, les plus anciens d'abord, date du plus récent traité", oi.recent_ids(csv, "2026-12-01T00:00:00Z", 2),
+      ([("2026-12-11T00:00:00Z", "GHSA-old"), ("2026-12-01T00:00:00Z", "GHSA-older")], "2026-12-11T00:00:00Z", False))
+check("modified_id.csv : passage suivant à partir de cette date", [a for _, a in oi.recent_ids(csv, "2026-12-11T00:00:00Z", 2)[0]], ["GHSA-new2", "GHSA-old"])
 open(csv, "w").write("2026-12-12T16:10:46Z;GHSA-x\n")
 raises("modified_id.csv : ligne fausse refusée", oi.IndexError_, oi.recent_ids, csv, None, 10)
 
@@ -174,7 +176,11 @@ check("insertion dans l'index : changements", sorted((c["id"], c["change"]) for 
 check("insertion dans l'index : ordre gardé", [x["id"] for x in oi.read_index(out) if x["eco"] == "npm"], ["OSV-A", "OSV-A-0", "OSV-A-1", "OSV-B", "OSV-C", "OSV-D", "OSV-Z"])
 
 check("URL d'un écosystème encodée", oi.delta_urls("https://osv.exemple.test/{ecosystem}/all.zip", "GitHub Actions"),
-      ("https://osv.exemple.test/GitHub%20Actions/modified_id.csv", "https://osv.exemple.test/GitHub%20Actions/%s.json"))
+      ("https://osv.exemple.test/GitHub%20Actions/modified_id.csv", "https://osv.exemple.test/GitHub%20Actions/"))
+check("URL d'un avis : préfixe encodé gardé tel quel, identifiant encodé", oi.item_url("https://osv.exemple.test/GitHub%20Actions/", "GHSA-a/b"),
+      "https://osv.exemple.test/GitHub%20Actions/GHSA-a%2Fb.json")
+raises("avis : alias qui n'est pas une liste refusé", oi.IndexError_, oi.entry_of, "npm", {"id": "GHSA-x1", "aliases": 3})
+raises("avis : affected qui n'est pas une liste refusé", oi.IndexError_, oi.entry_of, "npm", {"id": "GHSA-x1", "affected": {"a": 1}})
 raises("source sans gabarit {ecosystem}/all.zip refusée", oi.IndexError_, oi.delta_urls, "https://osv.exemple.test/all.zip", "npm")
 
 def product(i, **kw):
@@ -251,7 +257,7 @@ OSV=$(jq -cn --arg ref "https://$HOST/osv/{ecosystem}/all.zip" '{id: "osv-db", t
 	feed: {format: "osv-zip", source: {kind: "https", ref: $ref}}}')
 EOL=$(jq -cn --arg ref "https://$HOST/eol/full.json" '{id: "eol", type: "feed", resources: {disk_mb: 1},
 	feed: {format: "eol-json", source: {kind: "https", ref: $ref}, export: {format: "jsonl.gz"}}}')
-OPTS='{"ecosystems": ["npm", "PyPI"]}'
+OPTS='{"ecosystems": ["npm", "PyPI", "GitHub Actions"]}'
 FEEDS="$T/var/lib/scanoria/feeds"
 EXPORT="$T/var/lib/scanoria/feeds-export"
 
@@ -298,6 +304,7 @@ entries() { python3 -c 'import sys, zipfile; print(",".join(sorted(i.filename fo
 # --- osv-db : téléchargement complet ----------------------------------------------
 mkzip "$SRV/osv/npm/all.zip" "GHSA-n1|2026-12-01T00:00:00Z" "GHSA-n2|2026-12-02T00:00:00Z" "GHSA-n3|2026-12-03T00:00:00Z"
 mkzip "$SRV/osv/PyPI/all.zip" "PYSEC-p1|2026-11-01T00:00:00Z"
+mkzip "$SRV/osv/GitHub Actions/all.zip" "GHSA-ga01|2026-11-15T00:00:00Z"
 run refresh "$OSV"
 expect "osv-db : téléchargement complet" "$R" OK
 expect "osv-db : index des avis dans la base active" "$([[ -f "$FEEDS/osv-db/osv-index.jsonl.gz" ]] && echo oui)" oui
@@ -316,17 +323,20 @@ pypi_ino=$(inode PyPI)
 printf '%s\n' "2026-12-12T10:00:00.123456789Z,GHSA-n5" "2026-12-12T09:00:00Z,GHSA-n3" "2026-12-12T08:00:00Z,GHSA-gone" \
 	"2026-12-05T00:00:00Z,GHSA-n2" "2026-12-01T00:00:00Z,GHSA-n1" > "$SRV/osv/npm/modified_id.csv"
 printf '%s\n' "2026-11-01T00:00:00Z,PYSEC-p1" > "$SRV/osv/PyPI/modified_id.csv"
+printf '%s\n' "2026-12-12T07:00:00Z,GHSA-ga02" "2026-11-15T00:00:00Z,GHSA-ga01" > "$SRV/osv/GitHub Actions/modified_id.csv"
+advisory "$SRV/osv/GitHub Actions/GHSA-ga02.json" GHSA-ga02 2026-12-12T07:00:00Z
 advisory "$SRV/osv/npm/GHSA-n5.json" GHSA-n5 2026-12-12T10:00:00Z
 advisory "$SRV/osv/npm/GHSA-n3.json" GHSA-n3 2026-12-12T09:00:00Z
 advisory "$SRV/osv/npm/GHSA-n2.json" GHSA-n2 2026-12-05T00:00:00Z 2026-12-05T00:00:00Z
 : > "$TMP/requests"
 run refresh_delta "$OSV"
 after=$(readlink "$FEEDS/osv-db")
-expect "delta : avis modifiés appliqués" "$R/$(status osv-db '.delta.changes')/$(status osv-db '.delta.error')" OK/2/null
+expect "delta : avis modifiés appliqués" "$R/$(status osv-db '.delta.changes')/$(status osv-db '.delta.error')" OK/3/null
 expect "delta : nouvelle version de la base" "$([[ "$before" != "$after" ]] && echo oui)" oui
-expect "delta : seuls les avis depuis la dernière date téléchargés (avis disparus compris)" "$(grep -c '\.json$' "$TMP/requests")" 5
+expect "delta : seuls les avis depuis la dernière date téléchargés (avis disparus compris)" "$(grep -c '\.json$' "$TMP/requests")" 7
 expect "delta : archive inchangée reprise par lien physique" "$(inode PyPI)" "$pypi_ino"
 expect "delta : archive modifiée réécrite" "$(entries npm)" "GHSA-n1.json,GHSA-n2.json,GHSA-n3.json,GHSA-n4.json,GHSA-n5.json"
+expect "delta : écosystème avec une espace (GitHub Actions) mis à jour" "$(entries "GitHub Actions")/$(grep -c '^/osv/GitHub%20Actions/GHSA-ga02.json$' "$TMP/requests")" "GHSA-ga01.json,GHSA-ga02.json/1"
 expect "delta : avis disparu (404) ignoré" "$(gzip -dc "$FEEDS/osv-db/osv-index.jsonl.gz" | grep -c GHSA-gone || true)" 0
 expect "delta : changements publiés" "$(exported osv-db 'select(.kind == "change" and (.id == "GHSA-n5" or .id == "GHSA-n3")) | .id + ":" + .change' | tr -d '"' | sort | tr '\n' ' ')" "GHSA-n3:modified GHSA-n5:new "
 expect "delta : changements du passage précédent repris" "$(exported osv-db 'select(.kind == "change" and .id == "GHSA-n4") | .change' | tr -d '"')" new

@@ -94,6 +94,9 @@ def entry_of(eco, doc, expected_id=None):
         raise IndexError_("advisory has an invalid identifier")
     if expected_id is not None and aid != expected_id:
         raise IndexError_("advisory %s answered for %s" % (aid, expected_id))
+    for key in ("aliases", "affected"):
+        if doc.get(key) is not None and not isinstance(doc.get(key), list):
+            raise IndexError_("advisory %s: %s is not a list" % (aid, key))
     aliases = []
     for a in doc.get("aliases") or []:
         if isinstance(a, str) and ADVISORY_ID_RE.match(a) and a != aid and a not in aliases:
@@ -148,7 +151,7 @@ def zip_entries(path, eco):
             try:
                 doc = json.loads(zf.read(info))
                 yield entry_of(eco, doc, _stem(info))
-            except (ValueError, UnicodeDecodeError, IndexError_, zipfile.BadZipFile, OSError):
+            except (ValueError, UnicodeDecodeError, TypeError, AttributeError, IndexError_, zipfile.BadZipFile, OSError):
                 skipped += 1
     if skipped:
         from . import common
@@ -315,19 +318,28 @@ def finish_full(root, prev_root, now):
 # --------------------------------------------------------------------------
 
 def delta_urls(ref, eco):
-    """(URL de modified_id.csv, gabarit d'URL d'un avis) d'un écosystème."""
+    """(URL de modified_id.csv, préfixe des URL d'avis) d'un écosystème ; l'URL d'un
+    avis est le préfixe suivi de son identifiant encodé et de « .json » (item_url),
+    jamais un gabarit « % » : l'écosystème encodé contient des « % » (GitHub%20Actions)."""
+    if not isinstance(ref, str):
+        raise IndexError_("source does not allow incremental updates")
     if not ref.startswith("https://") or not ref.endswith("/{ecosystem}/all.zip") or ref.count("{ecosystem}") != 1:
         raise IndexError_("source does not allow incremental updates")
     base = ref[:-len("all.zip")].replace("{ecosystem}", urllib.parse.quote(eco, safe=""))
-    return base + "modified_id.csv", base + "%s.json"
+    return base + "modified_id.csv", base
+
+
+def item_url(prefix, aid):
+    return prefix + urllib.parse.quote(aid, safe="") + ".json"
 
 
 def recent_ids(csv_path, since, limit):
-    """Identifiants modifiés depuis since (seconde comprise), du plus récent au plus
-    ancien ; (liste [(horodatage, id)], plus récent vu, complète). Une liste coupée
-    par limit n'est pas complète : la date de l'écosystème ne doit pas avancer,
-    sinon les avis plus anciens non téléchargés seraient oubliés jusqu'au
-    prochain téléchargement complet."""
+    """Identifiants modifiés depuis since (seconde comprise) ; (liste [(horodatage, id)]
+    du plus récent au plus ancien, date jusqu'où la liste est traitée, complète).
+    Au-delà de limit, ce sont les plus anciens qui sont gardés et la date retournée
+    est celle du plus récent d'entre eux : le passage suivant reprend à partir de
+    là (seconde comprise), sans jamais sauter d'avis ni retraiter sans fin les
+    mêmes. Une liste plus longue que MAX_CHANGES est coupée à sa lecture."""
     out, newest, complete = [], None, True
     with open(csv_path, "rb") as f:
         for n, raw in enumerate(iter(lambda: f.readline(1024), b""), start=1):
@@ -343,10 +355,15 @@ def recent_ids(csv_path, since, limit):
                 newest = sec
             if since and sec < since:
                 break
-            if len(out) >= limit:
+            if len(out) >= MAX_CHANGES:
                 complete = False
                 break
             out.append((sec, aid))
+    if len(out) > limit:
+        out = out[-limit:] if limit > 0 else []
+        complete = False
+    if not complete:
+        newest = out[0][0] if out else None
     return out, newest, complete
 
 

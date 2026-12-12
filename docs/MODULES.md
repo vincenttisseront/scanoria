@@ -276,14 +276,23 @@ aucun scanner : elles alimentent le quality gate (H3) et les Résultats.
   `modified`, `withdrawn`, `removed`) des 7 derniers jours, puis les avis
   retirés. Le minuteur `scanoria-feeds-delta` (chaque heure) applique les avis
   de `modified_id.csv` publiés depuis la dernière date connue de chaque
-  écosystème (au plus 1 500 par passage) : nouvelle version avec liens
-  physiques vers les archives inchangées. Une panne garde la base active et
-  la mise à jour complète quotidienne rattrape ; un miroir hors ligne (F17)
+  écosystème (au plus 1 500 par passage, les plus anciens d'abord, le passage
+  suivant reprenant à la date du dernier traité) : nouvelle version avec liens
+  physiques vers les archives inchangées, archives modifiées réécrites (place
+  disque vérifiée avant). Un avis inutilisable est ignoré et compté
+  (`delta.skipped`) ; un avis supprimé du dépôt d'OSV n'est constaté
+  (`removed`) qu'au téléchargement complet. Chaque avis garde au plus 20 alias
+  et 50 paquets. Une panne garde la base active et la mise à jour complète
+  quotidienne rattrape ; un miroir hors ligne (F17)
   n'est jamais interrogé par le minuteur. Un lot hors ligne recalcule l'index
   et les changements contre la base locale. La console re-corrèle aussitôt les
   seuls projets dont le dernier SBOM contient un paquet touché, et un résultat
   dont la règle est un avis retiré ne compte plus dans le gate (raison
-  `advisory-withdrawn`, informative).
+  `advisory-withdrawn`, informative). Le rapprochement se fait sur
+  l'identifiant de règle seulement, jamais sur un alias : un GHSA retiré comme
+  doublon laisse la CVE et son autre avis valables (un résultat de Trivy ou de
+  Grype, dont la règle est la CVE, reste donc compté). Un paquet malveillant
+  (H4) reste bloquant même si son avis est retiré.
 
 Tests : `tests/b62-veille.sh` (sans root : index, changements, minuteur horaire
 et base `eol` face à un faux serveur HTTPS), `webui/tests/unit/veille.test.ts`

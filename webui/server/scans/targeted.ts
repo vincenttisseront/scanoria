@@ -72,7 +72,8 @@ export async function runTargetedRecorrelation(pool: pg.Pool, paths: { modulesSt
     const hit = scanIds.length
       ? await pool.query<{ scan_id: string }>(
           `SELECT DISTINCT c.scan_id::text FROM sbom_components c
-             JOIN unnest($2::text[], $3::text[]) AS w(type, name) ON w.type = c.ecosystem AND w.name = lower(c.name)
+             JOIN unnest($2::text[], $3::text[]) AS w(type, name) ON w.type = c.ecosystem
+              AND w.name = CASE WHEN c.ecosystem = 'pypi' THEN regexp_replace(lower(c.name), '[-_.]+', '-', 'g') ELSE lower(c.name) END
             WHERE c.scan_id = ANY ($1::uuid[])`, [scanIds, types, names])
       : { rows: [] as { scan_id: string }[] }
     const touched = new Set(hit.rows.map(r => r.scan_id))

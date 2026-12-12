@@ -1011,7 +1011,8 @@ def _osv_finish(mid, data):
     prev_root = os.path.realpath(link_path(mid)) if has_data(mid) else None
     try:
         return osvindex.finish_full(data, prev_root, common.now())
-    except (osvindex.IndexError_, ValueError, EOFError, zipfile.BadZipFile, OSError) as e:
+    except (osvindex.IndexError_, ValueError, TypeError, KeyError, AttributeError, EOFError,
+            zipfile.BadZipFile, OSError) as e:
         for name in (osvindex.INDEX_FILE, osvindex.EXPORT_FILE):
             try:
                 os.unlink(os.path.join(data, name))
@@ -1051,7 +1052,7 @@ def refresh_delta(m, options=None, timeout=DEFAULT_TIMEOUT):
     sd = store_dir(mid)
     work = os.path.join(sd, ".tmp-" + secrets.token_hex(6))
     started = common.iso(common.now())
-    info = {"checked_at": started, "ids": 0, "changes": 0, "error": None}
+    info = {"checked_at": started, "ids": 0, "changes": 0, "skipped": 0, "error": None}
     try:
         deadline = Deadline(timeout)
         os.mkdir(work, 0o700)
@@ -1063,15 +1064,15 @@ def refresh_delta(m, options=None, timeout=DEFAULT_TIMEOUT):
                 break
             if not latest.get(eco):
                 continue        # écosystème sans date connue : la mise à jour complète suffit
-            csv_url, item_url = osvindex.delta_urls(ref, eco)
+            csv_url, prefix = osvindex.delta_urls(ref, eco)
             csv = os.path.join(work, "modified-%d.csv" % n)
             _expect_200(curl(csv_url, csv, osvindex.MAX_CSV, deadline.left()), "%s: modified_id.csv" % eco)
-            ids, top, complete = osvindex.recent_ids(csv, latest.get(eco), budget)
+            ids, top, _ = osvindex.recent_ids(csv, latest.get(eco), budget)
             os.unlink(csv)
-            if top and complete:
-                newest[eco] = top
+            if top:
+                newest[eco] = top   # liste coupée : date du plus récent avis traité
             for k, (_, aid) in enumerate(ids):
-                pending.append((item_url % urllib.parse.quote(aid, safe=""),
+                pending.append((osvindex.item_url(prefix, aid),
                                 os.path.join(work, "a-%d-%d.json" % (n, k)), eco, aid))
             budget -= len(ids)
         codes = curl_many([(u, d) for u, d, _, _ in pending], osvindex.MAX_ENTRY, deadline.left(), work)
@@ -1088,8 +1089,12 @@ def refresh_delta(m, options=None, timeout=DEFAULT_TIMEOUT):
                 body = f.read()
             try:
                 entry = osvindex.entry_of(eco, json.loads(body), aid)
-            except (ValueError, UnicodeDecodeError, osvindex.IndexError_) as e:
-                raise DownloadError("%s: %s: unusable advisory (%s)" % (eco, aid, e))
+            except (ValueError, UnicodeDecodeError, TypeError, osvindex.IndexError_) as e:
+                # Un avis inutilisable n'arrête pas les autres : l'archive garde sa
+                # version précédente, que le téléchargement complet remplacera.
+                info["skipped"] += 1
+                common.log("feed %s: %s: %s: advisory ignored (%s)" % (mid, eco, aid, str(e)[:200]))
+                continue
             updates[(eco, aid)] = entry
             raw[(eco, aid)] = body
         info["ids"] = len(updates)
@@ -1104,6 +1109,13 @@ def refresh_delta(m, options=None, timeout=DEFAULT_TIMEOUT):
             write_status(mid, st)
             return public_status(mid)
         changed = {(c["eco"], c["id"]) for c in changes}
+        # Archives réécrites : leur taille, plus une marge, doit tenir sur le disque
+        # (les autres sont reprises par lien physique et ne coûtent rien).
+        touched = {e for (e, _) in changed}
+        need = sum(os.path.getsize(os.path.join(active, osvindex.OSV_DIR, e, "all.zip")) for e in touched if e in ecos)
+        vfs = os.statvfs(sd)
+        if vfs.f_bavail * vfs.f_frsize < need + (64 << 20):
+            raise DownloadError("not enough disk space for the hourly update (%d MB needed)" % ((need >> 20) + 64))
         data = os.path.join(work, "data")
         counts = dict(details.get("ecosystems") or {})
         for eco in ecos:
@@ -1131,7 +1143,8 @@ def refresh_delta(m, options=None, timeout=DEFAULT_TIMEOUT):
                   details=dict(details, ecosystems=counts, osv_latest=latest))
         write_status(mid, st)
         prune(mid, previous)
-    except (DownloadError, osvindex.IndexError_, ValueError, EOFError, zipfile.BadZipFile, OSError) as e:
+    except (DownloadError, osvindex.IndexError_, ValueError, TypeError, KeyError, AttributeError,
+            EOFError, zipfile.BadZipFile, OSError) as e:
         reason = str(e) if not isinstance(e, OSError) else "local error (%s)" % (e.strerror or type(e).__name__)
         common.log("feed %s: hourly update skipped: %s" % (mid, reason))
         try:
