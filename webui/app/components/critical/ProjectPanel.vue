@@ -6,8 +6,10 @@ Chemin critique d'un projet (P1, 1.2) : zones critiques Z1–Z8 du dernier
 calcul, déduites sans IA des index de l'analyse (liste des fichiers,
 surface-index, reach-index) et de la clé « critical » de .scanoria.yml, avec
 le signal qui a placé chaque fichier ; couverture des index (« inconnu »
-n'est jamais « non critique ») ; résultats ouverts les plus critiques. Lecture
-seule : la criticité relève la priorité de tri, elle ne change aucun verdict.
+n'est jamais « non critique ») ; chaînes toxiques C1–C6 (P3) ; résultats
+ouverts les plus critiques. Lecture seule : la criticité relève la priorité de
+tri ; elle n'entre dans le verdict que par les règles critical_* du gate,
+inactives par défaut.
 -->
 
 <script setup lang="ts">
@@ -27,7 +29,8 @@ interface View {
     coverage: { tree_listed: boolean, tree_truncated?: boolean, surface: boolean, reach: boolean, reach_truncated: boolean, reach_languages: string[], config_rejected: number }
   } | null
   zones: { zone: CriticalZone, count: number, items: Item[] }[]
-  findings: { id: string, title: string, severity: string, category: string, path: string | null, score: number, zones: string[] }[]
+  chains: { chain: string, count: number }[]
+  findings: { id: string, title: string, severity: string, category: string, path: string | null, score: number | null, zones: string[], chains: string[] }[]
 }
 
 const { t } = useI18n()
@@ -186,6 +189,34 @@ const signalLabel = (s: string) => {
       </ul>
 
       <section
+        v-if="view.chains?.length"
+        class="space-y-1"
+        data-testid="critical-chains"
+      >
+        <h3 class="font-medium">
+          {{ t('critical.chains.title') }}
+        </h3>
+        <p class="text-muted">
+          {{ t('critical.chains.help') }}
+        </p>
+        <ul class="space-y-1">
+          <li
+            v-for="c in view.chains"
+            :key="c.chain"
+            class="flex flex-wrap items-center gap-2"
+            :data-chain="c.chain"
+          >
+            <UBadge
+              color="error"
+              variant="subtle"
+              :label="`${c.chain} ×${c.count}`"
+            />
+            <span>{{ t(`critical.chains.name.${c.chain}`) }}</span>
+          </li>
+        </ul>
+      </section>
+
+      <section
         v-if="view.findings.length"
         class="space-y-1"
       >
@@ -221,6 +252,15 @@ const signalLabel = (s: string) => {
               variant="outline"
               color="neutral"
               :label="z"
+            />
+            <UBadge
+              v-for="c in f.chains ?? []"
+              :key="c"
+              size="sm"
+              variant="subtle"
+              color="error"
+              :label="c"
+              :title="t(`critical.chains.name.${c}`)"
             />
           </li>
         </ul>

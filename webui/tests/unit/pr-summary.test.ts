@@ -120,3 +120,20 @@ describe('annotations (J7)', () => {
     expect(buildAnnotations(Array.from({ length: 80 }, (_, i) => finding({ start_line: i + 1 })), null, 'fr', 30)).toHaveLength(30)
   })
 })
+
+describe('P3 (1.2.2) : chemin critique modifié par la PR', () => {
+  it('liste les fichiers Z2, Z6, Z7 modifiés, bornée et échappée', () => {
+    const md = buildSummary(input({ criticalChanges: [{ zone: 'Z6', path: '.github/workflows/ci.yml' }, { zone: 'Z2', path: 'src/auth/`login|x`.py' }] }))
+    expect(md).toContain('#### Chemin critique modifié (2)')
+    expect(md).toContain('- Z6 construction et CI : `.github/workflows/ci.yml`')
+    expect(md).toContain('- Z2 authentification : `src/auth/loginx.py`')
+    const many = Array.from({ length: 25 }, (_, i) => ({ zone: 'Z7', path: `deploy/${i}.yml` }))
+    const en = buildSummary(input({ locale: 'en', criticalChanges: many }))
+    expect(en).toContain('#### Critical path changed (25)')
+    expect(en).toContain('… and 5 more, in the console.')
+  })
+  it('rien sans fichier en zone', () => {
+    expect(buildSummary(input({ criticalChanges: [] }))).not.toContain('Chemin critique')
+    expect(buildSummary(input())).not.toContain('Chemin critique')
+  })
+})

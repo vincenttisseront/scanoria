@@ -9,7 +9,7 @@ import { GateRules } from '#shared/analysis'
 
 export type GateField
   = | { key: string, kind: 'boolean' }
-    | { key: string, kind: 'number', min: number, nullable?: boolean }
+    | { key: string, kind: 'number', min: number, max?: number, nullable?: boolean }
     | { key: string, kind: 'severity', options: string[], nullable: boolean }
     | { key: string, kind: 'locked', value: unknown, reason: string }
 
@@ -42,7 +42,9 @@ export function gateFields(): GateField[] {
       out.push({ key, kind: 'boolean' })
     }
     else if (d.type === 'number') {
-      out.push({ key, kind: 'number', min: (s as unknown as { minValue?: number }).minValue ?? 0, ...(nullable ? { nullable } : {}) })
+      const bounds = s as unknown as { minValue?: number | null, maxValue?: number | null }
+      const max = typeof bounds.maxValue === 'number' && Number.isFinite(bounds.maxValue) ? bounds.maxValue : undefined
+      out.push({ key, kind: 'number', min: bounds.minValue ?? 0, ...(max !== undefined ? { max } : {}), ...(nullable ? { nullable } : {}) })
     }
     else if (d.type === 'enum') {
       out.push({ key, kind: 'severity', options: (s as unknown as { options: string[] }).options, nullable })

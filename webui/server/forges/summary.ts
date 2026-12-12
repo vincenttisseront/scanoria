@@ -68,6 +68,8 @@ export interface SummaryInput {
   quarantineDays: number
   /** I9 : explication de l'IA, si elle existe déjà. */
   aiVerdict: { text: string, model: string | null } | null
+  /** 1.2.2 (P3) : fichiers modifiés par la PR qui sont en zone critique Z2, Z6 ou Z7. */
+  criticalChanges?: { zone: string, path: string }[]
 }
 
 const T = {
@@ -80,6 +82,8 @@ const T = {
     more: (n: number) => `… et ${n} autre(s), dans la console.`,
     cols: '| Gravité | Outil | Règle | Emplacement | Résultat | Explication |',
     ai: 'proposé par IA', request: 'demander une exception',
+    critical: 'Chemin critique modifié', criticalNote: 'Cette PR modifie des fichiers d\'authentification, de construction ou de livraison : une revue attentive est conseillée.',
+    zones: { Z2: 'authentification', Z6: 'construction et CI', Z7: 'livraison' } as Record<string, string>,
     deps: 'Dépendances (base → PR)', added: 'ajoutée(s)', removed: 'retirée(s)', noBase: 'base de la PR non analysée : toutes les dépendances sont listées',
     depCols: '| Composant | Version | Licence | Âge | Script d\'installation |',
     recent: (d: number) => `${d} j (récente)`, days: (d: number) => `${d} j`, unknown: 'inconnu', yes: 'oui', no: 'non',
@@ -95,6 +99,8 @@ const T = {
       'license-denied': 'licence interdite', 'license-review': 'licence à revoir', 'kev': 'vulnérabilité exploitée activement (KEV)',
       'epss': 'probabilité d\'exploitation élevée (EPSS)', 'quarantine': 'dépendance trop récente (quarantaine)',
       'test-paths': 'résultat déclassé car dans les tests',
+      'critical-chain': 'chaîne toxique du chemin critique', 'critical-score': 'résultat en zone critique',
+      'critical-coverage': 'chemin critique non calculé en entier',
     } as Record<string, string>,
   },
   en: {
@@ -106,6 +112,8 @@ const T = {
     more: (n: number) => `… and ${n} more, in the console.`,
     cols: '| Severity | Tool | Rule | Location | Finding | Explanation |',
     ai: 'suggested by AI', request: 'request an exception',
+    critical: 'Critical path changed', criticalNote: 'This PR changes authentication, build or delivery files: a careful review is advised.',
+    zones: { Z2: 'authentication', Z6: 'build and CI', Z7: 'delivery' } as Record<string, string>,
     deps: 'Dependencies (base → PR)', added: 'added', removed: 'removed', noBase: 'PR base not analysed: every dependency is listed',
     depCols: '| Component | Version | License | Age | Install script |',
     recent: (d: number) => `${d} d (recent)`, days: (d: number) => `${d} d`, unknown: 'unknown', yes: 'yes', no: 'no',
@@ -121,6 +129,8 @@ const T = {
       'license-denied': 'denied license', 'license-review': 'license to review', 'kev': 'actively exploited vulnerability (KEV)',
       'epss': 'high exploit probability (EPSS)', 'quarantine': 'dependency too recent (quarantine)',
       'test-paths': 'finding downgraded because in tests',
+      'critical-chain': 'critical path toxic chain', 'critical-score': 'finding in a critical zone',
+      'critical-coverage': 'critical path not fully computed',
     } as Record<string, string>,
   },
 }
@@ -180,6 +190,13 @@ export function buildSummary(input: SummaryInput): string {
       out.push(`| ${SEVERITY_ICON[f.severity] ?? escapeInline(f.severity, 20)} | ${escapeInline(f.tool, 40)} | ${escapeInline(f.rule_id, 80)} | ${where} | \`${shortId(f.id)}\` ${escapeInline(f.title, 160)}${f.origin === 'ai' ? ' _(IA)_' : ''}${req} | ${expl} |`)
     }
     if (input.totalNew > input.newFindings.length) out.push('', t.more(input.totalNew - input.newFindings.length))
+  }
+
+  const crit = input.criticalChanges ?? []
+  if (crit.length) {
+    out.push('', `#### ${t.critical} (${crit.length})`, `_${t.criticalNote}_`)
+    for (const c of crit.slice(0, 20)) out.push(`- ${escapeInline(c.zone, 4)} ${t.zones[c.zone] ?? ''} : \`${c.path.replace(/[`|]/g, '').slice(0, 200)}\``)
+    if (crit.length > 20) out.push('', t.more(crit.length - 20))
   }
 
   const deps = input.dependencies
