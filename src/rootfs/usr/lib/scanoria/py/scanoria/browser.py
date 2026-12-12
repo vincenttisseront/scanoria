@@ -51,13 +51,13 @@ NOBODY = testbed.NOBODY
 # 1.1.43 : journal des actions par étape et captures d'écran, relevés dans le répertoire du journal (écrit par
 # le courtier seul) et gardés avec le résultat du module : chemins seulement, jamais de contenu de page.
 SHOTS_NAME = "shots"
-SHOT_RE = re.compile(r"^[0-9]{4}\.jpg$")
+SHOT_RE = re.compile(r"[0-9]{4}\.jpg")
 SHOT_MAX_BYTES = 1 << 20
 MAX_KEPT_SHOTS = 500
 MAX_STEPS = 500
 ORIGINS = ("explore", "probe", "model")
-ACTION_RE = re.compile(r"^[a-z]{1,16}$")
-TIME_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]{8,15}Z$")
+ACTION_RE = re.compile(r"[a-z]{1,16}")
+TIME_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]{8,15}Z")
 
 
 def uses(m):
@@ -188,9 +188,9 @@ class Companion:
         kept = set(kept)
         steps = []
         for e in ev[:MAX_STEPS]:
-            st = {"action": e["action"] if isinstance(e.get("action"), str) and ACTION_RE.match(e["action"]) else "?",
+            st = {"action": e["action"] if isinstance(e.get("action"), str) and ACTION_RE.fullmatch(e["action"]) else "?",
                   "ok": e.get("ok") is True}
-            if isinstance(e.get("t"), str) and TIME_RE.match(e["t"]):
+            if isinstance(e.get("t"), str) and TIME_RE.fullmatch(e["t"]):
                 st["t"] = e["t"]
             if isinstance(e.get("path"), str) and e["path"].startswith("/"):
                 st["path"] = e["path"][:200]
@@ -211,7 +211,7 @@ class Companion:
         try:
             if not stat.S_ISDIR(os.lstat(src).st_mode):
                 return []
-            names = sorted(n for n in os.listdir(src) if SHOT_RE.match(n))[:MAX_KEPT_SHOTS]
+            names = sorted(n for n in os.listdir(src) if SHOT_RE.fullmatch(n))[:MAX_KEPT_SHOTS]
         except OSError:
             return []
         dest = os.path.join(self.keep_dir, "browser")
@@ -240,7 +240,7 @@ class Companion:
         if self.logdir and self.final is None:
             try:
                 kept = self._keep_shots()
-            except OSError:
+            except Exception:  # noqa: BLE001 - le compagnon est retiré quoi qu'il arrive
                 kept = []
             self.final = self.summary(kept)
         try:

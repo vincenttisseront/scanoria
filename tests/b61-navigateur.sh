@@ -298,6 +298,12 @@ expect "captures : au plus une par action réussie qui change la page, chacune r
 expect "captures : signature JPEG et nom référencé dans broker.log" \
 	"$(for f in "$LDIR"/shots/*.jpg; do head -c 3 "$f" | od -An -tx1 | tr -d ' \n'; echo; done | sort -u) $(jq -rs '[.[] | select(.shot) | .shot] | first' "$LDIR/broker.log")" "ffd8ff 0001.jpg"
 expect "captures : aucune après une lecture ou une action refusée" "$(jq -s '[.[] | select(.shot and (.ok != true or .action == "read" or .action == "http"))] | length' "$LDIR/broker.log")" 0
+expect "captures : tous les champs de saisie masqués (input, textarea, select, contenteditable)" \
+	"$(node -e 'const s=require("fs").readFileSync(process.argv[1],"utf8");const m=s.match(/const SHOT_MASK = (.*)\n/);console.log(m&&/mask: \[this\.page\.locator\(SHOT_MASK\)\]/.test(s)?eval(m[1]):"absent")' "$BROKER")" \
+	'input, textarea, select, [contenteditable]:not([contenteditable="false"])'
+expect "journal : segment en forme de jeton masqué dans le chemin" \
+	"$(node -e 'const s=require("fs").readFileSync(process.argv[1],"utf8");eval(s.match(/function logPath[\s\S]*?\n}\n/)[0]);console.log([logPath("https://192.0.2.1/reset/a1b2c3d4e5f6a7b8c9d0?x=1"),logPath("https://192.0.2.1/produit/42"),logPath("https://192.0.2.1/"+"a".repeat(41))].join(" "))' "$BROKER")" \
+	"/reset/… /produit/42 /…"
 
 # --- 2 bis. Agent browser-agent (dast-ai/browser_agent.py) avec le vrai courtier ------------------
 # Application vulnérable (XSS réfléchie et stockée, erreur SQL, redirection ouverte, alerte propre

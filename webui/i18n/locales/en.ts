@@ -1767,7 +1767,8 @@ export default {
     findings: 'Scan findings',
     browser: {
       title: 'Browser actions: {module}',
-      help: '{total} step(s), {pages} page(s), {refused} refused, {shots} screenshot(s). Recorded by the confined browser: paths only, never page content nor typed text; password fields are masked on screenshots.',
+      help: '{total} step(s), {pages} page(s), {refused} refused, {shots} screenshot(s). Recorded by the confined browser: paths only (token-like segments masked), never typed text. Screenshots show the page as the target renders it, every input field masked; kept 30 days.',
+      loading: 'Loading browser actions…',
       time: 'Time',
       origin: 'Origin',
       action: 'Action',

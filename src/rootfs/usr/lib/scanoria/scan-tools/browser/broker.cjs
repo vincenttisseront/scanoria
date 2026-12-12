@@ -46,6 +46,7 @@ const MAX_SHOTS = boundedInt(process.env.SCANORIA_BROWSER_MAX_SHOTS, 80, 0, 500)
 const SHOT_QUALITY = 45
 const SHOT_MAX_BYTES = 1024 * 1024
 // Actions qui changent la page : une capture après chacune.
+const SHOT_MASK = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])'
 const SHOT_ACTIONS = new Set(['goto', 'back', 'click', 'select', 'press'])
 // Origine d'une action, déclarée par l'agent : seulement pour le journal, sans effet sur le contrôle.
 const ORIGINS = new Set(['explore', 'probe', 'model'])
@@ -128,8 +129,14 @@ function makeRedactor(secrets) {
 }
 
 // Chemin seul pour le journal : la requête peut porter ce que l'agent a saisi.
+// Un segment qui ressemble à un jeton (long, ou chiffres et lettres mêlés sur
+// 16 caractères ou plus) est remplacé par « … » : /reset/<jeton> → /reset/…
 function logPath(raw) {
-  try { return new URL(String(raw)).pathname.slice(0, 200) }
+  try {
+    return new URL(String(raw)).pathname.split('/')
+      .map(seg => (seg.length > 40 || (seg.length >= 16 && /[0-9]/.test(seg) && /[A-Za-z]/.test(seg)) ? '…' : seg))
+      .join('/').slice(0, 200)
+  }
   catch { return '' }
 }
 
@@ -301,12 +308,16 @@ class Broker {
     return fn.call(this, req)
   }
 
-  /** Capture JPEG de la page après une action (champs mot de passe masqués) ; nom du fichier ou null. */
+  /**
+   * Capture JPEG de la page après une action ; nom du fichier ou null. Tous
+   * les champs de saisie (input, textarea, select, contenteditable) sont
+   * masqués : ce que l'agent tape n'apparaît jamais sur une capture.
+   */
   async shot() {
     if (this.shots >= MAX_SHOTS) return null
     try {
       const buf = await this.page.screenshot({ type: 'jpeg', quality: SHOT_QUALITY, timeout: ACTION_TIMEOUT_MS,
-        animations: 'disabled', caret: 'hide', mask: [this.page.locator('input[type=password]')] })
+        animations: 'disabled', caret: 'hide', mask: [this.page.locator(SHOT_MASK)] })
       if (!buf || buf.length > SHOT_MAX_BYTES) return null
       fs.mkdirSync(SHOTS_DIR, { recursive: true, mode: 0o700 })
       this.shots += 1

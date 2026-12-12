@@ -1005,6 +1005,8 @@ export class ScanWorker {
     catch {
       return 0
     }
+    // 1.1.43 : captures du navigateur au-delà de leur rétention.
+    await purgeBrowserTraces(this.cfg.scanLogsDir).catch(() => 0)
     const ids = names.filter(n => UUID_V4_RE.test(n))
     if (!ids.length) return 0
     const r = await this.pool.query<{ id: string }>('SELECT id FROM scans WHERE id = ANY($1::uuid[])', [ids])
@@ -1015,8 +1017,6 @@ export class ScanWorker {
       await rm(join(this.cfg.scanLogsDir, id), { recursive: true, force: true })
       purged++
     }
-    // 1.1.43 : captures du navigateur au-delà de leur rétention.
-    await purgeBrowserTraces(this.cfg.scanLogsDir).catch(() => 0)
     return purged
   }
 }

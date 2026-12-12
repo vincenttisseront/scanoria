@@ -5,8 +5,8 @@ Copyright (C) 2026 Vincent Tisseront
 Actions du navigateur confiné d'une analyse (1.1.43, agent navigateur K14) :
 chaque étape relevée par le courtier (heure, origine : exploration, sonde ou
 modèle, action, chemin de la page, refus), avec sa capture d'écran quand le
-courtier en a pris une. Jamais de contenu de page ni de texte saisi ; les
-captures masquent les champs mot de passe. Opérateurs seulement, comme les
+courtier en a pris une. Jamais de texte saisi ; les
+captures masquent tous les champs de saisie. Opérateurs seulement, comme les
 journaux ; rien n'est affiché sans navigateur.
 -->
 
@@ -20,16 +20,21 @@ const { api } = useApi()
 const fmt = useFormat()
 const session = useSession()
 const traces = ref<Trace[]>([])
+const loading = ref(false)
 const viewer = ref<{ module: string, shots: Step[], index: number } | null>(null)
 
 onMounted(async () => {
   if (!session.can('operator')) return
+  loading.value = true
   try {
     traces.value = (await api<{ modules: Trace[] }>(`/api/scans/${encodeURIComponent(props.scanId)}/browser`)).modules
       .filter(m => m.steps.length)
   }
   catch {
     traces.value = []
+  }
+  finally {
+    loading.value = false
   }
 })
 
@@ -47,6 +52,10 @@ function open(trace: Trace, step: Step) {
   const shots = trace.steps.filter(s => s.shot)
   viewer.value = { module: trace.module_id, shots, index: Math.max(0, shots.indexOf(step)) }
 }
+const shotLoading = ref(false)
+watch(() => viewer.value && viewer.value.shots[viewer.value.index]?.shot, (v) => {
+  shotLoading.value = !!v
+})
 const current = computed(() => viewer.value ? viewer.value.shots[viewer.value.index] ?? null : null)
 const viewerOpen = computed({ get: () => !!viewer.value, set: (v: boolean) => {
   if (!v) viewer.value = null
@@ -59,6 +68,17 @@ function move(delta: number) {
 </script>
 
 <template>
+  <p
+    v-if="loading"
+    class="flex items-center gap-2 text-sm text-muted"
+    data-browser-loading
+  >
+    <UIcon
+      name="i-lucide-loader-circle"
+      class="size-4 animate-spin"
+    />
+    {{ t('scans.browser.loading') }}
+  </p>
   <UCard
     v-for="trace in traces"
     :key="trace.module_id"
@@ -166,10 +186,24 @@ function move(delta: number) {
         class="space-y-3"
         data-browser-viewer
       >
+        <div
+          v-if="shotLoading"
+          class="flex items-center gap-2 text-sm text-muted"
+          data-browser-shot-loading
+        >
+          <UIcon
+            name="i-lucide-loader-circle"
+            class="size-4 animate-spin"
+          />
+          {{ t('scans.browser.loading') }}
+        </div>
         <img
+          :key="current.shot"
           :src="shotUrl(viewer.module, current.shot)"
           :alt="t('scans.browser.shotAlt', { n: viewer.index + 1, path: current.path ?? '' })"
           class="w-full rounded border border-default"
+          @load="shotLoading = false"
+          @error="shotLoading = false"
         >
         <div class="flex items-center justify-between gap-2">
           <UButton

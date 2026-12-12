@@ -1767,7 +1767,8 @@ export default {
     findings: 'Résultats de l’analyse',
     browser: {
       title: 'Actions du navigateur : {module}',
-      help: '{total} étape(s), {pages} page(s), {refused} refusée(s), {shots} capture(s). Relevées par le navigateur confiné : chemins seulement, jamais le contenu des pages ni le texte saisi ; les champs mot de passe sont masqués sur les captures.',
+      help: '{total} étape(s), {pages} page(s), {refused} refusée(s), {shots} capture(s). Relevées par le navigateur confiné : chemins seulement (segments en forme de jeton masqués), jamais le texte saisi. Les captures montrent la page telle que la cible l’affiche, tous les champs de saisie masqués ; gardées 30 jours.',
+      loading: 'Chargement des actions du navigateur…',
       time: 'Heure',
       origin: 'Origine',
       action: 'Action',
