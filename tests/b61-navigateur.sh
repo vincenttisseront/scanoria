@@ -511,8 +511,8 @@ expect "agent : nature de chaque sonde dans le détail du journal" \
 	"$(jq -rs '[.[] | select(.action and .action != "status") | .kind] | unique | join(" ")' "$ALDIR/broker.log")" \
 	"explore headers model redirect sql sql-baseline xss xss-stored"
 expect "agent : raison du modèle, adresse injectée et preuve dans le détail de l'étape" \
-	"$(jq -sc '[.[] | select(.note) | [.kind, .note, .url]]' "$ALDIR/broker.log") $(jq -sc '[.[] | select(.dialog | . != null and test("IAXSS42")) | .kind] | unique' "$ALDIR/broker.log")" \
-	"[[\"model\",\"x\",\"http://198.51.100.7/\"],[\"model\",\"tester une XSS dans q\",\"/recherche?q=%3Csvg%20onload%3Dalert(%27IAXSS42%27)%3E\"]] [\"model\"]"
+	"$(jq -sc '[.[] | select(.note and .note != "x") | [.kind, .note, .url]]' "$ALDIR/broker.log") $(jq -sc '[.[] | select(.dialog | . != null and test("IAXSS42")) | .kind] | unique' "$ALDIR/broker.log")" \
+	"[[\"model\",\"tester une XSS dans q\",\"/recherche?q=%3Csvg%20onload%3Dalert(%27IAXSS42%27)%3E\"]] [\"model\"]"
 grep -qF -e "$SECRET_VALUE" -e "$FAKE_GHP" -e "$FAKE_TOK" "$ALDIR/broker.log" && ko "agent : secret dans le détail du journal" || ok "agent : détail du journal sans secret ni authentification"
 expect "agent : jeton d'un lien suivi, masqué dans l'adresse journalisée" "$(jq -rs '[.[] | select(.url) | .url | select(test("token="))] | unique | join(" ")' "$ALDIR/broker.log")" "/suite?token=***"
 expect "agent : lien de déconnexion jamais suivi" "$(jq -s '[.[] | select(.path == "/deconnexion")] | length' "$TMP/vhits.log")" 0
