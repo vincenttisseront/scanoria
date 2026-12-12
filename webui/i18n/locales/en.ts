@@ -2026,6 +2026,7 @@ export default {
         module_prepare: '{mod}: preparing (version {version}, image {image})',
         module_reused: '{mod}: output reused from an identical scan (same tree, same databases), module not run again',
         module_relay: '{mod}: AI relay granted for this module',
+        module_browser: '{mod}: confined browser started, connected to the target only',
         module_resolution_offline: '{mod}: dependency resolution service unreachable ({reason}): only declared dependencies are checked, offline',
         module_resolution_failed: '{mod}: transitive dependency resolution failed: only declared dependencies are checked',
         module_run: '{command}   ⟶ {mod}, image {image}, input {input}, network {network}, {memory_mb} MB, {cpus} CPU, timeout {timeout_s} s',

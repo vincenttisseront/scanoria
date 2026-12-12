@@ -2026,6 +2026,7 @@ export default {
         module_prepare: '{mod} : préparation (version {version}, image {image})',
         module_reused: '{mod} : sortie reprise d’une analyse identique (même arbre, mêmes bases), module non relancé',
         module_relay: '{mod} : relais IA obtenu pour ce module',
+        module_browser: '{mod} : navigateur confiné démarré, relié à la seule cible',
         module_resolution_offline: '{mod} : service de résolution des dépendances injoignable ({reason}) : seules les dépendances déclarées sont vérifiées, hors ligne',
         module_resolution_failed: '{mod} : résolution des dépendances transitives en échec : seules les dépendances déclarées sont vérifiées',
         module_run: '{command}   ⟶ {mod}, image {image}, entrée {input}, réseau {network}, {memory_mb} Mo, {cpus} CPU, délai {timeout_s} s',
