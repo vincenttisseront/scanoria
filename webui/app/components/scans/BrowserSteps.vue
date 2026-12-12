@@ -85,7 +85,7 @@ onMounted(async () => {
 watch(() => props.live, (on, was) => {
   poll(!!on)
   // Fin de l'analyse : relevé final (copié par le worker), à la place du direct.
-  if (was && !on) load()
+  if (was && !on) void load()
 })
 onBeforeUnmount(() => poll(false))
 
