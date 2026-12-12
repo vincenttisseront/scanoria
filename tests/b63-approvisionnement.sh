@@ -72,7 +72,7 @@ expect "chaque règle porte sa gravité et son aide" \
 	"$(jq -r '[.runs[0].tool.driver.rules[] | select(.properties["security-severity"] == null or .help.text == null)] | length' "$O")" 0
 E=$(entries "$O")
 has "$E" "dependency-confusion web/package-lock.json @exemple/ui" && ok "portée privée @exemple résolue sur le registre public" || ko "portée privée : non signalée"
-has "$E" "dependency-confusion web/package-lock.json internal-utils" && ok "paquet sans portée du registre privé à côté du public" || ko "paquet sans portée : non signalé"
+has "$E" "dependency-confusion web/package-lock.json exemple-outils-maison" && ok "paquet sans portée du registre privé à côté du public" || ko "paquet sans portée : non signalé"
 has "$E" "dependency-confusion api/requirements.txt -" && ok "pip --extra-index-url" || ko "--extra-index-url : non signalé"
 has "$E" "dependency-confusion api/pyproject.toml -" && ok "source Poetry supplemental" || ko "source Poetry : non signalée"
 has "$E" "insecure-source web/package-lock.json left-pad" && ok "archive en http://" || ko "archive en http:// : non signalée"

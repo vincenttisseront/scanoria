@@ -6,7 +6,7 @@ empreintes factices (`sha512-AAAA…`, `sha256:0000…`).
 | Fichier | Cas attendu |
 |---|---|
 | `web/.npmrc` | portée privée `@exemple` sur `npm.exemple.test` |
-| `web/package-lock.json` | `@exemple/ui` résolu sur le registre public (confusion), `internal-utils` sans portée servi par le registre privé à côté du public (confusion), `left-pad` en `http://` et sans empreinte |
+| `web/package-lock.json` | `@exemple/ui` résolu sur le registre public (confusion), `exemple-outils-maison` sans portée servi par le registre privé à côté du public (confusion), `left-pad` en `http://` et sans empreinte |
 | `web/package.json` | `reqeust` et `cross_env` (typosquats de `request` et `cross-env`) |
 | `api/requirements.txt` | `--extra-index-url` (confusion) |
 | `api/pyproject.toml` | source Poetry `supplemental` (confusion), `reqests` (typosquat de `requests`) |

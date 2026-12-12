@@ -4,7 +4,7 @@
   "private": true,
   "dependencies": {
     "@exemple/ui": "^2.0.0",
-    "internal-utils": "^1.4.0",
+    "exemple-outils-maison": "^1.4.0",
     "lodash": "^4.17.21",
     "left-pad": "^1.3.0",
     "reqeust": "^2.88.0"

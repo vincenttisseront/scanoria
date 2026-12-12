@@ -58,7 +58,7 @@ outputs:
 testbed:
   path: testbed/
   expect:
-    # Portée @exemple résolue sur le registre public, internal-utils sans portée servi par le
+    # Portée @exemple résolue sur le registre public, exemple-outils-maison sans portée servi par le
     # registre privé, --extra-index-url, source Poetry « supplemental ».
     - { rule: supply-check/dependency-confusion, min: 4 }
     # left-pad sans empreinte (package-lock), exemple-sans-hash sans empreinte (poetry.lock).
