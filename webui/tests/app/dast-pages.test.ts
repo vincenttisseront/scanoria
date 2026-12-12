@@ -137,7 +137,7 @@ describe('Système > Cibles DAST', () => {
     setUser('admin')
     const eph = { ...shared, url: 'https://recette.exemple.test/', mode: 'passive', active_confirmed_by: null, active_confirmed_at: null, request: null }
     const done = { ...eph, created_via: 'recette', mode: 'active', active_confirmed_by: 'admin' }
-    let list = [base, eph]
+    let list: Record<string, unknown>[] = [base, eph]
     route('GET', '/api/dast/targets', () => ({ targets: list }))
     route('POST', `/api/dast/targets/${ID2}/recette`, () => {
       list = [base, done]
