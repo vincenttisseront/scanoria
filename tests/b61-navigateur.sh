@@ -218,7 +218,11 @@ step("touche", "press", key="Enter")
 step("lecture-recherche", "read")
 step("touche-interdite", "press", key="Control+W")
 step("reference-inconnue", "click", ref="e999")
+step("saisie-element-inconnu", "fill", ref="e998", text="saisie-inconnue-b61")
 step("http-echo", "http", method="GET", url="/echo", headers={"X-Essai": "1"})
+step("http-corps-sensible", "http", method="POST", url="/echo?client_secret=cs-b61&db_password=pw-b61&page=2",
+     body='{"user": "essai", "new_password": "corps-b61", "nested": {"api_key": "cle-b61"}}')
+step("http-formulaire-sensible", "http", method="POST", url="/echo", body="login=essai&passwd=form-b61")
 step("http-authorization", "http", method="GET", url="/echo", headers={"Authorization": "Bearer x"})
 step("http-auth-cible", "http", method="GET", url="/echo", headers={"x-essai-auth": "autre"})
 step("http-host", "http", method="GET", url="/echo", headers={"Host": "ailleurs"})
@@ -298,7 +302,7 @@ grep -qF -e "$SECRET_VALUE" -e "motdepasse" -e "Boutique" -e "jeton affiché" "$
 # 1.1.44 : détail de chaque étape (élément visé, valeur envoyée, adresse demandée, statut, dialogue, erreur).
 bl() { jq -c "select(.action) | del(.t, .shot, .origin, .kind)" "$LDIR/broker.log"; }
 expect "détail : saisie avec l'élément visé et la valeur envoyée, mot de passe masqué" \
-	"$(bl | jq -sc '[.[] | select(.action == "fill") | [.target, .value]]')" '[["input « q »","texte-saisi-b61"],["input[password] « pw »","***"]]'
+	"$(bl | jq -sc '[.[] | select(.action == "fill" and .ok) | [.target, .value]]')" '[["input « q »","texte-saisi-b61"],["input[password] « pw »","***"]]'
 expect "détail : sonde XSS dans l'adresse demandée, boîte de dialogue relevée comme preuve" \
 	"$(bl | jq -sc '[.[] | select((.url // "" | test("CANARI")) or .dialog) | [.action, .url, .status, .dialog]]')" \
 	'[["goto","/?q=%3Cimg%20src=x%20onerror=alert(%27CANARI-B61%27)%3E",200,null],["read",null,null,"alert: CANARI-B61"]]'
@@ -308,6 +312,11 @@ expect "détail : adresses refusées (autre origine, schémas), avec l'erreur du
 expect "détail : requête HTTP avec méthode, adresse et statut ; touche refusée avec sa raison" \
 	"$(bl | jq -sc '[.[] | select((.action == "http" and .ok and .url == "/dehors") or (.action == "press" and .ok == false)) | [.method, .url, .status, .value, .error]]')" \
 	'[[null,null,null,"Control+W","key not allowed"],["GET","/dehors",302,null,null]]'
+expect "détail : paramètres, clés JSON et champs de formulaire sensibles masqués, le reste gardé" \
+	"$(bl | jq -sc '[.[] | select(.action == "http" and .method == "POST") | [.url, .value]]')$(grep -cF -e cs-b61 -e pw-b61 -e corps-b61 -e cle-b61 -e form-b61 "$LDIR/broker.log" || true)" \
+	'[["/echo?client_secret=***&db_password=***&page=2","{\"user\":\"essai\",\"new_password\":\"***\",\"nested\":{\"api_key\":\"***\"}}"],["/echo","login=essai&passwd=***"]]0'
+expect "détail : saisie dans un élément non décrit toujours masquée" \
+	"$(bl | jq -sc '[.[] | select(.action == "fill" and .ok == false) | .value]')$(grep -cF saisie-inconnue-b61 "$LDIR/broker.log" || true)" '["***"]0'
 expect "détail : authentification de la cible absente de tout le détail" "$(grep -cF "$SECRET_VALUE" "$LDIR/broker.log" || true)" 0
 expect "broker.log hors du répertoire partagé avec l'agent" "$(find "$BDIR" -name broker.log | wc -l)" 0
 # Hors journal : l'action refusée par le client, le JSON invalide, la ligne trop longue,
@@ -755,7 +764,7 @@ expect "compagnon retiré après l'agent" "$(grep '"rm"' "$TMP/podman.log" | gre
 expect "pare-feu ouvert puis refermé vers la seule cible" "$(grep -c 'element inet scanoria_dast allow4' "$TMP/nft.log") $(grep -c '192.0.2.21 . 8443' "$TMP/nft.log")" "2 2"
 expect "résultat : nombres d'actions du navigateur (G11, G20)" "$(jq -c '[.browser.actions, .browser.refused, .browser.shots]' <<< "$M")" '[3,1,1]'
 expect "résultat : journal par étape (origine connue seulement, capture valide seulement, aucun champ inconnu)" "$(jq -c .browser.steps <<< "$M")" \
-	'[{"action":"goto","ok":true,"t":"2026-12-12T10:00:00.000Z","path":"/","origin":"explore","shot":"0001.jpg","url":"/?q=%3Cx%3E","kind":"xss","status":200},{"action":"click","ok":true,"path":"/x","origin":"model","target":"button « Envoyer »","dialog":"alert: SCNR1","note":"essai"},{"action":"goto","ok":false,"error":"refus"}]'
+	'[{"action":"goto","ok":true,"t":"2026-12-12T10:00:00.000Z","path":"/","origin":"explore","shot":"0001.jpg","url":"/?q=%3Cx%3E","kind":"xss","status":200},{"action":"click","ok":true,"path":"/x","origin":"model","target":"button « Envoyer »","dialog":"alert: SCNR1","note":"essai"},{"action":"goto","ok":false,"url":"http://ailleurs.exemple.test/","error":"refus"}]'
 expect "résultat : seule la capture JPEG valide est gardée, jamais un lien" "$(cd "$SCANS/results/$id/agent-essai" && find browser -type f | sort | tr '\n' ' ')" "browser/0001.jpg "
 expect "résultat : cible rattachée à l'analyse" "$(jq -c '[.dast.target_id == $t, .dast.mode]' --arg t "$TR" <<< "$M")" '[true,"active"]'
 expect "répertoire de la socket supprimé" "$(find "$SCANS" -type d -name 'browser-*' | wc -l)" 0

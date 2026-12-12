@@ -23,7 +23,7 @@ jamais reconstruits : une version rejetée est remplacée par la suivante.
   - la raison donnée par le modèle ;
   - l’erreur du courtier pour une action refusée.
 
-  Le courtier masque ce détail avant de l’écrire. L’authentification de la cible n’en sort jamais. Sont aussi masqués les paramètres sensibles d’une adresse (par exemple `?token=***`), les jetons de forme connue et la saisie dans un champ mot de passe. Le runner revérifie chaque champ (bornes, caractères de contrôle, valeurs connues) et la console l’affiche comme du texte, jamais comme du HTML.
+  Le courtier masque ce détail avant de l’écrire. L’authentification de la cible n’en sort jamais. Sont aussi masqués les paramètres et clés au nom sensible d’une adresse ou d’un corps JSON ou de formulaire (par exemple `?client_secret=***`), les jetons de forme connue, et toute saisie dans un champ mot de passe ou un champ que le courtier n’a pas pu décrire. Le runner revérifie chaque champ (bornes, caractères de contrôle, valeurs connues) et la console l’affiche comme du texte, jamais comme du HTML.
 
 ### Modifié
 

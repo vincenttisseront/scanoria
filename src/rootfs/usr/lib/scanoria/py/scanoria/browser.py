@@ -64,6 +64,8 @@ KINDS = ("explore", "headers", "xss", "xss-stored", "sql", "sql-baseline", "redi
 METHODS = ("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
 DETAIL_MAX = {"target": 160, "value": 300, "url": 300, "dialog": 120, "note": 200, "error": 160}
 CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
+# Adresse demandée : chemin de la cible, autre origine (refusée) ou schéma seul (« file:… »).
+URL_RE = re.compile(r"/|https?://|[a-z][a-z0-9+.-]{0,20}:…\Z")
 
 
 def clip16(v, n):
@@ -88,6 +90,34 @@ def tool_dir():
     if not os.path.isdir(d) or os.path.islink(d):
         raise Fail("E_MODULE_INVALID", "appliance tool %s is missing: update the appliance" % TOOL)
     return d
+
+
+
+def _step(e, kept):
+    """Une étape de broker.log, champ par champ : valeur connue ou bornée, sinon omise."""
+    st = {"action": e["action"] if isinstance(e.get("action"), str) and ACTION_RE.fullmatch(e["action"]) else "?",
+          "ok": e.get("ok") is True}
+    if isinstance(e.get("t"), str) and TIME_RE.fullmatch(e["t"]):
+        st["t"] = e["t"]
+    if isinstance(e.get("path"), str) and e["path"].startswith("/"):
+        st["path"] = e["path"][:200]
+    if e.get("origin") in ORIGINS:
+        st["origin"] = e["origin"]
+    if isinstance(e.get("shot"), str) and e["shot"] in kept:
+        st["shot"] = e["shot"]
+    for k, n in DETAIL_MAX.items():
+        v = e.get(k)
+        if isinstance(v, str) and v and not CONTROL_RE.search(v):
+            st[k] = clip16(v, n)
+    if "url" in st and not URL_RE.match(st["url"]):
+        del st["url"]
+    if e.get("kind") in KINDS:
+        st["kind"] = e["kind"]
+    if e.get("method") in METHODS:
+        st["method"] = e["method"]
+    if isinstance(e.get("status"), int) and not isinstance(e["status"], bool) and 100 <= e["status"] <= 599:
+        st["status"] = e["status"]
+    return st
 
 
 class Companion:
@@ -206,31 +236,7 @@ class Companion:
             return self.final
         ev = [e for e in self._events() if "action" in e]
         kept = set(kept)
-        steps = []
-        for e in ev[:MAX_STEPS]:
-            st = {"action": e["action"] if isinstance(e.get("action"), str) and ACTION_RE.fullmatch(e["action"]) else "?",
-                  "ok": e.get("ok") is True}
-            if isinstance(e.get("t"), str) and TIME_RE.fullmatch(e["t"]):
-                st["t"] = e["t"]
-            if isinstance(e.get("path"), str) and e["path"].startswith("/"):
-                st["path"] = e["path"][:200]
-            if e.get("origin") in ORIGINS:
-                st["origin"] = e["origin"]
-            if isinstance(e.get("shot"), str) and e["shot"] in kept:
-                st["shot"] = e["shot"]
-            for k, n in DETAIL_MAX.items():
-                v = e.get(k)
-                if isinstance(v, str) and v and not CONTROL_RE.search(v):
-                    st[k] = clip16(v, n)
-            if isinstance(st.get("url"), str) and not st["url"].startswith("/"):
-                del st["url"]
-            if e.get("kind") in KINDS:
-                st["kind"] = e["kind"]
-            if e.get("method") in METHODS:
-                st["method"] = e["method"]
-            if isinstance(e.get("status"), int) and not isinstance(e["status"], bool) and 100 <= e["status"] <= 599:
-                st["status"] = e["status"]
-            steps.append(st)
+        steps = [_step(e, kept) for e in ev[:MAX_STEPS]]
         return {"actions": len(ev), "refused": sum(1 for e in ev if e.get("ok") is not True),
                 "steps": steps, "shots": len(kept)}
 
