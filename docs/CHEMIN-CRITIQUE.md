@@ -67,6 +67,12 @@ Constat : la priorité est recalculée à chaque requête, l'atteignabilité vit
    - *fichier → dépendance* : appel `reach-index` vers un paquet du SBOM ;
    - *PR externe → secret* : workflow déclenché par `pull_request_target` ou `workflow_run` qui lit un secret ou un jeton en écriture (déjà vu par zizmor, ici rattaché à Z6).
    Les règles de **teinte** d'Opengrep (source → puits dans un fichier) viennent compléter quand le module est installé.
+
+   **Livré en P2 (1.2.1)** :
+   - `reach-index` 1.1.0 relève les imports **internes** au dépôt (Python : imports relatifs, paquets sous `src/` ou voisins ; JavaScript et TypeScript : imports relatifs, `require`, `import()`, `./a.js` qui désigne `./a.ts`, `index`), sans jamais sortir du dépôt ni suivre de lien ; résultat `reach-index/local` ;
+   - `surface-index` 1.1.0 note sur chaque route `auth: seen` quand une garde est visible à côté d'elle (décorateur `login_required`, `Depends(get_current_user)`, middleware `requireAuth`, `x.use(auth)`, `@UseGuards`, `@PreAuthorize`…) et `not-seen` sinon, **dans le fichier de la route seulement** ; rien quand le langage n'est pas lu (Go, Django, Next.js). `not-seen` n'affirme pas qu'une route est ouverte : une garde globale déclarée ailleurs n'est pas suivie ;
+   - la console relie chaque fichier de route, par le graphe des imports (8 sauts au plus), au fichier d'un résultat SAST (`sink`) ou à un fichier qui importe le composant d'un résultat de dépendance (`dependency`), et garde au plus 3 chemins par résultat, routes sans garde vue et chemins courts d'abord (table `critical_paths`, migration 036). La fiche résultat les affiche ; ils ne changent ni la gravité, ni le score, ni le verdict ;
+   - six règles de teinte maison (`scanoria-*-taint-path`, `-ssrf`, `-redirect`, Python et JavaScript/TypeScript), seulement pour des puits que les règles par motif ne couvrent pas.
 4. **Score de criticité** par fichier et par résultat, borné de 0 à 3 :
    - 3 : sur un chemin entrée → puits, ou dans Z6/Z7 avec un secret ou un jeton d'écriture ;
    - 2 : dans une zone Z1–Z8 sans chemin complet démontré ;

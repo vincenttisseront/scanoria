@@ -201,6 +201,8 @@ if [[ -n "${IMG[opengrep]:-}" ]]; then
 	mkdir -p "$TMP/og-src"
 	cp -R "$ROOT/modules/opengrep/testbed/." "$TMP/og-src/"
 	printf 'def f(x):\n    print(x)\n' > "$TMP/og-src/app/extra.py"
+	# 1.2.1 (P2) : règles de teinte maison, par le vrai moteur.
+	cp "$ROOT/tests/fixtures/opengrep/taint.py" "$ROOT/tests/fixtures/opengrep/taint.js" "$TMP/og-src/app/"
 	R=$(scan opengrep "$TMP/og-src" "[{\"slug\": \"interne\", \"engine\": \"opengrep\", \"version\": 2, \"sha256\": \"$GOOD\"}]")
 	last_scan
 	expect "opengrep + jeu de règles : analyse réussie" "$(jq -r '.status + "/" + (.modules[0].status // "?")' <<< "$R")" ok/ok
@@ -209,6 +211,9 @@ if [[ -n "${IMG[opengrep]:-}" ]]; then
 	rules=$(jq -r '[.runs[].results[]?.ruleId] | unique | join(" ")' "$S" 2> /dev/null || true)
 	[[ " $rules " == *" interne-print-secret "* ]] && ok "opengrep : règle du jeu trouvée, identifiant non préfixé" || ko "opengrep : règle du jeu absente ($rules)"
 	[[ " $rules " == *" scanoria-python-subprocess-shell "* ]] && ok "opengrep : règles maison conservées" || ko "opengrep : règles maison absentes ($rules)"
+	taint=$(jq -r '[.runs[].results[]?.ruleId | select(test("-taint-"))] | unique | join(" ")' "$S" 2> /dev/null || true)
+	expect "opengrep : règles de teinte maison (chemin, SSRF, redirection ; Python et JS)" "$taint" \
+		"scanoria-js-taint-path scanoria-js-taint-redirect scanoria-js-taint-ssrf scanoria-python-taint-path scanoria-python-taint-redirect scanoria-python-taint-ssrf"
 	BAD=$(put $'rules:\n  - id: casse\n    pattern: print(\n    message: x\n    languages: [python]\n    severity: WARNING\n')
 	R=$(scan opengrep "$TMP/og-src" "[{\"slug\": \"casse\", \"engine\": \"opengrep\", \"version\": 1, \"sha256\": \"$BAD\"}]")
 	last_scan

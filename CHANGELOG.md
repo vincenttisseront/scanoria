@@ -10,6 +10,16 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.2.1 — non publiée
+
+### Ajouté
+
+- **Chemins d’attaque (chemin critique P2)** : la fiche d’un résultat SAST ou de dépendance montre jusqu’à trois chemins qui relient une **route HTTP** du projet au résultat. Chaque chemin donne la route (méthode, chemin, fichier et ligne), sa **garde d’authentification** (vue, absente du fichier ou inconnue) et les fichiers traversés par les imports du dépôt, jusqu’au fichier du résultat ou à celui qui importe le composant vulnérable. Les routes sans garde vue et les chemins courts passent d’abord. Le calcul se fait **sans IA et sans rien exécuter**, avec le chemin critique de l’analyse. C’est une présomption statique : il ne change ni la gravité, ni le score, ni le verdict. Nouvelle route `GET /api/findings/:id/attack-paths`.
+- **reach-index 1.1.0** : relève aussi les imports **internes** au dépôt (Python : imports relatifs, paquets sous `src/`, modules voisins, jamais la bibliothèque standard ; JavaScript et TypeScript : imports relatifs, `require`, `import()`, `./a.js` qui désigne `./a.ts`, dossiers `index`). Rien hors du dépôt, aucun lien suivi.
+- **surface-index 1.1.0** : chaque route indique si une garde d’authentification est visible à côté d’elle (décorateur `login_required`, `Depends(get_current_user)`, middleware `requireAuth`, `x.use(auth)`, `@UseGuards`, `@PreAuthorize`, `@RolesAllowed`…), dans son seul fichier. « Absente du fichier » n’affirme pas que la route est ouverte : une garde globale déclarée ailleurs n’est pas suivie.
+- **Six règles de teinte maison Opengrep** (Python, JavaScript et TypeScript) : chemin de fichier, requête sortante (SSRF) et redirection construits depuis une entrée de la requête, avec leurs nettoyages (`basename`, `secure_filename`, `url_for`, hôte écrit en dur, `encodeURIComponent`).
+- Bancs d’essai de `reach-index` (import interne) et de `surface-index` (route gardée) complétés. Catalogue 54.
+
 ## 1.2.0 — non publiée
 
 ### Ajouté
