@@ -2026,6 +2026,7 @@ export default {
         module_prepare: '{mod} : préparation (version {version}, image {image})',
         module_reused: '{mod} : sortie reprise d’une analyse identique (même arbre, mêmes bases), module non relancé',
         module_relay: '{mod} : relais IA obtenu pour ce module',
+        module_browser: '{mod} : navigateur confiné démarré, relié à la seule cible',
         module_resolution_offline: '{mod} : service de résolution des dépendances injoignable ({reason}) : seules les dépendances déclarées sont vérifiées, hors ligne',
         module_resolution_failed: '{mod} : résolution des dépendances transitives en échec : seules les dépendances déclarées sont vérifiées',
         module_run: '{command}   ⟶ {mod}, image {image}, entrée {input}, réseau {network}, {memory_mb} Mo, {cpus} CPU, délai {timeout_s} s',
@@ -4853,6 +4854,7 @@ export default {
     activeLine: 'Mode actif confirmé par {by} le {date}.',
     resolving: 'Résolution par le service système…',
     scan: 'Analyser (passif)',
+    scanActive: 'Analyser (actif)',
     activate: 'Passer en mode actif',
     passive: 'Revenir au mode passif',
     resolve: 'Résoudre à nouveau',
@@ -4926,6 +4928,7 @@ export default {
     scanModal: {
       title: 'Analyser {name}',
       body: 'Analyse DAST en mode passif avec le profil dast. Le résultat suit dans la page de l’analyse.',
+      bodyActive: 'Analyse DAST en mode actif avec le profil dast : de vraies charges d’attaque partent vers la cible, et les modules qui n’agissent qu’en actif (agent navigateur, Xalgorix) tournent si la cible est une recette. Le résultat suit dans la page de l’analyse ; les constats des modules IA restent hors verdict tant que personne ne les a confirmés.',
     },
     reasons: {
       'not-human': 'Réservé à une personne : un compte agent ou bot ne déclare ni n’active jamais une cible.',

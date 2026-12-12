@@ -132,14 +132,17 @@ async function confirmRemove() {
   if (await act(target, 'remove', '', 'DELETE', undefined, 'dast.removeDone')) removeOpen.value = false
 }
 
-// Analyse passive à la demande
+// Analyse à la demande : passive (opérateur), ou active (administrateur, cible
+// en mode actif confirmé ; c'est elle qui lance l'agent navigateur et Xalgorix).
 const scanTarget = ref<DastTarget | null>(null)
+const scanMode = ref<'passive' | 'active'>('passive')
 const scanOpen = ref(false)
 const scanProject = ref('')
 const projects = ref<{ id: string, name: string }[]>([])
 const scanning = ref(false)
-async function askScan(target: DastTarget) {
+async function askScan(target: DastTarget, mode: 'passive' | 'active' = 'passive') {
   scanTarget.value = target
+  scanMode.value = mode
   scanProject.value = target.project_id ?? ''
   scanOpen.value = true
   if (!target.project_id && !projects.value.length) {
@@ -159,7 +162,7 @@ async function launchScan() {
   scanning.value = true
   try {
     const out = await api<{ url: string }>(`/api/dast/targets/${encodeURIComponent(target.id)}/scans`, {
-      method: 'POST', body: target.project_id ? { mode: 'passive' } : { mode: 'passive', project_id: scanProject.value },
+      method: 'POST', body: target.project_id ? { mode: scanMode.value } : { mode: scanMode.value, project_id: scanProject.value },
     })
     scanOpen.value = false
     await navigateTo(out.url)
@@ -332,6 +335,15 @@ function requestText(x: DastTarget): string | null {
                 :label="t('dast.scan')"
                 data-dast-scan
                 @click="askScan(x)"
+              />
+              <UButton
+                v-if="session.can('admin') && x.state === 'active' && x.mode === 'active'"
+                size="sm"
+                color="warning"
+                icon="i-lucide-zap"
+                :label="t('dast.scanActive')"
+                data-dast-scan-active
+                @click="askScan(x, 'active')"
               />
               <template v-if="session.can('admin')">
                 <UButton
@@ -538,11 +550,19 @@ function requestText(x: DastTarget): string | null {
     <ConfirmModal
       v-model:open="scanOpen"
       :title="t('dast.scanModal.title', { name: scanTarget?.name ?? '' })"
-      :body="t('dast.scanModal.body')"
-      :confirm-label="t('dast.scan')"
+      :body="scanMode === 'active' ? t('dast.scanModal.bodyActive') : t('dast.scanModal.body')"
+      :confirm-label="scanMode === 'active' ? t('dast.scanActive') : t('dast.scan')"
+      :color="scanMode === 'active' ? 'warning' : 'primary'"
       :loading="scanning"
       @confirm="launchScan"
     >
+      <p
+        v-if="scanTarget && scanMode === 'active'"
+        class="font-mono text-xs break-all text-warning"
+        data-dast-scan-active-url
+      >
+        {{ scanTarget.url }}
+      </p>
       <UFormField
         v-if="scanTarget && !scanTarget.project_id"
         :label="t('dast.form.project')"

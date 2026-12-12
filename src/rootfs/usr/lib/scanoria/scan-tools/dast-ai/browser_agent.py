@@ -310,6 +310,8 @@ class Agent:
         self.elements = []      # éléments de la dernière lecture en phase guidée
         self.steps = 0
         self.stopped = "complete"
+        self.refused = 0        # actions du courtier refusées ou en échec (cible injoignable, page bloquée…)
+        self.last_refusal = ""
         tb = dastai.testbed()
         self.max_pages = TESTBED_MAX_PAGES if tb else MAX_PAGES
         self.max_steps = TESTBED_MAX_STEPS if tb else MAX_STEPS
@@ -322,7 +324,9 @@ class Agent:
         """Action du courtier ; None si elle est refusée ou échoue (le courtier reste joignable)."""
         try:
             return self.b.call(action, **args)
-        except bc.BrowserError:
+        except bc.BrowserError as e:
+            self.refused += 1
+            self.last_refusal = "%s: %s" % (action, str(e)[:160])
             return None
 
     def add(self, rule, severity, message, *, key, tag, examples=()):
@@ -637,7 +641,24 @@ def main(argv):
              "model_calls": agent.model.calls, "model_errors": agent.model.errors, "stopped": agent.stopped,
              "model": relay.model}
     dastai.write_sarif(out, dastai.document(TOOL, VERSION, INFO_URI, rules, results, props))
+    sys.stderr.write(summary(agent, mask) + "\n")
     return 0
+
+
+def summary(agent, mask):
+    """Résumé d'une ligne pour le journal de l'analyse (1.1.42) : ce que l'agent a réellement fait, sans
+    contenu de la cible (chemins seulement, masqués et bornés)."""
+    paths = sorted({path_of(u) for u in agent.pages.values()})
+    shown = ", ".join(paths[:10]) + (", …" if len(paths) > 10 else "")
+    model = agent.model
+    parts = ["%d page(s) visited%s" % (len(paths), " (%s)" % shown if paths else ""),
+             "%d form(s)" % len(agent.forms),
+             "%d guided step(s)" % agent.steps,
+             "%d model call(s), %d error(s)" % (model.calls if model else 0, model.errors if model else 0),
+             "%d refused browser action(s)%s" % (agent.refused, " (last: %s)" % agent.last_refusal if agent.last_refusal else ""),
+             "stop: %s" % agent.stopped,
+             "%d result(s)" % len(agent.results)]
+    return mask("browser-agent: " + "; ".join(parts), 1500)
 
 
 if __name__ == "__main__":

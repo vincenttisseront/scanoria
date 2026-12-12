@@ -10,6 +10,13 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.1.42 — non publiée
+
+### Ajouté
+
+- **Analyse active depuis la page Cibles DAST** : une cible en mode actif confirmé a désormais un bouton **Analyser (actif)** (administrateurs seulement), à côté de « Analyser (passif) ». La modale dit ce qui part vers la cible et que l’agent navigateur et Xalgorix tournent si la cible est une recette ; l’analyse s’ouvre ensuite dans sa page. Jusqu’ici la page ne lançait que des analyses passives, où ces modules sont toujours ignorés.
+- **Journal de l’agent navigateur** : en fin de passage, une ligne résume ce qu’il a réellement fait : pages visitées (chemins seulement), formulaires, étapes guidées par le modèle, appels au modèle et erreurs, actions du navigateur refusées (avec la dernière raison, par exemple une page bloquée par un pare-feu applicatif), motif d’arrêt et nombre de constats. Le démarrage du navigateur confiné a aussi son libellé dans le journal (au lieu de `module.browser`).
+
 ## 1.1.41 — non publiée
 
 ### Ajouté

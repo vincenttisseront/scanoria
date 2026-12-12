@@ -457,6 +457,8 @@ expect "agent : constat déclaré par le modèle, à vérifier, gravité au plus
 	"$(r 'select(.ruleId == "browser-agent/ai-report") | [.message.text, .properties.severity, .properties["scanoria/verification"]]')" '[["Possible IDOR on /produit (CWE-639)","medium","needs-manual-verification"]]'
 expect "agent : bilan (tours guidés, appels et réponses rejetées)" \
 	"$(jq -c '.runs[0].properties | [.guided_steps, .model_calls, .model_errors, .stopped]' "$SARIF")" '[6,8,2,"complete"]'
+expect "agent : résumé d'une ligne dans le journal (pages, étapes guidées, appels, arrêt), sans secret" \
+	"$(grep -c '^browser-agent: [0-9]* page(s) visited (/.*; 6 guided step(s); 8 model call(s), 2 error(s); .*stop: complete; [0-9]* result(s)$' "$TMP/agent.err")$(grep -cF -e "$SECRET_VALUE" -e "$FAKE_GHP" -e "$FAKE_TOK" "$TMP/agent.err")" 10
 expect "agent : lien de déconnexion jamais suivi" "$(jq -s '[.[] | select(.path == "/deconnexion")] | length' "$TMP/vhits.log")" 0
 expect "agent : autre origine jamais jointe" "$(jq -s '[.[] | select(.server == "witness")] | length' "$TMP/hits.log")" 0
 expect "agent : authentification ajoutée par le courtier à chaque requête" \
