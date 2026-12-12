@@ -87,9 +87,17 @@ export async function veilleFeed(db: Queryable, user: { id: number }, q: VeilleQ
     const n = `$${params.length}`
     search = ` AND (array_to_string(x.vuln_ids || x.aliases, ' ') ILIKE ${n} OR x.package->>'name' ILIKE ${n} OR x.title ILIKE ${n})`
   }
+  // « Ce qui me touche » avant la limite : responsable (CODEOWNERS) ou nom suivi ; l'écosystème d'un suivi est vérifié ensuite.
+  let mine = ''
+  if (q.mine) {
+    params.push(watches.filter(w => w.kind === 'component').map(w => w.name), watches.filter(w => w.kind === 'vendor').map(w => w.name))
+    const [names, vendors] = [`$${params.length - 1}`, `$${params.length}`]
+    const n = `lower(replace(x.package->>'name', ':', '/'))`
+    mine = ` AND (x.owned OR ${n} = ANY (${names}::text[]) OR EXISTS (SELECT 1 FROM unnest(${vendors}::text[]) v WHERE starts_with(${n}, v || '/')))`
+  }
   const r = await db.query<VeilleFindingRow>(
     `SELECT * FROM (SELECT ${veilleColumns()} ${veilleFrom()} WHERE ${where.join(' AND ')}) x
-      WHERE x.activity_at >= now() - make_interval(days => $3)${search}
+      WHERE x.activity_at >= now() - make_interval(days => $3)${search}${mine}
       ORDER BY x.activity_at DESC, x.id LIMIT ${MAX_FEED_FINDINGS + 1}`, params)
   const truncated = r.rows.length > MAX_FEED_FINDINGS
   let rows = r.rows.slice(0, MAX_FEED_FINDINGS)

@@ -31,7 +31,7 @@ describe.skipIf(!DATABASE_URL)('veille 1.3.2 : page, alerte immédiate, abonneme
 
   const q = async <T = Record<string, unknown>>(sql: string, params: unknown[] = []) => (await h.db.pool.query(sql, params)).rows as T[]
   const pass = () => veilleAlertPass(h.db.pool)
-  const deliveries = (key?: string) => q<{ user_id: string | null, dedup_key: string, data: Record<string, any> }>(
+  const deliveries = (key?: string) => q<{ user_id: string | null, dedup_key: string, data: { facts: Record<string, unknown>, items: unknown[] } & Record<string, unknown> }>(
     `SELECT user_id::text, dedup_key, data FROM notification_deliveries WHERE event = 'veille.alert' AND ($1::text IS NULL OR dedup_key LIKE $1) ORDER BY user_id, created_at`,
     [key ? `%${key}%` : null])
 
@@ -157,11 +157,12 @@ describe.skipIf(!DATABASE_URL)('veille 1.3.2 : page, alerte immédiate, abonneme
   })
 
   it('alerte : reprise silencieuse à la mise en service, puis rien de nouveau', async () => {
-    expect(await pass()).toEqual({ baseline: 5, alerted: 0, notified: 0 })
+    // Par lots de 2 : la reprise va jusqu'au bout avant la mise en service (aucune rafale ensuite).
+    expect(await veilleAlertPass(h.db.pool, { limit: 2 })).toEqual({ baseline: 5, alerted: 0, notified: 0, failed: 0 })
     expect((await q<{ value: { baseline: number } }>(`SELECT value FROM appliance_settings WHERE key = $1`, [ALERTS_STARTED_KEY]))[0]!.value.baseline).toBe(5)
     expect(await q(`SELECT 1 FROM veille_alerts WHERE NOT baseline`)).toEqual([])
     expect(await deliveries()).toEqual([])
-    expect(await pass()).toEqual({ baseline: 0, alerted: 0, notified: 0 })
+    expect(await pass()).toEqual({ baseline: 0, alerted: 0, notified: 0, failed: 0 })
     // La reprise n'apparaît pas comme une alerte sur la page.
     expect((await h.call('/api/veille', { client: dev })).data.items[0].alerted_at).toBeNull()
   })
@@ -169,22 +170,22 @@ describe.skipIf(!DATABASE_URL)('veille 1.3.2 : page, alerte immédiate, abonneme
   it('avis nouveau : administrateurs et responsables, pas les autres ; raison nouvelle : nouvelle alerte', async () => {
     f.axios = await finding('portail', { vuln_ids: ['CVE-2026-1004'], rule_id: 'CVE-2026-1004', package: pkg('axios', '1.0.0', ['1.0.1']), owners: ['@V-Dev'], title: 'Requête forgée' })
     await h.db.pool.query(`INSERT INTO vuln_intel (vuln_id, nuclei) VALUES ('CVE-2026-1004', '{"nuclei": 1}')`)
-    expect(await pass()).toEqual({ baseline: 0, alerted: 1, notified: 1 })
+    expect(await pass()).toEqual({ baseline: 0, alerted: 1, notified: 1, failed: 0 })
     const d = await deliveries('CVE-2026-1004')
     expect(d.map(x => Number(x.user_id))).toEqual([ids['v-admin'], ids['v-dev']])
-    expect(d[0]!.dedup_key).toBe(`veille.alert:${projects.portail}:CVE-2026-1004:weaponized`)
+    expect(d[0]!.dedup_key).toMatch(new RegExp(`^veille\\.alert:${projects.portail}:CVE-2026-1004:weaponized:\\d{4}-\\d{2}-\\d{2}$`))
     expect(d[0]!.data).toMatchObject({
       title: 'CVE-2026-1004', link: '/veille?q=CVE-2026-1004',
       facts: { advisory: 'CVE-2026-1004', reasons: 'weaponized', maturity: 2 },
       items: [{ kind: 'finding', id: f.axios, label: 'axios@1.0.0 · Requête forgée', detail: '→ 1.0.1' }],
     })
-    expect(await pass()).toEqual({ baseline: 0, alerted: 0, notified: 0 })
+    expect(await pass()).toEqual({ baseline: 0, alerted: 0, notified: 0, failed: 0 })
     // Exploitation avérée ensuite : nouvelle alerte, raisons réunies.
     await h.db.pool.query(`UPDATE vuln_intel SET kev = true, kev_added = '2026-12-12' WHERE vuln_id = 'CVE-2026-1004'`)
-    expect(await pass()).toEqual({ baseline: 0, alerted: 1, notified: 1 })
-    expect((await deliveries('CVE-2026-1004')).map(x => x.dedup_key.split(':').pop())).toEqual(['weaponized', 'exploited', 'weaponized', 'exploited'])
+    expect(await pass()).toEqual({ baseline: 0, alerted: 1, notified: 1, failed: 0 })
+    expect((await deliveries('CVE-2026-1004')).map(x => x.dedup_key.split(':')[3])).toEqual(['weaponized', 'exploited', 'weaponized', 'exploited'])
     expect((await q<{ reasons: string[] }>(`SELECT reasons FROM veille_alerts WHERE finding_id = $1`, [f.axios]))[0]!.reasons).toEqual(['exploited', 'weaponized'])
-    expect(await pass()).toEqual({ baseline: 0, alerted: 0, notified: 0 })
+    expect(await pass()).toEqual({ baseline: 0, alerted: 0, notified: 0, failed: 0 })
     const page = (await h.call('/api/veille?q=CVE-2026-1004', { client: dev })).data.items[0]
     expect(page).toMatchObject({ key: 'CVE-2026-1004', risk: ['exploited'], mine: true, alerted_at: expect.any(String) })
   })
@@ -196,7 +197,7 @@ describe.skipIf(!DATABASE_URL)('veille 1.3.2 : page, alerte immédiate, abonneme
     f.lp2 = await finding('api', { tool: 'trivy', vuln_ids: ['CVE-2026-1005'], rule_id: 'CVE-2026-1005', package: pkg('left-pad') })
     // Alias connus de la veille seulement (EUVD) : rattachés à l'avis, cherchables.
     await h.db.pool.query(`INSERT INTO vuln_intel (vuln_id, kev, aliases) VALUES ('CVE-2026-1005', true, '{EUVD-2026-0005}')`)
-    expect(await pass()).toEqual({ baseline: 0, alerted: 2, notified: 1 })
+    expect(await pass()).toEqual({ baseline: 0, alerted: 2, notified: 1, failed: 0 })
     const d = await deliveries('CVE-2026-1005')
     expect(d.map(x => Number(x.user_id))).toEqual([ids['v-admin'], ids['v-other']])
     expect(d[0]!.data.facts).toMatchObject({ advisory: 'CVE-2026-1005', aliases: 'GHSA-aaaa-bbbb-cccc, EUVD-2026-0005', reasons: 'exploited' })
@@ -206,23 +207,75 @@ describe.skipIf(!DATABASE_URL)('veille 1.3.2 : page, alerte immédiate, abonneme
 
   it('MAL- seul : enregistré sans notification ; avis retiré : ignoré ; corrigé : alerte oubliée', async () => {
     f.mal2 = await finding('portail', { vuln_ids: ['MAL-2026-0002'], rule_id: 'MAL-2026-0002', malicious: true, severity: 'critical', package: pkg('typo-pkg') })
-    expect(await pass()).toEqual({ baseline: 0, alerted: 1, notified: 0 })
+    expect(await pass()).toEqual({ baseline: 0, alerted: 1, notified: 0, failed: 0 })
     expect((await q<{ baseline: boolean, reasons: string[] }>(`SELECT baseline, reasons FROM veille_alerts WHERE finding_id = $1`, [f.mal2]))[0]).toEqual({ baseline: false, reasons: ['malicious'] })
     f.gone = await finding('portail', { vuln_ids: ['CVE-2026-1006'], rule_id: 'CVE-2026-1006', package: pkg('old-lib') })
     await h.db.pool.query(`INSERT INTO vuln_intel (vuln_id, kev) VALUES ('CVE-2026-1006', true)`)
     await h.db.pool.query(`INSERT INTO advisories_withdrawn (source, advisory_id, ecosystem) VALUES ('osv', 'CVE-2026-1006', 'npm')`)
-    expect(await pass()).toEqual({ baseline: 0, alerted: 0, notified: 0 })
+    expect(await pass()).toEqual({ baseline: 0, alerted: 0, notified: 0, failed: 0 })
     expect((await h.call('/api/veille?q=CVE-2026-1006', { client: dev })).data.items[0]).toMatchObject({ withdrawn: true, risk: [] })
     // Corrigé : l'alerte est oubliée ; le même avis qui revient alerte de nouveau.
     await h.db.pool.query(`UPDATE findings SET status = 'fixed' WHERE id = $1`, [f.axios])
     await pass()
     expect(await q(`SELECT 1 FROM veille_alerts WHERE finding_id = $1`, [f.axios])).toEqual([])
     await h.db.pool.query(`UPDATE findings SET status = 'new' WHERE id = $1`, [f.axios])
-    expect(await pass()).toMatchObject({ alerted: 1 })
+    // Même jour : alerte enregistrée, notification déjà faite aujourd'hui (une par jour au plus).
+    expect(await pass()).toEqual({ baseline: 0, alerted: 1, notified: 0, failed: 0 })
+    await h.db.pool.query(`UPDATE findings SET status = 'fixed' WHERE id = $1`, [f.axios])
+    await pass()
+    await h.db.pool.query(`UPDATE findings SET status = 'new' WHERE id = $1`, [f.axios])
+    const tomorrow = new Date(Date.now() + 86_400_000)
+    expect(await veilleAlertPass(h.db.pool, { now: tomorrow })).toEqual({ baseline: 0, alerted: 1, notified: 1, failed: 0 })
     // Projet archivé : hors du fil et de l'alerte.
     await h.db.pool.query(`UPDATE projects SET archived_at = now() WHERE id = $1`, [projects.api])
     expect((await h.call('/api/veille?days=365', { client: admin })).data.items.flatMap((i: { projects: { name: string }[] }) => i.projects.map(p => p.name))).not.toContain('API')
     await h.db.pool.query(`UPDATE projects SET archived_at = NULL WHERE id = $1`, [projects.api])
+  })
+
+  it('envoi en échec : alerte non enregistrée, reprise à la passe suivante', async () => {
+    f.retry = await finding('portail', { vuln_ids: ['CVE-2026-1009'], rule_id: 'CVE-2026-1009', package: pkg('retry-lib') })
+    await h.db.pool.query(`INSERT INTO vuln_intel (vuln_id, kev) VALUES ('CVE-2026-1009', true)`)
+    await h.db.pool.query(`ALTER TABLE notification_deliveries ADD CONSTRAINT test_echec CHECK (dedup_key NOT LIKE '%CVE-2026-1009%') NOT VALID`)
+    try {
+      expect(await pass()).toEqual({ baseline: 0, alerted: 0, notified: 0, failed: 1 })
+      expect(await q(`SELECT 1 FROM veille_alerts WHERE finding_id = $1`, [f.retry])).toEqual([])
+    }
+    finally {
+      await h.db.pool.query(`ALTER TABLE notification_deliveries DROP CONSTRAINT test_echec`)
+    }
+    expect(await pass()).toEqual({ baseline: 0, alerted: 1, notified: 1, failed: 0 })
+    expect((await deliveries('CVE-2026-1009')).map(x => Number(x.user_id))).toEqual([ids['v-admin']])
+  })
+
+  it('avis qui touche plusieurs projets : envois regroupés en un message par destinataire', async () => {
+    f.multi1 = await finding('portail', { vuln_ids: ['CVE-2026-1008'], rule_id: 'CVE-2026-1008', package: pkg('multi-lib') })
+    f.multi2 = await finding('api', { vuln_ids: ['CVE-2026-1008'], rule_id: 'CVE-2026-1008', package: pkg('multi-lib') })
+    await h.db.pool.query(`INSERT INTO vuln_intel (vuln_id, kev) VALUES ('CVE-2026-1008', true)`)
+    expect(await pass()).toEqual({ baseline: 0, alerted: 2, notified: 2, failed: 0 })
+    const rows = await q<{ project_id: string, later: boolean, at: string }>(
+      `SELECT project_id::text, next_attempt_at > now() + interval '1 minute' AS later, next_attempt_at::text AS at
+         FROM notification_deliveries WHERE event = 'veille.alert' AND dedup_key LIKE '%CVE-2026-1008%' AND user_id = $1 ORDER BY project_id`, [ids['v-admin']])
+    expect(rows).toHaveLength(2)
+    // Même fenêtre de regroupement, tous projets confondus : un seul message.
+    expect(rows.every(r => r.later)).toBe(true)
+    expect(rows[0]!.at).toBe(rows[1]!.at)
+  })
+
+  it('portée d’un abonnement changée par la personne ; 200 suivis au plus', async () => {
+    const scope = async () => (await q<{ scope: string }>(`SELECT scope FROM notification_subscriptions WHERE user_id = $1 AND event = 'veille.alert'`, [ids['v-dev']])).map(r => r.scope)
+    expect(await scope()).toEqual(['mine'])
+    expect((await h.call('/api/notifications/me', { method: 'POST', client: dev, json: { events: ['veille.alert'], scope: 'all' } })).data.created).toBe(1)
+    expect(await scope()).toEqual(['all'])
+    expect((await h.call('/api/notifications/me', { method: 'POST', client: dev, json: { events: ['veille.alert'], scope: 'all' } })).data.created).toBe(0)
+    expect((await h.call('/api/notifications/me', { method: 'POST', client: dev, json: { events: ['veille.alert'], scope: 'mine' } })).data.created).toBe(1)
+    expect(await scope()).toEqual(['mine'])
+    await h.db.pool.query(
+      `INSERT INTO veille_watches (user_id, kind, ecosystem, name) SELECT $1, 'component', 'npm', 'paquet-' || n FROM generate_series(1, 200) n`, [ids['v-dev']])
+    const full = await h.call('/api/veille/watches', { method: 'POST', client: dev, json: { kind: 'component', name: 'encore-un' } })
+    expect(full).toMatchObject({ status: 409, data: { data: { reason: 'E_TOO_MANY_WATCHES' } } })
+    // Un suivi déjà présent reste rendu, même à la limite.
+    expect((await h.call('/api/veille/watches', { method: 'POST', client: dev, json: { kind: 'component', ecosystem: 'npm', name: 'paquet-7' } })).status).toBe(201)
+    await h.db.pool.query(`DELETE FROM veille_watches WHERE user_id = $1`, [ids['v-dev']])
   })
 
   it('couverture : sources actives par écosystème, composants sans source, trou de l’analyse', async () => {

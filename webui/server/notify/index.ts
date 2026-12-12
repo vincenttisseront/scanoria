@@ -18,7 +18,7 @@
 import { createHash } from 'node:crypto'
 import type { Queryable } from '../utils/db'
 import { redactText } from '../ai/redact'
-import { BURST_EVENTS, BURST_WINDOW_MS, NOTIFY_EVENTS, roleAllows, type NotifyData, type NotifyEvent } from './render'
+import { BURST_EVENTS, BURST_WINDOW_MS, CROSS_PROJECT_BURST, NOTIFY_EVENTS, roleAllows, type NotifyData, type NotifyEvent } from './render'
 import { canonicalJson } from './signature'
 
 export type { NotifyData, NotifyEvent, NotifyItem } from './render'
@@ -32,6 +32,8 @@ export interface NotifyInput {
   data: NotifyData
   /** Instant de l'événement : un abonnement créé après lui ne le reçoit pas (pas d'arriéré). */
   occurredAt?: Date
+  /** 1.3.2 : l'appelant reprend lui-même un envoi en échec (sinon : journalisé, 0). */
+  throwOnError?: boolean
   /**
    * Portée exacte : seuls les abonnements de ce projet (ou, sans projet, les
    * abonnements à toute l'appliance) reçoivent l'envoi. Sert aux synthèses
@@ -113,17 +115,18 @@ export async function notify(db: Queryable, input: NotifyInput): Promise<number>
                  CASE WHEN $8 THEN COALESCE((
                    SELECT min(d.created_at) + make_interval(secs => $9)
                      FROM notification_deliveries d
-                    WHERE d.channel_id = $1 AND d.event = $2 AND d.project_id IS NOT DISTINCT FROM $4
+                    WHERE d.channel_id = $1 AND d.event = $2 AND ($10 OR d.project_id IS NOT DISTINCT FROM $4)
                       AND d.user_id IS NOT DISTINCT FROM $5 AND d.created_at > now() - make_interval(secs => $9)), now())
                  ELSE now() END)
          ON CONFLICT (channel_id, dedup_key, COALESCE(user_id, 0)) DO NOTHING`,
-        [t.channel_id, input.event, input.dedupKey, projectId, t.user_id, JSON.stringify(data), sha, burst, BURST_WINDOW_MS / 1000])
+        [t.channel_id, input.event, input.dedupKey, projectId, t.user_id, JSON.stringify(data), sha, burst, BURST_WINDOW_MS / 1000, CROSS_PROJECT_BURST.has(input.event)])
       n += r.rowCount ?? 0
     }
     if (n) wake()
     return n
   }
   catch (err) {
+    if (input?.throwOnError) throw err
     console.error(`[notify] ${input?.event ?? '?'}: not recorded: ${(err as Error).message}`)
     return 0
   }

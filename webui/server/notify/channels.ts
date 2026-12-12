@@ -282,7 +282,7 @@ export async function listSubscriptions(db: Queryable, f: { userId?: number, cha
   return rows
 }
 
-/** Ajoute des abonnements (déjà présents : ignorés) ; rend le nombre créé. */
+/** Ajoute des abonnements (déjà présents : ignorés, ou portée changée) ; rend le nombre créé ou changé. */
 export async function addSubscriptions(db: Queryable, args: { channelId: string, events: NotifyEvent[], projectId: string | null, userId: number | null, scope?: SubscriptionScope }, actor: AuditActor): Promise<number> {
   const scope: SubscriptionScope = args.scope ?? 'all'
   const ch = await getChannel(db, args.channelId)
@@ -305,7 +305,10 @@ export async function addSubscriptions(db: Queryable, args: { channelId: string,
   let n = 0
   for (const event of args.events) {
     const r = await db.query(
-      `INSERT INTO notification_subscriptions (channel_id, event, project_id, user_id, scope) VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING`,
+      // Déjà abonné avec l'autre portée : la portée demandée remplace l'ancienne (comptée comme créée).
+      `INSERT INTO notification_subscriptions (channel_id, event, project_id, user_id, scope) VALUES ($1, $2, $3, $4, $5)
+       ON CONFLICT (channel_id, event, COALESCE(project_id, '00000000-0000-0000-0000-000000000000'::uuid), COALESCE(user_id, 0))
+       DO UPDATE SET scope = EXCLUDED.scope WHERE notification_subscriptions.scope <> EXCLUDED.scope`,
       [args.channelId, event, args.projectId, args.userId, scope])
     n += r.rowCount ?? 0
   }

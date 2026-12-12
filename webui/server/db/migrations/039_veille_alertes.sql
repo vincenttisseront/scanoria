@@ -17,7 +17,9 @@ CREATE TABLE veille_alerts (
                                              AND reasons <@ ARRAY['malicious', 'exploited', 'weaponized']::text[]),
     baseline     boolean     NOT NULL DEFAULT false,
     alerted_at   timestamptz NOT NULL DEFAULT now(),
-    updated_at   timestamptz NOT NULL DEFAULT now()
+    updated_at   timestamptz NOT NULL DEFAULT now(),
+    -- Dernier essai de ticket (H9) : un essai sans suite attend une heure, sans bloquer les autres.
+    ticket_tried_at timestamptz
 );
 CREATE INDEX veille_alerts_project_idx ON veille_alerts (project_id, alerted_at);
 CREATE INDEX veille_alerts_recent_idx ON veille_alerts (alerted_at) WHERE NOT baseline;

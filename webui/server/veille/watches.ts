@@ -47,11 +47,16 @@ export async function addWatch(db: Queryable, userId: number, input: z.infer<typ
     [userId, input.kind, ecosystem, name])
   if (existing.rows[0]) return existing.rows[0]
   if (n >= MAX_WATCHES_PER_USER) throw new WatchError('E_TOO_MANY_WATCHES', 409)
+  // Deux ajouts simultanés du même suivi : le second rend le premier (index unique).
   const r = await db.query<WatchView>(
-    `INSERT INTO veille_watches (user_id, kind, ecosystem, name) VALUES ($1, $2, $3, $4)
+    `INSERT INTO veille_watches (user_id, kind, ecosystem, name) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING
      RETURNING id::text, kind, ecosystem, name, to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at`,
     [userId, input.kind, ecosystem, name])
-  const w = r.rows[0]!
+  if (!r.rows[0]) return (await db.query<WatchView>(
+    `SELECT id::text, kind, ecosystem, name, to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at
+       FROM veille_watches WHERE user_id = $1 AND kind = $2 AND COALESCE(ecosystem, '') = COALESCE($3, '') AND name = $4`,
+    [userId, input.kind, ecosystem, name])).rows[0]!
+  const w = r.rows[0]
   await writeAudit(db, { actor, action: 'veille.watch', outcome: 'success', targetType: 'veille-watch', targetId: w.id, details: { kind: w.kind, ecosystem: w.ecosystem, name: w.name } })
   return w
 }

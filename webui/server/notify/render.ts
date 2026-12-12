@@ -75,6 +75,8 @@ export const BURST_EVENTS: ReadonlySet<NotifyEvent> = new Set<NotifyEvent>([
   'login.failed', 'veille.alert',
 ])
 export const BURST_WINDOW_MS = 10 * 60_000
+/** 1.3.2 (W13) : rafales regroupées tous projets confondus (un avis qui touche 40 projets : un message). */
+export const CROSS_PROJECT_BURST: ReadonlySet<NotifyEvent> = new Set<NotifyEvent>(['veille.alert'])
 
 /**
  * 1.3.2 (W17) : événements qui portent leur public (comptes concernés) ; seuls
@@ -391,7 +393,8 @@ export function renderEmail(event: NotifyEvent, group: NotifyData[], ctx: Render
   const l = EVENT_LABELS[ctx.locale][event]
   const w = WORDS[ctx.locale]
   const first = group[0] ?? {}
-  const scope = first.project ? ` · ${cleanText(first.project.name, 80)}` : ''
+  // Un groupe de plusieurs projets (CROSS_PROJECT_BURST) n'en nomme aucun dans l'objet ; chaque bloc dit le sien.
+  const scope = first.project && group.every(d => d.project?.id === first.project!.id) ? ` · ${cleanText(first.project.name, 80)}` : ''
   const count = group.length > 1 ? ` (${group.length} ${w.events})` : ''
   const subject = cleanText(`[Scanoria] ${l.subject}${scope}${count}`, 200)
   const blocks = group.map(d => block(event, d, ctx))

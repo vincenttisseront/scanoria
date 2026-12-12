@@ -898,6 +898,14 @@ export class ScanWorker {
     catch (e) {
       this.log(`scan ${scanId}: finalize failed: ${(e as Error).message}`)
     }
+    // 1.3.2 (W20) : couverture de veille du SBOM, avant le verdict (raison informative
+    // « trou de couverture » seulement, jamais bloquante).
+    try {
+      await this.integrations.recordWatchCoverage?.(this.pool, { scanId })
+    }
+    catch (e) {
+      this.log(`scan ${scanId}: watch coverage: ${(e as Error).message}`)
+    }
     // 0.7 (D, contrat 33) : « nouveau » d'une PR = absent de la base de la PR (G18).
     await this.integrations.applyPullRequestBaseline?.(this.pool, scanId)
       .catch((e: unknown) => this.log(`scan ${scanId}: PR baseline: ${(e as Error).message}`))
@@ -921,13 +929,6 @@ export class ScanWorker {
     }
     catch (e) {
       this.log(`scan ${scanId}: critical path: ${(e as Error).message}`)
-    }
-    // 1.3.2 (W20) : couverture de veille du SBOM ; sans effet sur le verdict.
-    try {
-      await this.integrations.recordWatchCoverage?.(this.pool, { scanId })
-    }
-    catch (e) {
-      this.log(`scan ${scanId}: watch coverage: ${(e as Error).message}`)
     }
     try {
       await this.integrations.enqueueAiTask(this.pool, {

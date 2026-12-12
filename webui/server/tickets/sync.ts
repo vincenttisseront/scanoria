@@ -184,10 +184,12 @@ async function veillePass(db: Db, report: PassReport, now?: Date): Promise<void>
         AND (CASE f.severity WHEN 'critical' THEN 5 WHEN 'high' THEN 4 WHEN 'medium' THEN 3 WHEN 'low' THEN 2 ELSE 1 END)
             >= (CASE p.ticket_min_severity WHEN 'critical' THEN 5 WHEN 'high' THEN 4 WHEN 'medium' THEN 3 WHEN 'low' THEN 2 ELSE 1 END)
         AND NOT EXISTS (SELECT 1 FROM ticket_findings tf WHERE tf.finding_id = f.id)
-      ORDER BY va.alerted_at DESC, f.id
+        AND (va.ticket_tried_at IS NULL OR va.ticket_tried_at < now() - interval '1 hour')
+      ORDER BY va.ticket_tried_at NULLS FIRST, va.alerted_at DESC, f.id
       LIMIT $1`, [PASS_LIMITS.veille])
   for (const { id } of r.rows) {
     try {
+      await db.query(`UPDATE veille_alerts SET ticket_tried_at = now() WHERE finding_id = $1`, [id])
       count(report, await ensureTicket(db, id, { now, veille: true }))
     }
     catch {

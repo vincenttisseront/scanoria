@@ -230,6 +230,7 @@ function sourceLabel(id: string) {
             <UInput
               v-model="filters.q"
               :placeholder="t('veille.filters.qPlaceholder')"
+              :maxlength="100"
               class="w-full"
               data-testid="veille-q"
             />
@@ -620,6 +621,7 @@ function sourceLabel(id: string) {
           >
             <UInput
               v-model="watchForm.name"
+              :maxlength="255"
               :placeholder="watchForm.kind === 'vendor' ? 'org.apache.logging' : 'lodash'"
               class="w-full"
               data-testid="veille-watch-name"
