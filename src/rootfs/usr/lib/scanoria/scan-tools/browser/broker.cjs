@@ -187,9 +187,10 @@ function maskQuery(search) {
 function maskJson(v, depth = 0) {
   if (depth > 20 || v === null || typeof v !== 'object') return v
   if (Array.isArray(v)) return v.map(x => maskJson(x, depth + 1))
-  const out = {}
-  for (const [k, x] of Object.entries(v)) out[k] = SENSITIVE_NAME_RE.test(k) && typeof x !== 'object' ? '***' : maskJson(x, depth + 1)
-  return out
+  // Nouvel objet construit d'entrées (Object.fromEntries) : aucune propriété écrite sous un nom venu de
+  // la requête (__proto__ compris) sur un objet existant.
+  return Object.fromEntries(Object.entries(v).map(([k, x]) =>
+    [k, SENSITIVE_NAME_RE.test(k) && typeof x !== 'object' ? '***' : maskJson(x, depth + 1)]))
 }
 
 // Corps d'une requête HTTP : JSON ou formulaire, clés sensibles masquées ; autre texte tel quel.
