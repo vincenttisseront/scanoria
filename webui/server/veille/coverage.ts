@@ -3,7 +3,7 @@
 //
 // 1.3.2 (W20) : couverture de veille. Pour chaque composant des derniers SBOM,
 // les sources qui savent le rapprocher d'un avis (OSV, Trivy, Grype : scanner
-// installé et actif, base utilisable) ; un composant qu'aucune source ne
+// installé et actif, base utilisable ; 1.3.3 : NVD par CPE, base utilisable) ; un composant qu'aucune source ne
 // couvre (écosystème absent, type inconnu, binaire sans paquet) est signalé,
 // jamais compté comme sain (G15). La même mesure est ajoutée à la couverture
 // de chaque analyse qui produit un SBOM (trou « watch-uncovered »).
@@ -13,16 +13,24 @@ import { getConfig } from '../utils/config'
 import { latestModules, readCatalogIndex, readModulesState, type CatalogIndex, type FeedStatus, type InstalledModule } from '../utils/catalog'
 import { mergeCoverageGaps } from '../findings/coverage'
 import { latestSbomScans } from '../scans/recorrelate'
-import { SOURCE_MODULES, WATCH_SOURCES, coveringSources, sourceTypes, type WatchSource } from '#shared/veille'
+import { CPE_TYPE, SOURCE_MODULES, WATCH_SOURCES, coveringSources, sourceTypes, type WatchSource } from '#shared/veille'
 
 /** Défauts d'osv-db des versions précédentes (même règle que le helper, feeds.py : ecosystems_of). */
 const OLD_DEFAULT_ECOSYSTEMS = [['npm', 'PyPI', 'Go', 'Maven', 'crates.io', 'NuGet', 'RubyGems', 'Packagist']]
 const MAX_UNCOVERED = 200
 const MAX_PROJECTS = 50
 
+/** Type de couverture d'un composant : son écosystème, ou CPE_TYPE pour un « generic » à CPE et version (W3). */
+export function coverageTypeSql(alias = ''): string {
+  const a = alias ? `${alias}.` : ''
+  return `(CASE WHEN lower(${a}ecosystem) = 'generic' AND cardinality(${a}cpes) > 0 AND ${a}version IS NOT NULL
+      THEN '${CPE_TYPE}' ELSE lower(${a}ecosystem) END)`
+}
+
 export interface WatchSourceView {
   id: WatchSource
-  scanner: string
+  /** Scanner qui lit la base ; null : rapprochement fait par la console (NVD). */
+  scanner: string | null
   feed: string
   scanner_active: boolean
   feed_status: FeedStatus['status'] | null
@@ -59,9 +67,9 @@ export function osvEcosystems(ctx: CoverageContext): string[] {
 export function watchSources(ctx: CoverageContext): { views: WatchSourceView[], types: Map<WatchSource, Set<string>> } {
   const views: WatchSourceView[] = WATCH_SOURCES.map((id) => {
     const { scanner, feed } = SOURCE_MODULES[id]
-    const s = ctx.installed.find(m => m.id === scanner)
+    const s = scanner ? ctx.installed.find(m => m.id === scanner) : null
     const f = ctx.feeds.find(x => x.id === feed) ?? null
-    const scannerActive = !!s && s.enabled && s.status === 'healthy'
+    const scannerActive = scanner === null || (!!s && s.enabled && s.status === 'healthy')
     const active = scannerActive && (f?.status === 'ok' || f?.status === 'stale')
     return { id, scanner, feed, scanner_active: scannerActive, feed_status: f?.status ?? null, updated_at: f?.updated_at ?? null, active, types: [] }
   })
@@ -80,21 +88,21 @@ export async function veilleCoverage(db: Queryable, ctx: CoverageContext): Promi
   const covered = coveredTypes(types)
   const scanIds = (await latestSbomScans(db)).map(s => s.scan_id)
   const eco = await db.query<{ type: string, components: number, projects: number }>(
-    `SELECT lower(c.ecosystem) AS type, count(DISTINCT (c.name, c.version))::int AS components, count(DISTINCT c.project_id)::int AS projects
+    `SELECT ${coverageTypeSql('c')} AS type, count(DISTINCT (c.name, c.version))::int AS components, count(DISTINCT c.project_id)::int AS projects
        FROM sbom_components c WHERE c.scan_id = ANY ($1::uuid[]) GROUP BY 1 ORDER BY 2 DESC, 1`, [scanIds])
   const ecosystems = eco.rows.map(e => ({ ...e, sources: coveringSources(e.type, types) }))
   const components = ecosystems.reduce((n, e) => n + e.components, 0)
   const uncoveredCount = ecosystems.filter(e => !e.sources.length).reduce((n, e) => n + e.components, 0)
   const un = await db.query<{ purl: string, ecosystem: string, name: string, version: string | null, projects: { id: string, name: string }[] }>(
-    `SELECT min(c.purl) AS purl, lower(c.ecosystem) AS ecosystem, c.name, c.version,
+    `SELECT min(c.purl) AS purl, ${coverageTypeSql('c')} AS ecosystem, c.name, c.version,
             json_agg(DISTINCT jsonb_build_object('id', p.id::text, 'name', p.name)) AS projects
        FROM sbom_components c JOIN projects p ON p.id = c.project_id
-      WHERE c.scan_id = ANY ($1::uuid[]) AND lower(c.ecosystem) <> ALL ($2::text[])
-      GROUP BY lower(c.ecosystem), c.name, c.version
+      WHERE c.scan_id = ANY ($1::uuid[]) AND ${coverageTypeSql('c')} <> ALL ($2::text[])
+      GROUP BY 2, c.name, c.version
       ORDER BY count(DISTINCT c.project_id) DESC, 2, 3, 4 LIMIT ${MAX_UNCOVERED}`, [scanIds, covered])
   const proj = await db.query<VeilleCoverage['projects'][number]>(
     `SELECT p.id::text, p.slug, p.name, count(DISTINCT (c.ecosystem, c.name, c.version))::int AS components,
-            count(DISTINCT (c.ecosystem, c.name, c.version)) FILTER (WHERE lower(c.ecosystem) <> ALL ($2::text[]))::int AS uncovered
+            count(DISTINCT (c.ecosystem, c.name, c.version)) FILTER (WHERE ${coverageTypeSql('c')} <> ALL ($2::text[]))::int AS uncovered
        FROM sbom_components c JOIN projects p ON p.id = c.project_id
       WHERE c.scan_id = ANY ($1::uuid[])
       GROUP BY p.id ORDER BY 5 DESC, p.name LIMIT ${MAX_PROJECTS}`, [scanIds, covered])
@@ -117,9 +125,9 @@ export async function recordWatchCoverage(db: Queryable, args: { scanId: string 
   const c = ctx ?? await loadCoverageContext()
   const covered = coveredTypes(watchSources(c).types)
   const r = await db.query<{ type: string, n: number, sample: string[] }>(
-    `SELECT lower(ecosystem) AS type, count(DISTINCT (name, version))::int AS n,
+    `SELECT ${coverageTypeSql()} AS type, count(DISTINCT (name, version))::int AS n,
             (array_agg(DISTINCT name ORDER BY name))[1:5] AS sample
-       FROM sbom_components WHERE scan_id = $1 AND lower(ecosystem) <> ALL ($2::text[])
+       FROM sbom_components WHERE scan_id = $1 AND ${coverageTypeSql()} <> ALL ($2::text[])
       GROUP BY 1 ORDER BY 2 DESC, 1`, [args.scanId, covered])
   const count = r.rows.reduce((n, x) => n + x.n, 0)
   const gaps = count

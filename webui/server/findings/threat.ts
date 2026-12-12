@@ -4,7 +4,7 @@
  * 1.3.1 (W2, W4, W7, W14) : menace réelle d'un résultat de vulnérabilité, lue
  * dans vuln_intel pour chacun de ses identifiants : enregistrement CVE (CVSS,
  * CWE, SSVC de la CISA), EUVD, exploits publics (métadonnées seulement), EPSS
- * et KEV ; maturité d'exploitation et indice de menace expliqué, avec le
+ * et KEV, CERT-FR et NVD (1.3.3) ; maturité d'exploitation et indice de menace expliqué, avec le
  * chemin critique (P1) de la dernière analyse. Lecture seule ; les sources
  * consultées sont listées, pour qu'une maturité 0 sans source ne passe jamais
  * pour « aucun exploit » (G15).
@@ -14,6 +14,7 @@ import type { Queryable } from '../utils/db'
 import { intelJoin } from '../intel/lookup'
 import { intelStatus } from '../intel/import'
 import { watchStatus } from '../intel/watch'
+import { advisoryStatus } from '../intel/advisories'
 
 export const MAX_THREAT_IDS = 20
 
@@ -27,6 +28,10 @@ export interface ThreatVuln {
   exploitdb: Record<string, unknown> | null
   metasploit: Record<string, unknown> | null
   nuclei: Record<string, unknown> | null
+  /** 1.3.3 (W5) : publications du CERT-FR qui citent la CVE ({refs, count, alert, alert_open, first}). */
+  certfr: Record<string, unknown> | null
+  /** 1.3.3 (W3) : enregistrement du NVD (note CVSS et état d'analyse), s'il est importé. */
+  nvd: { status: string, cvss: number | null, cvss_version: string | null } | null
 }
 
 export interface FindingThreat {
@@ -57,15 +62,22 @@ export async function findingThreat(db: Queryable, findingId: string): Promise<F
   if (!row) return null
   const vulns = row.ids.length
     ? (await db.query<ThreatVuln>(
-        `SELECT vuln_id, round(epss::numeric, 6)::float8 AS epss, kev, to_char(kev_added, 'YYYY-MM-DD') AS kev_added,
-                cvelist, euvd, exploitdb, metasploit, nuclei
-           FROM vuln_intel WHERE vuln_id = ANY ($1::text[]) ORDER BY vuln_id`,
+        `SELECT id AS vuln_id, round(vi.epss::numeric, 6)::float8 AS epss, COALESCE(vi.kev, false) AS kev,
+                to_char(vi.kev_added, 'YYYY-MM-DD') AS kev_added,
+                vi.cvelist, vi.euvd, vi.exploitdb, vi.metasploit, vi.nuclei, vi.certfr,
+                CASE WHEN n.vuln_id IS NULL THEN NULL
+                     ELSE jsonb_build_object('status', n.status, 'cvss', round(n.cvss::numeric, 1)::float8, 'cvss_version', n.cvss_version) END AS nvd
+           FROM unnest($1::text[]) AS id
+           LEFT JOIN vuln_intel vi ON vi.vuln_id = id
+           LEFT JOIN nvd_cves n ON n.vuln_id = id
+          WHERE vi.vuln_id IS NOT NULL OR n.vuln_id IS NOT NULL ORDER BY id`,
         [row.ids],
       )).rows
     : []
   const sources = [
     ...(await intelStatus(db)).map(s => ({ id: s.id as string, imported_at: s.imported_at })),
     ...(await watchStatus(db)).map(s => ({ id: s.id as string, imported_at: s.imported_at })),
+    ...(await advisoryStatus(db)).map(s => ({ id: s.id as string, imported_at: s.imported_at })),
   ]
   return {
     maturity: row.ids.length ? row.maturity : null,

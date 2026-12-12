@@ -96,6 +96,7 @@ const T = {
       'epss': 'probabilité d\'exploitation élevée (EPSS)', 'quarantine': 'dépendance trop récente (quarantaine)',
       'test-paths': 'résultat déclassé car dans les tests', 'advisory-withdrawn': 'avis retiré par sa source',
       'exploit-maturity': 'exploitation au-dessus du seuil (maturité)', 'threat': 'indice de menace au-dessus du seuil',
+      'cpe-match': 'correspondance CPE du NVD à confirmer',
     } as Record<string, string>,
   },
   en: {
@@ -123,6 +124,7 @@ const T = {
       'epss': 'high exploit probability (EPSS)', 'quarantine': 'dependency too recent (quarantine)',
       'test-paths': 'finding downgraded because in tests', 'advisory-withdrawn': 'advisory withdrawn by its source',
       'exploit-maturity': 'exploitation above the threshold (maturity)', 'threat': 'threat index above the threshold',
+      'cpe-match': 'NVD CPE match to confirm',
     } as Record<string, string>,
   },
 }

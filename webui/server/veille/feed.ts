@@ -45,6 +45,8 @@ export interface VeilleAdvisory {
   /** Retiré de la base OSV (W15) pour tous ses résultats. */
   withdrawn: boolean
   attack_path: boolean
+  /** 1.3.3 (W5) : références CERT-FR (avis AVI, alertes ALE) ; affichage seulement, jamais un alias de regroupement. */
+  certfr: string[]
   /** Touche les fichiers de la personne (CODEOWNERS) ou un composant qu'elle suit (W17). */
   mine: boolean
   findings: number
@@ -85,7 +87,7 @@ export async function veilleFeed(db: Queryable, user: { id: number }, q: VeilleQ
   if (q.q) {
     params.push(`%${q.q.replace(/[\\%_]/g, m => `\\${m}`)}%`)
     const n = `$${params.length}`
-    search = ` AND (array_to_string(x.vuln_ids || x.aliases, ' ') ILIKE ${n} OR x.package->>'name' ILIKE ${n} OR x.title ILIKE ${n})`
+    search = ` AND (array_to_string(x.vuln_ids || x.aliases || x.certfr, ' ') ILIKE ${n} OR x.package->>'name' ILIKE ${n} OR x.title ILIKE ${n})`
   }
   // « Ce qui me touche » avant la limite : responsable (CODEOWNERS) ou nom suivi ; l'écosystème d'un suivi est vérifié ensuite.
   let mine = ''
@@ -153,6 +155,7 @@ function advisoryOf(key: string, ids: string[], rows: VeilleFindingRow[], mineOf
     threat: maxOf(rows.map(f => f.threat)),
     withdrawn: rows.every(f => f.withdrawn),
     attack_path: rows.some(f => f.attack_path),
+    certfr: [...new Set(rows.flatMap(f => f.certfr ?? []))].sort((a, b) => b.localeCompare(a, 'en')).slice(0, 5),
     mine: rows.some(mineOf),
     findings: rows.length,
     first_seen_at: iso(new Date(Math.min(...rows.map(f => f.first_seen_at.getTime())))),

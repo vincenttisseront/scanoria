@@ -15,6 +15,7 @@ import { readPublishedState } from './appliance'
 import { purgeSessions } from './sessions'
 import { syncIntel } from '../intel/import'
 import { syncWatch } from '../intel/watch'
+import { syncAdvisories } from '../intel/advisories'
 import { veilleAlertPass } from '../veille/alerts'
 import { syncVeille } from '../intel/veille'
 import { backfillCorrelationKeys } from '../findings/correlation'
@@ -143,8 +144,13 @@ async function syncIntelNow(pool: ReturnType<typeof getPool>, modulesStateFile: 
     console.error('[veille] error:', err.message)
     return []
   })
-  for (const r of watch) {
-    if (r.action === 'imported') console.log(`[veille] ${r.feed}: ${r.rows} CVE imported (${r.changed} changed, ${r.cleared} cleared, ${r.skipped} invalid lines skipped)`)
+  // 1.3.3 (W5, W3) : avis et alertes du CERT-FR, CVE du NVD par CPE.
+  const advisories = await syncAdvisories(pool, { modulesStateFile }).catch((err: Error) => {
+    console.error('[veille] error:', err.message)
+    return []
+  })
+  for (const r of [...watch, ...advisories]) {
+    if (r.action === 'imported') console.log(`[veille] ${r.feed}: ${r.rows} lines imported (${r.changed} changed, ${r.cleared} cleared, ${r.skipped} invalid lines skipped)`)
     else if (r.action === 'cleared') console.log(`[veille] ${r.feed}: feed removed, ${r.cleared} values cleared`)
     else if (r.action === 'error') console.error(`[veille] ${r.feed}: import failed (${r.error})`)
   }

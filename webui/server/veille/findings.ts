@@ -3,7 +3,7 @@
 //
 // 1.3.2 (docs/VEILLE.md) : résultats de dépendance ouverts, avec ce que la
 // veille sait de leur avis (EPSS, KEV, maturité W7, indice W14, retrait W15,
-// alias, chemin d'attaque P2). Lus par la page Veille (W12) et l'alerte
+// alias, chemin d'attaque P2 ; 1.3.3 : publications du CERT-FR). Lus par la page Veille (W12) et l'alerte
 // immédiate (W13) ; aucune donnée n'est recalculée hors de ces sources.
 
 import type { Queryable } from '../utils/db'
@@ -33,6 +33,8 @@ export interface VeilleFindingRow {
   threat: number | null
   withdrawn: boolean
   attack_path: boolean
+  /** 1.3.3 (W5) : avis et alertes CERT-FR qui citent l'un des identifiants (les plus récents). */
+  certfr: string[]
   first_seen_at: Date
   activity_at: Date
   /** Résultat d'une personne d'après CODEOWNERS (F6), quand un compte est donné. */
@@ -61,10 +63,14 @@ export function veilleColumns(): string {
        EXISTS (SELECT 1 FROM critical_paths cp WHERE cp.finding_id = f.id AND cp.scan_id = f.last_scan_id) AS attack_path,
        ARRAY(SELECT DISTINCT a FROM vuln_intel vi, unnest(vi.aliases || ARRAY[vi.euvd->>'euvd_id']) a
               WHERE vi.vuln_id = ANY (ARRAY(SELECT upper(v) FROM unnest(f.vuln_ids) AS v)) AND a IS NOT NULL LIMIT 30) AS aliases,
+       ARRAY(SELECT DISTINCT r FROM vuln_intel vi, jsonb_array_elements_text(COALESCE(vi.certfr->'refs', '[]'::jsonb)) r
+              WHERE vi.vuln_id = ANY (ARRAY(SELECT upper(v) FROM unnest(f.vuln_ids) AS v)) ORDER BY r DESC LIMIT 5) AS certfr,
        f.created_at AS first_seen_at,
        GREATEST(f.created_at,
                 (SELECT max(ae.seen_at) FROM advisory_events ae WHERE ae.advisory_id = ANY (f.vuln_ids) OR ae.aliases && f.vuln_ids),
-                intel.kev_added::date::timestamptz) AS activity_at,
+                intel.kev_added::date::timestamptz,
+                (SELECT max(cp.revised_on)::timestamptz FROM certfr_publications cp
+                  WHERE cp.cves && ARRAY(SELECT upper(v) FROM unnest(f.vuln_ids) AS v))) AS activity_at,
        ($1::bigint IS NOT NULL AND EXISTS (SELECT 1 FROM unnest(f.owners) o
           WHERE lower(o) = ANY ($2::text[])
              OR EXISTS (SELECT 1 FROM owner_mappings m WHERE m.user_id = $1 AND lower(m.owner) = lower(o)

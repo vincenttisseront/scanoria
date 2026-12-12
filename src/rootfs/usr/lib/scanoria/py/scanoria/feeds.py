@@ -29,7 +29,10 @@ Sources (déclarées par le manifeste signé, feed.source) :
   releases de CVEProject/cvelistV5, puis le vidage complet le plus récent),
   euvd-dumps (deux vidages de l'API ENISA sous la base ref), exploitdb-csv,
   msf-json et nuclei-cves (un seul fichier d'index chacun) ; aucune requête
-  ne cite une CVE ni un composant de nos projets.
+  ne cite une CVE ni un composant de nos projets. 1.3.3 (advisoryfeeds.py) :
+  certfr-json (API JSON du CERT-FR) et nvd-api (API CVE 2.0 du NVD), qui
+  repartent de la base active (export et state.json) et ne téléchargent que
+  ce qui a changé.
 
 Rien de téléchargé n'est exécuté (seule une image épinglée lit une base, hors
 réseau) et aucun conteneur n'a de réseau : seul curl
@@ -1191,7 +1194,9 @@ EXPORT_DIR = common.VARLIB + "/feeds-export"
 EXPORT_FILE = "export.jsonl.gz"
 # 1.3.1 (W2, W4, W7) : sources de veille, normalisées par watchfeeds.py.
 WATCH_FORMATS = ("cvelist-zip", "euvd-dumps", "exploitdb-csv", "msf-json", "nuclei-cves")
-INTEL_FORMATS = ("epss-csv", "kev-json", "eol-json") + WATCH_FORMATS
+# 1.3.3 (W5, W3) : sources incrémentales, qui repartent de la base active (advisoryfeeds.py).
+ADVISORY_FORMATS = ("certfr-json", "nvd-api")
+INTEL_FORMATS = ("epss-csv", "kev-json", "eol-json") + WATCH_FORMATS + ADVISORY_FORMATS
 MAX_EOL_JSON = 64 << 20
 MAX_RELEASES_JSON = 16 << 20
 MAX_CVELIST_ZIP = 2 << 30
@@ -1346,6 +1351,8 @@ def fetch_intel(m, ref, work, deadline):
         raise Fail("E_PRECONDITION", "feed %s: invalid source" % m["id"])
     if fmt in WATCH_FORMATS:
         return fetch_watch(fmt, ref, work, deadline)
+    if fmt in ADVISORY_FORMATS:
+        return fetch_advisory(m, fmt, ref, work, deadline)
     dest = os.path.join(work, "download")
     limit = {"epss-csv": MAX_EPSS_GZ, "kev-json": MAX_KEV_JSON, "eol-json": MAX_EOL_JSON}[fmt]
     _expect_200(curl(ref, dest, limit, deadline.left()), fmt)
@@ -1408,6 +1415,41 @@ def fetch_watch(fmt, ref, work, deadline):
         raise DownloadError("%s refused (%s)" % (fmt, e))
     except (zipfile.BadZipFile, EOFError, zlib_error()) as e:
         raise DownloadError("%s: archive unreadable (%s)" % (fmt, type(e).__name__))
+
+
+def fetch_advisory(m, fmt, ref, work, deadline):
+    """1.3.3 : CERT-FR (W5) et NVD (W3), incrémentaux : la base active (export et
+    état) sert de point de départ, seuls les avis nouveaux ou révisés et les CVE
+    modifiées sont téléchargés. Aucune requête ne cite un composant de nos projets."""
+    from . import advisoryfeeds
+    mid = _check_id(m["id"])
+    prev_dir = os.path.realpath(link_path(mid)) if has_data(mid) else None
+    data = os.path.join(work, "data")
+    os.mkdir(data, 0o700)
+    out = os.path.join(data, EXPORT_FILE)
+
+    def fetch(url, dest, limit):
+        return curl(url, dest, limit, min(deadline.left(), 600), headers=("Accept: application/json",))
+
+    try:
+        if fmt == "certfr-json":
+            def fetch_200(url, dest, limit):
+                _expect_200(fetch(url, dest, limit), "CERT-FR listing")
+
+            def fetch_many(items, limit):
+                return curl_many(items, limit, min(deadline.left(), 300), work)
+
+            return advisoryfeeds.certfr_sync(ref, work, out, prev_dir, fetch_200, fetch_many, deadline.left)
+        return advisoryfeeds.nvd_sync(ref, work, out, prev_dir, fetch, deadline.left)
+    except advisoryfeeds.Invalid as e:
+        raise DownloadError("%s refused (%s)" % (fmt, e))
+    except (EOFError, zlib_error(), sqlite_error()) as e:
+        raise DownloadError("%s: previous database unreadable (%s)" % (fmt, type(e).__name__))
+
+
+def sqlite_error():
+    import sqlite3
+    return sqlite3.Error
 
 
 def parse_eol_file(path, out):

@@ -5,7 +5,8 @@
 // indice, chemin d'attaque, alias, composants et versions corrigées, projets),
 // filtres transmis à l'API et lien d'une alerte (?q=), liste vide ; onglet
 // Couverture (sources, écosystèmes sans source, composants non couverts) ;
-// composants suivis (ajout, retrait) ; libellés en anglais.
+// composants suivis (ajout, retrait) ; libellés en anglais. 1.3.3 (W3, W5,
+// W16) : références CERT-FR, source NVD sans scanner, onglet Produits.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount } from '@vue/test-utils'
@@ -135,6 +136,110 @@ describe('page Veille', () => {
     await click(button('Ne plus suivre'))
     expect(callsTo('DELETE', '/api/veille/watches/w1')).toHaveLength(1)
     expect(q('[data-testid="veille-watch-lodash"]')).toBeNull()
+  })
+
+  it('1.3.3 (W5, W3) : références CERT-FR d’un avis, source NVD sans scanner', async () => {
+    route('GET', '/api/veille', () => feed([advisory({ certfr: ['CERTFR-2026-ALE-001', 'CERTFR-2026-AVI-0101'] })]))
+    await mountIn(VeillePage, { route: '/veille' })
+    await settle()
+    const refs = q('[data-testid="veille-certfr"]')!
+    expect(refs.textContent!.replace(/\s+/g, ' ')).toContain('CERT-FR : CERTFR-2026-ALE-001, CERTFR-2026-AVI-0101')
+    expect([...refs.querySelectorAll('a')].map(a => a.getAttribute('href'))).toEqual(['https://cert.cyber.gouv.fr/alerte/CERTFR-2026-ALE-001/', 'https://cert.cyber.gouv.fr/avis/CERTFR-2026-AVI-0101/'])
+    resetApi()
+    clearBody()
+    route('GET', '/api/veille/coverage', () => ({
+      generated_at: '2026-12-12T09:00:00Z',
+      sources: [{ id: 'nvd', scanner: null, feed: 'nvd-cpe', scanner_active: true, feed_status: 'ok', updated_at: '2026-12-12T06:00:00Z', active: true, types: ['generic-cpe'] }],
+      totals: { components: 1, covered: 1, uncovered: 0 },
+      ecosystems: [{ type: 'generic-cpe', components: 1, projects: 1, sources: ['nvd'] }],
+      uncovered: { total: 0, items: [] },
+      projects: [],
+    }))
+    await mountIn(VeillePage, { route: '/veille?tab=coverage' })
+    await settle()
+    const nvd = q('[data-testid="veille-source-nvd"]')!.textContent!
+    expect(nvd).toContain('NVD (CPE)')
+    expect(nvd).not.toContain('module')
+    expect(q('[data-testid="veille-eco-generic-cpe"]')!.textContent).toContain('NVD (CPE)')
+  })
+
+  it('1.3.3 (W16) : produits de l’appliance, propositions, déclaration et retrait (administrateur)', async () => {
+    setUser('admin')
+    let items: Record<string, unknown>[] = [{
+      id: 'd1', project_id: null, vendor: 'postgresql', product: 'postgresql', version: '16.4', label: 'PostgreSQL', suggested_from: 'appliance',
+      created_at: '2026-12-12T09:00:00Z', nvd: { matched: 3, items: [{ vuln_id: 'CVE-2026-2001', cvss: 8.8, severity: 'high' }, { vuln_id: 'CVE-2026-2002', cvss: null, severity: 'medium' }] },
+      nvd_known: 9, certfr: [{ ref: 'CERTFR-2026-AVI-0201', kind: 'avis', title: 'Vulnérabilité dans PostgreSQL', revised_on: '2026-12-01', closed_on: null }],
+    }, {
+      id: 'd2', project_id: null, vendor: 'f5', product: 'nginx', version: null, label: 'nginx', suggested_from: null,
+      created_at: '2026-12-12T09:00:00Z', nvd: null, nvd_known: 4, certfr: [],
+    }]
+    route('GET', '/api/veille/products', () => ({ items }))
+    route('GET', '/api/veille/products/suggestions', () => ({ items: [{ vendor: 'ollama', product: 'ollama', version: null, label: 'Ollama', suggested_from: 'appliance' }] }))
+    route('GET', '/api/projects', () => ({ items: [{ id: '11111111-2222-4333-8444-555555555555', name: 'Portail' }] }))
+    route('POST', '/api/veille/products', (_e, body) => {
+      const b = body as Record<string, unknown>
+      items = [...items, { ...b, id: 'd3', created_at: '2026-12-12T10:00:00Z', nvd: { matched: 0, items: [] }, nvd_known: 0, certfr: [] }]
+      return items.at(-1)
+    })
+    route('DELETE', '/api/veille/products/d2', () => {
+      items = items.filter(i => i.id !== 'd2')
+      return { ok: true }
+    })
+    await mountIn(VeillePage, { route: '/veille?tab=products' })
+    await settle()
+    expect(callsTo('GET', '/api/veille')).toHaveLength(0)
+    expect(callsTo('GET', '/api/veille/products')[0]!.query).toEqual({})
+    const pg = q('[data-testid="veille-product-postgresql"]')!
+    expect(pg.textContent!.replace(/\s+/g, ' ')).toContain('3 CVE du NVD pour cette version : CVE-2026-2001 (8.8), CVE-2026-2002 (sans note) et 1 autre(s)')
+    expect(pg.querySelector('[data-slot="certfr"] a')!.getAttribute('href')).toBe('https://cert.cyber.gouv.fr/avis/CERTFR-2026-AVI-0201/')
+    const ng = q('[data-testid="veille-product-nginx"]')!
+    expect(ng.querySelector('[data-slot="no-version"]')!.textContent).toContain('version à saisir')
+    expect(ng.querySelector('[data-slot="nvd-known"]')!.textContent).toContain('4 CVE connues du NVD pour ce produit, toutes versions')
+    // Une proposition remplit le formulaire ; la version manque, la déclaration reste possible.
+    expect(button('Déclarer').disabled).toBe(true)
+    await click(q('[data-testid="veille-suggestion-ollama"]')!)
+    const version = (q('[data-testid="veille-product-version"] input') ?? q('input[data-testid="veille-product-version"]')) as HTMLInputElement
+    expect(version.value).toBe('')
+    version.value = '0.13.1'
+    version.dispatchEvent(new Event('input', { bubbles: true }))
+    await settle()
+    await click(button('Déclarer'))
+    expect(callsTo('POST', '/api/veille/products')[0]!.body).toEqual({ project_id: null, vendor: 'ollama', product: 'ollama', version: '0.13.1', label: 'Ollama', suggested_from: 'appliance' })
+    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ title: 'Produit déclaré' }))
+    expect(q('[data-testid="veille-product-ollama"]')).not.toBeNull()
+    // Retrait par la modale de la console.
+    await click(q('[data-testid="veille-product-remove-nginx"]')!)
+    expect(bodyText()).toContain('nginx ne sera plus surveillé.')
+    expect(callsTo('DELETE', '/api/veille/products/d2')).toHaveLength(0)
+    await click(button('Retirer'))
+    expect(callsTo('DELETE', '/api/veille/products/d2')).toHaveLength(1)
+    expect(q('[data-testid="veille-product-nginx"]')).toBeNull()
+  })
+
+  it('1.3.3 (W16) : un opérateur ne déclare rien pour l’appliance, mais pour un projet', async () => {
+    setUser('operator')
+    const PID = '11111111-2222-4333-8444-555555555555'
+    route('GET', '/api/veille/products', () => ({ items: [] }))
+    route('GET', '/api/veille/products/suggestions', () => ({ items: [{ vendor: 'python', product: 'python', version: '3.12', label: 'Python', suggested_from: 'language:python' }] }))
+    route('GET', '/api/projects', () => ({ items: [] }))
+    await mountIn(VeillePage, { route: '/veille?tab=products' })
+    await settle()
+    expect(q('[data-testid="veille-products-empty"]')!.textContent).toContain('Aucun produit déclaré.')
+    expect(q('[data-testid="veille-product-form"]')).toBeNull()
+    expect(q('[data-testid="veille-suggestion-python"]')).toBeNull()
+    resetApi()
+    clearBody()
+    route('GET', '/api/veille/products', () => ({ items: [] }))
+    route('GET', '/api/veille/products/suggestions', () => ({ items: [{ vendor: 'python', product: 'python', version: '3.12', label: 'Python', suggested_from: 'language:python' }] }))
+    route('GET', '/api/veille', () => feed([]))
+    route('POST', '/api/veille/products', () => ({ id: 'd9' }))
+    await mountIn(VeillePage, { route: `/veille?tab=products&project_id=${PID}` })
+    await settle()
+    expect(q('[data-testid="veille-products-scope"]')).toBeNull()
+    expect(callsTo('GET', '/api/veille/products/suggestions')[0]!.query).toEqual({ project_id: PID })
+    await click(q('[data-testid="veille-suggestion-python"]')!)
+    await click(button('Déclarer'))
+    expect(callsTo('POST', '/api/veille/products')[0]!.body).toEqual({ project_id: PID, vendor: 'python', product: 'python', version: '3.12', label: 'Python', suggested_from: 'language:python' })
   })
 
   it('en anglais', async () => {

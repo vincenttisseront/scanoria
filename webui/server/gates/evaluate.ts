@@ -26,6 +26,7 @@ import {
 } from '#shared/analysis'
 import { collapseCorrelated } from '../findings/correlation'
 import { excludeUnconfirmedAi } from '../findings/ai-findings'
+import { NVD_MODULE } from '../findings/nvd'
 import { intelJoin, threatSql } from '../intel/lookup'
 import { applyGateFloor, planGateFloor } from '../profiles/locks'
 import { decideComponent, loadPolicy } from '../licenses/policy'
@@ -270,6 +271,9 @@ export function computeVerdict(input: GateInput): VerdictDetails {
   // compté, sans réanalyse, et le verdict le dit. Un paquet malveillant (H4) reste
   // bloquant sans exception possible, même retiré : la prochaine analyse tranche.
   const withdrawn: GateFinding[] = []
+  // 1.3.3 (W3, W16) : une correspondance CPE du NVD (scanoria-nvd) reste une estimation :
+  // signalée sans compter tant qu'une personne ne l'a pas confirmée.
+  const cpeEstimates: GateFinding[] = []
   for (const f of excludeUnconfirmedAi(input.findings).kept) {
     if (f.withdrawn && !f.malicious) {
       if (!triagedOut(f, input.today)) withdrawn.push(f)
@@ -281,6 +285,10 @@ export function computeVerdict(input: GateInput): VerdictDetails {
     }
     if (triagedOut(f, input.today)) continue
     if (rules.new_code_only && !f.is_new) continue
+    if (f.tool === NVD_MODULE && f.status !== 'confirmed') {
+      cpeEstimates.push(f)
+      continue
+    }
     const ex = exceptions.find(e => e.matchFinding(f))
     if (ex) {
       applied.set(ex.source.id, ex.source)
@@ -391,6 +399,7 @@ export function computeVerdict(input: GateInput): VerdictDetails {
   // 5 ter. 1.1.11 : résultats déclassés car dans les tests, signalés sans bloquer (réversible : count_test_paths).
   if (inTests.length) infoReasons.push(reason('test-paths', false, sortBySeverity(inTests), maxSeverity(inTests), []))
   if (withdrawn.length) infoReasons.push(reason('advisory-withdrawn', false, sortBySeverity(withdrawn), maxSeverity(withdrawn), []))
+  if (cpeEstimates.length) infoReasons.push(reason('cpe-match', false, sortBySeverity(cpeEstimates), maxSeverity(cpeEstimates), []))
 
   // 6. G15 : trous de couverture, signalés sans bloquer.
   const gaps = coverageGaps(input.coverage)
