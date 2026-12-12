@@ -156,6 +156,17 @@ export type RunnerError = z.infer<typeof runnerError>
 export const RESULT_MODULE_STATUSES = ['ok', 'error', 'timeout', 'oom', 'invalid-output', 'missing', 'skipped', 'not-applicable'] as const
 const cacheKey = z.string().regex(/^[0-9a-f]{64}$/)
 
+/** 1.1.43 : une étape du navigateur confiné, relevée par son courtier (jamais de contenu de page). */
+export const browserStepSchema = z.strictObject({
+  t: z.string().max(40).optional(),
+  action: z.string().regex(/^([a-z]{1,16}|\?)$/),
+  ok: z.boolean(),
+  path: z.string().max(200).optional(),
+  origin: z.enum(['explore', 'probe', 'model']).optional(),
+  shot: z.string().regex(/^[0-9]{4}\.jpg$/).optional(),
+})
+export type BrowserStep = z.infer<typeof browserStepSchema>
+
 export const scanResultSchema = z.strictObject({
   schema: z.literal(1),
   id: uuid,
@@ -230,6 +241,9 @@ export const scanResultSchema = z.strictObject({
     browser: z.strictObject({
       actions: z.number().int().min(0),
       refused: z.number().int().min(0),
+      // 1.1.43 : journal par étape (chemin de page seulement) et captures gardées sous <module>/browser/.
+      shots: z.number().int().min(0).max(500).optional(),
+      steps: z.array(browserStepSchema).max(500).optional(),
     }).optional(),
   })).max(64),
 })

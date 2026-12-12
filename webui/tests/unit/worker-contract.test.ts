@@ -66,8 +66,14 @@ const RESULTS: { valid: unknown[], invalid: unknown[] } = {
     result({ status: 'error', error: { code: 'E_FETCH', class: 'input', message: 'unreachable' } }, []),
     result({ error: null }, [mod({ status: 'oom', error: { code: 'E_OOM', class: 'infra', message: 'oom' }, image_digest: null, log: null, outputs: {} })]),
     result({}, [mod({ feeds: [{ id: 'trivy-db', version: null, updated_at: '2026-11-24T00:00:00Z' }], stats: { duration_ms: 1, peak_memory_mb: 2, cpu_ms: 3 }, exit_code: 0, started_at: null, finished_at: '2026-11-24T10:00:59Z' })]),
+    // 1.1.43 : journal par étape du navigateur confiné.
+    result({}, [mod({ browser: { actions: 2, refused: 1, shots: 1, steps: [
+      { t: '2026-12-12T10:00:00.000Z', action: 'goto', ok: true, path: '/', origin: 'explore', shot: '0001.jpg' }, { action: '?', ok: false }] } })]),
   ],
   invalid: [
+    result({}, [mod({ browser: { actions: 1, refused: 0, steps: [{ action: 'goto', ok: true, snapshot: 'contenu' }] } })]),
+    result({}, [mod({ browser: { actions: 1, refused: 0, steps: [{ action: 'goto', ok: true, shot: '../x.jpg' }] } })]),
+    result({}, [mod({ browser: { actions: 1, refused: 0, steps: [{ action: 'goto', ok: true, origin: 'pirate' }] } })]),
     result({ status: 'partial' }), result({ error: { code: 'bad', class: 'infra', message: 'x' } }), result({ error: { code: 'E_X', class: 'other', message: 'x' } }),
     result({}, [mod({ outputs: { sarif: '../etc/passwd' } })]), result({}, [mod({ outputs: { sarif: '/abs' } })]), result({}, [mod({ log: 'a/./b' })]),
     result({}, [mod({ outputs: { other: 'x' } })]), result({}, [mod({ status: 'pending' })]), result({}, [mod({ image_digest: 'sha256:short' })]),

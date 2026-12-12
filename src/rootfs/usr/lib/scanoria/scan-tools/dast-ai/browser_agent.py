@@ -310,6 +310,7 @@ class Agent:
         self.elements = []      # éléments de la dernière lecture en phase guidée
         self.steps = 0
         self.stopped = "complete"
+        self.phase = "explore"  # origine déclarée au courtier pour son journal (explore, probe, model)
         self.refused = 0        # actions du courtier refusées ou en échec (cible injoignable, page bloquée…)
         self.last_refusal = ""
         tb = dastai.testbed()
@@ -323,7 +324,7 @@ class Agent:
     def call(self, action, **args):
         """Action du courtier ; None si elle est refusée ou échoue (le courtier reste joignable)."""
         try:
-            return self.b.call(action, **args)
+            return self.b.call(action, origin=self.phase, **args)
         except bc.BrowserError as e:
             self.refused += 1
             self.last_refusal = "%s: %s" % (action, str(e)[:160])
@@ -549,7 +550,7 @@ class Agent:
         if name == "http":
             args.setdefault("method", "GET")
         try:
-            r = self.b.call(name, **args)
+            r = self.b.call(name, origin="model", **args)
         except bc.BrowserError as e:
             return "refused: %s" % str(e)[:200]
         for k in ("text", "url", "body"):
@@ -606,6 +607,7 @@ class Agent:
             if self.left() < 30:
                 self.stopped = "deadline"
                 return
+            self.phase = {"explore": "explore", "guided": "model"}.get(step.__name__, "probe")
             try:
                 step()
             except bc.Unavailable:

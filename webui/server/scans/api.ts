@@ -16,7 +16,7 @@ import { clientAddress, requireRole, type AuthContext } from '../utils/http'
 import { EnqueueScanError, enqueueScan, type EnqueueErrorCode, type EnqueueScanInput } from './enqueue'
 import { EFFECTIVE_PRIORITY_SQL } from './priority'
 
-export type ScanApiErrorCode = 'E_SCAN_NOT_FOUND' | 'E_SCAN_STATE' | 'E_SCAN_LOG' | EnqueueErrorCode
+export type ScanApiErrorCode = 'E_SCAN_NOT_FOUND' | 'E_SCAN_STATE' | 'E_SCAN_LOG' | 'E_SCAN_SHOT' | EnqueueErrorCode
 
 export function scanError(statusCode: number, code: ScanApiErrorCode) {
   return createError({ statusCode, statusMessage: code, data: { code } })

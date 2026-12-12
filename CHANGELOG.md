@@ -10,6 +10,13 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.1.43 — non publiée
+
+### Ajouté
+
+- **Actions du navigateur dans la page de l’analyse** : pour l’agent navigateur (K14), une carte « Actions du navigateur » liste chaque étape relevée par le courtier du navigateur confiné : heure, origine (exploration, sonde déterministe ou modèle), action (ouvrir, cliquer, remplir, lire…), chemin de la page et refus éventuel. Jamais de contenu de page ni de texte saisi. Opérateurs seulement, comme les journaux.
+- **Captures d’écran par étape** : après chaque action qui change la page (ouvrir, retour, clic, choix, touche), le courtier prend une capture JPEG, **champs mot de passe masqués**, jamais transmise au modèle. 80 captures au plus par passage, 1 Mio chacune. Le runner ne garde que de vraies images JPEG (aucun lien suivi) ; elles s’ouvrent en vignettes et dans une visionneuse avec précédente et suivante. Nouvelles routes `GET /api/scans/:id/browser` et `GET /api/scans/:id/modules/:module/shots/:shot`. Les captures sont gardées **30 jours**, puis purgées ; elles partent aussi avec l’analyse.
+
 ## 1.1.42 — non publiée
 
 ### Ajouté
