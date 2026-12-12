@@ -227,6 +227,7 @@ describe.skipIf(!DATABASE_URL)('santé des analyses (G20, PostgreSQL réel)', ()
 
     beforeAll(async () => {
       process.env.SCANORIA_SCAN_LOGS_DIR = logsDir
+      process.env.SCANORIA_SCANS_DIR = join(root, 'scans')
       setConfig(loadConfig({ NUXT_DATABASE_URL: db.url }))
       const app = createApp()
       app.use(defineEventHandler((event) => {
@@ -249,6 +250,7 @@ describe.skipIf(!DATABASE_URL)('santé des analyses (G20, PostgreSQL réel)', ()
     })
     afterAll(async () => {
       delete process.env.SCANORIA_SCAN_LOGS_DIR
+      delete process.env.SCANORIA_SCANS_DIR
       if (!server) return
       server.closeAllConnections()
       await new Promise(resolve => server.close(resolve))
@@ -318,6 +320,45 @@ describe.skipIf(!DATABASE_URL)('santé des analyses (G20, PostgreSQL réel)', ()
       expect((await get('/api/scans/3f1c2a9e-7b4d-4e2a-9c1f-0a1b2c3d4e5f/browser')).status).toBe(404)
       const audit = await db.pool.query<{ details: { modules: string[] } }>(`SELECT details FROM audit_log WHERE action = 'scan.browser-view'`)
       expect(audit.rows.map(r => r.details.modules)).toEqual([['browser-agent']])
+    })
+
+    it('1.1.45 : en direct pendant l’analyse, depuis le résultat en cours du runner, sans audit à chaque relecture', async () => {
+      const job = '6a7b8c9d-0e1f-4a2b-8c3d-4e5f6a7b8c9d'
+      const live = await scanWith(now, [{ id: 'browser-agent', status: 'running' }], 'running')
+      await db.pool.query('UPDATE scans SET job_id = $2 WHERE id = $1', [live, job])
+      const dir = join(root, 'scans', 'results', job, 'browser-agent', 'browser')
+      await mkdir(dir, { recursive: true })
+      const jpeg = Buffer.concat([Buffer.from([0xFF, 0xD8, 0xFF, 0xDB]), Buffer.alloc(16)])
+      await writeFile(join(dir, '0001.jpg'), jpeg)
+      await writeFile(join(dir, 'live.json'), JSON.stringify({ updated: '2026-12-12T10:00:05Z',
+        steps: [{ action: 'goto', ok: true, path: '/', kind: 'xss', url: '/?q=x', shot: '0001.jpg' }] }))
+      await mkdir(join(root, 'scans', 'results', job, 'autre', 'browser'), { recursive: true })
+      await writeFile(join(root, 'scans', 'results', job, 'autre', 'browser', 'live.json'), '{"steps":[{"action":"goto","ok":true,"snapshot":"x"}]}')
+      role = 'viewer'
+      expect((await get(`/api/scans/${live}/browser`)).status).toBe(403)
+      role = 'operator'
+      const before = (await db.pool.query(`SELECT count(*)::int AS n FROM audit_log WHERE action = 'scan.browser-view'`)).rows[0]!.n
+      const r = JSON.parse((await get(`/api/scans/${live}/browser`)).text)
+      expect(r).toEqual({ live: true, modules: [{ module_id: 'browser-agent', updated: '2026-12-12T10:00:05Z',
+        steps: [{ action: 'goto', ok: true, path: '/', kind: 'xss', url: '/?q=x', shot: '0001.jpg' }] }] })
+      const shot = await fetch(`${base}/api/scans/${live}/modules/browser-agent/shots/0001.jpg`)
+      expect(shot.status).toBe(200)
+      expect(Buffer.from(await shot.arrayBuffer())).toEqual(jpeg)
+      expect((await db.pool.query(`SELECT count(*)::int AS n FROM audit_log WHERE action = 'scan.browser-view'`)).rows[0]!.n).toBe(before)
+      // Ingestion : direct retiré par le runner, relevé en cours de copie par le worker ; jamais tracé.
+      await rm(join(dir, 'live.json'))
+      await db.pool.query(`UPDATE scans SET status = 'ingesting' WHERE id = $1`, [live])
+      const copied = join(logsDir, live, 'browser-agent.browser')
+      await mkdir(copied, { recursive: true })
+      await writeFile(join(copied, 'steps.json'), JSON.stringify([{ action: 'goto', ok: true, path: '/' }]))
+      expect(JSON.parse((await get(`/api/scans/${live}/browser`)).text)).toEqual({ live: true, modules: [{ module_id: 'browser-agent', steps: [{ action: 'goto', ok: true, path: '/' }] }] })
+      expect((await fetch(`${base}/api/scans/${live}/modules/browser-agent/shots/0001.jpg`)).status).toBe(200)
+      expect((await db.pool.query(`SELECT count(*)::int AS n FROM audit_log WHERE action = 'scan.browser-view'`)).rows[0]!.n).toBe(before)
+      await rm(copied, { recursive: true })
+      // Analyse terminée : relevé final (aucun ici), plus le direct.
+      await db.pool.query(`UPDATE scans SET status = 'done' WHERE id = $1`, [live])
+      expect(JSON.parse((await get(`/api/scans/${live}/browser`)).text)).toEqual({ live: false, modules: [] })
+      expect((await get(`/api/scans/${live}/modules/browser-agent/shots/0001.jpg`)).status).toBe(404)
     })
   })
 })

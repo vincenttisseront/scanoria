@@ -10,6 +10,13 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.1.45 — non publiée
+
+### Ajouté
+
+- **Vue en direct de l’agent navigateur** : pendant une analyse, la carte « Actions du navigateur » apparaît dès les premières actions. Elle porte un badge **En direct** et se met à jour toutes les 3 secondes. Elle montre la dernière capture en grand, avec la dernière action et son détail (sonde, valeur envoyée, preuve), et au-dessous le journal des étapes qui s’allonge. À la fin de l’analyse, la carte bascule sur le relevé final.
+- Côté runner, le journal par étape et les nouvelles captures sont publiés toutes les 2 secondes pendant le passage, avec les mêmes contrôles que le relevé final (liste blanche des champs, vraies images JPEG seulement, aucun lien suivi). Le courtier écrit chaque capture sous un nom temporaire puis la renomme, pour ne jamais exposer une capture à moitié écrite. `GET /api/scans/:id/browser` renvoie `live: true` pendant l’analyse, ingestion comprise. La consultation n’est tracée dans l’audit qu’une fois l’analyse terminée, et non à chaque rafraîchissement. La page ne relit le journal que si l’analyse fait tourner l’agent navigateur, une requête à la fois, et s’arrête quand l’onglet est masqué.
+
 ## 1.1.44 — non publiée
 
 ### Ajouté
