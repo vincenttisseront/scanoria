@@ -58,6 +58,28 @@ MAX_STEPS = 500
 ORIGINS = ("explore", "probe", "model")
 ACTION_RE = re.compile(r"[a-z]{1,16}")
 TIME_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]{8,15}Z")
+# 1.1.44 : détail d'une étape (élément visé, valeur envoyée, adresse demandée, statut, boîte de dialogue,
+# nature de la sonde, raison du modèle, erreur), déjà masqué par le courtier ; bornes revérifiées ici.
+KINDS = ("explore", "headers", "xss", "xss-stored", "sql", "sql-baseline", "redirect", "model")
+METHODS = ("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
+DETAIL_MAX = {"target": 160, "value": 300, "url": 300, "dialog": 120, "note": 200, "error": 160}
+CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
+# Adresse demandée : chemin de la cible, autre origine (refusée) ou schéma seul (« file:… »).
+URL_PREFIXES = ("/", "http://", "https://")
+SCHEME_ONLY_RE = re.compile(r"[a-z][a-z0-9+.-]{0,20}:…")
+
+
+def clip16(v, n):
+    """Coupe à n unités UTF-16 (la longueur que comptent zod et le schéma côté console), jamais au milieu
+    d'une paire de substitution."""
+    out, used = [], 0
+    for ch in v:
+        w = 2 if ord(ch) > 0xFFFF else 1
+        if used + w > n:
+            break
+        out.append(ch)
+        used += w
+    return "".join(out)
 
 
 def uses(m):
@@ -69,6 +91,34 @@ def tool_dir():
     if not os.path.isdir(d) or os.path.islink(d):
         raise Fail("E_MODULE_INVALID", "appliance tool %s is missing: update the appliance" % TOOL)
     return d
+
+
+
+def _step(e, kept):
+    """Une étape de broker.log, champ par champ : valeur connue ou bornée, sinon omise."""
+    st = {"action": e["action"] if isinstance(e.get("action"), str) and ACTION_RE.fullmatch(e["action"]) else "?",
+          "ok": e.get("ok") is True}
+    if isinstance(e.get("t"), str) and TIME_RE.fullmatch(e["t"]):
+        st["t"] = e["t"]
+    if isinstance(e.get("path"), str) and e["path"].startswith("/"):
+        st["path"] = e["path"][:200]
+    if e.get("origin") in ORIGINS:
+        st["origin"] = e["origin"]
+    if isinstance(e.get("shot"), str) and e["shot"] in kept:
+        st["shot"] = e["shot"]
+    for k, n in DETAIL_MAX.items():
+        v = e.get(k)
+        if isinstance(v, str) and v and not CONTROL_RE.search(v):
+            st[k] = clip16(v, n)
+    if "url" in st and not (st["url"].startswith(URL_PREFIXES) or SCHEME_ONLY_RE.fullmatch(st["url"])):
+        del st["url"]
+    if e.get("kind") in KINDS:
+        st["kind"] = e["kind"]
+    if e.get("method") in METHODS:
+        st["method"] = e["method"]
+    if isinstance(e.get("status"), int) and not isinstance(e["status"], bool) and 100 <= e["status"] <= 599:
+        st["status"] = e["status"]
+    return st
 
 
 class Companion:
@@ -179,26 +229,15 @@ class Companion:
 
     def summary(self, kept=()):
         """Actions faites par l'agent (G11, G20) : nombres, et depuis 1.1.43 le journal par étape (heure, action,
-        réussite, chemin de la page, origine, capture), jamais de contenu de page ni de texte saisi.
+        réussite, chemin de la page, origine, capture), et depuis 1.1.44 son détail (élément, valeur envoyée,
+        adresse, statut, boîte de dialogue, nature de la sonde, raison du modèle), masqué par le courtier.
 
         Relevé à la fermeture (le répertoire est alors supprimé) : lu ensuite dans self.final."""
         if self.logdir is None:
             return self.final
         ev = [e for e in self._events() if "action" in e]
         kept = set(kept)
-        steps = []
-        for e in ev[:MAX_STEPS]:
-            st = {"action": e["action"] if isinstance(e.get("action"), str) and ACTION_RE.fullmatch(e["action"]) else "?",
-                  "ok": e.get("ok") is True}
-            if isinstance(e.get("t"), str) and TIME_RE.fullmatch(e["t"]):
-                st["t"] = e["t"]
-            if isinstance(e.get("path"), str) and e["path"].startswith("/"):
-                st["path"] = e["path"][:200]
-            if e.get("origin") in ORIGINS:
-                st["origin"] = e["origin"]
-            if isinstance(e.get("shot"), str) and e["shot"] in kept:
-                st["shot"] = e["shot"]
-            steps.append(st)
+        steps = [_step(e, kept) for e in ev[:MAX_STEPS]]
         return {"actions": len(ev), "refused": sum(1 for e in ev if e.get("ok") is not True),
                 "steps": steps, "shots": len(kept)}
 

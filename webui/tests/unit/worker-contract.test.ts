@@ -69,11 +69,19 @@ const RESULTS: { valid: unknown[], invalid: unknown[] } = {
     // 1.1.43 : journal par étape du navigateur confiné.
     result({}, [mod({ browser: { actions: 2, refused: 1, shots: 1, steps: [
       { t: '2026-12-12T10:00:00.000Z', action: 'goto', ok: true, path: '/', origin: 'explore', shot: '0001.jpg' }, { action: '?', ok: false }] } })]),
+    // 1.1.44 : détail de l'étape.
+    result({}, [mod({ browser: { actions: 2, refused: 1, steps: [
+      { action: 'http', ok: true, kind: 'redirect', method: 'GET', status: 302, url: '/aller?next=https://exemple.test/', value: 'a'.repeat(300) },
+      { action: 'fill', ok: false, kind: 'model', target: 'input « q »', note: 'tester', dialog: 'alert: SCNR1', error: 'refus' }] } })]),
   ],
   invalid: [
     result({}, [mod({ browser: { actions: 1, refused: 0, steps: [{ action: 'goto', ok: true, snapshot: 'contenu' }] } })]),
     result({}, [mod({ browser: { actions: 1, refused: 0, steps: [{ action: 'goto', ok: true, shot: '../x.jpg' }] } })]),
     result({}, [mod({ browser: { actions: 1, refused: 0, steps: [{ action: 'goto', ok: true, origin: 'pirate' }] } })]),
+    result({}, [mod({ browser: { actions: 1, refused: 0, steps: [{ action: 'goto', ok: true, kind: 'pirate' }] } })]),
+    result({}, [mod({ browser: { actions: 1, refused: 0, steps: [{ action: 'http', ok: true, method: 'TRACE' }] } })]),
+    result({}, [mod({ browser: { actions: 1, refused: 0, steps: [{ action: 'goto', ok: true, status: 99 }] } })]),
+    result({}, [mod({ browser: { actions: 1, refused: 0, steps: [{ action: 'fill', ok: true, value: 'a'.repeat(301) }] } })]),
     result({ status: 'partial' }), result({ error: { code: 'bad', class: 'infra', message: 'x' } }), result({ error: { code: 'E_X', class: 'other', message: 'x' } }),
     result({}, [mod({ outputs: { sarif: '../etc/passwd' } })]), result({}, [mod({ outputs: { sarif: '/abs' } })]), result({}, [mod({ log: 'a/./b' })]),
     result({}, [mod({ outputs: { other: 'x' } })]), result({}, [mod({ status: 'pending' })]), result({}, [mod({ image_digest: 'sha256:short' })]),

@@ -20,6 +20,25 @@ jamais reconstruits : une version rejetée est remplacée par la suivante.
 - **`.scanoria.yml` : clé `critical.add`** pour ajouter des zones à la main (motif, zone, motif obligatoire). Le fichier ne peut que **relever** la criticité, jamais la baisser.
 - Le runner écrit la liste des fichiers de la source analysée (`paths.txt`, chemins seulement, 50 000 au plus) à côté du CODEOWNERS.
 
+## 1.1.44 — non publiée
+
+### Ajouté
+
+- **Détail de chaque action du navigateur** : dans la carte « Actions du navigateur » de l’analyse (et sous chaque capture de la visionneuse), une étape montre désormais :
+  - la nature de la sonde (exploration, en-têtes de sécurité, XSS, relecture XSS stockée, SQL et sa comparaison bénigne, redirection ouverte, modèle IA) ;
+  - l’élément visé, par exemple `input « q »` ;
+  - la valeur envoyée : charge de la sonde, texte choisi par le modèle, touche, corps d’une requête HTTP ;
+  - l’adresse demandée avec sa requête, la méthode HTTP et le statut ;
+  - la boîte de dialogue relevée, qui prouve qu’un script injecté a été exécuté ;
+  - la raison donnée par le modèle ;
+  - l’erreur du courtier pour une action refusée.
+
+  Le courtier masque ce détail avant de l’écrire. L’authentification de la cible n’en sort jamais. Sont aussi masqués les paramètres et clés au nom sensible d’une adresse ou d’un corps JSON ou de formulaire (par exemple `?client_secret=***`), les jetons de forme connue, et toute saisie dans un champ mot de passe ou un champ que le courtier n’a pas pu décrire. Le runner revérifie chaque champ (bornes, caractères de contrôle, valeurs connues) et la console l’affiche comme du texte, jamais comme du HTML.
+
+### Modifié
+
+- Les captures masquent toujours les champs de saisie. La valeur envoyée apparaît désormais dans le détail de l’étape : ce sont les charges de test de Scanoria et le texte choisi par le modèle, déjà masqués.
+
 ## 1.1.43 — non publiée
 
 ### Ajouté

@@ -50,6 +50,11 @@ const SHOT_MASK = 'input, textarea, select, [contenteditable]:not([contenteditab
 const SHOT_ACTIONS = new Set(['goto', 'back', 'click', 'select', 'press'])
 // Origine d'une action, déclarée par l'agent : seulement pour le journal, sans effet sur le contrôle.
 const ORIGINS = new Set(['explore', 'probe', 'model'])
+// 1.1.44 : détail d'une étape pour le journal (élément visé, valeur envoyée, statut, boîte de dialogue,
+// nature de la sonde, raison donnée par le modèle). Nature et raison viennent de l'agent : texte affiché,
+// jamais interprété. Tout passe par le masquage de l'authentification de la cible.
+const KINDS = new Set(['explore', 'headers', 'xss', 'xss-stored', 'sql', 'sql-baseline', 'redirect', 'model'])
+const DETAIL_MAX = { target: 160, value: 300, url: 300, dialog: 120, note: 200, error: 160 }
 const MAX_PENDING = 8
 const MAX_ACTIONS = boundedInt(process.env.SCANORIA_BROWSER_MAX_ACTIONS, 2000, 1, 100000)
 const ACTION_TIMEOUT_MS = boundedInt(process.env.SCANORIA_BROWSER_ACTION_TIMEOUT_MS, 15000, 1000, 120000)
@@ -139,6 +144,70 @@ function logPath(raw) {
   }
   catch { return '' }
 }
+
+// Adresse demandée pour le journal : chemin masqué comme logPath, requête gardée (elle porte la charge
+// d'une sonde). Relative pour la cible ; origine en tête pour une autre origine (refusée), schéma seul
+// pour une adresse qui n'est pas http(s).
+function logUrl(raw, base) {
+  try {
+    const u = new URL(String(raw), base)
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return `${u.protocol}…`
+    const rel = logPath(u.href) + maskQuery(u.search)
+    return (u.origin === base.origin ? rel : u.origin + rel).slice(0, DETAIL_MAX.url)
+  }
+  catch { return '' }
+}
+
+// Secrets courants dans le détail : un lien de la page peut porter un jeton (le courtier le suit, il ne
+// le journalise jamais), un corps de requête un mot de passe. Les paramètres et clés JSON au nom sensible
+// sont masqués, puis les jetons de forme connue. Masquage fait sur un texte déjà borné (MASK_INPUT_MAX).
+const SENSITIVE_NAME_RE = /token|secret|passw|pwd|jwt|auth|session|sid|key|sig|code|cred|cookie/i
+const SECRET_TOKEN_RE = /\b(?:gh[pousr]_[A-Za-z0-9]{20,255}|github_pat_\w{20,255}|AKIA[0-9A-Z]{16}|xox[abprs]-[A-Za-z0-9-]{10,255}|sk-[A-Za-z0-9_-]{20,255}|eyJ[\w-]{8,1024}\.[\w-]{8,1024}\.[\w-]{0,1024})/g
+const MASK_INPUT_MAX = 2000
+
+function sensitiveName(raw) {
+  let name = raw
+  try { name = decodeURIComponent(raw.replace(/\+/g, ' ')) }
+  catch { /* nom mal encodé : tel quel */ }
+  return SENSITIVE_NAME_RE.test(name)
+}
+
+// Paramètres « nom=valeur » séparés par & ou ; (requête d'adresse, corps de formulaire).
+function maskPairs(text) {
+  return text.split(/([&;])/).map((part) => {
+    const i = part.indexOf('=')
+    return i > 0 && sensitiveName(part.slice(0, i).replace(/^\?/, '')) ? `${part.slice(0, i)}=***` : part
+  }).join('')
+}
+
+function maskQuery(search) {
+  return search ? `?${maskPairs(search.slice(1))}` : ''
+}
+
+function maskJson(v, depth = 0) {
+  if (depth > 20 || v === null || typeof v !== 'object') return v
+  if (Array.isArray(v)) return v.map(x => maskJson(x, depth + 1))
+  // Nouvel objet construit d'entrées (Object.fromEntries) : aucune propriété écrite sous un nom venu de
+  // la requête (__proto__ compris) sur un objet existant.
+  return Object.fromEntries(Object.entries(v).map(([k, x]) =>
+    [k, SENSITIVE_NAME_RE.test(k) && typeof x !== 'object' ? '***' : maskJson(x, depth + 1)]))
+}
+
+// Corps d'une requête HTTP : JSON ou formulaire, clés sensibles masquées ; autre texte tel quel.
+function maskBody(body) {
+  const t = body.trim()
+  if (t.startsWith('{') || t.startsWith('[')) {
+    try { return JSON.stringify(maskJson(JSON.parse(t))) }
+    catch { /* pas du JSON : masqué comme du texte */ }
+  }
+  return /^[^\s=&]{1,200}=/.test(t) ? maskPairs(t) : body
+}
+
+const maskSecrets = v => v.slice(0, MASK_INPUT_MAX).replace(SECRET_TOKEN_RE, '***')
+// Caractères de contrôle et de mise en forme bidirectionnelle (affichage trompeur) retirés.
+const UNSAFE_CHARS_RE = /[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]+/g
+
+const clip = (v, max) => (typeof v === 'string' && v ? v.replace(UNSAFE_CHARS_RE, ' ').slice(0, max) : undefined)
 
 function pathOf(raw) {
   try {
@@ -333,6 +402,46 @@ class Broker {
       blocked_total: this.blockedTotal }, extra || {})
   }
 
+  /** Élément visé par une action à référence, décrit avant l'action (la page peut changer ensuite). */
+  async describeRef(req) {
+    if (typeof req.ref !== 'string' || !/^e[0-9]{1,4}$/.test(req.ref)) return null
+    const h = this.elements[Number(req.ref.slice(1))]
+    if (!h) return null
+    try {
+      // Borné comme une action : une page qui boucle ne bloque pas la file des requêtes.
+      let timer
+      const d = await Promise.race([h.evaluate(describeElement),
+        new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('timeout')), ACTION_TIMEOUT_MS) })])
+        .finally(() => clearTimeout(timer))
+      const what = d.label || d.name || d.placeholder || d.text || d.id || ''
+      return { text: `${d.tag}${d.type ? `[${d.type}]` : ''}${what ? ` « ${what} »` : ''}`, secret: d.type === 'password' }
+    }
+    catch { return null }
+  }
+
+  /** Détail d'une étape pour broker.log ; masqué, borné, sans contenu de page hors boîte de dialogue. */
+  detail(req, action, el, res, err) {
+    const d = {}
+    const put = (k, v) => {
+      const c = clip(typeof v === 'string' ? maskSecrets(this.redact(v.slice(0, MASK_INPUT_MAX))) : v, DETAIL_MAX[k])
+      if (c) d[k] = c
+    }
+    if (KINDS.has(req.kind)) d.kind = req.kind
+    put('note', req.note)
+    if (el) put('target', el.text)
+    put('value', sentValue(req, action, el))
+    if (action === 'goto' || action === 'http') put('url', logUrl(req.url, this.target))
+    if (action === 'http' && typeof req.method === 'string' && METHODS.has(req.method.toUpperCase())) {
+      d.method = req.method.toUpperCase()
+    }
+    const status = resultStatus(res)
+    if (status) d.status = status
+    const dialog = res && Array.isArray(res.dialogs) && res.dialogs[0]
+    if (dialog) put('dialog', `${dialog.type || 'dialog'}: ${dialog.message || ''}`)
+    if (err) put('error', err)
+    return d
+  }
+
   element(req) {
     if (typeof req.ref !== 'string' || !/^e[0-9]{1,4}$/.test(req.ref)) throw new Refused('invalid element reference')
     const h = this.elements[Number(req.ref.slice(1))]
@@ -382,6 +491,21 @@ function text(v, name, max) {
   if (typeof v !== 'string') throw new Refused(`${name} must be a string`)
   if (v.length > max) throw new Refused(`${name} is too long`)
   return v
+}
+
+// Valeur envoyée par une action, pour le journal. Une saisie n'est montrée que dans un champ connu qui
+// n'est pas un mot de passe : élément non décrit (page occupée, élément détaché) = masquée.
+function sentValue(req, action, el) {
+  if (action === 'fill') return el && el.secret === false ? req.text : '***'
+  if (action === 'select') return req.value
+  if (action === 'press') return typeof req.key === 'string' ? req.key : undefined
+  if (action === 'http' && typeof req.body === 'string') return maskBody(req.body.slice(0, MASK_INPUT_MAX))
+  return undefined
+}
+
+function resultStatus(res) {
+  const status = res && (res.http ? res.http.status : res.http_status)
+  return Number.isInteger(status) && status >= 100 && status <= 599 ? status : null
 }
 
 // Lecture d'un élément interactif : fonction fixe du courtier, jamais fournie par l'agent.
@@ -590,14 +714,17 @@ async function answer(broker, line) {
   catch { return JSON.stringify({ ok: false, error: 'invalid JSON' }) }
   const action = typeof req?.action === 'string' ? req.action.slice(0, 32) : '?'
   const origin = ORIGINS.has(req?.origin) ? req.origin : undefined
+  const el = req && typeof req === 'object' ? await broker.describeRef(req) : null
   try {
     const res = await broker.handle(req)
     const shot = SHOT_ACTIONS.has(action) ? await broker.shot() : null
-    log(Object.assign({ action, ok: true, path: logPath(res.url) }, origin ? { origin } : {}, shot ? { shot } : {}))
+    log(Object.assign({ action, ok: true, path: logPath(res.url) }, origin ? { origin } : {}, shot ? { shot } : {},
+      broker.detail(req, action, el, res)))
     return broker.redact(JSON.stringify(Object.assign({ ok: true }, res)))
   }
   catch (e) {
-    log(Object.assign({ action, ok: false }, origin ? { origin } : {}))
+    log(Object.assign({ action, ok: false }, origin ? { origin } : {},
+      req && typeof req === 'object' ? broker.detail(req, action, el, null, errorMessage(e)) : {}))
     return broker.redact(JSON.stringify({ ok: false, error: errorMessage(e) }))
   }
 }

@@ -11,7 +11,24 @@ journaux ; rien n'est affiché sans navigateur.
 -->
 
 <script setup lang="ts">
-interface Step { t?: string, action: string, ok: boolean, path?: string, origin?: 'explore' | 'probe' | 'model', shot?: string }
+interface Step {
+  t?: string
+  action: string
+  ok: boolean
+  path?: string
+  origin?: 'explore' | 'probe' | 'model'
+  shot?: string
+  // 1.1.44 : détail masqué par le courtier.
+  kind?: string
+  method?: string
+  status?: number
+  target?: string
+  value?: string
+  url?: string
+  dialog?: string
+  note?: string
+  error?: string
+}
 interface Trace { module_id: string, steps: Step[] }
 
 const props = defineProps<{ scanId: string }>()
@@ -109,6 +126,9 @@ function move(delta: number) {
               {{ t('scans.browser.action') }}
             </th>
             <th class="py-1 pr-2">
+              {{ t('scans.browser.detail') }}
+            </th>
+            <th class="py-1 pr-2">
               {{ t('scans.browser.page') }}
             </th>
             <th class="py-1">
@@ -148,6 +168,12 @@ function move(delta: number) {
                 color="error"
                 :label="t('scans.browser.refused')"
               />
+            </td>
+            <td
+              class="py-1 pr-2 min-w-64"
+              data-browser-detail
+            >
+              <ScansBrowserStepDetail :step="s" />
             </td>
             <td class="py-1 pr-2 font-mono text-xs break-all">
               {{ s.path ?? '' }}
@@ -205,6 +231,10 @@ function move(delta: number) {
           @load="shotLoading = false"
           @error="shotLoading = false"
         >
+        <ScansBrowserStepDetail
+          :step="current"
+          data-browser-viewer-detail
+        />
         <div class="flex items-center justify-between gap-2">
           <UButton
             size="sm"

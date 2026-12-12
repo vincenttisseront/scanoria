@@ -457,7 +457,7 @@
               "steps": {
                 "type": "array",
                 "maxItems": 500,
-                "description": "1.1.43 : journal par étape relevé par le courtier ; chemin de page seulement, jamais de contenu.",
+                "description": "1.1.43 : journal par étape relevé par le courtier ; 1.1.44 : détail masqué (élément, valeur envoyée, adresse, statut, dialogue, sonde, raison du modèle).",
                 "items": {
                   "type": "object",
                   "additionalProperties": false,
@@ -468,7 +468,16 @@
                     "ok": { "type": "boolean" },
                     "path": { "type": "string", "maxLength": 200 },
                     "origin": { "enum": ["explore", "probe", "model"] },
-                    "shot": { "type": "string", "pattern": "^[0-9]{4}\\.jpg$" }
+                    "shot": { "type": "string", "pattern": "^[0-9]{4}\\.jpg$" },
+                    "kind": { "enum": ["explore", "headers", "xss", "xss-stored", "sql", "sql-baseline", "redirect", "model"] },
+                    "method": { "enum": ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"] },
+                    "status": { "type": "integer", "minimum": 100, "maximum": 599 },
+                    "target": { "type": "string", "maxLength": 160 },
+                    "value": { "type": "string", "maxLength": 300 },
+                    "url": { "type": "string", "maxLength": 300 },
+                    "dialog": { "type": "string", "maxLength": 120 },
+                    "note": { "type": "string", "maxLength": 200 },
+                    "error": { "type": "string", "maxLength": 160 }
                   }
                 }
               }
