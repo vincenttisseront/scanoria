@@ -349,8 +349,10 @@ export function moduleRelevance(m: CatalogModuleLite, d: Raw): ModuleReason | nu
     case 'hadolint': return d.containers.length ? 'containers' : null
     case 'bandit': return d.languages.includes('python') ? 'python' : null
     case 'osv-scanner': return d.package_managers.length ? 'lockfiles' : null
+    // 1.2.3 (P4) : supply-check lit manifestes, lockfiles et configurations de registre, plus le FROM des Dockerfile.
     case 'syft':
-    case 'grype': return d.package_managers.length || d.containers.length ? 'lockfiles' : null
+    case 'grype':
+    case 'supply-check': return d.package_managers.length || d.containers.length ? 'lockfiles' : null
     case 'checkov':
     case 'kics': return d.categories.includes('iac') ? 'iac' : null
     case 'modelscan': return d.models?.length ? 'models' : null

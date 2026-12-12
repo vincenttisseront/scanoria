@@ -1,0 +1,23 @@
+# Lockfile Poetry factice du banc d'essai.
+[[package]]
+name = "certifi"
+version = "2024.8.30"
+description = "Banc d'essai"
+optional = false
+python-versions = ">=3.6"
+files = [
+    {file = "certifi-2024.8.30-py3-none-any.whl", hash = "sha256:0000000000000000000000000000000000000000000000000000000000000000"},
+]
+
+[[package]]
+name = "charset-normalizer"
+version = "3.4.0"
+description = "Banc d'essai"
+optional = false
+python-versions = ">=3.7"
+files = []
+
+[metadata]
+lock-version = "2.0"
+python-versions = "^3.12"
+content-hash = "0000000000000000000000000000000000000000000000000000000000000000"

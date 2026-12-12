@@ -1,0 +1,72 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Vincent Tisseront
+#
+# Module supply-check (1.2.3, P4) : contrôles de chaîne d'approvisionnement
+# relevés SANS RIEN EXÉCUTER NI TÉLÉCHARGER dans les manifestes, lockfiles,
+# configurations de registres (.npmrc, pip, Poetry, Pipenv) et Dockerfile :
+# confusion de dépendances (portée privée résolue sur le registre public,
+# paquet sans portée servi par un registre privé à côté du public,
+# --extra-index-url), intégrité des lockfiles (empreinte absente, URL http://),
+# nom proche d'un paquet populaire (typosquat) et image de base non épinglée par
+# empreinte. Outil de l'appliance (scan-tools/supply-check, bibliothèque
+# standard), monté en lecture seule sur /scanoria et lancé par le python3 de
+# l'image officielle python, la même que reach-index et surface-index.
+#
+# Gravités ≤ medium : avec le gate par défaut (vuln_block_from: high), aucun
+# verdict ne change (décision P1–P7 : effet sur le verdict seulement par une
+# règle validée par un administrateur).
+id: supply-check
+name: Contrôles de chaîne d'approvisionnement
+description:
+  fr: Repère sans rien télécharger la confusion de dépendances, les lockfiles sans empreinte ou en http://, les noms proches d'un paquet populaire et les images de base non épinglées.
+  en: Finds, without downloading anything, dependency confusion, lockfiles without hashes or over http://, names close to a popular package and base images not pinned by digest.
+type: scanner
+categories: [sca]
+license:
+  spdx: AGPL-3.0-or-later
+  url: https://spdx.org/licenses/AGPL-3.0-or-later.html
+  restrictions: none
+  verified_at: "2026-12-12"
+# Outil livré avec l'appliance (src/rootfs/usr/lib/scanoria/scan-tools/supply-check, AGPL-3.0-or-later) ;
+# l'amont ci-dessous est celui de l'image qui l'exécute.
+upstream:
+  homepage: https://www.python.org/
+  source: https://github.com/docker-library/python
+image: docker.io/library/python@sha256:7249d5587b78209a006dc4a3b5340678f84ea729239193aa559962cd8c1fce50
+version: "1.0.0"
+resources: { min_ram_mb: 256, min_cpu: 1, disk_mb: 200 }
+hostname: null
+requires: { modules: [git-fetch], feeds: [], appliance: ">=1.2.3" }
+conflicts: []
+needs: { sysctl: {}, postgres: false }
+options:
+  type: object
+  additionalProperties: false
+  properties: {}
+scan:
+  inputs: [repo, archive]
+  command: ["python3", "-I", "/scanoria/supply_check.py", "/src", "/out/supply.sarif"]
+  tool: supply-check
+  # V6 (contrat 23) : sans manifeste, lockfile, Dockerfile ni workflow, le module n'est pas lancé.
+  applies_to:
+    detect: [lockfiles, manifests, containers, ci]
+  timeout_s: 300
+  network: none
+  exit_codes_ok: [0]
+outputs:
+  sarif: { path: /out/supply.sarif, version: "2.1.0" }
+testbed:
+  path: testbed/
+  expect:
+    # Portée @exemple résolue sur le registre public, internal-utils sans portée servi par le
+    # registre privé, --extra-index-url, source Poetry « supplemental ».
+    - { rule: supply-check/dependency-confusion, min: 4 }
+    # left-pad sans empreinte (package-lock), charset-normalizer sans empreinte (poetry.lock).
+    - { rule: supply-check/lockfile-integrity, min: 2 }
+    - { rule: supply-check/insecure-source, min: 1 }
+    # reqeust (request), cross_env (cross-env), reqests (requests).
+    - { rule: supply-check/typosquat, min: 3 }
+    # python:3.13-slim et nginx:latest ; scratch, l'étape build et l'image épinglée exclues.
+    - { rule: supply-check/unpinned-base-image, min: 2 }
+health: { command: ["python3", "--version"] }
+upgrade: { policy: on-demand }

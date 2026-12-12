@@ -80,6 +80,18 @@ bornes et arguments, puis cas hostiles de la politique de recette (vitest).
 de recette, rapport d'URL et décision de production. Tests console :
 `surface-*` et `recette-*` (unitaires, intégration, pages).
 
+### Chaîne d'approvisionnement (1.2.3, P4)
+
+`tests/b63-approvisionnement.sh` (sans root) : banc d'essai de `supply-check`
+(sortie identique à `recorded.sarif`, gravités ≤ medium), formats (yarn v1 et
+2+, pnpm, Pipfile.lock, uv.lock, Cargo.lock, pip.conf, workflow), faux positifs
+évités (miroir privé unique, paquets populaires, noms courts, dépendance Git,
+étape de build, image paramétrée), puis cas hostiles (identifiants d'URL jamais
+recopiés, caractères bidirectionnels retirés, liens symboliques, fichier trop
+gros, rien d'exécuté, motifs pathologiques, arguments). Test console :
+`projects-detect` (module proposé dès qu'un gestionnaire de paquets ou un
+Dockerfile est vu).
+
 ### Durcissement et documentation (1.0)
 
 `tests/b55-durcissement.sh` (sans root, puis relancé en root par la CI pour

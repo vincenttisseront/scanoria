@@ -1,0 +1,15 @@
+[tool.poetry]
+name = "banc-supply-api"
+version = "1.0.0"
+description = "Banc d'essai du module supply-check"
+authors = ["Exemple <dev@exemple.test>"]
+
+[tool.poetry.dependencies]
+python = "^3.12"
+certifi = "*"
+reqests = "^1.0"
+
+[[tool.poetry.source]]
+name = "interne"
+url = "https://pypi.exemple.test/simple"
+priority = "supplemental"

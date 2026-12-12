@@ -168,6 +168,11 @@ describe('détection F1', () => {
     expect(moduleRelevance(CATALOG.find(m => m.id === 'zap')!, raw)).toBeNull()
     expect(moduleRelevance(CATALOG.find(m => m.id === 'codeql')!, raw)).toBeNull()
     expect(moduleRelevance(CATALOG.find(m => m.id === 'osv-db')!, raw)).toBeNull()
+    // 1.2.3 (P4) : supply-check dès qu'un gestionnaire de paquets ou un Dockerfile est vu.
+    const supply = { id: 'supply-check', name: 'supply-check', type: 'scanner', categories: ['sca'] }
+    expect(moduleRelevance(supply, raw)).toBe('lockfiles')
+    expect(moduleRelevance(supply, await detectRepository(input({ Dockerfile: 'FROM scratch' }).value))).toBe('lockfiles')
+    expect(moduleRelevance(supply, await detectRepository(input({ 'README.md': '' }).value))).toBeNull()
 
     const bare = suggestModules(await detectRepository(input({ 'README.md': '' }).value), CATALOG, [])
     expect(bare.modules.map(m => m.id)).toEqual(['gitleaks', 'trivy'])
