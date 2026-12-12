@@ -18,6 +18,7 @@ jamais reconstruits : une version rejetée est remplacée par la suivante.
 - **reach-index 1.1.0** : relève aussi les imports **internes** au dépôt (Python : imports relatifs, paquets sous `src/`, modules voisins, jamais la bibliothèque standard ; JavaScript et TypeScript : imports relatifs, `require`, `import()`, `./a.js` qui désigne `./a.ts`, dossiers `index`). Rien hors du dépôt, aucun lien suivi.
 - **surface-index 1.1.0** : chaque route indique si une garde d’authentification est visible à côté d’elle (décorateur `login_required`, `Depends(get_current_user)`, middleware `requireAuth`, `x.use(auth)`, `@UseGuards`, `@PreAuthorize`, `@RolesAllowed`…), dans son seul fichier. « Absente du fichier » n’affirme pas que la route est ouverte : une garde globale déclarée ailleurs n’est pas suivie.
 - **Six règles de teinte maison Opengrep** (Python, JavaScript et TypeScript) : chemin de fichier, requête sortante (SSRF) et redirection construits depuis une entrée de la requête, avec leurs nettoyages (`basename`, `secure_filename`, `url_for`, hôte écrit en dur, `encodeURIComponent`).
+- Bancs d’essai de `reach-index` (import interne) et de `surface-index` (route gardée) complétés. Catalogue 54.
 
 ## 1.2.0 — non publiée
 
