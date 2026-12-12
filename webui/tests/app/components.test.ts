@@ -199,6 +199,7 @@ describe('mise en page principale', () => {
       'Projets',
       'Analyses',
       'Résultats',
+      'Veille',
       { Suivi: ['Exceptions à approuver', 'Composants', 'Rapports', 'Santé des analyses'] },
       { Politiques: ['Quality gates', 'Profils', 'Jeux de règles', 'Licences'] },
       '# Modules',
