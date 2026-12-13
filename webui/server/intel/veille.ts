@@ -208,7 +208,7 @@ export async function applyOsvExport(db: Db, lines: OsvLine[], now = new Date())
  * table se compare alors directement aux composants des SBOM (W8).
  */
 export function eolBasePurls(purls: string[]): string[] {
-  return [...new Set(purls.map(basePurl).filter((p): p is string => p !== null))].sort()
+  return [...new Set(purls.map(basePurl).filter((p): p is string => p !== null))].sort((a, b) => a.localeCompare(b))
 }
 
 /** W8 : fins de vie remplacées par celles de l'export. */
