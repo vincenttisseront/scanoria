@@ -10,7 +10,6 @@ import { mockNuxtImport } from '@nuxt/test-utils/runtime'
 import { apiFail, button, callsTo, clearBody, mountIn, resetApi, route, setLocale, settle, setUser } from './helpers'
 import LoginPage from '~/pages/login.vue'
 import AccountPage from '~/pages/account.vue'
-import AboutPage from '~/pages/system/about.vue'
 
 const { navigateToMock, toastAdd } = vi.hoisted(() => ({ navigateToMock: vi.fn(), toastAdd: vi.fn() }))
 mockNuxtImport('navigateTo', () => navigateToMock)
@@ -111,28 +110,5 @@ describe('mon compte', () => {
     await settle()
     expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ title: 'Le mot de passe actuel est incorrect.', color: 'error' }))
     expect(navigateToMock).not.toHaveBeenCalled()
-  })
-})
-
-describe('à propos', () => {
-  it('licence, copyright et lien vers le code source de la version installée', async () => {
-    route('GET', '/api/about', () => ABOUT)
-    const w = await mountIn(AboutPage)
-    await settle()
-    expect(w.text()).toContain('AGPL-3.0-or-later')
-    expect(w.text()).toContain('Copyright (C) 2026 Vincent Tisseront')
-    expect(w.text()).toContain('Code source de la version 0.1.0')
-    expect(w.find(`a[href="${ABOUT.source_url}"]`).exists()).toBe(true)
-    expect(w.find(`a[href="${ABOUT.license_url}"]`).exists()).toBe(true)
-    expect(w.find('[data-testid="about-data-notices"]').text()).toContain('EPSS, FIRST.org')
-  })
-
-  it('dépôt d’origine inconnu : avertissement (anglais)', async () => {
-    await setLocale('en')
-    route('GET', '/api/about', () => ({ ...ABOUT, source_url: null }))
-    const w = await mountIn(AboutPage)
-    await settle()
-    expect(w.text()).toContain('About and license')
-    expect(w.text()).toContain('update-source.json')
   })
 })

@@ -13,8 +13,6 @@ import { apiFail, bodyText, callsTo, clearBody, mountIn, resetApi, route, setLoc
 import ErrorAlert from '~/components/ErrorAlert.vue'
 import GlossaryTerm from '~/components/GlossaryTerm.vue'
 import GlobalSearch from '~/components/GlobalSearch.vue'
-import GlossaryPage from '~/pages/help/glossary.vue'
-import { GLOSSARY_TERMS } from '~/utils/glossary'
 import { readRecents, rememberRecent, RECENT_MAX } from '~/utils/palette'
 
 const { toastAdd, navigate } = vi.hoisted(() => ({ toastAdd: vi.fn(), navigate: vi.fn() }))
@@ -76,19 +74,6 @@ describe('glossaire', () => {
     const link = document.body.querySelector('[data-testid="glossary-epss"]')!
     expect(link.getAttribute('href')).toBe('/help/glossary#epss')
     expect(link.textContent).toContain('EPSS')
-  })
-
-  it('la page liste chaque terme et se filtre', async () => {
-    await inApp(GlossaryPage)
-    await settle()
-    expect(document.body.querySelectorAll('[data-testid^="term-"]').length).toBe(GLOSSARY_TERMS.length)
-    const input = document.body.querySelector('input') as HTMLInputElement
-    input.value = 'exploit'
-    input.dispatchEvent(new Event('input'))
-    await settle()
-    const shown = Array.from(document.body.querySelectorAll('[data-testid^="term-"]')).map(e => e.id)
-    expect(shown).toContain('kev')
-    expect(shown).not.toContain('sarif')
   })
 })
 

@@ -165,11 +165,12 @@ async function onSubmit(event: FormSubmitEvent<{ username: string, password: str
         rel="noopener noreferrer"
         target="_blank"
       >{{ t('about.sourceTitle') }}</a>
-      <NuxtLink
+      <!-- Page servie par la console React (shared/ui-routes.ts) : chargement complet. -->
+      <a
         v-else
-        to="/system/about"
+        href="/system/about"
         class="underline"
-      >{{ t('nav.about') }}</NuxtLink>
+      >{{ t('nav.about') }}</a>
     </p>
   </div>
 </template>

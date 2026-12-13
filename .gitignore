@@ -12,6 +12,7 @@ signing.*
 node_modules/
 .nuxt/
 .output/
+.ui-dist/
 .data/
 dist/
 coverage/
