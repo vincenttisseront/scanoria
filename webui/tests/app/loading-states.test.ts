@@ -12,7 +12,6 @@ import {
   apiFail, bodyText, button, callsTo, clearBody, click, mountIn, resetApi, route, setLocale, settle, setupComponent, setUser,
 } from './helpers'
 import DashboardPage from '~/pages/index.vue'
-import AboutPage from '~/pages/system/about.vue'
 import GatePage from '~/pages/gates/[id].vue'
 import GateProjectPage from '~/pages/gates/projects/[id].vue'
 import ExceptionsPage from '~/pages/findings/exceptions.vue'
@@ -60,14 +59,8 @@ describe('erreurs de chargement affichées dans la page', () => {
     expect(bodyText()).toContain('Impossible de lire l’état de l’appliance.')
   })
 
-  it('À propos, gate, intégration CI et exceptions', async () => {
+  it('gate, intégration CI et exceptions', async () => {
     setUser('admin')
-    route('GET', '/api/about', () => apiFail(500, 'E_INTERNAL'))
-    await mountIn(AboutPage)
-    await settle()
-    expect(bodyText()).toContain('Une erreur est survenue. Réessayez.')
-    clearBody()
-
     route('GET', `/api/gates/${ID}`, () => apiFail(404, 'E_NOT_FOUND'))
     await mountIn(GatePage, { route: `/gates/${ID}` })
     await settle()

@@ -10,6 +10,14 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.2.7 — non publiée
+
+### Modifié
+
+- **Console : début de la migration vers React et Astryx** (décision de Vincent, thème neutral d'Astryx). La migration est progressive : une application React (Vite 8, React 19, React Router, Astryx, icônes Lucide) est servie par le même serveur Nitro que la console Vue, sous les mêmes adresses, avec la même session, la même langue et les mêmes préférences d'affichage (thème clair ou sombre, densité, groupes du menu ouverts). La liste `shared/ui-routes.ts` dit quelles pages sont servies par React ; un lien de la console Vue vers l'une d'elles recharge la page, et inversement. Une page migrée est retirée de la console Vue dans la même version.
+- **Pages migrées : À propos et licence, Glossaire.** Mêmes contenus, mêmes liens (code source de la version installée, ancres `/help/glossary#terme`), filtre du glossaire insensible aux accents. Le menu latéral, les badges (installations en cours, mises à jour de modules, exceptions à approuver), le menu du compte et la déconnexion sont repris à l'identique.
+- **Sécurité inchangée** : la page React reçoit la même politique de sécurité du contenu que la console (aucun script en ligne), `X-Frame-Options: DENY`, `cache-control: no-store` ; ses fichiers JavaScript et CSS, nommés par empreinte, sont mis en cache un an.
+
 ## 1.2.6 — non publiée
 
 ### Ajouté
