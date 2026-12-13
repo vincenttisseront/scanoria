@@ -456,7 +456,7 @@ class Broker {
     return h
   }
 
-  /** 1.2.6 : élément d'une action, encore dans le document, ou retrouvé après un nouveau rendu de la page
+  /** 1.2.7 : élément d'une action, encore dans le document, ou retrouvé après un nouveau rendu de la page
    * (application monopage qui remplace ses nœuds) : même balise, type, nom, id, libellé, texte d'aide, lien
    * et texte. Plusieurs candidats (lignes « Supprimer » d'une liste) : refusé, jamais deviné. Recherche bornée
    * par un seul délai d'action. */

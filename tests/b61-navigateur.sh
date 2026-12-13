@@ -105,7 +105,7 @@ def record(kind, handler):
         f.write(json.dumps({"server": kind, "path": handler.path, "body": body,
                             "auth": handler.headers.get("X-Essai-Auth")}) + "\n")
 
-# 1.2.6 : application monopage qui remplace ses nœuds (nouveau rendu) entre la lecture et l'action.
+# 1.2.7 : application monopage qui remplace ses nœuds (nouveau rendu) entre la lecture et l'action.
 RENDU = """<html><body><div id="zone"></div>
 <button id="refaire" onclick="dessine()">Refaire</button><button id="vider" onclick="vide()">Vider</button>
 <div id="lignes"><button onclick="lignes()">Supprimer</button><button onclick="lignes()">Supprimer</button></div>
@@ -235,7 +235,7 @@ step("lecture-recherche", "read")
 step("touche-interdite", "press", key="Control+W")
 step("reference-inconnue", "click", ref="e999")
 step("saisie-element-inconnu", "fill", ref="e998", text="saisie-inconnue-b61")
-# 1.2.6 : élément remplacé par un nouveau rendu après la lecture : retrouvé par sa description et rempli.
+# 1.2.7 : élément remplacé par un nouveau rendu après la lecture : retrouvé par sa description et rempli.
 step("rendu", "goto", url="/rendu")
 r = step("rendu-lecture", "read")
 ref = lambda **kw: next((e["ref"] for e in r.get("elements", []) if all(e.get(k) == v for k, v in kw.items())), "e999")
@@ -352,7 +352,7 @@ expect "détail : requête HTTP avec méthode, adresse et statut ; touche refus�
 expect "détail : paramètres, clés JSON et champs de formulaire sensibles masqués, le reste gardé" \
 	"$(bl | jq -sc '[.[] | select(.action == "http" and .method == "POST") | [.url, .value]]')$(grep -cF -e cs-b61 -e pw-b61 -e corps-b61 -e cle-b61 -e form-b61 "$LDIR/broker.log" || true)" \
 	'[["/echo?client_secret=***&db_password=***&page=2","{\"user\":\"essai\",\"new_password\":\"***\",\"nested\":{\"api_key\":\"***\"}}"],["/echo","login=essai&passwd=***"]]0'
-# 1.2.6 : un élément disparu depuis la lecture reste décrit par cette lecture (champ connu, non secret).
+# 1.2.7 : un élément disparu depuis la lecture reste décrit par cette lecture (champ connu, non secret).
 expect "détail : saisie dans un élément non décrit toujours masquée" \
 	"$(bl | jq -sc '[.[] | select(.action == "fill" and .ok == false) | .value]')$(grep -cF saisie-inconnue-b61 "$LDIR/broker.log" || true)" '["***","perdu-b61"]0'
 expect "détail : authentification de la cible absente de tout le détail" "$(grep -cF "$SECRET_VALUE" "$LDIR/broker.log" || true)" 0
@@ -573,7 +573,7 @@ expect "agent : lien et redirection mal formés sans effet sur le passage" "$(jq
 expect "agent : texte « ERROR » propre à la page jamais pris pour une erreur SQL" "$(r 'select(.ruleId == "browser-agent/cwe-89" and (.message.text | test("/suite")))' | jq length)" 0
 grep -qF -e "$SECRET_VALUE" -e "$FAKE_GHP" -e "$FAKE_TOK" -e "cle-relais-b61" "$SARIF" && ko "SARIF : secret écrit" || ok "SARIF : aucun secret"
 
-# 1.2.6 : phase guidée face à un modèle qui répète la même action (boucle vue sur une application monopage) :
+# 1.2.7 : phase guidée face à un modèle qui répète la même action (boucle vue sur une application monopage) :
 # mémoire des actions dans l'invite, répétition refusée sans appeler le courtier, changement de page, arrêt.
 cat > "$TMP/boucle.py" <<'EOF'
 import json, sys, time, types

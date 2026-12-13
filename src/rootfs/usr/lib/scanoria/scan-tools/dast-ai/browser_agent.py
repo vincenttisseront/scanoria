@@ -68,7 +68,7 @@ MAX_ELEMENT = 200
 MAX_LAST = 1500
 MAX_FOUND = 2000
 MAX_PAGES_TEXT = 1500
-# 1.2.6 : mémoire des actions et garde contre les répétitions de la phase guidée.
+# 1.2.7 : mémoire des actions et garde contre les répétitions de la phase guidée.
 MAX_HISTORY = 12            # dernières actions rappelées au modèle
 MAX_HISTORY_LINE = 220
 MAX_SAME_STATE = 2          # même action, même élément, même page dans le même état : refusée au-delà
@@ -319,9 +319,9 @@ class Agent:
         self.canaries = {}      # canari → (règle, clé, chemin, champ)
         self.injected = {}      # marqueur passé à alert() par le modèle → texte envoyé (fill, goto, http)
         self.elements = []      # éléments de la dernière lecture en phase guidée
-        self.history = []       # 1.2.6 : dernières actions guidées (texte court, masqué) rappelées au modèle
-        self.seen_actions = {}  # 1.2.6 : signature d'action → nombre d'exécutions
-        self.repeats = 0        # 1.2.6 : actions du modèle refusées comme répétitions
+        self.history = []       # 1.2.7 : dernières actions guidées (texte court, masqué) rappelées au modèle
+        self.seen_actions = {}  # 1.2.7 : signature d'action → nombre d'exécutions
+        self.repeats = 0        # 1.2.7 : actions du modèle refusées comme répétitions
         self.guided_pages = set()
         self.steps = 0
         self.stopped = "complete"
@@ -391,7 +391,7 @@ class Agent:
             if k in seen:
                 continue
             seen.add(k)
-            # 1.2.6 : la première page est rechargée une fois (démarrage à froid de la cible ou du navigateur).
+            # 1.2.7 : la première page est rechargée une fois (démarrage à froid de la cible ou du navigateur).
             if self.call("goto", url=url) is None and (url != self.target.url or self.call("goto", url=url) is None):
                 continue
             page = self.call("read")
@@ -694,7 +694,7 @@ class Agent:
             self.steps += 1
             if action["action"] == "done":
                 return
-            # 1.2.6 : même action sur le même élément de la même page, sans changement : refusée sans appeler le
+            # 1.2.7 : même action sur le même élément de la même page, sans changement : refusée sans appeler le
             # courtier ; après plusieurs refus de suite, l'agent change lui-même de page, ou s'arrête.
             loose, state = self.signatures(action, page)
             if action["action"] != "report" and (self.seen_actions.get(state, 0) >= MAX_SAME_STATE
