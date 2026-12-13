@@ -271,7 +271,8 @@ describe.skipIf(!DATABASE_URL)('veille 1.3.3 : CERT-FR, NVD par CPE, produits ho
   })
 
   it('couverture : composants à CPE couverts par le NVD quand sa base est utilisable', async () => {
-    await h.setModules({ modules: [], operations: [], feeds: [{ id: 'nvd-cpe', updated_at: '2026-12-12T06:00:00Z', size_mb: 1, status: 'ok' }] }, { version: 1, modules: [] })
+    // 1.3.6 (W19) : date récente, une base plus vieille que son seuil ne couvre plus rien.
+    await h.setModules({ modules: [], operations: [], feeds: [{ id: 'nvd-cpe', updated_at: new Date(Date.now() - 3_600_000).toISOString(), size_mb: 1, status: 'ok' }] }, { version: 1, modules: [] })
     const c = await h.call('/api/veille/coverage', { client: viewer })
     expect(c.status).toBe(200)
     expect(c.data.sources.find((s: { id: string }) => s.id === 'nvd')).toMatchObject({ scanner: null, scanner_active: true, active: true, types: ['generic-cpe'] })

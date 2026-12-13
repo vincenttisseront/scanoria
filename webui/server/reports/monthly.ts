@@ -4,8 +4,9 @@
 // F10 : agrégats du rapport mensuel, global ou par projet, pour un mois
 // [period, period + 1 mois[ : tendances par gravité (comparées au mois
 // précédent), dette (résultats ouverts et leur âge), délais de correction,
-// exceptions qui expirent, couverture (G15), santé des analyses (G20) et
-// état des bases. Seulement des nombres et des métadonnées (projet, module,
+// exceptions qui expirent, couverture (G15), santé des analyses (G20),
+// état des bases et, pour le rapport global, semaines de veille (W18).
+// Seulement des nombres et des métadonnées (projet, module, avis publics,
 // type de trou de couverture) : jamais de code, de chemin ni de message de
 // résultat. Les analyses d'essai (F13) et les résultats IA non confirmés
 // n'y comptent pas.
@@ -13,6 +14,8 @@
 import type { Queryable } from '../utils/db'
 import { readModulesState } from '../utils/catalog'
 import { getConfig } from '../utils/config'
+import { buildDigestData } from '../veille/digest-facts'
+import type { DigestData } from '../veille/digest-input'
 
 export const SEVERITIES = ['critical', 'high', 'medium', 'low', 'info'] as const
 export type SeverityCounts = Record<(typeof SEVERITIES)[number], number>
@@ -50,6 +53,24 @@ export interface MonthlyData {
   scans: { total: number, done: number, error: number, cancelled: number, avg_duration_s: number | null, failed_modules: { module: string, count: number }[] }
   feeds: { id: string, status: string, updated_at: string | null }[]
   projects: MonthlyProjectRow[]
+  /** 1.3.6 (W18) : résumés de veille des semaines qui commencent dans le mois (rapport global seulement). */
+  veille?: MonthlyVeilleWeek[]
+}
+
+/** Une semaine de veille (W18) reprise dans le rapport mensuel : faits calculés sans IA et titre du résumé IA, s'il existe. */
+export interface MonthlyVeilleWeek {
+  week: string
+  period_start: string
+  advisories_new: number
+  advisories_new_high_risk: number
+  alerts: number
+  fixed: number
+  open_high_risk: number
+  stale_sources: string[]
+  /** Identifiants des trois avis les plus risqués de la semaine. */
+  top: string[]
+  /** Titre du résumé rédigé par l'IA (marqué IA), absent de la vue envoyée à l'IA. */
+  summary: { headline: string, model: string, digest: string | null } | null
 }
 
 /** Premier jour du mois (UTC) qui précède `now` : la période du rapport du 1er. */
@@ -75,6 +96,8 @@ const COUNTED = `(f.origin <> 'ai' OR f.ai_confirmed_at IS NOT NULL)`
 export interface BuildOptions {
   /** Vue envoyée à l'IA (I20) : les projets « aucun envoi à l'IA » en sont absents. */
   aiOnly?: boolean
+  /** 1.3.6 (W18) : connecteur actif, les titres des résumés de veille IA sont repris (sinon aucun texte IA). */
+  aiNotes?: boolean
 }
 
 export async function buildMonthlyData(db: Queryable, period: string, projectId: string | null, locale: 'fr' | 'en' = 'fr', opts: BuildOptions = {}): Promise<MonthlyData> {
@@ -157,6 +180,7 @@ export async function buildMonthlyData(db: Queryable, period: string, projectId:
         WHERE $2::date <= $3::date AND p.archived_at IS NULL AND ($1::uuid IS NULL)${opts.aiOnly ? ' AND NOT p.ai_opt_out' : ''}
         GROUP BY p.id ORDER BY open_critical DESC, open_high DESC, open DESC, p.slug LIMIT 50`)
   const modules = await readModulesState(getConfig().modulesStateFile).catch(() => null)
+  const veille = projectId ? undefined : await veilleWeeks(db, period, end, locale, opts)
   return {
     schema: 'scanoria-monthly-report/1',
     period,
@@ -178,7 +202,51 @@ export async function buildMonthlyData(db: Queryable, period: string, projectId:
     scans: { total: scans.total, done: scans.done, error: scans.error, cancelled: scans.cancelled, avg_duration_s: scans.avg, failed_modules: failedModules },
     feeds: (modules?.feeds ?? []).slice(0, 30).map(f => ({ id: f.id, status: f.status, updated_at: f.updated_at ?? null })).sort((a, b) => a.id.localeCompare(b.id)),
     projects,
+    ...(veille ? { veille } : {}),
   }
+}
+
+const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
+
+/**
+ * Semaines de veille (W18) qui commencent dans [period, end[ : faits de la
+ * ligne et titre du résumé IA dans la langue du rapport, sinon l'autre, si
+ * le connecteur est actif (aiNotes). Vue de l'IA (aiOnly) : faits recalculés
+ * sans les projets « aucun envoi à l'IA », jamais un texte déjà rédigé par
+ * l'IA.
+ */
+async function veilleWeeks(db: Queryable, period: string, end: string, locale: 'fr' | 'en', opts: BuildOptions): Promise<MonthlyVeilleWeek[]> {
+  const { rows } = await db.query<{ id: string, week: string, period_start: Date, period_end: Date, data: DigestData | null, summary: { headline?: unknown, model?: unknown, digest?: unknown } | null }>(
+    `SELECT d.id::text, d.week, d.period_start, d.period_end, d.data,
+            CASE WHEN $3 THEN (
+              SELECT jsonb_build_object('headline', t.output->>'headline', 'model', t.model, 'digest', t.model_digest)
+                FROM ai_tasks t
+               WHERE t.kind = 'summarize-veille' AND t.subject_type = 'digest' AND t.subject_id = d.id::text
+                 AND t.status = 'done' AND jsonb_typeof(t.output->'headline') = 'string'
+               ORDER BY (t.locale = $4) DESC, t.finished_at DESC LIMIT 1) END AS summary
+       FROM veille_digests d
+      WHERE d.period_start >= $1::date AND d.period_start < $2::date
+      ORDER BY d.period_start LIMIT 6`, [period, end, opts.aiNotes === true && !opts.aiOnly, locale])
+  const out: MonthlyVeilleWeek[] = []
+  for (const r of rows) {
+    const stale = Array.isArray(r.data?.facts?.stale_sources) ? r.data.facts.stale_sources.filter((x): x is string => typeof x === 'string') : []
+    const d = opts.aiOnly ? await buildDigestData(db, r.period_start, r.period_end, r.week, { aiOnly: true, staleSources: stale }) : r.data
+    const f = (d?.facts ?? {}) as Partial<DigestData['facts']>
+    const s = r.summary
+    out.push({
+      week: r.week,
+      period_start: r.period_start.toISOString(),
+      advisories_new: num(f.advisories_new),
+      advisories_new_high_risk: num(f.advisories_new_high_risk),
+      alerts: num(f.alerts),
+      fixed: num(f.fixed),
+      open_high_risk: num(f.open_high_risk),
+      stale_sources: stale.slice(0, 20),
+      top: (Array.isArray(d?.top) ? d.top : []).map(a => a.key).filter((k): k is string => typeof k === 'string').slice(0, 3),
+      summary: s && typeof s.headline === 'string' ? { headline: s.headline, model: typeof s.model === 'string' ? s.model : '?', digest: typeof s.digest === 'string' ? s.digest : null } : null,
+    })
+  }
+  return out
 }
 
 export function total(c: SeverityCounts): number {
@@ -197,6 +265,8 @@ export interface MonthlyAiInput {
   scans: MonthlyData['scans']
   feeds: { id: string, status: string, age_days: number | null }[]
   projects: { slug: string, new: number, fixed: number, open: number, open_critical: number, open_high: number }[]
+  /** 1.3.6 (W18) : faits de veille par semaine, sans texte IA (rapport global). */
+  veille?: Omit<MonthlyVeilleWeek, 'summary' | 'period_start'>[]
 }
 
 export function aiInputOf(d: MonthlyData): MonthlyAiInput {
@@ -212,5 +282,6 @@ export function aiInputOf(d: MonthlyData): MonthlyAiInput {
     scans: d.scans,
     feeds: d.feeds.map(f => ({ id: f.id, status: f.status, age_days: f.updated_at ? Math.max(0, Math.floor((end - Date.parse(f.updated_at)) / 86_400_000)) : null })),
     projects: d.projects.filter(p => !p.ai_opt_out).slice(0, 15).map(p => ({ slug: p.slug, new: p.new, fixed: p.fixed, open: p.open, open_critical: p.open_critical, open_high: p.open_high })),
+    ...(d.veille?.length ? { veille: d.veille.map(({ summary: _s, period_start: _p, ...w }) => w) } : {}),
   }
 }

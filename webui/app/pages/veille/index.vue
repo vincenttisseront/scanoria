@@ -2,7 +2,7 @@
 SPDX-License-Identifier: AGPL-3.0-or-later
 Copyright (C) 2026 Vincent Tisseront
 
-Veille (W12, W16, W17, W20) : fil des avis qui touchent nos projets, regroupés par
+Veille (W12, W16, W17, W18, W19, W20) : résumé de la semaine en tête du fil, fil des avis qui touchent nos projets, regroupés par
 alias (CVE, GHSA, EUVD, OSV ; références CERT-FR et avis CSAF des éditeurs affichés), couverture des sources par écosystème,
 et composants ou éditeurs suivis par la personne connectée. Lecture seule hors
 de ses propres suivis ; indicateur d'attente pendant chaque chargement.
@@ -36,7 +36,7 @@ interface Advisory {
   projects: { id: string, slug: string, name: string, findings: number, attack_path: boolean, owners: string[] }[]
 }
 interface Feed { generated_at: string, days: number, total: number, truncated: boolean, items: Advisory[] }
-interface SourceView { id: string, scanner: string | null, feed: string, scanner_active: boolean, feed_status: string | null, updated_at: string | null, active: boolean, types: string[] }
+interface SourceView { id: string, scanner: string | null, feed: string, scanner_active: boolean, feed_status: string | null, updated_at: string | null, age_days?: number | null, max_age_days?: number, fresh?: boolean, active: boolean, types: string[] }
 interface Coverage {
   generated_at: string
   sources: SourceView[]
@@ -57,7 +57,7 @@ const toast = useToast()
 /** Adresse d'un avis CSAF : https seulement (déjà contrôlée à l'import). */
 const httpsUrl = (u: string) => (/^https:\/\/\S+$/.test(u) ? u : null)
 
-const TABS = ['feed', 'coverage', 'products', 'upstream', 'watches'] as const
+const TABS = ['feed', 'coverage', 'sources', 'products', 'upstream', 'watches'] as const
 type Tab = typeof TABS[number]
 const ANY = 'any'
 const WATCH_ECOSYSTEMS = ['npm', 'pypi', 'maven', 'golang', 'cargo', 'gem', 'nuget', 'composer', 'github', 'deb', 'rpm', 'apk']
@@ -176,7 +176,7 @@ async function removeWatch(w: Watch) {
   }
 }
 
-// Les onglets « Produits » (W16) et « Notes de version amont » (W10) chargent eux-mêmes leurs données.
+// Les onglets « Sources » (W19), « Produits » (W16) et « Notes de version amont » (W10) chargent eux-mêmes leurs données.
 function load(which: Tab) {
   if (which === 'feed') return loadFeed()
   if (which === 'coverage') return loadCoverage()
@@ -185,7 +185,7 @@ function load(which: Tab) {
 function loaded(which: Tab): boolean {
   if (which === 'feed') return !!feed.value
   if (which === 'coverage') return !!coverage.value
-  return which === 'products' || which === 'upstream' || !!watches.value
+  return which === 'sources' || which === 'products' || which === 'upstream' || !!watches.value
 }
 watch(tab, (v) => {
   void router.replace({ query: { ...route.query, tab: v === 'feed' ? undefined : v } })
@@ -193,7 +193,20 @@ watch(tab, (v) => {
 })
 onMounted(() => {
   void load(tab.value)
+  void loadStaleSources()
 })
+
+// 1.3.6 (W19) : bases de veille trop anciennes, signalées en tête de page.
+const staleSources = ref<string[]>([])
+async function loadStaleSources() {
+  try {
+    const r = await api<{ sources: { id: string, name: string }[], stale: string[] }>('/api/veille/sources')
+    staleSources.value = r.stale.map(id => r.sources.find(s => s.id === id)?.name ?? id)
+  }
+  catch {
+    staleSources.value = []
+  }
+}
 
 const REASON_COLOR: Record<Reason, 'error' | 'warning'> = { malicious: 'error', exploited: 'error', weaponized: 'warning' }
 function findingsLink(a: Advisory, projectIdOf: string) {
@@ -221,6 +234,17 @@ function sourceLabel(id: string) {
       {{ t('veille.help') }}
     </p>
 
+    <UAlert
+      v-if="staleSources.length"
+      color="warning"
+      variant="subtle"
+      icon="i-lucide-clock-alert"
+      :title="t('veille.sources.staleTitle', { list: staleSources.join(', ') })"
+      :description="t('veille.sources.staleHelp')"
+      :actions="tab === 'sources' ? [] : [{ label: t('veille.sources.show'), variant: 'soft', onClick: () => { tab = 'sources' } }]"
+      data-testid="veille-sources-stale"
+    />
+
     <UTabs
       v-model="tab"
       :items="tabItems"
@@ -230,6 +254,7 @@ function sourceLabel(id: string) {
 
     <!-- Fil des avis (W12). -->
     <template v-if="tab === 'feed'">
+      <VeilleDigest />
       <UCard>
         <form
           class="grid gap-3 md:grid-cols-6"
@@ -567,6 +592,7 @@ function sourceLabel(id: string) {
                 </template>
                 {{ s.feed_status ? t('veille.coverage.feed', { feed: s.feed, status: t(`veille.coverage.feedStatus.${s.feed_status}`) }) : t('veille.coverage.feedMissing', { feed: s.feed }) }}
                 <template v-if="s.updated_at"> · {{ fmt.date(s.updated_at) }}</template>
+                <template v-if="s.updated_at && s.fresh === false"> · {{ t('veille.coverage.tooOld', { days: s.age_days ?? 0, max: s.max_age_days ?? 7 }) }}</template>
               </span>
             </li>
           </ul>
@@ -649,6 +675,9 @@ function sourceLabel(id: string) {
         </UCard>
       </template>
     </template>
+
+    <!-- Sources de la veille : âge, seuil, origine (W19). -->
+    <VeilleSources v-else-if="tab === 'sources'" />
 
     <!-- Produits utilisés hors SBOM (W16). -->
     <VeilleProducts

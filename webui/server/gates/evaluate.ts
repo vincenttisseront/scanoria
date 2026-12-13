@@ -33,6 +33,7 @@ import { decideComponent, loadPolicy } from '../licenses/policy'
 import { pullRequestBaseline } from './pr-baseline'
 import { declassableInTests } from '#shared/test-paths'
 import { BLOCKING_SIGNALS, cleanSignals, signalKinds, type RegistrySignal } from '#shared/registry'
+import { WATCH_FEEDS_UNKNOWN } from '#shared/veille'
 
 type Reason = z.infer<typeof VerdictDetails>['reasons'][number]
 type Action = Reason['actions'][number]
@@ -117,6 +118,12 @@ export interface GateInput {
    * des bases comme à l'époque. Absent : contrôle de fraîcheur non appliqué.
    */
   freshnessAt?: string
+  /**
+   * 1.3.6 (W19, G16) : bases de veille installées à la fin de l'analyse,
+   * [{id, updated_at, max_age_days}] (scans.watch_feeds) ; absent ou nul pour
+   * une analyse d'avant la 1.3.6 : contrôle non appliqué.
+   */
+  watchFeeds?: unknown
 }
 
 /** Composant du SBOM vu par le gate (F8, H5). */
@@ -435,7 +442,40 @@ export function computeVerdict(input: GateInput): VerdictDetails {
 
 const DAY_MS = 86_400_000
 
-interface FeedUse { module: string, feed: string, updatedAt: number | null }
+interface FeedUse { module: string, feed: string, updatedAt: number | null, maxAgeDays?: number | null }
+
+/**
+ * 1.3.6 (W19, G16) : bases de veille lues par chaque règle de veille (D4, vides
+ * par défaut). Maturité (MATURITY_SQL) : KEV, CVE V5 (SSVC), EUVD, alerte
+ * CERT-FR, Exploit-DB, Metasploit, Nuclei ; indice de menace : les mêmes et EPSS.
+ */
+export const WATCH_RULE_FEEDS = {
+  exploit_maturity_block_from: ['cert-fr', 'cvelist', 'euvd', 'exploitdb', 'kev', 'metasploit-meta', 'nuclei-cves'],
+  threat_block_from: ['cert-fr', 'cvelist', 'epss', 'euvd', 'exploitdb', 'kev', 'metasploit-meta', 'nuclei-cves'],
+} as const satisfies Partial<Record<keyof GateRules, readonly string[]>>
+
+/** Bases de veille lues par les règles actives : aucune tant que les règles de veille sont vides. */
+function watchFeedUses(input: GateInput, rules: GateRules): FeedUse[] {
+  if (!Array.isArray(input.watchFeeds)) return []
+  const read = new Set<string>()
+  for (const [rule, feeds] of Object.entries(WATCH_RULE_FEEDS)) {
+    const v = rules[rule as keyof typeof WATCH_RULE_FEEDS]
+    if (v !== null && v !== undefined) feeds.forEach(f => read.add(f))
+  }
+  if (!read.size) return []
+  if (input.watchFeeds.some(f => (f as { id?: unknown } | null)?.id === WATCH_FEEDS_UNKNOWN)) {
+    return [...read].sort((a, b) => a.localeCompare(b)).map(id => ({ module: id, feed: id, updatedAt: null }))
+  }
+  const out: FeedUse[] = []
+  for (const raw of input.watchFeeds) {
+    const f = raw as { id?: unknown, updated_at?: unknown, max_age_days?: unknown } | null
+    if (typeof f?.id !== 'string' || !read.has(f.id)) continue
+    const t = typeof f.updated_at === 'string' ? Date.parse(f.updated_at) : Number.NaN
+    const max = typeof f.max_age_days === 'number' && Number.isFinite(f.max_age_days) ? f.max_age_days : null
+    out.push({ module: f.id, feed: f.id, updatedAt: Number.isFinite(t) ? t : null, maxAgeDays: max })
+  }
+  return out.sort((a, b) => a.module.localeCompare(b.module))
+}
 
 function feedUses(modules: GateModule[]): FeedUse[] {
   const out: FeedUse[] = []
@@ -458,6 +498,11 @@ function feedUses(modules: GateModule[]): FeedUse[] {
  * une exception datée « module » ; null : signalée au-delà de 7 jours, sans
  * bloquer. Une date de base illisible compte comme trop ancienne (échec par
  * défaut, G13). count = âge en jours de la base la plus ancienne du module.
+ *
+ * 1.3.6 (W19) : une base de veille lue par une règle de veille active compte
+ * de même, sous son propre identifiant (module = id de la base, exception
+ * « module » de ce nom) ; son seuil n'est jamais plus court que l'âge maximal
+ * de son manifeste (une source publiée chaque semaine n'est pas tenue à 7 jours).
  */
 export function freshnessReasons(input: GateInput, rules: GateRules, exceptions: CompiledException[] = []): { blocking: Reason[], info: Reason[], applied: string[] } {
   const blocking: Reason[] = []
@@ -469,9 +514,9 @@ export function freshnessReasons(input: GateInput, rules: GateRules, exceptions:
   const enforced = rules.feed_max_age_days !== null
   const oldest = new Map<string, number>()
   // Un module « not-applicable » (V6) n'a jamais lu sa base : son âge ne compte pas.
-  for (const u of feedUses(applicableModules(input.modules))) {
+  for (const u of [...feedUses(applicableModules(input.modules)), ...watchFeedUses(input, rules)]) {
     const ageDays = u.updatedAt === null ? Number.POSITIVE_INFINITY : (at - u.updatedAt) / DAY_MS
-    if (ageDays <= limitDays) continue
+    if (ageDays <= Math.max(limitDays, u.maxAgeDays ?? 0)) continue
     oldest.set(u.module, Math.max(oldest.get(u.module) ?? 0, ageDays))
   }
   for (const [module, age] of oldest) {
@@ -661,8 +706,8 @@ export interface LoadedGate {
 }
 
 export async function loadGateInput(db: Queryable, scanId: string, now = new Date(), opts: GateLoadOptions = {}): Promise<LoadedGate> {
-  const scan = await db.query<{ project_id: string, gate_id: string, plan: unknown, coverage: unknown, gate_rules: unknown, today: string, trigger: string, sbom_source: string | null }>(
-    `SELECT s.project_id, s.gate_id, s.plan, s.coverage, g.rules AS gate_rules, s.trigger, s.sbom_source::text AS sbom_source,
+  const scan = await db.query<{ project_id: string, gate_id: string, plan: unknown, coverage: unknown, gate_rules: unknown, today: string, trigger: string, sbom_source: string | null, watch_feeds: unknown }>(
+    `SELECT s.project_id, s.gate_id, s.plan, s.coverage, g.rules AS gate_rules, s.trigger, s.sbom_source::text AS sbom_source, s.watch_feeds,
             to_char(($2::timestamptz AT TIME ZONE current_setting('TimeZone'))::date, 'YYYY-MM-DD') AS today
        FROM scans s JOIN gates g ON g.id = s.gate_id
       WHERE s.id = $1`,
@@ -728,6 +773,7 @@ export async function loadGateInput(db: Queryable, scanId: string, now = new Dat
     trigger: row.trigger,
     components: await loadGateComponents(db, scanId, row.sbom_source, row.project_id),
     freshnessAt: planFreshnessAt(row.plan) ?? now.toISOString().replace(/\.\d{3}Z$/, 'Z'),
+    watchFeeds: row.watch_feeds,
   }
   return { input, projectId: row.project_id, plan: row.plan }
 }

@@ -52,7 +52,7 @@ export async function recordOffline(db: Queryable, result: HelperResult, row: Re
   if (direction === 'export' && (params.dry_run === true || 'schedule' in params)) return
   const ok = result.status === 'ok'
   const contents: Record<string, unknown> = {}
-  for (const k of ['name', 'created_at', 'modules', 'feeds', 'images', 'testbeds', 'catalog', 'catalog_version', 'removed']) {
+  for (const k of ['name', 'created_at', 'modules', 'feeds', 'images', 'testbeds', 'catalog', 'catalog_version', 'removed', 'watch_missing']) {
     if (k in out) contents[k] = out[k]
   }
   const values = [

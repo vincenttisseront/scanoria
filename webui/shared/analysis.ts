@@ -168,7 +168,9 @@ export const AI_SUBJECT_TYPES = ['finding', 'scan', 'testbed', 'rule', 'module',
   // 0.10 (migration 022) : I22 (surface d'attaque).
   'surface',
   // 1.3.5 (migration 042) : W10 (notes de version amont).
-  'upstream'] as const
+  'upstream',
+  // 1.3.6 (migration 043) : W18 (résumé de veille hebdomadaire).
+  'digest'] as const
 export type AiSubjectType = (typeof AI_SUBJECT_TYPES)[number]
 
 /**

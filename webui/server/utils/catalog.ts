@@ -203,6 +203,9 @@ const feedStatusSchema = z.object({
   size_mb: z.number().min(0).nullable(),
   status: z.enum(['ok', 'stale', 'failed', 'missing']),
   error: text(500).nullable().optional(),
+  // 1.3.6 (W19) : âge maximal du manifeste, origine (lot hors ligne ou miroir, sinon téléchargement).
+  max_age_days: z.int().min(1).max(365).optional(),
+  origin: z.enum(['bundle', 'download']).optional(),
 })
 export type FeedStatus = z.infer<typeof feedStatusSchema>
 
