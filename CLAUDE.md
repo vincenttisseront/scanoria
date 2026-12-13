@@ -67,7 +67,7 @@ Hors périmètre initial : la haute disponibilité (un seul nœud) et le multi-t
 - Réglages noyau exigés par certains modules (SonarQube : `vm.max_map_count ≥ 524288`, `fs.file-max`, limites `nofile`/`nproc`) : posés par le module à son installation, dans `/etc/sysctl.d/`, et retirés à sa désinstallation.
 
 ### 3.3 Console web
-- **Nuxt 4 + Nuxt UI**, serveur Nitro, **PostgreSQL** (requêtes SQL explicites, migrations numérotées et testées), validation **zod** de toutes les entrées.
+- **Nuxt 4 + Nuxt UI**, serveur Nitro, en cours de migration vers **React 19 + Astryx** (thème neutral) : les pages listées dans `shared/ui-routes.ts` sont servies par l'application React (`webui/ui/`, construite par Vite), les autres par Nuxt, sur le même serveur Nitro ; **PostgreSQL** (requêtes SQL explicites, migrations numérotées et testées), validation **zod** de toutes les entrées.
 - Authentification : comptes locaux (PBKDF2), **LDAP/AD** (LDAPS), **OIDC**. Rôles `viewer` / `operator` / `admin`, avec **journal d'audit** consultable : une ligne cliquable ouvre le détail dans un panneau latéral.
 - Sections :
   - **Tableau de bord** ;
@@ -379,6 +379,8 @@ Chaque fonctionnalité retenue de la section 15 (F1–F20, G1–G20, H1–H10, I
 
 - **Chemin critique P1–P7** (2026-12-12, décision de Vincent, étude `docs/CHEMIN-CRITIQUE.md`) : toute la série 1.2 retenue. Le chemin critique est calculé **sans IA**, de façon déterministe et rattachée à l'arbre Git ; il relève la priorité, jamais ne baisse une gravité. Effet sur le verdict : les nouvelles règles de gate sont **vides par défaut**, la console simule leur effet (F9) et en propose des valeurs (I19), validées d'un clic par un administrateur. Modules ajoutés : **GuardDog**, **poutine** et **Legitify** (licences à revérifier à l'intégration). **Gato-X écarté** : outil d'attaque qui agit avec un jeton contre la forge, contraire aux principes 4 et 5.
 - **Veille vulnérabilités W1–W20** (2026-12-12, décision de Vincent, étude `docs/VEILLE.md`) : toute la série 1.3 retenue, après la série 1.2. Chaque nouvelle source est un module `feed` téléchargé par le seul helper root, transporté par le lot signé F17 et soumis à G16 ; aucune requête ne contient un composant de nos projets, sauf les registres (déjà le cas pour H5). **NVD** : téléchargement complet incrémental, sans clé (clé gratuite facultative), jamais de requête par CPE. **CERT-FR et EUVD** actifs par défaut. La maturité d'exploitation (W7) et l'indice de menace (W14) relèvent la priorité, jamais ne baissent une gravité, et n'ont d'effet sur le verdict que par une règle de gate **vide par défaut**, simulée (F9), suggérée (I19) et validée par un administrateur. L'application de forge J1 demande en plus la **lecture seule des alertes de sécurité** (W11). Les notes de version amont (texte public) peuvent partir vers l'IA après une détection par mots-clés sans IA (W10). Exploits : métadonnées seulement, aucun code d'exploit téléchargé. **Écartés** : VulnCheck, Snyk, Socket, Sonatype OSS Index (compte ou jeton obligatoire), agrégats de PoC non vérifiés.
+
+- **Console en React + Astryx** (2026-12-13, décision de Vincent : « oui passe en react », thème neutral d'Astryx) : migration **progressive**, une version par étape, sans casser la console livrée. Les deux applications cohabitent dans le même serveur Nitro, sous les mêmes adresses, avec la même session ; une page migrée est retirée de Vue dans la même version. La bascule finale retire Vue, Nuxt UI et @nuxtjs/i18n ; Nitro, l'API et les migrations restent.
 
 **Ouvertes**
 - Aucune à ce jour.

@@ -44,7 +44,14 @@ export default defineNuxtConfig({
   compatibilityDate: '2026-11-01',
 
   nitro: {
-    serverAssets: [{ baseName: 'migrations', dir: './db/migrations' }],
+    serverAssets: [
+      { baseName: 'migrations', dir: './db/migrations' },
+      // Migration vers React : page HTML de l'application React (construite par
+      // `npm run build:ui` dans .ui-dist), servie par server/middleware/ui-switch.ts.
+      { baseName: 'ui', dir: '../.ui-dist', pattern: 'index.html' },
+    ],
+    // Scripts et styles de l'application React : noms à empreinte, cache long.
+    publicAssets: [{ baseURL: '/_ui/assets', dir: '../.ui-dist/assets', maxAge: 31_536_000 }],
     routeRules: {
       '/**': {
         headers: {
