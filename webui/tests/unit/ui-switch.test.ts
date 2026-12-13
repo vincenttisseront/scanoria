@@ -14,7 +14,7 @@ describe('pages migrées', () => {
     expect(isReactRoute('/system/about')).toBe(true)
     expect(isReactRoute('/system/about/')).toBe(true)
     expect(isReactRoute('/help/glossary?x=1#epss')).toBe(true)
-    expect(isReactRoute('/system')).toBe(false)
+    expect(isReactRoute('/system/users')).toBe(false)
     expect(isReactRoute('/system/about/x')).toBe(false)
     expect(isReactRoute('/')).toBe(false)
     for (const r of REACT_ROUTES) expect(r.startsWith('/')).toBe(true)
@@ -56,7 +56,7 @@ describe('aiguillage du serveur', () => {
   })
 
   it('laisse passer les autres pages, l’API, les fichiers et les écritures', async () => {
-    for (const path of ['/system', '/api/about', '/_ui/assets/index.js', '/_nuxt/x.js']) {
+    for (const path of ['/system/users', '/api/about', '/_ui/assets/index.js', '/_nuxt/x.js']) {
       expect(await (await fetch(`${base}${path}`)).text()).toBe('vue')
     }
     expect(await (await fetch(`${base}/system/about`, { method: 'POST' })).text()).toBe('vue')

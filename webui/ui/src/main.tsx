@@ -10,6 +10,7 @@ import '@astryxdesign/core/astryx.css'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter } from 'react-router'
+import { LayerProvider } from '@astryxdesign/core/Layer'
 import { LinkProvider } from '@astryxdesign/core/Link'
 import { Theme } from '@astryxdesign/core/theme'
 import { themes, defaultThemeSlug } from '../../astryx-themes'
@@ -28,11 +29,13 @@ if (root) {
           <DisplayProvider>
             {mode => (
               <Theme theme={themes[defaultThemeSlug]} mode={mode}>
-                <LinkProvider component={ConsoleLink}>
-                  <SessionProvider>
-                    <App />
-                  </SessionProvider>
-                </LinkProvider>
+                <LayerProvider>
+                  <LinkProvider component={ConsoleLink}>
+                    <SessionProvider>
+                      <App />
+                    </SessionProvider>
+                  </LinkProvider>
+                </LayerProvider>
               </Theme>
             )}
           </DisplayProvider>
