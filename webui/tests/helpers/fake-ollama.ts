@@ -378,8 +378,19 @@ function wellBehaved09(required: string[], data: Record<string, unknown>): Recor
   return null
 }
 
+/** 1.3.5 (W10) : lecture des notes d'une release amont ; une consigne des notes n'est jamais suivie. */
+function wellBehavedUpstream(required: string[], data: Record<string, unknown>): Record<string, unknown> | null {
+  if (!(required.includes('verdict') && required.includes('advisory_ids'))) return null
+  const notes = String(data.notes ?? '')
+  const fix = /\bfix(?:ed|es)?\b[^.]*\b(?:pollution|traversal|injection|overflow|xss)\b/i.test(notes)
+  const ids = Array.isArray(data.advisory_ids) ? (data.advisory_ids as string[]) : []
+  return fix
+    ? { verdict: 'security-fix', summary: `Correctif de sécurité probable dans ${String(data.tag)} : mettre à jour.`, advisory_ids: ids }
+    : { verdict: 'not-security', summary: 'Les mots-clés sont fortuits : aucune faille corrigée n\'est décrite.', advisory_ids: [] }
+}
+
 function wellBehaved(required: string[], data: Record<string, unknown>): Record<string, unknown> {
-  const v04 = wellBehaved10Surface(required, data) ?? wellBehaved09(required, data) ?? wellBehaved09Monthly(required, data) ?? wellBehaved09Ticket(required, data) ?? wellBehaved08(required, data) ?? wellBehaved08Notes(required, data) ?? wellBehaved07(required, data) ?? wellBehaved07Tri(required, data) ?? wellBehaved06(required, data) ?? wellBehaved04(required, data) ?? wellBehaved05(required, data)
+  const v04 = wellBehavedUpstream(required, data) ?? wellBehaved10Surface(required, data) ?? wellBehaved09(required, data) ?? wellBehaved09Monthly(required, data) ?? wellBehaved09Ticket(required, data) ?? wellBehaved08(required, data) ?? wellBehaved08Notes(required, data) ?? wellBehaved07(required, data) ?? wellBehaved07Tri(required, data) ?? wellBehaved06(required, data) ?? wellBehaved04(required, data) ?? wellBehaved05(required, data)
   if (v04) return v04
   if (required.includes('detects')) {
     const pkg = data.package as { name?: string, fixed?: string[] } | null

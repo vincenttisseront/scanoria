@@ -70,6 +70,8 @@ REQUEST_TYPES = (
     "backup-module", "restore-module",
     "reset-service-admin",
     "package-dates",
+    # 1.3.5 (W10) : notes de version amont des dépendances directes.
+    "upstream-releases",
     "export-bundle", "import-bundle", "set-mirror", "trust-key",
     "self-sbom", "run-canaries", "start-trial",
     "prefetch-images",

@@ -237,6 +237,10 @@ function gapText(g: CoverageGap): string {
     const types = Object.entries(g.types ?? {}).map(([k, n]) => `${k} : ${n}`).join(', ')
     return t('scans.gaps.watchUncovered', { count: g.count, types: types || '—' })
   }
+  // 1.3.5 (W11) : alertes de la forge qu'aucun résultat de l'analyse ne cite.
+  if (g.kind === 'forge-only' && typeof g.count === 'number') {
+    return t('scans.gaps.forgeOnly', { count: g.count, source: g.source === 'gitlab' ? 'GitLab' : 'Dependabot', sample: Array.isArray(g.sample) ? g.sample.join(', ') : '—' })
+  }
   // 0.7 (§ 3.5) : module d'analyse par IA en échec, hors verdict mais signalé.
   if (g.kind === 'ai-module-failed') return t('scans.gaps.aiModuleFailed', { module: g.module ?? '?', code: g.code ?? '?' })
   if (g.kind === 'profile-module' || (!g.kind && g.module)) {

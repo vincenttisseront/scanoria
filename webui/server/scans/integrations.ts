@@ -21,6 +21,7 @@ import { enqueueAiTask } from '../ai/enqueue'
 import { enqueueAfterVerdict } from '../ai/hooks'
 import { recordCriticality } from '../critical/record'
 import { recordWatchCoverage } from '../veille/coverage'
+import { recordForgeAlertCoverage } from '../forges/alerts'
 import { finalizeScanFindings, ingestModuleOutputs } from '../findings/ingest'
 import { evaluateGate } from '../gates/evaluate'
 import type { enqueueScan } from './enqueue'
@@ -96,7 +97,11 @@ export const defaultIntegrations: Integrations = {
   enqueueAiTask,
   enqueueAfterVerdict,
   recordCriticality,
-  recordWatchCoverage: (db, args) => recordWatchCoverage(db, args),
+  // 1.3.5 (W11) : alertes de la forge que l'analyse ne voit pas, dans la même étape.
+  recordWatchCoverage: async (db, args) => {
+    await recordWatchCoverage(db, args)
+    await recordForgeAlertCoverage(db, args)
+  },
   runProjectSchedules: (db, now, enqueue) => runProjectSchedules(db, now, enqueue).catch((err: unknown) => {
     console.error('[schedule]', (err as Error)?.message)
     return undefined

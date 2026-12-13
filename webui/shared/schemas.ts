@@ -77,6 +77,8 @@ export const REQUEST_TYPES = [
   'configure-service-sso',
   // 1.1 : pilotage de Dependency-Track (état publié, nettoyage).
   'manage-dtrack',
+  // 1.3.5 (W10) : notes de version amont des dépendances directes.
+  'upstream-releases',
 ] as const
 export type RequestType = (typeof REQUEST_TYPES)[number]
 
@@ -202,6 +204,13 @@ export const requestParamSchemas = {
   'package-dates': z.strictObject({
     purls: z.array(z.string().min(5).max(1024).regex(/^pkg:[a-z][a-z0-9.+-]{0,31}\/\S+$/)).min(1).max(2000)
       .refine(a => new Set(a).size === a.length, 'duplicate purls'),
+    // 1.3.5 (W9) : signaux des registres lus dans la même réponse.
+    signals: z.boolean().optional(),
+  }),
+  // 1.3.5 (W10) : flux Atom des releases de dépôts github.com (« propriétaire/nom »).
+  'upstream-releases': z.strictObject({
+    repos: z.array(z.string().min(3).max(140).regex(/^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/(?!\.\.?$)[A-Za-z0-9._-]{1,100}$/)).min(1).max(300)
+      .refine(a => new Set(a).size === a.length, 'duplicate repos'),
   }),
   // 0.6 (C, V1) : images des modules installés et des versions figées (G6) présentes.
   'prefetch-images': z.strictObject({

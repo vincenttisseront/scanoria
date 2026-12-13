@@ -146,8 +146,13 @@ const CASES: Record<RequestType, { valid: unknown[], invalid: unknown[] }> = {
     invalid: [{ ids: [] }, { ids: ['../x'] }, { ids: ['osv-db', 'osv-db'] }, { force: true }, { delta: 'yes' }],
   },
   'package-dates': {
-    valid: [{ purls: ['pkg:npm/minimist@1.2.5'] }, { purls: ['pkg:npm/%40scope/nom@1.0.0', 'pkg:pypi/requests@2.31.0'] }],
-    invalid: [{}, { purls: [] }, { purls: ['npm/minimist@1.2.5'] }, { purls: ['pkg:npm/a b@1'] }, { purls: ['pkg:npm/x@1', 'pkg:npm/x@1'] }, { purls: ['pkg:npm/x@1'], force: true }],
+    valid: [{ purls: ['pkg:npm/minimist@1.2.5'] }, { purls: ['pkg:npm/%40scope/nom@1.0.0', 'pkg:pypi/requests@2.31.0'] }, { purls: ['pkg:npm/x@1'], signals: true }],
+    invalid: [{}, { purls: [] }, { purls: ['npm/minimist@1.2.5'] }, { purls: ['pkg:npm/a b@1'] }, { purls: ['pkg:npm/x@1', 'pkg:npm/x@1'] }, { purls: ['pkg:npm/x@1'], force: true }, { purls: ['pkg:npm/x@1'], signals: 'yes' }],
+  },
+  'upstream-releases': {
+    valid: [{ repos: ['exemple/outil'] }, { repos: ['exemple-org/outil.js', 'a/b_c-d.e'] }],
+    invalid: [{}, { repos: [] }, { repos: ['exemple/..'] }, { repos: ['exemple/.'] }, { repos: ['https://github.com/exemple/x'] },
+      { repos: ['exemple/a b'] }, { repos: ['-exemple/x'] }, { repos: ['exemple/x', 'exemple/x'] }, { repos: ['exemple/x'], host: 'exemple.test' }],
   },
   'install-modules': {
     valid: [

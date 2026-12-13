@@ -26,6 +26,7 @@
 
 import { z } from 'zod'
 import { GateRules, SEVERITIES } from '#shared/analysis'
+import { BLOCKING_SIGNALS } from '#shared/registry'
 import { sanitizeText } from '../sanitize'
 import { oneOf, text, UUID_RE, type TaskDefinition } from '../task-kit'
 import type { Queryable } from '../../utils/db'
@@ -41,7 +42,7 @@ const IDENT_RE = /^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,254}$/
 
 /** Règles que l'IA peut proposer ; toutes les autres restent celles du gate. */
 export const SUGGESTED_KEYS = ['new_code_only', 'max_secrets', 'vuln_block_from', 'sast_block_from', 'iac_block_from',
-  'exploit_maturity_block_from', 'threat_block_from'] as const
+  'exploit_maturity_block_from', 'threat_block_from', 'registry_signals_block'] as const
 
 export interface SuggestGateInput {
   window_days: number
@@ -53,6 +54,8 @@ export interface SuggestGateInput {
   rules: { tool: string, rule_id: string, category: string, severity: string, findings: number, scans: number }[]
   /** 1.3.1 (W7, W14) : vulnérabilités ouvertes du projet par maturité d'exploitation (0–3) et par tranche d'indice de menace. */
   exploitation?: { maturity: { level: number, findings: number }[], threat: { from: number, findings: number }[] }
+  /** 1.3.5 (W9) : composants de la dernière analyse signalés par leur registre, et ceux qui bloqueraient. */
+  registry?: { flagged: number, blocking: number }
 }
 
 const SuggestedRules = z.strictObject({
@@ -64,6 +67,8 @@ const SuggestedRules = z.strictObject({
   // 1.3.1 : 0 = ne bloque pas. Facultatifs pour relire les propositions d'avant la 1.3.1.
   exploit_maturity_block_from: z.number().int().min(0).max(3).optional(),
   threat_block_from: z.number().int().min(0).max(100).optional(),
+  // 1.3.5 : facultatif pour relire les propositions d'avant la 1.3.5.
+  registry_signals_block: z.boolean().optional(),
 })
 
 export const SuggestGateOutput = z.strictObject({
@@ -91,6 +96,7 @@ export function mergeSuggestedRules(current: unknown, suggested: SuggestGateOutp
     iac_block_from: sev(suggested.iac_block_from),
     ...(suggested.exploit_maturity_block_from === undefined ? {} : { exploit_maturity_block_from: suggested.exploit_maturity_block_from || null }),
     ...(suggested.threat_block_from === undefined ? {} : { threat_block_from: suggested.threat_block_from || null }),
+    ...(suggested.registry_signals_block === undefined ? {} : { registry_signals_block: suggested.registry_signals_block }),
   })
 }
 
@@ -100,7 +106,7 @@ async function loadInput(db: Queryable, projectId: string): Promise<SuggestGateI
   if (!p.rows[0]) return null
   const rules = GateRules.parse(p.rows[0].rules)
   const since = `now() - interval '${SUGGEST_WINDOW_DAYS} days'`
-  const [scans, reasons, top, exploitation] = await Promise.all([
+  const [scans, reasons, top, exploitation, registry] = await Promise.all([
     db.query<SuggestGateInput['scans']>(
       `SELECT count(*)::int AS total,
               count(*) FILTER (WHERE verdict = 'passed')::int AS passed,
@@ -126,6 +132,13 @@ async function loadInput(db: Queryable, projectId: string): Promise<SuggestGateI
          LEFT JOIN finding_criticality fc ON fc.finding_id = f.id AND fc.scan_id = f.last_scan_id
         WHERE f.project_id = $1 AND cardinality(f.vuln_ids) > 0 AND f.status NOT IN ('fixed', 'false-positive')
         GROUP BY 1, 2`, [projectId]),
+    // 1.3.5 : comptes seulement, sur le SBOM de la dernière analyse terminée.
+    db.query<{ flagged: number, blocking: number }>(
+      `SELECT count(*) FILTER (WHERE ps.signals <> '{}'::jsonb)::int AS flagged,
+              count(*) FILTER (WHERE ps.signals ?| $2::text[])::int AS blocking
+         FROM sbom_components c JOIN package_signals ps ON ps.purl = c.purl
+        WHERE c.scan_id = (SELECT s.id FROM scans s WHERE s.project_id = $1 AND s.status = 'done'
+                            ORDER BY s.finished_at DESC NULLS LAST LIMIT 1)`, [projectId, [...BLOCKING_SIGNALS]]),
   ])
   const byLevel = new Map<number, number>()
   const byBand = new Map<number, number>()
@@ -146,6 +159,7 @@ async function loadInput(db: Queryable, projectId: string): Promise<SuggestGateI
       maturity: [...byLevel].sort((a, b) => a[0] - b[0]).map(([level, findings]) => ({ level, findings })),
       threat: [...byBand].sort((a, b) => a[0] - b[0]).map(([from, findings]) => ({ from, findings })),
     },
+    registry: registry.rows[0] ?? { flagged: 0, blocking: 0 },
   }
 }
 
@@ -160,8 +174,8 @@ export const suggestGate: TaskDefinition<SuggestGateInput, SuggestGateOutput> = 
     return input && input.scans.total > 0 ? input : null
   },
   instruction: locale => locale === 'fr'
-    ? 'À partir de cet historique de quality gate (métadonnées seulement), propose des seuils de départ réalistes pour ce projet : rules (new_code_only, max_secrets, vuln_block_from, sast_block_from, iac_block_from ; « none » = ne bloque pas ; exploit_maturity_block_from : 0 = ne bloque pas, 1 preuve de concept publique, 2 exploit outillé, 3 exploitation avérée ; threat_block_from : 0 = ne bloque pas, sinon indice de menace de 1 à 100, voir exploitation), rationale (2 à 6 phrases factuelles : effet attendu sur les analyses et les releases, compromis), exceptions (au plus 8 exceptions candidates, seulement pour des règles listées dans rules de l\'historique, avec un motif et une durée courte). Ne propose jamais d\'exception pour un avis MAL-. Une personne simulera puis décidera : tu proposes seulement, tu ne décides rien.'
-    : 'From this quality gate history (metadata only), propose realistic starting thresholds for this project: rules (new_code_only, max_secrets, vuln_block_from, sast_block_from, iac_block_from; "none" = does not block; exploit_maturity_block_from: 0 = does not block, 1 public proof of concept, 2 weaponized exploit, 3 exploited in the wild; threat_block_from: 0 = does not block, otherwise a threat index from 1 to 100, see exploitation), rationale (2 to 6 factual sentences: expected effect on analyses and releases, trade-offs), exceptions (at most 8 candidate exceptions, only for rules listed in the history rules, with a reason and a short duration). Never propose an exception for a MAL- advisory. A person will simulate and then decide: you only propose, you decide nothing.',
+    ? 'À partir de cet historique de quality gate (métadonnées seulement), propose des seuils de départ réalistes pour ce projet : rules (new_code_only, max_secrets, vuln_block_from, sast_block_from, iac_block_from ; « none » = ne bloque pas ; exploit_maturity_block_from : 0 = ne bloque pas, 1 preuve de concept publique, 2 exploit outillé, 3 exploitation avérée ; threat_block_from : 0 = ne bloque pas, sinon indice de menace de 1 à 100, voir exploitation ; registry_signals_block : vrai pour bloquer les dépendances retirées, en quarantaine, publiées par un nouvel éditeur ou sans provenance, voir registry), rationale (2 à 6 phrases factuelles : effet attendu sur les analyses et les releases, compromis), exceptions (au plus 8 exceptions candidates, seulement pour des règles listées dans rules de l\'historique, avec un motif et une durée courte). Ne propose jamais d\'exception pour un avis MAL-. Une personne simulera puis décidera : tu proposes seulement, tu ne décides rien.'
+    : 'From this quality gate history (metadata only), propose realistic starting thresholds for this project: rules (new_code_only, max_secrets, vuln_block_from, sast_block_from, iac_block_from; "none" = does not block; exploit_maturity_block_from: 0 = does not block, 1 public proof of concept, 2 weaponized exploit, 3 exploited in the wild; threat_block_from: 0 = does not block, otherwise a threat index from 1 to 100, see exploitation; registry_signals_block: true to block dependencies that are yanked, quarantined, published by a new publisher or without provenance, see registry), rationale (2 to 6 factual sentences: expected effect on analyses and releases, trade-offs), exceptions (at most 8 candidate exceptions, only for rules listed in the history rules, with a reason and a short duration). Never propose an exception for a MAL- advisory. A person will simulate and then decide: you only propose, you decide nothing.',
   jsonSchema: {
     type: 'object',
     additionalProperties: false,
@@ -179,6 +193,7 @@ export const suggestGate: TaskDefinition<SuggestGateInput, SuggestGateOutput> = 
           iac_block_from: oneOf(SEVERITY_OR_NONE),
           exploit_maturity_block_from: { type: 'integer', minimum: 0, maximum: 3 },
           threat_block_from: { type: 'integer', minimum: 0, maximum: 100 },
+          registry_signals_block: { type: 'boolean' },
         },
       },
       rationale: text(1500),

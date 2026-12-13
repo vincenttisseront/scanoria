@@ -32,6 +32,7 @@ import { applyGateFloor, planGateFloor } from '../profiles/locks'
 import { decideComponent, loadPolicy } from '../licenses/policy'
 import { pullRequestBaseline } from './pr-baseline'
 import { declassableInTests } from '#shared/test-paths'
+import { BLOCKING_SIGNALS, cleanSignals, signalKinds, type RegistrySignal } from '#shared/registry'
 
 type Reason = z.infer<typeof VerdictDetails>['reasons'][number]
 type Action = Reason['actions'][number]
@@ -124,6 +125,8 @@ export interface GateComponent {
   decision: 'allowed' | 'review' | 'denied'
   /** Date de publication de la version (H5), ISO 8601 ; null si inconnue. */
   published_at: string | null
+  /** 1.3.5 (W9) : signaux du registre (shared/registry.ts) ; absent ou vide si aucun. */
+  signals?: RegistrySignal[]
 }
 
 const MAX_IDS = 50
@@ -523,7 +526,10 @@ export function intelReasons(vulns: GateFinding[], rules: GateRules): { reasons:
  * - licence « à revoir » : toujours informative ;
  * - version publiée depuis moins de quarantine_days (0 = désactivé) : bloquante
  *   pour une release, signalée sinon ; recalculée à chaque évaluation, donc
- *   levée d'elle-même à l'échéance. Une date inconnue ne compte pas (G15).
+ *   levée d'elle-même à l'échéance. Une date inconnue ne compte pas (G15) ;
+ * - 1.3.5 (W9) : composants signalés par leur registre, informatifs ; avec
+ *   registry_signals_block, ceux qui ont un signal de BLOCKING_SIGNALS
+ *   (retirée, quarantaine, éditeur changé, provenance perdue) bloquent.
  */
 export function componentReasons(input: GateInput, rules: GateRules): { blocking: Reason[], info: Reason[] } {
   const blocking: Reason[] = []
@@ -549,17 +555,28 @@ export function componentReasons(input: GateInput, rules: GateRules): { blocking
       ;(isBlocking ? blocking : info).push(make('quarantine', isBlocking, recent, ['wait']))
     }
   }
+
+  const flagged = list.filter(c => c.signals?.length)
+  if (flagged.length) {
+    const blockers = rules.registry_signals_block ? flagged.filter(c => c.signals!.some(k => BLOCKING_SIGNALS.includes(k))).length : 0
+    if (blockers) blocking.push(make('registry-signal', true, blockers, ['fix']))
+    else info.push(make('registry-signal', false, flagged.length, []))
+  }
   return { blocking, info }
 }
 
 /** Composants du SBOM de l'analyse (ou de sa source pour une re-corrélation) et leur décision de licence. */
 async function loadGateComponents(db: Queryable, scanId: string, sbomSource: string | null, projectId: string): Promise<GateComponent[]> {
-  const r = await db.query<{ purl: string, licenses: string[], published_at: string | null }>(
-    `SELECT purl, licenses, to_char(published_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS published_at
-       FROM sbom_components WHERE scan_id = $1 LIMIT 50000`, [sbomSource ?? scanId])
+  const r = await db.query<{ purl: string, licenses: string[], published_at: string | null, signals: unknown }>(
+    `SELECT c.purl, c.licenses, to_char(c.published_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS published_at,
+            (SELECT ps.signals FROM package_signals ps WHERE ps.purl = c.purl AND ps.signals <> '{}'::jsonb) AS signals
+       FROM sbom_components c WHERE c.scan_id = $1 LIMIT 50000`, [sbomSource ?? scanId])
   if (!r.rows.length) return []
   const policy = await loadPolicy(db, projectId)
-  return r.rows.map(c => ({ purl: c.purl, decision: decideComponent(policy, c.licenses).decision, published_at: c.published_at }))
+  return r.rows.map((c) => {
+    const signals = signalKinds(cleanSignals(c.signals))
+    return { purl: c.purl, decision: decideComponent(policy, c.licenses).decision, published_at: c.published_at, ...(signals.length ? { signals } : {}) }
+  })
 }
 
 function maxSeverity(list: GateFinding[]): Severity {

@@ -10,6 +10,16 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.3.5 — non publiée
+
+### Ajouté
+
+- **Signaux des registres (W9)** : pour chaque dépendance, l’appliance relève ce que son registre en dit, avec la date de publication et sans requête de plus : version **retirée** (npm, PyPI, crates, NuGet), **dépréciée** ou abandonnée (npm, Packagist), publiée par un **nouvel éditeur** ou avec une **provenance perdue**, c’est-à-dire sans l’attestation de provenance qu’avait la précédente (npm), **dépôt archivé** (PyPI, GitHub) et **quarantaine** (PyPI). Les signaux des derniers SBOM sont relus chaque semaine, même sans nouvelle analyse, et s’affichent dans le SBOM de l’analyse (colonne « Registre », filtre « signalés »), dans la revue des dépendances des PR et comme raison informative du quality gate.
+- **Règle de quality gate `registry_signals_block`, désactivée par défaut** : activée par un administrateur, elle bloque une version retirée, en quarantaine, publiée par un nouvel éditeur ou à la provenance perdue. Un changement de mainteneur légitime bloque aussi tant que la règle est active : il se lève par une exception. Le simulateur rejoue son effet et les seuils suggérés par l’IA peuvent la proposer. Une dépréciation ou un dépôt archivé ne bloque jamais.
+- **Notes de version amont (W10)** : onglet « Notes de version amont » de la page Veille. Les releases GitHub des dépendances directes de vos projets dont les notes parlent de sécurité (CVE, GHSA, XSS, injection, traversée de chemin…), détectées **sans IA**, avec les projets qui utilisent encore une version plus ancienne. Si le connecteur IA est actif, l’IA lit les notes (texte public seulement) et dit si c’est probablement un correctif de sécurité, marqué IA. Aucun effet sur le verdict.
+- **Alertes des forges (W11)** : les alertes Dependabot (GitHub) et les vulnérabilités de l’analyse des dépendances de GitLab (édition Ultimate) sont lues en lecture seule toutes les 6 heures et montrées sur la page du projet, chacune marquée « vue aussi par Scanoria » ou « vue par la forge seulement ». Une alerte que Scanoria ne voit pas est signalée dans la couverture de l’analyse, sans effet sur le verdict. Forgejo n’a pas d’alertes de sécurité. L’application GitHub demande désormais la lecture des alertes Dependabot ; pour une application créée avant cette version, ajoutez ce droit dans ses réglages GitHub (la page du projet l’indique).
+- API : `GET /api/veille/upstream`, `GET /api/projects/:id/forge-alerts` ; champs `signals` et `flagged`, filtre `signals=true` du SBOM d’une analyse. Nouvelle demande du helper `upstream-releases`.
+
 ## 1.3.4 — non publiée
 
 ### Ajouté

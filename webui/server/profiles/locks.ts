@@ -13,7 +13,7 @@
 //   (null = règle inactive, donc le plus souple) ;
 // - vuln_block_from, sast_block_from, iac_block_from : gravité plus basse
 //   (null = jamais bloquant, le plus souple) ;
-// - license_denied_blocks, kev_blocks : true ;
+// - license_denied_blocks, kev_blocks, count_test_paths, registry_signals_block : true ;
 // - quarantine_days : nombre plus grand (0 = pas de quarantaine) ;
 // - block_malicious, inconclusive_blocks : toujours true (H4, G13).
 
@@ -41,6 +41,7 @@ export const RULE_DIRECTION: Record<keyof GateRules, Direction> = {
   count_test_paths: 'true',
   exploit_maturity_block_from: 'lower',
   threat_block_from: 'lower',
+  registry_signals_block: 'true',
 }
 
 /** Rang de sévérité d'un seuil : plus petit = plus strict ; null (jamais bloquant) = le plus souple. */
