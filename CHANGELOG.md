@@ -10,6 +10,13 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.2.5 — non publiée
+
+### Corrigé
+
+- **Cible DAST retirée puis redéclarée** : après « Retirer », redéclarer une cible du même nom répondait « Cet élément existe déjà », alors que la liste ne la montrait plus. La cible retirée garde sa ligne pour l'historique des analyses et de l'audit, mais son nom est libéré : il n'est plus unique que parmi les cibles non retirées (migration 038).
+- **Catalogue relu aussi par le contrôle de santé qui suit une mise à jour** : en 1.2.4, la relecture du catalogue après une mise à jour était faite par le helper de la version *précédente*. Une appliance passée de 1.2.3 à 1.2.4 gardait donc l'ancien manifeste de l'agent navigateur (`E_DAST_AI_REFUSED : … created via manual (allowed: recette)`) jusqu'à l'actualisation quotidienne du catalogue. Le contrôle de santé lancé cinq minutes après la mise à jour tourne avec la nouvelle version : quand la santé est bonne, il relit maintenant le catalogue, et les manifestes de même version sont resynchronisés.
+
 ## 1.2.4 — non publiée
 
 ### Modifié
