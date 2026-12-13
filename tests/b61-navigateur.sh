@@ -108,12 +108,14 @@ def record(kind, handler):
 # 1.2.6 : application monopage qui remplace ses nœuds (nouveau rendu) entre la lecture et l'action.
 RENDU = """<html><body><div id="zone"></div>
 <button id="refaire" onclick="dessine()">Refaire</button><button id="vider" onclick="vide()">Vider</button>
+<div id="lignes"><button onclick="lignes()">Supprimer</button><button onclick="lignes()">Supprimer</button></div>
 <script>
 function dessine() {
   document.getElementById("zone").innerHTML = '<form action="/rendu-recu" method="get">'
     + '<input name="email" type="email" placeholder="adresse"><button type="submit">Envoyer</button></form>';
 }
 function vide() { document.getElementById("zone").innerHTML = ""; }
+function lignes() { var z = document.getElementById("lignes"); z.innerHTML = z.innerHTML; }
 dessine();
 </script></body></html>"""
 
@@ -244,6 +246,10 @@ step("rendu-2", "goto", url="/rendu")
 r = step("rendu-lecture-2", "read")
 step("rendu-vider", "click", ref=ref(id="vider"))
 step("rendu-disparu", "fill", ref=ref(name="email"), text="perdu-b61")
+r = step("rendu-lecture-3", "read")
+sup = [e["ref"] for e in r.get("elements", []) if e.get("text") == "Supprimer"]
+step("rendu-ligne-1", "click", ref=sup[0] if sup else "e999")
+step("rendu-ligne-2", "click", ref=sup[1] if len(sup) > 1 else "e999")
 step("http-echo", "http", method="GET", url="/echo", headers={"X-Essai": "1"})
 step("http-corps-sensible", "http", method="POST", url="/echo?client_secret=cs-b61&db_password=pw-b61&page=2",
      body='{"user": "essai", "new_password": "corps-b61", "nested": {"api_key": "cle-b61"}}')
@@ -303,6 +309,8 @@ expect "nouveau rendu : élément remplacé retrouvé, rempli puis formulaire so
 	"$(s rendu-saisie '.ok')$(jq -s '[.[] | select(.path | startswith("/rendu-recu?email=rendu-b61"))] | length' "$TMP/hits.log")" true1
 expect "nouveau rendu : élément disparu refusé, sans erreur du navigateur" "$(s rendu-disparu '[.ok, .error]')" \
 	'[false,"element no longer on the page: read the page again"]'
+expect "nouveau rendu : élément ambigu (deux lignes identiques) refusé, jamais deviné" "$(s rendu-ligne-1 '.ok') $(s rendu-ligne-2 '.error')" \
+	'true "element ambiguous after the page changed: read the page again"'
 expect "touche hors liste refusée" "$(s touche-interdite '.error')" '"key not allowed"'
 expect "référence d'élément inconnue refusée" "$(s reference-inconnue '.error')" '"unknown element reference: read the page again"'
 expect "http : réponse de la cible, authentification ajoutée puis masquée" "$(s http-echo '[.http.status, (.http.body | fromjson | .auth), (.http.body | fromjson | .x)]')" '[200,"***","1"]'
@@ -612,12 +620,13 @@ print(json.dumps({
     "fill_hint": "not submitted yet" in model.prompts[1],
     "history_in_block": "click button « Search the site » -> refused as a repeat" in block,
     "history_bounded": block.count("\nstep ") <= ba.MAX_HISTORY,
+    "history_recent": a.recent().endswith(a.history[-1]) and len(a.recent()) <= ba.MAX_LAST,
     "rule_outside": "never repeat an action that changed nothing" in ba.SYSTEM,
 }, sort_keys=True))
 EOF
 expect "agent guidé : répétition refusée sans le courtier, changement de page, puis arrêt « loop »" \
 	"$(python3 -I "$TMP/boucle.py" "$DASTAI" 2>&1)" \
-	'{"clicks": 4, "fill_hint": true, "history_bounded": true, "history_in_block": true, "paths": ["http://127.0.0.1:9/", "http://127.0.0.1:9/docs"], "repeats": 6, "rule_outside": true, "stopped": "loop"}'
+	'{"clicks": 4, "fill_hint": true, "history_bounded": true, "history_in_block": true, "history_recent": true, "paths": ["http://127.0.0.1:9/", "http://127.0.0.1:9/docs"], "repeats": 6, "rule_outside": true, "stopped": "loop"}'
 
 # Banc d'essai (F12, I23) : application d'essai de l'appliance (aidast.testbed_handler), budgets réduits,
 # modèle qui termine aussitôt (« done ») : la sonde déterministe suffit au constat attendu.

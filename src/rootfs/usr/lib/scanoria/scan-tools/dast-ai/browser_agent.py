@@ -548,7 +548,7 @@ class Agent:
             "<untrusted>",
             "Already found: %s" % neutral(m("; ".join(found[:20]) or "nothing", MAX_FOUND)),
             "Pages explored: %s" % neutral(m(", ".join(sorted(self.pages)[:40]), MAX_PAGES_TEXT)),
-            "Your recent actions (oldest first):\n%s" % neutral(m("\n".join(self.history) or "none", MAX_LAST)),
+            "Your recent actions (oldest first):\n%s" % neutral(self.recent()),
             "Result of the previous action: %s" % neutral(m(last, MAX_LAST)),
             "Current page: %s — %s" % (neutral(path_of(page.get("url") or "/")),
                                        neutral(m(page.get("title") or "", 200))),
@@ -593,6 +593,18 @@ class Agent:
             sort_keys=True).encode("utf-8", "replace")).hexdigest()[:16]
         return loose, loose + state
 
+    def recent(self):
+        """Dernières actions, masquées, dans la limite MAX_LAST : les plus récentes sont gardées (une coupe par la
+        fin ferait disparaître justement celles que le modèle répète)."""
+        lines, size = [], 0
+        for line in reversed(self.history):
+            line = self.mask(line, MAX_HISTORY_LINE)
+            if size + len(line) + 1 > MAX_LAST:
+                break
+            lines.append(line)
+            size += len(line) + 1
+        return "\n".join(reversed(lines)) or "none"
+
     def remember(self, page, a, result):
         line = "step %d on %s: %s" % (self.steps, path_of(page.get("url") or "/"), self.what(a))
         if a.get("text") is not None:
@@ -632,7 +644,7 @@ class Agent:
             note = self.mask(a.get("thought") or "", 200)
             r = self.b.call(name, origin="model", kind="model", **(dict(args, note=note) if note else args))
         except bc.BrowserError as e:
-            if "not attached" in str(e) or "no longer on the page" in str(e):
+            if "not attached" in str(e) or "no longer on the page" in str(e) or "ambiguous" in str(e):
                 return "refused: the page changed and this element is gone; use the new element list"
             return "refused: %s" % str(e)[:200]
         for k in ("text", "url", "body"):

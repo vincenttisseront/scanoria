@@ -457,8 +457,9 @@ class Broker {
   }
 
   /** 1.2.6 : élément d'une action, encore dans le document, ou retrouvé après un nouveau rendu de la page
-   * (application monopage qui remplace ses nœuds) : même balise, type, nom, id, libellé et texte d'aide,
-   * et même texte quand l'élément n'a rien d'autre pour le reconnaître. */
+   * (application monopage qui remplace ses nœuds) : même balise, type, nom, id, libellé, texte d'aide, lien
+   * et texte. Plusieurs candidats (lignes « Supprimer » d'une liste) : refusé, jamais deviné. Recherche bornée
+   * par un seul délai d'action. */
   async live(req) {
     const h = this.element(req)
     let attached = false
@@ -468,20 +469,22 @@ class Broker {
     const i = Number(req.ref.slice(1))
     const want = (this.descs || [])[i]
     if (!want) throw new Refused('element no longer on the page: read the page again')
-    const bare = !want.name && !want.id && !want.label && !want.placeholder
     const same = d => d.tag === want.tag && d.type === want.type && d.name === want.name && d.id === want.id
-      && d.label === want.label && d.placeholder === want.placeholder && d.href === want.href
-      && (!bare || d.text === want.text)
-    for (const c of (await this.page.$$(INTERACTIVE)).slice(0, ELEMENTS_MAX)) {
-      let d
-      try { d = await bounded(c.evaluate(describeElement)) }
-      catch { continue }
-      if (d.visible && same(d)) {
-        this.elements[i] = c
-        return c
+      && d.label === want.label && d.placeholder === want.placeholder && d.href === want.href && d.text === want.text
+    const found = await bounded((async () => {
+      const out = []
+      for (const c of (await this.page.$$(INTERACTIVE)).slice(0, ELEMENTS_MAX)) {
+        let d
+        try { d = await c.evaluate(describeElement) }
+        catch { continue }
+        if (d.visible && same(d)) out.push(c)
       }
-    }
-    throw new Refused('element no longer on the page: read the page again')
+      return out
+    })()).catch(() => [])
+    if (found.length > 1) throw new Refused('element ambiguous after the page changed: read the page again')
+    if (found.length === 0) throw new Refused('element no longer on the page: read the page again')
+    this.elements[i] = found[0]
+    return found[0]
   }
 
   /** Action sur un élément ; nœud détaché entre la recherche et l'action : retrouvé une fois et rejoué. */
