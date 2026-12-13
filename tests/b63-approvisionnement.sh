@@ -75,8 +75,8 @@ has "$E" "dependency-confusion web/package-lock.json @exemple/ui" && ok "portée
 has "$E" "dependency-confusion web/package-lock.json exemple-outils-maison" && ok "paquet sans portée du registre privé à côté du public" || ko "paquet sans portée : non signalé"
 has "$E" "dependency-confusion api/requirements.txt -" && ok "pip --extra-index-url" || ko "--extra-index-url : non signalé"
 has "$E" "dependency-confusion api/pyproject.toml -" && ok "source Poetry supplemental" || ko "source Poetry : non signalée"
-has "$E" "insecure-source web/package-lock.json left-pad" && ok "archive en http://" || ko "archive en http:// : non signalée"
-has "$E" "lockfile-integrity web/package-lock.json left-pad" && ok "package-lock : entrée sans integrity" || ko "package-lock : integrity absente non signalée"
+has "$E" "insecure-source web/package-lock.json exemple-ancien" && ok "archive en http://" || ko "archive en http:// : non signalée"
+has "$E" "lockfile-integrity web/package-lock.json exemple-ancien" && ok "package-lock : entrée sans integrity" || ko "package-lock : integrity absente non signalée"
 has "$E" "lockfile-integrity api/poetry.lock exemple-sans-hash" && ok "poetry.lock : paquet sans hash" || ko "poetry.lock : hash absent non signalé"
 for p in reqeust cross_env; do
 	has "$E" "typosquat web/package.json $p" && ok "typosquat npm : $p" || ko "typosquat npm : $p absent"
@@ -85,7 +85,7 @@ has "$E" "typosquat api/pyproject.toml reqests" && ok "typosquat PyPI : reqests"
 has "$E" "unpinned-base-image Dockerfile python:3.13-slim" && ok "image non épinglée : python:3.13-slim" || ko "python:3.13-slim non signalée"
 has "$E" "unpinned-base-image Dockerfile nginx:latest" && ok "image non épinglée : nginx:latest" || ko "nginx:latest non signalée"
 expect "scratch, étape build et image épinglée exclues" "$(count "$O" unpinned-base-image)" 2
-grep -q "lodash\|exemple-sain\|local-tool" <<< "$E" && ko "paquet sain signalé" || ok "paquets sains, lien local : rien"
+grep -q "exemple-sain-npm\|exemple-sain\|local-tool" <<< "$E" && ko "paquet sain signalé" || ok "paquets sains, lien local : rien"
 expect "propriétés : fichiers et lockfiles lus, aucune erreur" \
 	"$(jq -r '.runs[0].properties["scanoria/supply"] | [.files, .lockfiles, .errors, .truncated] | map(tostring) | join(",")' "$O")" 7,2,0,false
 run_tool "$TB" "$TMP/out/tb2.sarif" > /dev/null
@@ -320,8 +320,8 @@ lockfileVersion: 5.4
 
 packages:
 
-  /left-pad/1.3.0:
-    resolution: {tarball: https://registry.npmjs.org/left-pad/-/left-pad-1.3.0.tgz}
+  /exemple-ancien/1.3.0:
+    resolution: {tarball: https://registry.npmjs.org/exemple-ancien/-/exemple-ancien-1.3.0.tgz}
 
   /@corp/ui/2.0.1_react@18.0.0:
     resolution: {integrity: sha512-AAAA, tarball: https://registry.npmjs.org/@corp/ui/-/ui-2.0.1.tgz}
@@ -348,7 +348,7 @@ printf '<<<<<<< HEAD\n{"lockfileVersion": 3}\n=======\n>>>>>>> autre\n' > "$TMP/
 run_tool "$TMP/c" "$TMP/out/v.sarif" > /dev/null
 V="$TMP/out/v.sarif"
 E=$(entries "$V")
-has "$E" "lockfile-integrity v6/pnpm-lock.yaml left-pad" && ok "pnpm v5 : clé /nom/version lue (left-pad)" || ko "pnpm v5 : nom mal lu ($(grep pnpm <<< "$E" | tr '\n' ';'))"
+has "$E" "lockfile-integrity v6/pnpm-lock.yaml exemple-ancien" && ok "pnpm v5 : clé /nom/version lue (exemple-ancien)" || ko "pnpm v5 : nom mal lu ($(grep pnpm <<< "$E" | tr '\n' ';'))"
 has "$E" "dependency-confusion v6/pnpm-lock.yaml @corp/ui" && ok "pnpm v5 : /@portée/nom/version_pairs lu" || ko "pnpm v5 : portée mal lue"
 has "$E" "dependency-confusion berry/yarn.lock @corp/lib" && ok "Yarn 2+ : npmScopes de .yarnrc.yml" || ko "Yarn 2+ : npmScopes non lu"
 grep -q "apps/b" <<< "$E" && ko "monorepo : .npmrc d'un sous-projet appliqué à un autre" || ok "monorepo : portée limitée au dossier de son .npmrc"

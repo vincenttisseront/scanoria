@@ -5,8 +5,8 @@
   "dependencies": {
     "@exemple/ui": "^2.0.0",
     "exemple-outils-maison": "^1.4.0",
-    "lodash": "^4.17.21",
-    "left-pad": "^1.3.0",
+    "exemple-sain-npm": "^4.17.21",
+    "exemple-ancien": "^1.3.0",
     "reqeust": "^2.88.0"
   },
   "devDependencies": {

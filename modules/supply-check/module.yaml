@@ -61,7 +61,7 @@ testbed:
     # Portée @exemple résolue sur le registre public, exemple-outils-maison sans portée servi par le
     # registre privé, --extra-index-url, source Poetry « supplemental ».
     - { rule: supply-check/dependency-confusion, min: 4 }
-    # left-pad sans empreinte (package-lock), exemple-sans-hash sans empreinte (poetry.lock).
+    # exemple-ancien sans empreinte (package-lock), exemple-sans-hash sans empreinte (poetry.lock).
     - { rule: supply-check/lockfile-integrity, min: 2 }
     - { rule: supply-check/insecure-source, min: 1 }
     # reqeust (request), cross_env (cross-env), reqests (requests).
