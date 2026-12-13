@@ -5,13 +5,10 @@
 // Avec « ack », une case doit être cochée avant de confirmer.
 
 import { useEffect, useState, type ReactNode } from 'react'
-import { Button } from '@astryxdesign/core/Button'
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput'
-import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog'
-import { HStack } from '@astryxdesign/core/HStack'
 import { Text } from '@astryxdesign/core/Text'
-import { VStack } from '@astryxdesign/core/VStack'
 import { useI18n } from '../lib/i18n'
+import { FormDialog } from './FormDialog'
 
 export interface ConfirmDialogProps {
   isOpen: boolean
@@ -34,30 +31,21 @@ export function ConfirmDialog(p: ConfirmDialogProps) {
   useEffect(() => {
     if (p.isOpen) setAcknowledged(false)
   }, [p.isOpen])
-  const canConfirm = !p.isDisabled && (!p.ack || acknowledged)
-  const close = (open: boolean) => {
-    if (!open && p.isLoading) return
-    p.onOpenChange(open)
-  }
-
   return (
-    <Dialog isOpen={p.isOpen} onOpenChange={close} width={480} purpose={p.isLoading ? 'required' : 'form'}>
-      <VStack gap={4} data-testid="confirm-dialog">
-        <DialogHeader title={p.title} onOpenChange={p.isLoading ? undefined : close} />
-        {p.body && <Text as="p" display="block" color="secondary">{p.body}</Text>}
-        {p.children}
-        {p.ack && <CheckboxInput label={p.ack} value={acknowledged} onChange={setAcknowledged} />}
-        <HStack gap={2} hAlign="end">
-          <Button label={t('common.cancel')} variant="ghost" isDisabled={p.isLoading} onClick={() => close(false)} />
-          <Button
-            label={p.confirmLabel ?? t('common.confirm')}
-            variant={p.isDestructive ? 'destructive' : 'primary'}
-            isLoading={p.isLoading}
-            isDisabled={!canConfirm}
-            onClick={p.onConfirm}
-          />
-        </HStack>
-      </VStack>
-    </Dialog>
+    <FormDialog
+      isOpen={p.isOpen}
+      onOpenChange={p.onOpenChange}
+      title={p.title}
+      submitLabel={p.confirmLabel ?? t('common.confirm')}
+      isDestructive={p.isDestructive}
+      isLoading={p.isLoading}
+      isSubmitDisabled={p.isDisabled || (!!p.ack && !acknowledged)}
+      onSubmit={p.onConfirm}
+      testId="confirm-dialog"
+    >
+      {p.body && <Text as="p" display="block" color="secondary">{p.body}</Text>}
+      {p.children}
+      {p.ack && <CheckboxInput label={p.ack} value={acknowledged} onChange={setAcknowledged} />}
+    </FormDialog>
   )
 }

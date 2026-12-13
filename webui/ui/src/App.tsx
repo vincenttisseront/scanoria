@@ -20,6 +20,9 @@ import AboutPage from './pages/About'
 import GlossaryPage from './pages/Glossary'
 import SystemPage from './pages/System'
 import TlsPage from './pages/Tls'
+import AuditPage from './pages/Audit'
+import SeveritiesPage from './pages/Severities'
+import UsersPage from './pages/Users'
 
 export interface PageDef {
   path: string
@@ -33,6 +36,9 @@ export const PAGES: PageDef[] = [
   { path: '/help/glossary', Component: GlossaryPage },
   { path: '/system', Component: SystemPage },
   { path: '/system/tls', Component: TlsPage },
+  { path: '/system/audit', Component: AuditPage, role: 'operator' },
+  { path: '/system/severities', Component: SeveritiesPage },
+  { path: '/system/users', Component: UsersPage, role: 'admin' },
 ]
 
 /** Où envoyer l'utilisateur avant d'afficher la page ; null = la page s'affiche. */

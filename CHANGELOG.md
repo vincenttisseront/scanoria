@@ -10,6 +10,13 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.2.10 — non publiée
+
+### Modifié
+
+- **Console React, étape 3 : Journal d'audit, Gravités et Utilisateurs.** Ces trois pages sont servies par la console React (thème neutral d'Astryx) et retirées de la console Vue. Journal d'audit : filtres appliqués après une courte pause de saisie, pagination, détail d'une entrée dans un panneau latéral (adresse, identifiant de requête, détails bruts), rôle opérateur au minimum. Gravités (G5) : correspondance par module, valeur d'origine affichée, modification et retour à l'origine réservés aux administrateurs. Utilisateurs : création, modification (rôle, langue, compte actif, type humain, agent ou robot), réinitialisation du mot de passe et suppression confirmée, qui reste impossible sur son propre compte ; le mot de passe saisi est effacé après chaque tentative.
+- **Briques communes** : modale de formulaire réutilisable, badge de gravité.
+
 ## 1.2.9 — non publiée
 
 ### Modifié

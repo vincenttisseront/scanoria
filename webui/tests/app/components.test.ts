@@ -276,7 +276,6 @@ describe('mise en page principale', () => {
     expect(await active('/')).toEqual(['Tableau de bord'])
     expect(await active('/scans/42')).toEqual(['Analyses'])
     expect(await active('/scans/health')).toEqual(['Santé des analyses'])
-    expect(await active('/system/severities')).toEqual(['Système'])
     expect(await active('/system/offline')).toEqual(['Hors ligne'])
     expect(await active('/catalog/trivy')).toEqual(['Catalogue'])
     const w = await mountSuspended(DefaultLayout, { route: '/gates/3' })
