@@ -10,6 +10,14 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.2.6 — non publiée
+
+### Ajouté
+
+- **Système de conception Astryx installé dans la console** (demande de Vincent) : `@astryxdesign/core`, `@astryxdesign/theme-neutral` et `@stylexjs/stylex` en dépendances, `@astryxdesign/cli` en dépendance de développement, toutes en version exacte (0.7.23 et 0.19.2, MIT, publiées par Meta). Astryx est une bibliothèque **React 19** : `react` et `react-dom` entrent dans le fichier de verrouillage comme dépendances de pair. Aucune page ne l'importe encore : la sortie Nitro livrée dans l'appliance est inchangée.
+- **Documentation pour les agents** : `npx astryx init` a créé `webui/AGENTS.md` (conventions Astryx entre les marqueurs `ASTRYX:START` / `ASTRYX:END`) et `webui/GEMINI.md`, qui l'importe. Ces conventions visent des pages React ; la console reste en Vue et Nuxt UI tant qu'aucune migration n'est décidée.
+- **Dépendances transitives** : l'outil `@astryxdesign/cli` fait monter quelques paquets Babel déjà présents (`@babel/parser`, `@babel/types`, `@babel/traverse`… de 7.29.15 à 7.29.19), utilisés seulement pendant la construction. Node.js 22.13 au moins est désormais exigé (`engines`), ce que respecte le Node épinglé de l'appliance.
+
 ## 1.2.5 — non publiée
 
 ### Corrigé
