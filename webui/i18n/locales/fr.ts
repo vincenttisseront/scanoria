@@ -4559,6 +4559,7 @@ export default {
       activeWarning: 'Mode actif : des sondes actives (injections, formulaires soumis) seront envoyées à {url}.',
       activeConfirm: 'Je confirme le mode actif sur cette cible (tracé dans l’audit).',
       activeNeedsConfirm: 'Le lancement vous demandera de confirmer le mode actif sur cette cible.',
+      permanentWarning: 'Cible permanente : l’agent navigateur va soumettre des formulaires et injecter des charges. Si c’est la production, des données réelles peuvent être écrites ou modifiées.',
       confirmTitle: 'Confirmer le mode actif sur {name}',
       confirmBody: 'Les modules DAST enverront des sondes actives à {url} : injections, formulaires soumis, données écrites dans l’application. Seule cette cible est jointe ; son authentification reste dans l’appliance. La cible reste en mode actif après cette analyse, jusqu’à son retour au passif (page DAST). La confirmation est tracée dans l’audit.',
       confirmLaunch: 'Confirmer et lancer',
@@ -5037,7 +5038,8 @@ export default {
     scanModal: {
       title: 'Analyser {name}',
       body: 'Analyse DAST en mode passif avec le profil dast. Le résultat suit dans la page de l’analyse.',
-      bodyActive: 'Analyse DAST en mode actif avec le profil dast : de vraies charges d’attaque partent vers la cible, et les modules qui n’agissent qu’en actif (agent navigateur, Xalgorix) tournent si la cible est une recette. Le résultat suit dans la page de l’analyse ; les constats des modules IA restent hors verdict tant que personne ne les a confirmés.',
+      bodyActive: 'Analyse DAST en mode actif avec le profil dast : de vraies charges d’attaque partent vers la cible, et les modules qui n’agissent qu’en actif tournent : l’agent navigateur sur toute cible, Xalgorix sur une recette seulement. Le résultat suit dans la page de l’analyse ; les constats des modules IA restent hors verdict tant que personne ne les a confirmés.',
+      permanentWarning: 'Cible permanente : l’agent navigateur va soumettre des formulaires et injecter des charges sur {url}. Si c’est la production, des données réelles peuvent être écrites ou modifiées.',
     },
     reasons: {
       'not-human': 'Réservé à une personne : un compte agent ou bot ne déclare ni n’active jamais une cible.',

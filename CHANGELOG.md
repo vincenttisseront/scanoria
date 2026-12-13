@@ -10,6 +10,14 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.2.4 — non publiée
+
+### Modifié
+
+- **Agent navigateur sur toute cible déclarée** (décisions de Vincent du 2026-12-12) : `browser-agent` n'exige plus une cible créée par la recette (J14), ni même une cible éphémère. Toute cible DAST déclarée par un administrateur suffit, éphémère ou permanente, à la main ou proposée par la cartographie. Le **mode actif confirmé** reste obligatoire. Les refus `E_DAST_AI_REFUSED : … created via manual (allowed: recette)` et `… refuses a permanent target` disparaissent donc. Le mode passif reste refusé, par le runner puis par l'agent. Le manifeste est resynchronisé par l'actualisation du catalogue (56), sans réinstaller le module. Xalgorix (K11) garde la recette seule.
+- **Avertissement sur une cible permanente** : quand une analyse active vise une cible permanente, la modale « Analyser (actif) » de la page Cibles DAST et le choix DAST du lancement d'une analyse affichent un avertissement rouge. L'agent navigateur va soumettre des formulaires et injecter des charges : si c'est la production, des données réelles peuvent être écrites ou modifiées.
+- **Catalogue relu après chaque mise à jour de la console** : une mise à jour réussie actualise aussitôt l'index du catalogue. Un manifeste modifié sans changement de version ni d'image (bloc `scan.dast`, commande) s'applique donc dès la mise à jour, sans attendre un clic sur « Actualiser » ni la fenêtre des mises à jour automatiques. Hors ligne ou en échec, l'index en place sert et la mise à jour reste réussie (`catalog_refreshed` dans le résultat).
+
 ## 1.2.3 — non publiée
 
 ### Ajouté
