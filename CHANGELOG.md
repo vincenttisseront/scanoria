@@ -10,6 +10,13 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.2.9 — non publiée
+
+### Modifié
+
+- **Console React, étape 2 : pages Système et Certificats TLS.** Le nom de l'appliance, les réseaux d'administration, le certificat actif, le téléchargement de l'AC interne, le renouvellement et l'import d'un certificat sont servis par la console React (thème neutral d'Astryx). Mêmes règles qu'avant : actions réservées aux administrateurs, confirmation dans une modale de la console (case « J'ai compris » pour le changement de nom, avertissement rouge quand la perte de son propre accès est autorisée), indicateur d'attente et étape en cours pendant chaque demande au service root, notification du résultat, clé privée effacée du formulaire après l'import, même en cas d'échec. Les pages Vue correspondantes sont retirées.
+- **Briques communes de la console React** : modale de confirmation, suivi des demandes au service root (y compris pendant un redémarrage de la console), état publié par le service root, messages d'erreur actionnables (cause, action, commande de diagnostic à copier, liens vers l'aide). Les références d'aide des codes d'erreur sont désormais partagées entre les deux consoles (`shared/error-help.ts`).
+
 ## 1.2.8 — non publiée
 
 ### Modifié

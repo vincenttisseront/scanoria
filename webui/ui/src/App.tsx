@@ -18,6 +18,8 @@ import { useSession } from './lib/session'
 import { Shell } from './shell/Shell'
 import AboutPage from './pages/About'
 import GlossaryPage from './pages/Glossary'
+import SystemPage from './pages/System'
+import TlsPage from './pages/Tls'
 
 export interface PageDef {
   path: string
@@ -29,6 +31,8 @@ export interface PageDef {
 export const PAGES: PageDef[] = [
   { path: '/system/about', Component: AboutPage, public: true },
   { path: '/help/glossary', Component: GlossaryPage },
+  { path: '/system', Component: SystemPage },
+  { path: '/system/tls', Component: TlsPage },
 ]
 
 /** Où envoyer l'utilisateur avant d'afficher la page ; null = la page s'affiche. */

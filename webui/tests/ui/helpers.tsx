@@ -8,6 +8,7 @@ import { act, render, screen } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { MemoryRouter } from 'react-router'
 import { vi } from 'vitest'
+import { LayerProvider } from '@astryxdesign/core/Layer'
 import { LinkProvider } from '@astryxdesign/core/Link'
 import { Theme } from '@astryxdesign/core/theme'
 import { themes, defaultThemeSlug } from '../../astryx-themes'
@@ -58,8 +59,8 @@ export function user(role: Role, over: Partial<ClientUser> = {}): ClientUser {
   return { id: 1, username: 'alice', display_name: null, role, locale: 'fr', must_change_password: false, ...over }
 }
 
-export function session(u: ClientUser | null): SessionState {
-  return { loaded: true, user: u, csrf: u ? 'jeton-csrf' : null, address: null }
+export function session(u: ClientUser | null, address: string | null = null): SessionState {
+  return { loaded: true, user: u, csrf: u ? 'jeton-csrf' : null, address }
 }
 
 export function Providers({ children, path = '/', locale = 'fr', initial }: { children: ReactNode, path?: string, locale?: Locale, initial?: SessionState }) {
@@ -69,9 +70,11 @@ export function Providers({ children, path = '/', locale = 'fr', initial }: { ch
         <DisplayProvider>
           {mode => (
             <Theme theme={themes[defaultThemeSlug]} mode={mode}>
-              <LinkProvider component={ConsoleLink}>
-                <SessionProvider initial={initial}>{children}</SessionProvider>
-              </LinkProvider>
+              <LayerProvider>
+                <LinkProvider component={ConsoleLink}>
+                  <SessionProvider initial={initial}>{children}</SessionProvider>
+                </LinkProvider>
+              </LayerProvider>
             </Theme>
           )}
         </DisplayProvider>
@@ -81,10 +84,10 @@ export function Providers({ children, path = '/', locale = 'fr', initial }: { ch
 }
 
 /** Affiche l'application à une adresse, avec une session donnée (null = non connecté). */
-export async function renderApp(path: string, opts: { user?: ClientUser | null, locale?: Locale } = {}) {
+export async function renderApp(path: string, opts: { user?: ClientUser | null, locale?: Locale, address?: string } = {}) {
   const assign = vi.spyOn(browser, 'assign').mockImplementation(() => {})
   const replace = vi.spyOn(browser, 'replace').mockImplementation(() => {})
-  const r = render(<Providers path={path} locale={opts.locale} initial={session(opts.user === undefined ? user('viewer') : opts.user)}><App /></Providers>)
+  const r = render(<Providers path={path} locale={opts.locale} initial={session(opts.user === undefined ? user('viewer') : opts.user, opts.address ?? null)}><App /></Providers>)
   await settle()
   return { ...r, assign, replace }
 }

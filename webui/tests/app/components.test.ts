@@ -227,7 +227,8 @@ describe('mise en page principale', () => {
   it('groupe de la page affichée ouvert d’office, ouverture mémorisée, badge reporté sur le groupe fermé', async () => {
     setUser('admin')
     route('GET', '/api/exceptions/pending-count', () => ({ count: 2 }))
-    const w = await mountSuspended(DefaultLayout, { route: '/system/tls' })
+    // /system/tls est servie par la console React : une autre page du groupe.
+    const w = await mountSuspended(DefaultLayout, { route: '/system/offline' })
     await settle()
     const { nav } = navOf(w)
     expect(nav.props('modelValue')).toEqual(['platform'])
@@ -276,7 +277,7 @@ describe('mise en page principale', () => {
     expect(await active('/scans/42')).toEqual(['Analyses'])
     expect(await active('/scans/health')).toEqual(['Santé des analyses'])
     expect(await active('/system/severities')).toEqual(['Système'])
-    expect(await active('/system/tls')).toEqual(['Certificats TLS'])
+    expect(await active('/system/offline')).toEqual(['Hors ligne'])
     expect(await active('/catalog/trivy')).toEqual(['Catalogue'])
     const w = await mountSuspended(DefaultLayout, { route: '/gates/3' })
     const { nav } = navOf(w)
