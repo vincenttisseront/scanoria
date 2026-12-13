@@ -10,6 +10,22 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.2.3 — non publiée
+
+### Ajouté
+
+- **Chaîne d’approvisionnement (chemin critique P4), module « Contrôles de chaîne d’approvisionnement » (`supply-check`)** : un nouveau scanner de l’appliance lit, **sans rien télécharger ni exécuter**, les manifestes, lockfiles, configurations de registre et Dockerfile du dépôt. Il signale :
+  - la **confusion de dépendances** : portée npm déclarée privée dans `.npmrc` mais résolue sur le registre public, paquet sans portée servi par un registre privé alors que d’autres viennent du public, `--extra-index-url` ou `PIP_EXTRA_INDEX_URL` (pip prend la version la plus haute de tous les index), source Poetry `supplemental` ;
+  - les **lockfiles sans empreinte** (npm, yarn, pnpm, Poetry, uv, Pipenv, Cargo) et les registres ou archives en `http://` ;
+  - les **noms proches d’un paquet populaire** (typosquat, une lettre de différence, ou les mêmes lettres sans tiret) parmi les dépendances directes npm et PyPI ;
+  - les **images de base non épinglées** par empreinte (`FROM` sans `@sha256:`).
+  Gravité **moyenne** au plus : avec le gate par défaut, aucun verdict ne change. Le module est proposé dès qu’un projet a un gestionnaire de paquets ou un Dockerfile, et il entre dans les packs Node.js et Python. Les identifiants et la requête d’une URL de registre ne sont jamais recopiés.
+- Catalogue 55.
+
+### Limites connues
+
+- GuardDog (analyse du code des nouvelles dépendances) et la provenance des paquets publiés suivront dans une prochaine version.
+
 ## 1.2.2 — non publiée
 
 ### Ajouté

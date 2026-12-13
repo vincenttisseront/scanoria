@@ -183,6 +183,11 @@ Pour chaque famille : la technique, un cas réel qui l'illustre, ce que Scanoria
 | Lockfile modifié vers une source hors registre | URL `resolved` vers un hôte tiers | aucun | contrôle d'intégrité des lockfiles | vérification `resolved`/`integrity` des lockfiles npm, pnpm, yarn, poetry (déterministe, intégrée au runner) ; ou module **lockfile-lint** (à revérifier) |
 | Image de base ou action non épinglée | `tj-actions/changed-files` (2025) : étiquettes réécrites | zizmor (actions non épinglées), hadolint (`latest`) | `FROM` sans `@sha256:` hors `latest`, lien avec Z6/Z7 | règle « image de base non épinglée par empreinte » dans les Dockerfile Z7 ; chaîne C1 si l'action est dans un workflow avec secrets |
 
+**Livré en P4 (1.2.3)**, module `supply-check` (outil de l'appliance, sans réseau ni exécution) : confusion de dépendances, intégrité des lockfiles (npm, yarn, pnpm, Poetry, uv, Pipenv, Cargo), URL en `http://`, distance de nom (une opération près d'un paquet populaire de la liste embarquée) et images de base non épinglées. Écarts assumés avec le tableau ci-dessus :
+- les espaces de noms internes sont **déduits** de `.npmrc` (`@portée:registry=` vers un hôte autre que le registre public) et du mélange de registres dans le lockfile, sans réglage (principe 8) ; un miroir privé unique, qui sert aussi les paquets publics, ne donne aucun signal ;
+- la confusion est de gravité **medium**, et non `critical` : un `critical` bloquerait le verdict par le seuil `vuln_block_from` par défaut, alors que les règles du chemin critique sont inactives par défaut ;
+- la provenance des artefacts publiés (attestations npm, PyPI, Sigstore) demande d'interroger les registres : elle n'est pas dans cette version.
+
 ### 6.2 CI/CD et secrets
 | Technique | Cas réel | Déjà couvert | Manque | Correction |
 |---|---|---|---|---|

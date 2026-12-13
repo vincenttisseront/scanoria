@@ -58,6 +58,7 @@ qui est risqué ou irréversible (licence restrictive, désinstallation).
 | `nuclei` | scanner (DAST, image construite, 0.10) | dast | 3.11.1 | MIT | `nuclei-templates`, cible DAST autorisée |
 | `nuclei-templates` | feed (0.10) | dast | 10.5.3 | MIT | — |
 | `surface-index` | scanner compagnon (0.10, I22) | sast | 1.0.0 | AGPL-3.0-or-later | — |
+| `supply-check` | scanner (1.2.3, P4) | sca | 1.0.0 | AGPL-3.0-or-later | — |
 
 `surface-index` est un **compagnon informatif** : son outil (bibliothèque
 standard Python, `scan-tools/surface-index`) relève statiquement routes HTTP,
@@ -70,6 +71,29 @@ Depuis la 1.2.1 (chemin critique P2), chaque route porte aussi `auth` :
 fichier, `not-seen` sinon, absent quand le langage n'est pas lu. Avec les
 imports internes relevés par `reach-index` (`reach-index/local`), la console
 en déduit les chemins d'attaque affichés sur la fiche d'un résultat.
+
+`supply-check` (chemin critique P4) est un scanner ordinaire de l'appliance
+(bibliothèque standard Python, `scan-tools/supply-check`, réseau coupé) : il lit
+manifestes, lockfiles, configurations de registre (`.npmrc`, `.yarnrc.yml`,
+`pip.conf`, `requirements*.txt`, Poetry, Pipenv, workflows) et Dockerfile, sans
+rien télécharger ni exécuter. Règles : `insecure-source` (registre ou archive
+en `http://`, `--trusted-host`), `dependency-confusion` (portée npm déclarée
+privée dans `.npmrc` mais résolue sur le registre public ; paquet sans portée
+servi par un registre privé quand d'autres viennent du public ;
+`--extra-index-url`, `PIP_EXTRA_INDEX_URL`, source Poetry `supplemental`),
+`lockfile-integrity` (entrée sans `integrity`, `hashes` ou `checksum`),
+`typosquat` (dépendance directe à une lettre d'un paquet populaire de la liste
+embarquée, voisins légitimes compris dans la liste) et `unpinned-base-image`
+(`FROM` sans `@sha256:`, hors `scratch`, étapes précédentes et images
+paramétrées). Gravités **medium** au plus : le gate par défaut ne change pas.
+Les identifiants et la requête d'une URL ne sont jamais recopiés, ni un segment
+de chemin qui ressemble à un jeton. Une portée déclarée dans un `.npmrc` ou un
+`.yarnrc.yml` (`npmScopes`) ne vaut que pour les lockfiles de son dossier et de
+ses sous-dossiers. Limites : un lockfile pnpm 9 ou Yarn 2+ sans URL de
+téléchargement ne dit pas de quel registre vient un paquet, la confusion n'y est
+donc vérifiée que par les `tarball` ou `resolved` présents ; un registre privé
+par défaut (`registry=` seul) ne déclare aucune portée. Un fichier illisible
+(lockfile en conflit, JSON ou TOML invalide) est signalé dans l'invocation SARIF.
 
 `git-fetch` est un **module système** (catégorie `system`) : il n'analyse rien,
 n'entre dans aucun profil, et `scanoria-runner` l'utilise pour cloner les dépôts

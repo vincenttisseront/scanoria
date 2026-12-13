@@ -54,3 +54,7 @@ modules:
       - { rule: scorecard/Token-Permissions, min: 1 }
   agentic-radar: { empty: true, reason: "aucun workflow d'agent" }
   mcp-scanner: { empty: true, reason: "aucune configuration MCP" }
+  supply-check:
+    expect:
+      - { rule: supply-check/lockfile-integrity, min: 3 }   # entrées sans integrity
+      - { rule: supply-check/unpinned-base-image, min: 1 }  # node:latest
