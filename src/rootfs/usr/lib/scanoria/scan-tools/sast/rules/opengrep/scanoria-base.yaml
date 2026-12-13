@@ -272,3 +272,155 @@ rules:
       - pattern: unserialize(<... $_POST ...>)
       - pattern: unserialize(<... $_COOKIE ...>)
       - pattern: unserialize(<... $_REQUEST ...>)
+  # ------------------------------------------------------------ Teinte (1.2.1, P2)
+  # Flux d'une entrée de requête HTTP vers un puits, suivis par l'analyse de
+  # teinte d'Opengrep (intra-fichier). Seulement des puits que les règles
+  # ci-dessus ne couvrent pas : chemin de fichier, requête sortante, redirection.
+  - id: scanoria-python-taint-path
+    languages: [python]
+    severity: ERROR
+    message: Chemin de fichier construit depuis une entrée de la requête (traversée de répertoires) ; normaliser et vérifier qu'il reste sous le dossier attendu.
+    metadata: { cwe: "CWE-22", severity: high, category: path-traversal, taint: true }
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: request.$A.get(...)
+          - pattern: request.$A[...]
+          - pattern: request.get_json(...)
+          - pattern: request.$A
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: os.path.basename(...)
+          - pattern: secure_filename(...)
+          - pattern: werkzeug.utils.secure_filename(...)
+    pattern-sinks:
+      - pattern-either:
+          - pattern: open($P, ...)
+          - pattern: send_file($P, ...)
+          - pattern: flask.send_file($P, ...)
+          - pattern: send_from_directory($D, $P, ...)
+          - pattern: FileResponse($P, ...)
+  - id: scanoria-python-taint-ssrf
+    languages: [python]
+    severity: WARNING
+    message: Requête sortante vers une adresse venue de la requête (SSRF) ; restreindre les destinations.
+    metadata: { cwe: "CWE-918", severity: medium, category: ssrf, taint: true }
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: request.$A.get(...)
+          - pattern: request.$A[...]
+          - pattern: request.get_json(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: requests.$M($U, ...)
+              - pattern: requests.$M(..., url=$U, ...)
+              - pattern: httpx.$M($U, ...)
+              - pattern: urllib.request.urlopen($U, ...)
+              - pattern: urlopen($U, ...)
+          - focus-metavariable: $U
+  - id: scanoria-python-taint-redirect
+    languages: [python]
+    severity: WARNING
+    message: Redirection vers une adresse venue de la requête (redirection ouverte).
+    metadata: { cwe: "CWE-601", severity: medium, category: open-redirect, taint: true }
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: request.$A.get(...)
+          - pattern: request.$A[...]
+    pattern-sanitizers:
+      - pattern: url_for(...)
+    pattern-sinks:
+      - pattern-either:
+          - pattern: redirect($U, ...)
+          - pattern: flask.redirect($U, ...)
+          - pattern: RedirectResponse($U, ...)
+          - pattern: HttpResponseRedirect($U, ...)
+  - id: scanoria-js-taint-path
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Chemin de fichier construit depuis une entrée de la requête (traversée de répertoires) ; normaliser et vérifier qu'il reste sous le dossier attendu.
+    metadata: { cwe: "CWE-22", severity: high, category: path-traversal, taint: true }
+    mode: taint
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: $REQ.query
+              - pattern: $REQ.body
+              - pattern: $REQ.params
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^(req|request|ctx\.request)$
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: path.basename(...)
+          - pattern: basename(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $FS.readFile($P, ...)
+              - pattern: $FS.readFileSync($P, ...)
+              - pattern: $FS.createReadStream($P, ...)
+              - pattern: $FS.writeFile($P, ...)
+              - pattern: $FS.writeFileSync($P, ...)
+              - pattern: $FS.unlink($P, ...)
+              - pattern: $RES.sendFile($P, ...)
+              - pattern: $RES.download($P, ...)
+          - focus-metavariable: $P
+  - id: scanoria-js-taint-ssrf
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: Requête sortante vers une adresse venue de la requête (SSRF) ; restreindre les destinations.
+    metadata: { cwe: "CWE-918", severity: medium, category: ssrf, taint: true }
+    mode: taint
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: $REQ.query
+              - pattern: $REQ.body
+              - pattern: $REQ.params
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^(req|request|ctx\.request)$
+    # Valeur encodée, ou adresse dont l'hôte est écrit en dur : la destination ne change pas.
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: encodeURIComponent(...)
+          - patterns:
+              - pattern: '"$LIT" + $X'
+              - metavariable-regex:
+                  metavariable: $LIT
+                  regex: ^https?://[^/?#]+[/?#]
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: fetch($U, ...)
+              - pattern: axios.$M($U, ...)
+              - pattern: axios($U, ...)
+              - pattern: got($U, ...)
+              - pattern: http.get($U, ...)
+              - pattern: https.get($U, ...)
+          - focus-metavariable: $U
+  - id: scanoria-js-taint-redirect
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: Redirection vers une adresse venue de la requête (redirection ouverte).
+    metadata: { cwe: "CWE-601", severity: medium, category: open-redirect, taint: true }
+    mode: taint
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: $REQ.query
+              - pattern: $REQ.body
+              - pattern: $REQ.params
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^(req|request|ctx\.request)$
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $RES.redirect($U)
+              - pattern: $RES.redirect($STATUS, $U)
+          - focus-metavariable: $U

@@ -10,12 +10,51 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
-## 1.2.1 — non publiée
+## 1.2.4 — non publiée
 
 ### Modifié
 
-- **Agent navigateur sur toute cible déclarée** (décisions de Vincent du 2026-12-12) : `browser-agent` n'exige plus une cible créée par la recette (J14), ni même une cible éphémère. Toute cible DAST déclarée par un administrateur suffit, éphémère ou permanente, à la main ou proposée par la cartographie. Le **mode actif confirmé** reste obligatoire. Les refus `E_DAST_AI_REFUSED : … created via manual (allowed: recette)` et `… refuses a permanent target` disparaissent donc. Le mode passif reste refusé, par le runner puis par l'agent. Le manifeste est resynchronisé par la mise à jour du catalogue (54), sans réinstaller le module. Xalgorix (K11) garde la recette seule.
+- **Agent navigateur sur toute cible déclarée** (décisions de Vincent du 2026-12-12) : `browser-agent` n'exige plus une cible créée par la recette (J14), ni même une cible éphémère. Toute cible DAST déclarée par un administrateur suffit, éphémère ou permanente, à la main ou proposée par la cartographie. Le **mode actif confirmé** reste obligatoire. Les refus `E_DAST_AI_REFUSED : … created via manual (allowed: recette)` et `… refuses a permanent target` disparaissent donc. Le mode passif reste refusé, par le runner puis par l'agent. Le manifeste est resynchronisé par l'actualisation du catalogue (56), sans réinstaller le module. Xalgorix (K11) garde la recette seule.
 - **Avertissement sur une cible permanente** : quand une analyse active vise une cible permanente, la modale « Analyser (actif) » de la page Cibles DAST et le choix DAST du lancement d'une analyse affichent un avertissement rouge. L'agent navigateur va soumettre des formulaires et injecter des charges : si c'est la production, des données réelles peuvent être écrites ou modifiées.
+- **Catalogue relu après chaque mise à jour de la console** : une mise à jour réussie actualise aussitôt l'index du catalogue. Un manifeste modifié sans changement de version ni d'image (bloc `scan.dast`, commande) s'applique donc dès la mise à jour, sans attendre un clic sur « Actualiser » ni la fenêtre des mises à jour automatiques. Hors ligne ou en échec, l'index en place sert et la mise à jour reste réussie (`catalog_refreshed` dans le résultat).
+
+## 1.2.3 — non publiée
+
+### Ajouté
+
+- **Chaîne d’approvisionnement (chemin critique P4), module « Contrôles de chaîne d’approvisionnement » (`supply-check`)** : un nouveau scanner de l’appliance lit, **sans rien télécharger ni exécuter**, les manifestes, lockfiles, configurations de registre et Dockerfile du dépôt. Il signale :
+  - la **confusion de dépendances** : portée npm déclarée privée dans `.npmrc` mais résolue sur le registre public, paquet sans portée servi par un registre privé alors que d’autres viennent du public, `--extra-index-url` ou `PIP_EXTRA_INDEX_URL` (pip prend la version la plus haute de tous les index), source Poetry `supplemental` ;
+  - les **lockfiles sans empreinte** (npm, yarn, pnpm, Poetry, uv, Pipenv, Cargo) et les registres ou archives en `http://` ;
+  - les **noms proches d’un paquet populaire** (typosquat, une lettre de différence, ou les mêmes lettres sans tiret) parmi les dépendances directes npm et PyPI ;
+  - les **images de base non épinglées** par empreinte (`FROM` sans `@sha256:`).
+  Gravité **moyenne** au plus : avec le gate par défaut, aucun verdict ne change. Le module est proposé dès qu’un projet a un gestionnaire de paquets ou un Dockerfile, et il entre dans les packs Node.js et Python. Les identifiants et la requête d’une URL de registre ne sont jamais recopiés.
+- Catalogue 55.
+
+### Limites connues
+
+- GuardDog (analyse du code des nouvelles dépendances) et la provenance des paquets publiés suivront dans une prochaine version.
+
+## 1.2.2 — non publiée
+
+### Ajouté
+
+- **Chaînes toxiques (chemin critique P3)** : à la fin de chaque analyse, la console repère, **sans IA**, six combinaisons qui rendent un résultat exploitable et les rattache au résultat qui les porte, avec leur preuve : C1 PR externe vers secret (déclencheur `pull_request_target` ou `workflow_run` et, dans le même workflow, un secret, une injection de gabarit, des droits trop larges ou un artefact exposé), C2 dépendance exploitée (KEV ou EPSS ≥ 0,1) importée depuis une route, C3 injection (commande, SQL, code, désérialisation, SSRF, chemin, XXE) atteinte depuis une route, C4 secret dans la CI ou la livraison, C5 zone d’authentification, de CI ou de livraison sans propriétaire `CODEOWNERS` (si le dépôt en a un), C6 agent ou serveur MCP avec un workflow ouvert à une entrée externe. La fiche résultat et l’onglet « Chemin critique » les montrent. Une chaîne ne change ni la gravité ni le score.
+- **Trois règles de quality gate facultatives, inactives par défaut** : « Résultats en zone critique bloquants à partir de » (gravité, résultats de criticité 2 ou plus), « Chaîne toxique bloquante » et « Chemin critique exigé » (analyse non concluante si le chemin critique n’a pas été calculé en entier, ou si une zone Z1–Z4 n’a été vue par aucun outil SAST). Elles suivent les règles habituelles (nouveau code, tri, exceptions datées) et les verrous de profil. Le simulateur montre leur effet sur l’historique, et la suggestion de seuils par l’IA peut proposer les deux premières ; l’enregistrement reste un clic d’administrateur. **Un gate existant ne change pas.**
+- **Commentaire de PR** : une PR qui modifie des fichiers d’authentification, de construction ou de livraison (zones Z2, Z6, Z7) reçoit une section « Chemin critique modifié » qui les liste.
+
+### Modifié
+
+- Le chemin critique est calculé **juste avant** le verdict, et non plus juste après, pour que les règles ci-dessus le lisent. Sans ces règles, le verdict est identique.
+
+## 1.2.1 — non publiée
+
+### Ajouté
+
+- **Chemins d’attaque (chemin critique P2)** : la fiche d’un résultat SAST ou de dépendance montre jusqu’à trois chemins qui relient une **route HTTP** du projet au résultat. Chaque chemin donne la route (méthode, chemin, fichier et ligne), sa **garde d’authentification** (vue, absente du fichier ou inconnue) et les fichiers traversés par les imports du dépôt, jusqu’au fichier du résultat ou à celui qui importe le composant vulnérable. Les routes sans garde vue et les chemins courts passent d’abord. Le calcul se fait **sans IA et sans rien exécuter**, avec le chemin critique de l’analyse. C’est une présomption statique : il ne change ni la gravité, ni le score, ni le verdict. Nouvelle route `GET /api/findings/:id/attack-paths`.
+- **reach-index 1.1.0** : relève aussi les imports **internes** au dépôt (Python : imports relatifs, paquets sous `src/`, modules voisins, jamais la bibliothèque standard ; JavaScript et TypeScript : imports relatifs, `require`, `import()`, `./a.js` qui désigne `./a.ts`, dossiers `index`). Rien hors du dépôt, aucun lien suivi.
+- **surface-index 1.1.0** : chaque route indique si une garde d’authentification est visible à côté d’elle (décorateur `login_required`, `Depends(get_current_user)`, middleware `requireAuth`, `x.use(auth)`, `@UseGuards`, `@PreAuthorize`, `@RolesAllowed`…), dans son seul fichier. « Absente du fichier » n’affirme pas que la route est ouverte : une garde globale déclarée ailleurs n’est pas suivie.
+- **Six règles de teinte maison Opengrep** (Python, JavaScript et TypeScript) : chemin de fichier, requête sortante (SSRF) et redirection construits depuis une entrée de la requête, avec leurs nettoyages (`basename`, `secure_filename`, `url_for`, hôte écrit en dur, `encodeURIComponent`).
+- Bancs d’essai de `reach-index` (import interne) et de `surface-index` (route gardée) complétés. Catalogue 54.
 
 ## 1.2.0 — non publiée
 

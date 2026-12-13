@@ -31,6 +31,14 @@ un problème ; la console ne l'ingère pas comme résultat d'analyse) :
   (fichier, ligne), properties propres à chaque type ;
   runs[0].properties["scanoria/surface"] = { version, languages, frameworks,
   files, truncated, errors, skipped }.
+
+Garde d'authentification (1.1.0, chemin critique P2) : une route porte
+properties.auth = "seen" quand une garde est visible à côté d'elle (décorateur
+login_required, Depends(get_current_user), middleware requireAuth, @UseGuards,
+@PreAuthorize…), "not-seen" quand le langage est lu et qu'aucune n'est visible
+DANS LE FICHIER ; pas de propriété quand on ne sait pas (Go, Django, Next.js).
+« not-seen » n'affirme pas que la route est ouverte : une garde globale déclarée
+ailleurs n'est pas suivie.
 """
 
 import ast
@@ -41,7 +49,7 @@ import stat
 import sys
 from urllib.parse import quote
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 SURFACE_VERSION = 1
 MAX_FILES = 20000
 MAX_FILE_BYTES = 1 << 20
@@ -75,6 +83,52 @@ JAVA_FRAMEWORKS = {"org.springframework.web": "spring", "javax.ws.rs": "jax-rs",
                    "io.micronaut.http": "micronaut", "io.javalin": "javalin"}
 GO_FRAMEWORKS = {"net/http": "net/http", "github.com/gin-gonic/gin": "gin", "github.com/labstack/echo": "echo",
                  "github.com/go-chi/chi": "chi", "github.com/gofiber/fiber": "fiber", "github.com/gorilla/mux": "gorilla"}
+
+
+# Noms de gardes d'authentification ou d'autorisation (décorateurs, dépendances, middlewares).
+# Comparaison par MOTS entiers du nom (camelCase, _, -, .) : « author » ou « authors »
+# ne sont pas « auth ».
+AUTH_WORDS = {"auth", "authn", "authz", "authenticate", "authenticated", "authentication", "authorize", "authorized",
+              "authorization", "login", "logged", "jwt", "guard", "guards", "secured", "permission", "permissions",
+              "passport", "oauth", "oauth2", "preauthorize", "rolesallowed"}
+AUTH_PHRASES = ("current_user", "verify_token", "require_user", "roles_required", "role_required", "admin_required")
+NAME_WORD_RE = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z0-9]+")
+JS_STRING_RE = re.compile(r"""'(?:[^'\\\n]|\\.){0,400}'|"(?:[^"\\\n]|\\.){0,400}"|`(?:[^`\\]|\\.){0,400}`""")
+
+
+PAREN_RE = re.compile(r"\([^()]*\)")
+
+
+def same_member(code, a, b):
+    """Vrai si deux annotations (positions a et b) décorent le même membre : rien que des
+    annotations entre elles, aucun « { », « } » ni « ; » hors des parenthèses."""
+    seg = code[min(a, b):max(a, b)]
+    if len(seg) > 2000:
+        return False
+    for _ in range(5):
+        seg, n = PAREN_RE.subn("", seg)
+        if not n:
+            break
+    return not any(c in seg for c in "{};")
+
+
+def annotated_guard(code, pos, guards, classes):
+    """Garde (annotation ou décorateur) du membre en pos, ou de SA classe : la dernière
+    déclaration de classe avant pos, la garde n'étant séparée d'elle que par des annotations."""
+    if any(same_member(code, g, pos) for g in guards):
+        return True
+    owner = max((c for c in classes if c < pos), default=None)
+    return owner is not None and any(g < owner and same_member(code, g, owner) for g in guards)
+
+
+def auth_name(name):
+    if not name:
+        return False
+    words = [w.lower() for w in NAME_WORD_RE.findall(name[:200])]
+    if any(w in AUTH_WORDS for w in words):
+        return True
+    joined = "_".join(words)
+    return any(p in joined for p in AUTH_PHRASES)
 
 
 def clean(text, limit):
@@ -152,13 +206,15 @@ class FileEmitter:
             return False
         return self.s.add(kind, self.rel, line, props, message)
 
-    def route(self, line, method, path, framework):
+    def route(self, line, method, path, framework, auth=None):
         path = clean_path(path)
         if not path:
             return True
         method = method.upper() if method and method.upper() in METHODS else "ANY"
-        return self._emit("route", line, {"language": self.language, "framework": framework, "method": method, "path": path},
-                          "%s %s" % (method, path))
+        props = {"language": self.language, "framework": framework, "method": method, "path": path}
+        if auth is not None:
+            props["auth"] = "seen" if auth else "not-seen"
+        return self._emit("route", line, props, "%s %s" % (method, path))
 
     def entrypoint(self, line, kind, port, framework=None):
         if port is not None and not (0 < port < 65536):
@@ -237,6 +293,49 @@ def py_port(call):
     return None
 
 
+def py_names(node):
+    """Noms (Name, Attribute, appel) apparaissant dans une expression."""
+    out = []
+    for n in ast.walk(node):
+        if isinstance(n, ast.Name):
+            out.append(n.id)
+        elif isinstance(n, ast.Attribute):
+            out.append(n.attr)
+    return out
+
+
+def py_dep_calls(node):
+    """Arguments des Depends(…) / Security(…) d'une expression."""
+    for n in ast.walk(node):
+        if isinstance(n, ast.Call):
+            fname = n.func.id if isinstance(n.func, ast.Name) else n.func.attr if isinstance(n.func, ast.Attribute) else ""
+            if fname in ("Depends", "Security"):
+                yield from n.args
+
+
+def py_auth(node, route_dec):
+    """Garde visible sur la fonction : autre décorateur, dependencies=[…] du décorateur, Depends() des paramètres."""
+    for dec in node.decorator_list:
+        if dec is route_dec:
+            for kw in getattr(dec, "keywords", []):
+                if kw.arg == "dependencies" and any(auth_name(x) for a in py_dep_calls(kw.value) for x in py_names(a)):
+                    return True
+            continue
+        target = dec.func if isinstance(dec, ast.Call) else dec
+        if any(auth_name(x) for x in py_names(target)):
+            return True
+    args = getattr(node, "args", None)
+    if args is not None:
+        for d in list(args.defaults) + [k for k in args.kw_defaults if k is not None]:
+            if any(auth_name(x) for a in py_dep_calls(d) for x in py_names(a)):
+                return True
+        for a in list(args.args) + list(args.kwonlyargs):
+            ann = a.annotation
+            if ann is not None and any(auth_name(x) for d in py_dep_calls(ann) for x in py_names(d)):
+                return True
+    return False
+
+
 def index_python(text, em, surface):
     tree = ast.parse(text)
     fws = py_frameworks(tree)
@@ -255,8 +354,9 @@ def index_python(text, em, surface):
                 if attr not in PY_ROUTE_ATTRS or path is None or not path.startswith("/"):
                     continue
                 methods = py_methods(dec) or [PY_ROUTE_ATTRS[attr] or ("GET" if "flask" in fws or "bottle" in fws else "ANY")]
+                guarded = py_auth(node, dec)
                 for m in methods:
-                    if not em.route(dec.lineno, m, path, main_fw):
+                    if not em.route(dec.lineno, m, path, main_fw, guarded):
                         return
         elif isinstance(node, ast.Call):
             func = node.func
@@ -356,6 +456,48 @@ def nextjs_route(rel):
     return None
 
 
+JS_USE_RE = re.compile(r"\.\s*use\s*\(")
+NEST_GUARD_RE = re.compile(r"@UseGuards\s*\(")
+JS_ARGS_WINDOW = 400
+
+
+def js_route_guarded(code, end):
+    """Garde parmi les arguments qui suivent le chemin d'une route : tous sauf le dernier,
+    qui est le gestionnaire (nommé ou fonction en ligne). Chaînes retirées : « '/auth' » ou
+    « 'jwt' » ne sont pas des gardes."""
+    text = JS_STRING_RE.sub('""', code[end:end + JS_ARGS_WINDOW])
+    args, cur, depth = [], [], 0
+    for c in text:
+        if c in "([{":
+            depth += 1
+        elif c in ")]}":
+            if depth == 0:
+                break
+            depth -= 1
+        if c == "," and depth == 0:
+            args.append("".join(cur))
+            cur = []
+        else:
+            cur.append(c)
+    args.append("".join(cur))
+    args = [a.strip() for a in args if a.strip()]
+    # Une garde est un nom (requireAuth) ou un appel (passport.authenticate(…)).
+    return any(auth_name(re.match(r"[A-Za-z_$][\w$.]*", a).group(0)) for a in args[:-1]
+               if re.match(r"[A-Za-z_$]", a))
+
+
+def js_file_guard(code):
+    """Middleware de garde posé par « x.use(requireAuth) » dans le fichier."""
+    for m in JS_USE_RE.finditer(code):
+        inner = code[m.end():m.end() + 200].split(")")[0]
+        # « app.use('/auth', authRouter) » monte un routeur sous un préfixe : ce n'est pas une garde.
+        if re.match(r"""\s*['"`]""", inner):
+            continue
+        if any(auth_name(a) for a in re.findall(r"[A-Za-z_$][\w$.]*", JS_STRING_RE.sub('""', inner))):
+            return m.start()
+    return None
+
+
 def index_js(text, em, surface, rel):
     code = strip_c_comments(text)
     fws = js_frameworks(code)
@@ -375,14 +517,19 @@ def index_js(text, em, surface, rel):
     if "nestjs" in server_fws:
         ctrl = NEST_CONTROLLER_RE.search(code)
         prefix = ctrl.group(2) if ctrl and ctrl.group(2) else ""
+        guards = [g.start() for g in NEST_GUARD_RE.finditer(code)]
+        classes = [c.start() for c in CLASS_RE.finditer(code)]
         for m in NEST_ROUTE_RE.finditer(code):
-            if not em.route(line_at(code, m.start()), m.group(1), join_paths(prefix, m.group(3) or "/"), "nestjs"):
+            guarded = annotated_guard(code, m.start(), guards, classes)
+            if not em.route(line_at(code, m.start()), m.group(1), join_paths(prefix, m.group(3) or "/"), "nestjs", guarded):
                 return
+    file_guard = js_file_guard(code)
     for m in JS_ROUTE_RE.finditer(code):
         if m.group(1) in JS_CLIENTS:
             continue
         method = "DELETE" if m.group(2) == "del" else ("ANY" if m.group(2) == "all" else m.group(2))
-        if not em.route(line_at(code, m.start()), method, m.group(4), main_fw):
+        guarded = (file_guard is not None and file_guard < m.start()) or js_route_guarded(code, m.end())
+        if not em.route(line_at(code, m.start()), method, m.group(4), main_fw, guarded):
             return
     for m in JS_LISTEN_RE.finditer(code):
         em.entrypoint(line_at(code, m.start()), "listen", int(m.group(1)), main_fw)
@@ -394,6 +541,7 @@ JAXRS_PATH_RE = re.compile(r"""@Path\s*\(\s*"([^"\n]{0,300})"\s*\)""")
 JAXRS_METHOD_RE = re.compile(r"""@(GET|POST|PUT|DELETE|PATCH|HEAD|OPTIONS)\b""")
 CLASS_RE = re.compile(r"\b(?:class|interface|record)\s+\w+")
 JAVA_STR_RE = re.compile(r'"([^"\n]{0,300})"')
+JAVA_GUARD_RE = re.compile(r"@(?:PreAuthorize|PostAuthorize|Secured|RolesAllowed|Authenticated)\b")
 REQUEST_METHOD_RE = re.compile(r"RequestMethod\.(GET|POST|PUT|DELETE|PATCH|HEAD|OPTIONS)")
 
 
@@ -421,6 +569,11 @@ def index_java(text, em, surface):
     cls = CLASS_RE.search(code)
     head = cls.start() if cls else 0
     prefix = ""
+    guards = [g.start() for g in JAVA_GUARD_RE.finditer(code)]
+    classes = [c.start() for c in CLASS_RE.finditer(code)]
+
+    def java_guarded(pos):
+        return annotated_guard(code, pos, guards, classes)
     if "spring" in fws:
         for m in SPRING_MAP_RE.finditer(code):
             if m.group(1) == "Request" and m.start() < head:
@@ -435,7 +588,8 @@ def index_java(text, em, surface):
             else:
                 methods = [m.group(1).upper()]
             for meth in methods:
-                if not em.route(line_at(code, m.start()), meth, join_paths(prefix, spring_path(args)), "spring"):
+                if not em.route(line_at(code, m.start()), meth, join_paths(prefix, spring_path(args)), "spring",
+                                java_guarded(m.start())):
                     return
     if "jax-rs" in fws:
         paths = list(JAXRS_PATH_RE.finditer(code))
@@ -446,7 +600,8 @@ def index_java(text, em, surface):
             # @Path de la méthode : le plus proche dans les 400 caractères qui suivent ou précèdent.
             near = [p for p in paths if p.start() >= head and abs(p.start() - meth.start()) < 400]
             sub = min(near, key=lambda p: abs(p.start() - meth.start())).group(1) if near else "/"
-            if not em.route(line_at(code, meth.start()), meth.group(1), join_paths(cprefix, sub), "jax-rs"):
+            if not em.route(line_at(code, meth.start()), meth.group(1), join_paths(cprefix, sub), "jax-rs",
+                            java_guarded(meth.start())):
                 return
 
 

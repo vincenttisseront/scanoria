@@ -1,0 +1,3 @@
+# Index privé ajouté au public : pip prend la version la plus haute des deux.
+--extra-index-url https://pypi.exemple.test/simple
+exemple-interne==1.0.0

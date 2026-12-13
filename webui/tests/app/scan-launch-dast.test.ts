@@ -85,7 +85,7 @@ describe('lancement : section DAST', () => {
     vm.dast = { ...vm.dast, mode: 'active' }
     await settle()
     expect(dialog().querySelector('[data-scan-dast-active-warning]')).not.toBeNull()
-    // Cible permanente en mode actif : avertissement rouge (1.2.1).
+    // Cible permanente en mode actif : avertissement rouge (1.2.4).
     expect(dialog().querySelector('[data-scan-dast-permanent-warning]')?.textContent).toContain('Cible permanente')
     await click(dialog().querySelector<HTMLButtonElement>('[data-scan-launch-submit]')!)
     await settle()

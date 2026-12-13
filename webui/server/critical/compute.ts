@@ -69,6 +69,10 @@ export interface CriticalCoverage {
   tree_truncated?: boolean
   /** Motifs de .scanoria.yml refusés (trop riches, « .. »…). */
   config_rejected: number
+  /** P2 : chemins d'attaque (renseigné par record.ts). */
+  paths?: { graph: boolean, entries: number, truncated: boolean }
+  /** P3 : chaînes toxiques (renseigné par record.ts). */
+  chains?: { codeowners: boolean, truncated: boolean }
 }
 
 export interface CriticalResult {

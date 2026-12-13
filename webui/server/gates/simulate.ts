@@ -51,6 +51,9 @@ const RULE_OF_CODE: Record<string, keyof GateRules> = {
   'license-denied': 'license_denied_blocks',
   'quarantine': 'quarantine_days',
   'feed-stale': 'feed_max_age_days',
+  'critical-chain': 'critical_chains_block',
+  'critical-score': 'critical_block_from',
+  'critical-coverage': 'critical_coverage_required',
 }
 
 export interface SimulationItem {

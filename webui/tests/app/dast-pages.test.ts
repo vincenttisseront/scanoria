@@ -186,7 +186,7 @@ describe('Système > Cibles DAST', () => {
     expect(navigate).toHaveBeenCalledWith('/scans/s9')
   })
 
-  it('admin : analyse active d’une cible permanente, avertissement rouge (1.2.1)', async () => {
+  it('admin : analyse active d’une cible permanente, avertissement rouge (1.2.4)', async () => {
     setUser('admin')
     const perm = { ...shared, kind: 'permanent', expires_at: null, request: null }
     route('GET', '/api/dast/targets', () => ({ targets: [perm] }))

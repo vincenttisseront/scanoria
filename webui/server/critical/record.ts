@@ -2,11 +2,13 @@
 // Copyright (C) 2026 Vincent Tisseront
 //
 // P1 (1.2) : enregistrement des zones critiques d'une analyse, après son
-// verdict (scans/worker.ts). Lit, sans rien exécuter, ce que le runner a
+// verdict (scans/worker.ts) ; depuis la 1.2.2 (P3), juste AVANT lui, pour
+// que les règles facultatives du gate (critical_*) lisent le calcul. Lit, sans rien exécuter, ce que le runner a
 // laissé dans results/<tâche>/ : la liste des fichiers de l'arbre
 // (paths.txt, scanoria.treeindex), la sortie de surface-index et l'index de
 // reach-index ; et la clé « critical » de la dernière configuration valide du
-// projet (.scanoria.yml). N'influence jamais le verdict ; ne lève jamais.
+// projet (.scanoria.yml). N'influence le verdict que par les règles critical_*
+// du gate, inactives par défaut ; ne lève jamais.
 
 import { join } from 'node:path'
 import type pg from 'pg'
@@ -16,6 +18,9 @@ import { readScanIndex } from '../ai/reach'
 import { readSurfaceOutput } from '../surface/index'
 import { parseConfigState } from '../config/refresh'
 import { computeCritical, type CriticalConfig, type FindingInput } from './compute'
+import { computeAttackPaths, type AttackPath } from './paths'
+import { computeChains, type ChainFinding, type ChainRow } from './chains'
+import { intelJoin } from '../intel/lookup'
 
 export const TREE_PATHS_FILE = 'paths.txt'
 /** Mêmes bornes que le runner (treeindex.py). */
@@ -70,14 +75,25 @@ export async function recordCriticality(db: pg.Pool, input: RecordInput): Promis
       ? (state.config as { critical?: CriticalConfig } | null)?.critical?.add
       : undefined
     const config: CriticalConfig | null = fileAdd?.length ? { add: fileAdd } : null
-    const f = await db.query<FindingInput>(
-      `SELECT id, path, category, package FROM findings WHERE project_id = $1 AND last_scan_id = $2`,
+    const f = await db.query<FindingInput & ChainFinding>(
+      `SELECT f.id, f.path, f.category, f.package, f.tool, f.rule_id, f.severity, f.cwe, f.secret_type, f.owners,
+              round(intel.epss::numeric, 6)::float8 AS epss, intel.kev
+         FROM findings f ${intelJoin('f')}
+        WHERE f.project_id = $1 AND f.last_scan_id = $2 ORDER BY f.id`,
       [input.projectId, input.scanId])
     const out = computeCritical({ paths: tree?.paths ?? null, surface, reach, config, findings: f.rows })
     out.coverage.tree_truncated = !!tree?.truncated
+    // P2 : chemins d'attaque, même entrée, même analyse.
+    const attack = computeAttackPaths({ surface, reach, findings: f.rows })
+    out.coverage.paths = attack.coverage
+    // P3 : chaînes toxiques, à partir des zones et des chemins ci-dessus.
+    const chains = computeChains({ findings: f.rows, scores: out.findings, paths: attack.paths, counts: out.counts, tree: tree?.paths ?? null })
+    out.coverage.chains = chains.coverage
 
     await withTransaction(db, async (q) => {
       await writeRun(q, input, out)
+      await writePaths(q, input.scanId, attack.paths)
+      await writeChains(q, input.scanId, chains.chains)
     })
     return true
   }
@@ -85,6 +101,26 @@ export async function recordCriticality(db: pg.Pool, input: RecordInput): Promis
     console.error('[critical] not recorded:', (err as Error).message)
     return false
   }
+}
+
+async function writePaths(db: Queryable, scanId: string, paths: AttackPath[]): Promise<void> {
+  if (!paths.length) return
+  await db.query(
+    `INSERT INTO critical_paths (scan_id, finding_id, rank, kind, entry, chain, target)
+     SELECT $1, u.id, u.rank, u.kind, u.entry::jsonb, ARRAY(SELECT jsonb_array_elements_text(u.chain::jsonb)), u.target
+       FROM unnest($2::uuid[], $3::smallint[], $4::text[], $5::text[], $6::text[], $7::text[])
+         AS u (id, rank, kind, entry, chain, target)`,
+    [scanId, paths.map(p => p.finding_id), paths.map(p => p.rank), paths.map(p => p.kind),
+      paths.map(p => JSON.stringify(p.entry)), paths.map(p => JSON.stringify(p.chain)), paths.map(p => p.target.slice(0, 1024))])
+}
+
+async function writeChains(db: Queryable, scanId: string, chains: ChainRow[]): Promise<void> {
+  if (!chains.length) return
+  await db.query(
+    `INSERT INTO critical_chains (scan_id, finding_id, chain, evidence)
+     SELECT $1, u.id, u.chain, u.evidence::jsonb
+       FROM unnest($2::uuid[], $3::text[], $4::text[]) AS u (id, chain, evidence)`,
+    [scanId, chains.map(c => c.finding_id), chains.map(c => c.chain), chains.map(c => JSON.stringify(c.evidence))])
 }
 
 async function writeRun(db: Queryable, input: RecordInput, out: ReturnType<typeof computeCritical>): Promise<void> {

@@ -6,7 +6,7 @@
    "tool": {
     "driver": {
      "name": "reach-index",
-     "version": "1.0.0",
+     "version": "1.1.0",
      "rules": [
       {
        "id": "reach-index/import",
@@ -21,6 +21,15 @@
        "id": "reach-index/call",
        "shortDescription": {
         "text": "Call through an imported module"
+       },
+       "defaultConfiguration": {
+        "level": "none"
+       }
+      },
+      {
+       "id": "reach-index/local",
+       "shortDescription": {
+        "text": "Repository file imported by the code"
        },
        "defaultConfiguration": {
         "level": "none"
@@ -351,6 +360,34 @@
       "language": "javascript",
       "module": "lodash",
       "symbol": "_"
+     }
+    },
+    {
+     "ruleId": "reach-index/local",
+     "kind": "informational",
+     "level": "none",
+     "message": {
+      "text": "local src/report.js"
+     },
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "src/cli.js"
+        },
+        "region": {
+         "startLine": 12,
+         "snippet": {
+          "text": "module.exports.title = require('./report').title"
+         }
+        }
+       }
+      }
+     ],
+     "properties": {
+      "language": "javascript",
+      "module": "src/report.js",
+      "symbol": ""
      }
     }
    ]

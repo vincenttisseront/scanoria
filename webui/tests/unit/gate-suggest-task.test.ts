@@ -85,4 +85,23 @@ describe('I19 : seuils de quality gate suggérés', () => {
     // Aucune requête ne lit de chemin, de message ni d'extrait.
     expect(sql.join('\n')).not.toMatch(/\b(path|message|snippet)\b/)
   })
+
+  it('1.2.2 : règles du chemin critique gardées seulement si l\'historique en contient', async () => {
+    const crit = output({ rules: { ...output().rules, critical_block_from: 'medium', critical_chains_block: true } })
+    expect(SuggestGateOutput.safeParse(crit).success).toBe(true)
+    expect(SuggestGateOutput.safeParse(output({ rules: { ...output().rules, critical_block_from: '2' as never } })).success).toBe(false)
+    expect(suggestGate.finalize(crit, input()).rules).not.toHaveProperty('critical_block_from')
+    const withCrit = { ...input(), critical: { scans: 2, findings_by_score: [{ score: 3, findings: 1, scans: 1 }], chains: [{ chain: 'C1', scans: 1 }] } }
+    expect(suggestGate.finalize(crit, withCrit).rules).toMatchObject({ critical_block_from: 'medium', critical_chains_block: true })
+    const db = { query: async (q: string) => {
+      if (q.includes('JOIN gates')) return { rows: [{ rules: {} }] }
+      if (q.includes('count(*)::int AS total')) return { rows: [{ total: 4, passed: 4, failed: 0, inconclusive: 0, releases: 0, releases_blocked: 0 }] }
+      if (q.includes('FROM critical_runs')) return { rows: [{ scans: 2 }] }
+      if (q.includes('FROM critical_chains')) return { rows: [{ chain: 'C3', scans: 1 }] }
+      return { rows: [] }
+    } } as unknown as Queryable
+    const loaded = await suggestGate.load(db, { projectId: PID, subjectId: PID })
+    expect(loaded?.critical).toEqual({ scans: 2, findings_by_score: [], chains: [{ chain: 'C3', scans: 1 }] })
+    expect(loaded?.current_rules).toMatchObject({ critical_block_from: null, critical_chains_block: false })
+  })
 })

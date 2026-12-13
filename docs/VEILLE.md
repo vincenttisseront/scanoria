@@ -1,0 +1,103 @@
+# Veille vulnérabilités des projets (W1–W20)
+
+> Étude du 2026-12-12, retenue le même jour (`CLAUDE.md`, sections 13 à 15, fonctionnalités W1–W20).
+> Base : Scanoria 1.1.44. Licences et conditions d'usage des sources **à revérifier** à l'intégration (section 5 de `CLAUDE.md`).
+
+## 1. Le besoin
+
+Savoir, sans rien configurer, **quelle alerte de sécurité publiée dans le monde touche un de nos projets**, pourquoi, et quoi faire. Aujourd'hui Scanoria sait très bien répondre à « ce projet est-il vulnérable au moment de l'analyse ? ». Il répond moins bien à « qu'est-ce qui est sorti depuis hier qui nous concerne ? », surtout pour ce qui n'est pas un paquet (produits, binaires, images, fins de vie) et pour l'exploitation réelle.
+
+## 2. Ce qui existe déjà (inventaire du dépôt, 1.1.44)
+
+| Source | Où | Ce qu'elle apporte |
+|---|---|---|
+| **OSV.dev** (vidage quotidien par écosystème) | feed `osv-db`, OSV-Scanner, Dependency-Track (miroir local) | GHSA, PyPA, RustSec, Go, distributions, **avis `MAL-`** (OpenSSF malicious-packages) |
+| **trivy-db**, **grype-db** | feeds quotidiens | NVD, GHSA, distributions (Debian, Ubuntu, Alpine, RHEL…) pour SCA et images |
+| **EPSS** (FIRST) et **CISA KEV** | feeds `epss`, `kev` → `vuln_intel` | probabilité d'exploitation, exploitation avérée (H3) |
+| **nuclei-templates** | feed hebdomadaire | modèles DAST, dont beaucoup par CVE |
+| **Registres de paquets** | `pkgdates.py` (8 écosystèmes) | date de publication des versions (quarantaine H5) |
+| **deps.dev** | résolution transitive (1.1.29) | graphe de dépendances, pas encore les avis |
+| **Scorecard** | module `scorecard` | posture des dépôts (H2) |
+| Mécanismes | F3 re-corrélation sans réanalyse, F17 lot signé, F19 alertes sur l'appliance, H10 registre interne, G16 fraîcheur | |
+
+Points forts : tout passe par le helper root (seul à sortir), en bases locales, re-corrélées sans réanalyse, transportables hors ligne. On garde ce schéma pour tout ce qui suit.
+
+## 3. Sources manquantes retenues
+
+Chaque source = **un module `feed`** (manifeste, licence, hôtes de sortie déclarés, `max_age_days`, lot hors ligne). Aucune n'est appelée par la console ni par un scanner.
+
+| Source | Format | Ce qu'elle ajoute | Licence / conditions (à revérifier) |
+|---|---|---|---|
+| **CVE List V5** (CVE.org, dépôt `CVEProject/cvelistV5`) + **Vulnrichment** (CISA, ADP) | JSON, deltas horaires | enregistrement CVE brut dès publication, **SSVC** (exploitation, automatisable, impact), CVSS et CWE ajoutés par la CISA quand le NVD est en retard | conditions CVE ; Vulnrichment CC0 |
+| **NVD API 2.0** + dictionnaire **CPE** | JSON incrémental (`lastModStartDate`) | correspondance par CPE pour ce qui n'a pas de purl (produits, binaires, logiciels embarqués) | domaine public, mention NVD demandée ; clé gratuite facultative (débit) |
+| **EUVD** (ENISA) | API JSON | identifiants EUVD, drapeau « exploitée », éditeurs et CNA européens, cadre NIS2 / CRA | conditions ENISA |
+| **CERT-FR** (ANSSI) : avis, alertes, actualités | RSS + page JSON par avis | alertes en français, produits touchés, priorité nationale ; une « alerte » CERT-FR est un signal fort | Licence Ouverte Etalab (à confirmer) |
+| **Avis CSAF 2.0 des éditeurs** (Red Hat, SUSE, Ubuntu, Cisco, Siemens, Microsoft…) | `provider-metadata.json`, ROLIE | avis officiels **et VEX éditeur** (« not affected » sur une image Red Hat…) : moins de faux positifs | propre à chaque éditeur |
+| **Exploit-DB**, métadonnées **Metasploit** | CSV / JSON depuis leurs dépôts | maturité d'exploitation : PoC public, module d'attaque prêt à l'emploi | GPL-2.0 / BSD-3-Clause (métadonnées seulement, aucun code d'exploit stocké) |
+| **endoflife.date** | API JSON | fin de support des runtimes, frameworks, bases, OS présents dans les SBOM | MIT |
+| **Signaux des registres** (npm, PyPI, crates.io, Maven, NuGet, RubyGems, Packagist, Go) | API publiques déjà jointes par `pkgdates.py` | version retirée (*yanked*), paquet **déprécié**, changement de mainteneur, dépôt archivé, provenance (npm provenance, attestations PyPI) | conditions des registres |
+| **Notes de version amont** (Atom des releases GitHub, Forgejo, GitLab des dépendances directes) | Atom | correctifs de sécurité « silencieux », publiés avant tout CVE | contenu public des projets |
+| **Alertes des forges sur nos dépôts** (Dependabot, GitLab, Forgejo) | API, lecture seule via l'application J1 | ce que la forge voit et pas Scanoria (et l'inverse) | aucune donnée tierce |
+
+**Écartées** : VulnCheck KEV/NVD++ (compte obligatoire), Snyk / Socket / Sonatype OSS Index (compte ou jeton, conditions commerciales), dépôts de PoC GitHub agrégés (contenu non vérifié, licences incertaines), réseaux sociaux. Listes de diffusion (oss-security) : intéressantes mais bruitées, à reconsidérer plus tard.
+
+## 4. Les 20 nouveautés
+
+Effort : **S** (≤ 1 PR simple), **M** (une PR conséquente), **L** (plusieurs PR). Toutes **actives par défaut** (principe 8), aucune n'entre seule dans le verdict : les règles de gate éventuelles sont **vides par défaut**, simulées (F9) et suggérées (I19), comme pour P3.
+
+### Sources (W1–W11)
+| # | Nouveauté | Valeur | Effort | Dépend de |
+|---|---|---|---|---|
+| W1 | **OSV toutes les heures** : en plus du vidage quotidien, deltas `modified_id.csv` appliqués chaque heure, re-corrélation F3 immédiate | une alerte arrive en une heure au lieu d'un jour | S | osv-db, F3 |
+| W2 | **Feed `cvelist` + Vulnrichment** : CVE brute et SSVC de la CISA rattachées à chaque résultat | priorité utile même quand le NVD n'a pas encore noté la CVE | M | H3 (`vuln_intel`) |
+| W3 | **Feed `nvd-cpe`** : CVE par CPE pour les composants sans purl (Syft fournit déjà des CPE) | couvre binaires, produits embarqués, logiciels installés dans les images | L | V3 (SBOM unique), F3 |
+| W4 | **Feed `euvd`** : identifiants et drapeau d'exploitation ENISA, alias reliés aux CVE | vue européenne, utile NIS2 / CRA, second avis d'exploitation | S | W2 (alias) |
+| W5 | **Feed `cert-fr`** : avis et alertes rattachés par CVE et par produit ; une alerte CERT-FR qui touche un projet est traitée comme KEV pour la priorité | veille nationale en français, sans abonnement à lire soi-même | M | W2, W3 (produits sans CVE) |
+| W6 | **Feed `csaf`** : agrégateur CSAF 2.0 des éditeurs choisis automatiquement d'après les SBOM ; **VEX éditeur** importé (H7) | avis officiels et baisse des faux positifs sur les images | L | H7, W3 |
+| W7 | **Feed `exploits`** : maturité d'exploitation (PoC public, module Metasploit, modèle Nuclei, KEV) en un niveau à 4 crans | distingue « théorique » de « s'exploite demain matin » | M | H3 |
+| W8 | **Feed `eol`** (endoflife.date) : résultat `scanoria/eol/*` pour tout runtime ou framework hors support ou à moins de 90 jours de la fin | dette de sécurité visible avant qu'elle ne devienne une CVE sans correctif | S | SBOM, F1 |
+| W9 | **Signaux des registres** étendus dans `pkgdates.py` : *yanked*, déprécié, mainteneur changé, dépôt archivé, provenance absente | repère les dépendances abandonnées ou reprises par un inconnu | M | H5, P4 |
+| W10 | **Notes de version amont** des dépendances directes : mots-clés sécurité détectés sans IA, puis lecture IA facultative (texte public seulement, jamais notre code) qui propose « correctif de sécurité probable, montée conseillée » marqué IA | anticipe les correctifs avant le CVE | M | J1 (lecture forge), H8 Renovate |
+| W11 | **Alertes des forges importées** (Dependabot, GitLab, Forgejo) en lecture seule, comparées aux résultats : « vu par la forge seulement » devient un trou de couverture (G15) | contrôle croisé gratuit de nos propres outils | M | J1, J6 |
+
+### Exploitation de la veille dans la console (W12–W20)
+| # | Nouveauté | Valeur | Effort | Dépend de |
+|---|---|---|---|---|
+| W12 | **Page « Veille »** : un fil unique des avis qui touchent nos projets, dédupliqués par alias (CVE, GHSA, EUVD, CERTFR, OSV), avec « pourquoi vous êtes concerné » : composant, version, projets, chemin d'attaque P2 s'il existe | une seule page à lire le matin | M | W1–W5, P2 |
+| W13 | **Alerte immédiate** quand un avis à haut risque (KEV, alerte CERT-FR, `MAL-`, exploit prêt W7) touche un projet : notification F10, ticket H9/I26, PR Renovate H8 si un correctif existe | délai de réaction en heures, sans intervention | S | W12, F10, H8, H9 |
+| W14 | **Indice de menace unifié** : EPSS, KEV, SSVC, maturité W7, EUVD, CERT-FR et chemin critique P1 réunis en un indice affiché et expliqué ; il **relève la priorité, ne baisse jamais une gravité** | un seul tri compréhensible au lieu de six colonnes | M | H3, W2, W4, W5, W7, P1 |
+| W15 | **Suivi des avis modifiés ou retirés** : retrait (*withdrawn*), gravité révisée, nouvelle version corrigée publiée ; réévaluation du verdict sans réanalyse et historique sur la fiche résultat | évite les blocages sur un avis retiré, signale une aggravation | S | F3 |
+| W16 | **Produits hors SBOM déclarés** : un projet ou l'appliance déclare les produits qu'il utilise sans les embarquer (PostgreSQL, nginx, Jenkins, Ollama…), proposés automatiquement depuis F1, K7 et les Dockerfile ; surveillés par W3–W6 | la veille couvre aussi l'environnement d'exécution des projets | M | W3, F1 |
+| W17 | **Abonnements par défaut** : chaque équipe reçoit ce qui touche ses fichiers (CODEOWNERS F6) ; abonnement facultatif par composant, éditeur ou produit | personne ne règle rien, chacun reçoit sa part | S | F6, F10 |
+| W18 | **Résumé de veille hebdomadaire** rédigé par l'IA à partir de données calculées sans IA : nouveaux avis, projets touchés, ce qui a été corrigé, ce qui attend ; marqué IA, intégré au rapport mensuel I20 | lecture en deux minutes pour la direction | S | W12, I20 |
+| W19 | **Lot hors ligne « veille »** : toutes les nouvelles bases dans le lot signé F17, avec l'âge de chaque source affiché et soumis à G16 | l'appliance sans Internet profite de la même veille | M | F17, G16 |
+| W20 | **Couverture de veille** : pour chaque composant, les sources qui l'ont couvert ; composants qu'**aucune source** ne couvre (écosystème absent, binaire sans CPE, produit inconnu) signalés, jamais comptés comme sains | on sait ce que la veille ne voit pas | S | G15, toutes les sources |
+
+### Ordre de livraison (série 1.3, une version par étape)
+1. **1.3.0** : W1, W15, W8 (rapides, gain immédiat)
+2. **1.3.1** : W2, W4, W7, W14 (priorité par la menace réelle)
+3. **1.3.2** : W12, W13, W17, W20 (la page Veille et les alertes)
+4. **1.3.3** : W5, W3, W16 (CERT-FR, CPE, produits hors SBOM)
+5. **1.3.4** : W6 (CSAF et VEX éditeurs)
+6. **1.3.5** : W9, W10, W11 (registres, notes de version, forges)
+7. **1.3.6** : W18, W19 (résumé IA, lot hors ligne complet)
+
+## 5. Contraintes respectées
+
+- **Sortie réseau** : seul le helper root télécharge, vers les hôtes déclarés dans chaque manifeste (`feed.source` + liste d'hôtes) ; la console et les scanners restent sans réseau. Une appliance hors ligne reçoit tout par W19.
+- **Rien de nos projets ne sort** : les sources sont lues en entier puis croisées localement. Aucune requête ne contient un nom de composant, un purl ou un CPE de nos projets, sauf les registres (W9, déjà le cas pour H5) et l'API NVD si on choisit l'appel ciblé (décision D2).
+- **IA** : seule W10 (texte public des notes de version) et W18 (données agrégées) l'utilisent ; elle propose, ne décide rien, et tout fonctionne sans connecteur.
+- **Signature, fraîcheur, licence** : chaque base a son âge, son seuil G16, sa licence affichée dans À propos et `OPEN-SOURCE.md`.
+- **Exploits** : seules les **métadonnées** (identifiant, CVE, type, date) sont gardées ; aucun code d'exploit n'est téléchargé ni stocké.
+
+## 6. Décisions prises le 2026-12-12
+
+| # | Question | Décision |
+|---|---|---|
+| D1 | Retenir la série W1–W20 entière, ou une partie ? | Toute la série, dans l'ordre 1.3.0 → 1.3.6, après la série 1.2 |
+| D2 | NVD : téléchargement complet incrémental ou requêtes ciblées par CPE (qui révèlent nos produits au NVD) ? | Téléchargement complet incrémental, sans clé ; clé gratuite facultative pour le débit |
+| D3 | CERT-FR et EUVD actifs par défaut ? | Oui, actifs par défaut |
+| D4 | La maturité d'exploitation (W7) et l'indice W14 peuvent-ils bloquer une release ? | Seulement par une règle de gate **vide par défaut**, simulée (F9), suggérée (I19) et validée par un administrateur |
+| D5 | Droit de lecture des alertes de sécurité pour l'application de forge J1 (W11) ? | Oui, en lecture seule ; demandé à la prochaine reconnexion des applications existantes |
+| D6 | Notes de version amont (texte public) envoyées à l'IA (W10) ? | Oui, après une détection par mots-clés sans IA |
+| D7 | Sources gratuites avec compte obligatoire (VulnCheck, OSS Index) ? | Écartées : aucun compte tiers requis |

@@ -39,7 +39,9 @@ const smallName = z.string().max(60).refine(s => NAME_RE.test(s))
 const language = z.enum(['python', 'javascript', 'typescript', 'go', 'java']).nullable().optional().transform(v => v ?? null)
 const port = z.number().int().min(1).max(65535)
 
-export const SurfaceRoute = z.object({ method, path: routePath, framework: smallName, language, file: z.string(), line: z.number().int() })
+/** Garde d'authentification vue à côté de la route (surface-index 1.1.0) ; absente si inconnue. */
+const auth = z.enum(['seen', 'not-seen']).optional().catch(undefined)
+export const SurfaceRoute = z.object({ method, path: routePath, framework: smallName, language, auth, file: z.string(), line: z.number().int() })
 export const SurfaceEntry = z.object({ kind: z.enum(ENTRY_KINDS), port: port.nullable(), framework: smallName.nullable(), language, file: z.string(), line: z.number().int() })
 export const SurfaceForm = z.object({ method, action: routePath.nullable(), fields: z.array(z.string()), file: z.string(), line: z.number().int() })
 export const SurfaceOperation = z.object({ method, path: routePath, operation_id: z.string().nullable(), file: z.string(), line: z.number().int() })

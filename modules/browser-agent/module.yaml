@@ -4,8 +4,8 @@
 # Module browser-agent (1.1, K14 réaffecté, contrat 60) : agent de test
 # d'intrusion par navigateur écrit par Scanoria, qui remplace Strix (mis de
 # côté le 2026-12-05 : outils à effets, shell et bac à sable Docker). Il ne
-# vise qu'une cible déclarée en mode actif confirmé. Jusqu'à la 1.2.0, seule
-# la recette éphémère déployée par la CD (J14) était permise ; depuis la 1.2.1
+# vise qu'une cible déclarée en mode actif confirmé. Jusqu'à la 1.2.3, seule
+# la recette éphémère déployée par la CD (J14) était permise ; depuis la 1.2.4
 # (décision de Vincent du 2026-12-12), toute cible déclarée par un
 # administrateur l'est, éphémère ou permanente, quelle que soit son origine
 # (la console avertit quand elle est permanente). Le runner refuse le mode

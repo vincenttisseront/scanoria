@@ -31,3 +31,6 @@ modules:
   scorecard:
     expect:
       - { rule: scorecard/score-below-threshold, min: 1 }
+  supply-check:
+    empty: true
+    reason: go.mod seul (go.sum porte toujours les empreintes), aucun Dockerfile ni configuration de registre

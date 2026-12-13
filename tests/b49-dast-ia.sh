@@ -261,11 +261,11 @@ expect "xalgorix : recette éphémère en mode actif permise" "$(refusal "$X_M" 
 [[ "$(refusal "$X_M" "$TL" active)" == *"refuses a permanent target"* ]] && ok "xalgorix : cible permanente refusée" || ko "xalgorix : cible permanente permise"
 [[ "$(refusal "$X_M" "$TM" active)" == *"created via manual"* ]] && ok "xalgorix : éphémère créée à la main refusée" || ko "xalgorix : éphémère manuelle permise"
 [[ "$(refusal "$X_M" "$TR" passive)" == *"passive mode"* ]] && ok "xalgorix : mode passif refusé" || ko "xalgorix : mode passif permis"
-# 1.2.1 : browser-agent accepte toute cible déclarée (éphémère ou permanente, toute origine), jamais le mode passif.
+# 1.2.4 : browser-agent accepte toute cible déclarée (éphémère ou permanente, toute origine), jamais le mode passif.
 yj "$ROOT/modules/browser-agent/module.yaml" > "$TMP/browser-agent.json"; B_M=$(cat "$TMP/browser-agent.json")
 expect "browser-agent : recette éphémère en mode actif permise" "$(refusal "$B_M" "$TR" active)" permis
-expect "browser-agent : éphémère créée à la main en mode actif permise (1.2.1)" "$(refusal "$B_M" "$TM" active)" permis
-expect "browser-agent : cible permanente en mode actif permise (1.2.1)" "$(refusal "$B_M" "$TP" active)" permis
+expect "browser-agent : éphémère créée à la main en mode actif permise (1.2.4)" "$(refusal "$B_M" "$TM" active)" permis
+expect "browser-agent : cible permanente en mode actif permise (1.2.4)" "$(refusal "$B_M" "$TP" active)" permis
 [[ "$(refusal "$B_M" "$TM" passive)" == *"passive mode"* ]] && ok "browser-agent : mode passif refusé" || ko "browser-agent : mode passif permis"
 expect "bloc scan.dast mal formé : le plus strict (aucune cible)" "$(py 'from scanoria import aidast
 print(aidast.constraints({"scan": {"network": "target+ai-relay", "dast": {"kinds": "ephemeral"}}}))')" \

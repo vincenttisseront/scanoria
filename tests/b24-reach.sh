@@ -138,6 +138,33 @@ expect "injection : jamais dans le module ni le symbole" \
 expect "caractères de contrôle retirés des extraits" \
 	"$(jq -r '[.runs[0].results[].locations[0].physicalLocation.region.snippet.text | select(test("[\u0000-\u0008\u000b-\u001f\u007f]"))] | length' "$TMP/out/h.sarif")" 0
 
+# --- 2 bis. Graphe des imports internes (1.1.0, chemin critique P2) -------------------------
+L="$TMP/local"
+mkdir -p "$L/src/pkg/sub" "$L/web/lib" "$L/scripts" "$TMP/ext"
+: > "$L/src/pkg/__init__.py"
+: > "$L/src/pkg/sub/__init__.py"
+printf 'import os\n' > "$L/src/pkg/db.py"
+printf 'X = 1\n' > "$L/src/pkg/sub/util.py"
+printf 'from . import db\nfrom .sub.util import X\nfrom .. import nowhere\nimport pkg.sub.util\n' > "$L/src/pkg/views.py"
+printf 'import helpers\n' > "$L/scripts/run.py"
+printf 'def h(): pass\n' > "$L/scripts/helpers.py"
+printf 'import json\nfrom email import utils\n' > "$L/scripts/std.py"
+: > "$L/scripts/json.py"
+: > "$L/scripts/email.py"
+printf "import a from './lib/a.js'\nconst b = require('../web/lib/b')\nimport('./lib/c')\nimport x from '../../outside'\nimport y from '/etc/passwd'\n" > "$L/web/main.ts"
+echo 'export default 1' > "$L/web/lib/a.ts"
+echo 'module.exports = 2' > "$L/web/lib/b.js"
+mkdir -p "$L/web/lib/c" && echo 'export default 3' > "$L/web/lib/c/index.ts"
+echo 'export const leak = 1' > "$TMP/ext/real.ts"
+ln -s "$TMP/ext/real.ts" "$L/web/lib/linked.ts"
+echo "import z from './lib/linked'" > "$L/web/other.ts"
+run_tool "$L" "$TMP/out/l.sarif" > /dev/null
+LE=$(jq -r '.runs[0].results[] | select(.ruleId == "reach-index/local")
+	| .locations[0].physicalLocation.artifactLocation.uri + " " + .properties.module' "$TMP/out/l.sarif" | sort | tr '\n' ';')
+expect "imports internes : relatifs Python, paquet sous src/, script voisin, ESM .js → .ts, index, require ; bibliothèque standard jamais locale" "$LE" \
+	"scripts/run.py scripts/helpers.py;src/pkg/views.py src/pkg/db.py;src/pkg/views.py src/pkg/sub/util.py;web/main.ts web/lib/a.ts;web/main.ts web/lib/b.js;web/main.ts web/lib/c/index.ts;"
+expect "imports internes : version de l'outil" "$(jq -r '.runs[0].tool.driver.version' "$TMP/out/l.sarif")" 1.1.0
+
 # --- 3. Bornes et arguments -------------------------------------------------------------------
 B="$TMP/big"
 mkdir -p "$B"

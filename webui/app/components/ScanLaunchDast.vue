@@ -105,7 +105,7 @@ watch([target, needsActiveConfirm], ([tg, need]) => {
   }
 }, { immediate: true })
 
-/** Analyse active d'une cible permanente (l'agent navigateur l'accepte depuis la 1.2.1) : avertissement rouge. */
+/** Analyse active d'une cible permanente (l'agent navigateur l'accepte depuis la 1.2.4) : avertissement rouge. */
 const permanentActive = computed(() => target.value?.kind === 'permanent' && mode.value === 'active')
 const rows = computed(() => (data.value?.modules ?? []).map(m => ({
   module: m,

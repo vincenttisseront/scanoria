@@ -2,7 +2,7 @@
 # Copyright (C) 2026 Vincent Tisseront
 """Module browser-agent (1.1, K14 réaffecté, contrat 60) : agent de test
 d'intrusion par navigateur, écrit par Scanoria, contre une cible DAST déclarée
-(recette J14, cible éphémère ou permanente depuis la 1.2.1), en mode actif.
+(recette J14, cible éphémère ou permanente depuis la 1.2.4), en mode actif.
 
 Usage (sous le pont du relais IA, réseau browser+ai-relay) :
   python3 -I /scanoria/browser_agent.py /out/browser-agent.sarif <max_minutes>
