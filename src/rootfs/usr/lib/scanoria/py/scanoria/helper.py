@@ -495,7 +495,8 @@ def act_apply_update(c):
 
 
 def refresh_catalog_after_update(c):
-    """Index du catalogue relu après une mise à jour réussie (1.2.4) : un manifeste
+    """Index du catalogue relu après une mise à jour réussie (1.2.4), puis par le
+    contrôle de santé qui suit (1.2.5) : un manifeste
     modifié sans changer de version ni d'image (bloc scan.dast, commande) est ainsi
     resynchronisé tout de suite, sans attendre une actualisation à la main ni la
     fenêtre des mises à jour automatiques. Au mieux : hors ligne ou en échec,
@@ -853,6 +854,11 @@ def cmd_scheduled(job):
         try:
             with Lock(wait=60):
                 out, _ = common.run_protocol("scanoria-selfupdate", ["watch"], timeout=900)
+                if out.get("state") == "healthy":
+                    # 1.2.5 : catalogue relu par le helper de la nouvelle version, même
+                    # quand la mise à jour a été appliquée par une version qui ne le
+                    # faisait pas encore (manifestes de même version resynchronisés).
+                    refresh_catalog_after_update(Ctx({"params": {}}, time.monotonic() + TIMEOUTS["refresh-catalog"]))
                 if out.get("state") != "unhealthy":
                     return 0
                 params = common.dumps({"expected_current": out["to_version"], "expected_target": out["from_version"]})

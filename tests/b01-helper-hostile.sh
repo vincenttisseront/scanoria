@@ -366,6 +366,25 @@ rc=$(python3 -I -B - "$ROOT/src/rootfs/usr/lib/scanoria/py" <<-'EOF'
 EOF
 )
 expect "apply-update : catalogue relu après succès, jamais après retour arrière, échec toléré" "$rc" "True None False None 2"
+# 1.2.5 : le contrôle de santé qui suit une mise à jour (helper de la nouvelle
+# version) relit aussi le catalogue quand la santé est bonne, et seulement alors.
+rc=$(python3 -I -B - "$ROOT/src/rootfs/usr/lib/scanoria/py" <<-'EOF'
+	import os, sys
+	sys.path.insert(0, sys.argv[1])
+	from scanoria import common, helper
+	os.makedirs(os.path.dirname(common.UPDATE_WATCH_FILE), exist_ok=True)
+	calls = []
+	helper.modules.act_refresh_catalog = lambda c: calls.append(1) or {}
+	res = []
+	for state in ("healthy", "waiting", "none"):
+	    open(common.UPDATE_WATCH_FILE, "w").write("{}")
+	    helper.common.run_protocol = lambda *a, s=state, **k: ({"state": s}, "")
+	    res.append(str(helper.cmd_scheduled("update-watch")))
+	os.unlink(common.UPDATE_WATCH_FILE)
+	print(" ".join(res), len(calls))
+EOF
+)
+expect "update-watch : catalogue relu après un contrôle de santé bon, seulement" "$rc" "0 0 0 1"
 cp "$TMP/selfupdate.orig" "$STUBS/scanoria-selfupdate"
 
 # --- 10 ter. Analyse PEM en temps linéaire ----------------------------------------------------

@@ -208,6 +208,12 @@ describe.skipIf(!DATABASE_URL)('cibles DAST (PostgreSQL réel)', () => {
     expect((await db.pool.query('SELECT 1 FROM credentials WHERE id = $1', [c2])).rowCount).toBe(0)
     expect((await listDastTargets(db.pool)).some(x => x.id === again.target.id)).toBe(false)
     expect((await listDastTargets(db.pool, { includeRemoved: true })).some(x => x.id === again.target.id)).toBe(true)
+    // 1.2.5 : le nom d'une cible retirée peut être redéclaré ; deux cibles vivantes du même nom, jamais.
+    const reused = await createDastTarget(db.pool, input({ name: again.target.name }), actor())
+    expect(reused.target.id).not.toBe(again.target.id)
+    await expect(createDastTarget(db.pool, input({ name: again.target.name }), actor())).rejects.toMatchObject({ code: 'E_EXISTS' })
+    await expect(db.pool.query(`INSERT INTO dast_targets (name, url, owner, attestation, attested_by, kind)
+      VALUES ($1, 'https://x.exemple.test/', 'x', $2, $3, 'permanent')`, [again.target.name, ATTESTATION, users.admin])).rejects.toMatchObject({ code: '23505' })
   })
 
   it('mode actif : confirmation explicite, URL identique, adresses épinglées ; tracé', async () => {
@@ -307,7 +313,7 @@ describe.skipIf(!DATABASE_URL)('cibles DAST (PostgreSQL réel)', () => {
   })
 
   it('mise en file : cible explicite, cible du projet pour release, jamais de fusion, rejeu', async () => {
-    await db.pool.query(`UPDATE dast_targets SET state = 'suspended' WHERE project_id = $1`, [project])
+    await db.pool.query(`UPDATE dast_targets SET state = 'suspended' WHERE project_id = $1 AND state <> 'removed'`, [project])
     const { target } = await createDastTarget(db.pool, input(), actor())
     await pin(target.id)
     const one = await enqueueScan(db.pool, { projectId: project, ref: 'main', trigger: 'dast', profileSlug: 'dast', dast: { targetId: target.id, mode: 'passive' } })
