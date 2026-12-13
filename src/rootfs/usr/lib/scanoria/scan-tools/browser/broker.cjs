@@ -417,10 +417,13 @@ class Broker {
       const d = await Promise.race([h.evaluate(describeElement),
         new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('timeout')), ACTION_TIMEOUT_MS) })])
         .finally(() => clearTimeout(timer))
-      const what = d.label || d.name || d.placeholder || d.text || d.id || ''
-      return { text: `${d.tag}${d.type ? `[${d.type}]` : ''}${what ? ` « ${what} »` : ''}`, secret: d.type === 'password' }
+      return refText(d)
     }
-    catch { return null }
+    catch {
+      // Nœud détaché (nouveau rendu) : description relevée à la dernière lecture.
+      const d = (this.descs || [])[Number(req.ref.slice(1))]
+      return d ? refText(d) : null
+    }
   }
 
   /** Détail d'une étape pour broker.log ; masqué, borné, sans contenu de page hors boîte de dialogue. */
@@ -451,6 +454,43 @@ class Broker {
     const h = this.elements[Number(req.ref.slice(1))]
     if (!h) throw new Refused('unknown element reference: read the page again')
     return h
+  }
+
+  /** 1.2.6 : élément d'une action, encore dans le document, ou retrouvé après un nouveau rendu de la page
+   * (application monopage qui remplace ses nœuds) : même balise, type, nom, id, libellé et texte d'aide,
+   * et même texte quand l'élément n'a rien d'autre pour le reconnaître. */
+  async live(req) {
+    const h = this.element(req)
+    let attached = false
+    try { attached = await bounded(h.evaluate(e => e.isConnected)) }
+    catch { attached = false }
+    if (attached) return h
+    const i = Number(req.ref.slice(1))
+    const want = (this.descs || [])[i]
+    if (!want) throw new Refused('element no longer on the page: read the page again')
+    const bare = !want.name && !want.id && !want.label && !want.placeholder
+    const same = d => d.tag === want.tag && d.type === want.type && d.name === want.name && d.id === want.id
+      && d.label === want.label && d.placeholder === want.placeholder && d.href === want.href
+      && (!bare || d.text === want.text)
+    for (const c of (await this.page.$$(INTERACTIVE)).slice(0, ELEMENTS_MAX)) {
+      let d
+      try { d = await bounded(c.evaluate(describeElement)) }
+      catch { continue }
+      if (d.visible && same(d)) {
+        this.elements[i] = c
+        return c
+      }
+    }
+    throw new Refused('element no longer on the page: read the page again')
+  }
+
+  /** Action sur un élément ; nœud détaché entre la recherche et l'action : retrouvé une fois et rejoué. */
+  async withElement(req, fn) {
+    try { return await fn(await this.live(req)) }
+    catch (e) {
+      if (!/not attached|detached/i.test(String(e && e.message))) throw e
+      return fn(await this.live(req))
+    }
   }
 
   // L'instantané d'accessibilité rend la valeur des champs : celle d'un champ
@@ -505,6 +545,18 @@ function sentValue(req, action, el) {
   if (action === 'press') return typeof req.key === 'string' ? req.key : undefined
   if (action === 'http' && typeof req.body === 'string') return maskBody(req.body.slice(0, MASK_INPUT_MAX))
   return undefined
+}
+
+/** Promesse bornée comme une action : une page qui boucle ne bloque pas la file des requêtes. */
+function bounded(p) {
+  let timer
+  return Promise.race([p, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('timeout')), ACTION_TIMEOUT_MS) })])
+    .finally(() => clearTimeout(timer))
+}
+
+function refText(d) {
+  const what = d.label || d.name || d.placeholder || d.text || d.id || ''
+  return { text: `${d.tag}${d.type ? `[${d.type}]` : ''}${what ? ` « ${what} »` : ''}`, secret: d.type === 'password' }
 }
 
 function resultStatus(res) {
@@ -564,12 +616,14 @@ const ACTIONS = {
     const handles = (await this.page.$$(INTERACTIVE)).slice(0, ELEMENTS_MAX)
     const elements = []
     this.elements = []
+    this.descs = []
     for (const h of handles) {
       let d
       try { d = await h.evaluate(describeElement) }
       catch { continue }
       if (!d.visible && d.type !== 'hidden') continue
       this.elements.push(h)
+      this.descs.push(d)
       delete d.visible
       elements.push(Object.assign({ ref: `e${this.elements.length - 1}` }, d))
     }
@@ -582,18 +636,20 @@ const ACTIONS = {
   },
 
   async click(req) {
-    await this.element(req).click({ timeout: ACTION_TIMEOUT_MS })
+    await this.withElement(req, h => h.click({ timeout: ACTION_TIMEOUT_MS }))
     await this.settle()
     return this.status({ dialogs: this.dialogs.splice(0) })
   },
 
   async fill(req) {
-    await this.element(req).fill(text(req.text, 'text', TEXT_MAX), { timeout: ACTION_TIMEOUT_MS })
+    const value = text(req.text, 'text', TEXT_MAX)
+    await this.withElement(req, h => h.fill(value, { timeout: ACTION_TIMEOUT_MS }))
     return this.status()
   },
 
   async select(req) {
-    await this.element(req).selectOption(text(req.value, 'value', 500), { timeout: ACTION_TIMEOUT_MS })
+    const value = text(req.value, 'value', 500)
+    await this.withElement(req, h => h.selectOption(value, { timeout: ACTION_TIMEOUT_MS }))
     await this.settle()
     return this.status()
   },
