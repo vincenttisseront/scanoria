@@ -17,6 +17,11 @@
 //   chaque assouplissement. H4, G13, KEV, EPSS, licences, quarantaine et
 //   fraîcheur restent ceux du gate, et le plancher verrouillé d'un profil (G8)
 //   s'applique toujours à l'évaluation.
+// - 1.2.2 (P3) : elle peut aussi proposer les deux règles du chemin critique
+//   (critical_block_from, critical_chains_block), à partir des seuls comptes
+//   de résultats critiques et de chaînes toxiques de la période ; une sortie
+//   sans elles garde les valeurs du gate. critical_coverage_required reste un
+//   choix humain.
 // - Les exceptions candidates ne visent que des règles vues dans l'historique,
 //   jamais un avis malveillant (MAL-, H4). Elles sont affichées, pas créées :
 //   une personne les demande elle-même (F5).
@@ -40,9 +45,18 @@ const IDENT_RE = /^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,254}$/
 /** Règles que l'IA peut proposer ; toutes les autres restent celles du gate. */
 export const SUGGESTED_KEYS = ['new_code_only', 'max_secrets', 'vuln_block_from', 'sast_block_from', 'iac_block_from'] as const
 
+/** 1.2.2 (P3) : règles du chemin critique que l'IA peut proposer, facultatives dans sa sortie. */
+export const SUGGESTED_CRITICAL_KEYS = ['critical_block_from', 'critical_chains_block'] as const
+
 export interface SuggestGateInput {
   window_days: number
-  current_rules: Pick<GateRules, (typeof SUGGESTED_KEYS)[number]>
+  current_rules: Pick<GateRules, (typeof SUGGESTED_KEYS)[number]> & Partial<Pick<GateRules, (typeof SUGGESTED_CRITICAL_KEYS)[number]>>
+  /**
+   * 1.2.2 (P3) : chemin critique de la période (comptes seulement) : analyses
+   * calculées, nouveaux résultats de gravité moyenne ou plus par score, et
+   * nombre d'analyses par chaîne toxique.
+   */
+  critical?: { scans: number, findings_by_score: { score: number, findings: number, scans: number }[], chains: { chain: string, scans: number }[] }
   scans: { total: number, passed: number, failed: number, inconclusive: number, releases: number, releases_blocked: number }
   /** Raisons bloquantes vues dans les verdicts : code et nombre d'analyses. */
   blocking_reasons: { code: string, scans: number }[]
@@ -56,6 +70,8 @@ const SuggestedRules = z.strictObject({
   vuln_block_from: z.enum(SEVERITY_OR_NONE),
   sast_block_from: z.enum(SEVERITY_OR_NONE),
   iac_block_from: z.enum(SEVERITY_OR_NONE),
+  critical_block_from: z.enum(SEVERITY_OR_NONE).optional(),
+  critical_chains_block: z.boolean().optional(),
 })
 
 export const SuggestGateOutput = z.strictObject({
@@ -81,7 +97,16 @@ export function mergeSuggestedRules(current: unknown, suggested: SuggestGateOutp
     vuln_block_from: sev(suggested.vuln_block_from),
     sast_block_from: sev(suggested.sast_block_from),
     iac_block_from: sev(suggested.iac_block_from),
+    ...(suggested.critical_block_from !== undefined
+      ? { critical_block_from: sev(suggested.critical_block_from) }
+      : {}),
+    ...(suggested.critical_chains_block !== undefined ? { critical_chains_block: suggested.critical_chains_block } : {}),
   })
+}
+
+function withoutCriticalKeys(rules: SuggestGateOutput['rules']): SuggestGateOutput['rules'] {
+  const { critical_block_from: _b, critical_chains_block: _c, ...rest } = rules
+  return rest
 }
 
 async function loadInput(db: Queryable, projectId: string): Promise<SuggestGateInput | null> {
@@ -90,7 +115,7 @@ async function loadInput(db: Queryable, projectId: string): Promise<SuggestGateI
   if (!p.rows[0]) return null
   const rules = GateRules.parse(p.rows[0].rules)
   const since = `now() - interval '${SUGGEST_WINDOW_DAYS} days'`
-  const [scans, reasons, top] = await Promise.all([
+  const [scans, reasons, top, critRuns, critScores, critChains] = await Promise.all([
     db.query<SuggestGateInput['scans']>(
       `SELECT count(*)::int AS total,
               count(*) FILTER (WHERE verdict = 'passed')::int AS passed,
@@ -109,10 +134,29 @@ async function loadInput(db: Queryable, projectId: string): Promise<SuggestGateI
          FROM scan_findings sf JOIN scans s ON s.id = sf.scan_id JOIN findings f ON f.id = sf.finding_id
         WHERE s.project_id = $1 AND f.project_id = $1 AND s.status = 'done' AND s.finished_at >= ${since}
         GROUP BY 1, 2, 3, 4 ORDER BY 5 DESC, 1, 2 LIMIT ${MAX_RULES}`, [projectId]),
+    db.query<{ scans: number }>(
+      `SELECT count(*)::int AS scans FROM critical_runs c JOIN scans s ON s.id = c.scan_id
+        WHERE c.project_id = $1 AND s.status = 'done' AND s.finished_at >= ${since}`, [projectId]),
+    db.query<{ score: number, findings: number, scans: number }>(
+      `SELECT fc.score::int AS score, count(DISTINCT fc.finding_id)::int AS findings, count(DISTINCT fc.scan_id)::int AS scans
+         FROM finding_criticality fc JOIN scans s ON s.id = fc.scan_id
+         JOIN scan_findings sf ON sf.scan_id = fc.scan_id AND sf.finding_id = fc.finding_id
+         JOIN findings f ON f.id = fc.finding_id
+        WHERE s.project_id = $1 AND s.status = 'done' AND s.finished_at >= ${since} AND fc.score >= 1 AND sf.is_new
+          AND f.severity IN ('critical', 'high', 'medium')
+        GROUP BY 1 ORDER BY 1`, [projectId]),
+    db.query<{ chain: string, scans: number }>(
+      `SELECT cc.chain, count(DISTINCT cc.scan_id)::int AS scans
+         FROM critical_chains cc JOIN scans s ON s.id = cc.scan_id
+        WHERE s.project_id = $1 AND s.status = 'done' AND s.finished_at >= ${since}
+        GROUP BY 1 ORDER BY 1`, [projectId]),
   ])
   return {
     window_days: SUGGEST_WINDOW_DAYS,
-    current_rules: Object.fromEntries(SUGGESTED_KEYS.map(k => [k, rules[k]])) as SuggestGateInput['current_rules'],
+    current_rules: Object.fromEntries([...SUGGESTED_KEYS, ...SUGGESTED_CRITICAL_KEYS].map(k => [k, rules[k]])) as SuggestGateInput['current_rules'],
+    ...((critRuns.rows[0]?.scans ?? 0) > 0
+      ? { critical: { scans: critRuns.rows[0]!.scans, findings_by_score: critScores.rows, chains: critChains.rows } }
+      : {}),
     scans: scans.rows[0] ?? { total: 0, passed: 0, failed: 0, inconclusive: 0, releases: 0, releases_blocked: 0 },
     blocking_reasons: reasons.rows.map(r => ({ code: String(r.code).slice(0, 40), scans: r.scans })),
     rules: top.rows.map(r => ({
@@ -133,8 +177,8 @@ export const suggestGate: TaskDefinition<SuggestGateInput, SuggestGateOutput> = 
     return input && input.scans.total > 0 ? input : null
   },
   instruction: locale => locale === 'fr'
-    ? 'À partir de cet historique de quality gate (métadonnées seulement), propose des seuils de départ réalistes pour ce projet : rules (new_code_only, max_secrets, vuln_block_from, sast_block_from, iac_block_from ; « none » = ne bloque pas), rationale (2 à 6 phrases factuelles : effet attendu sur les analyses et les releases, compromis), exceptions (au plus 8 exceptions candidates, seulement pour des règles listées dans rules de l\'historique, avec un motif et une durée courte). Ne propose jamais d\'exception pour un avis MAL-. Une personne simulera puis décidera : tu proposes seulement, tu ne décides rien.'
-    : 'From this quality gate history (metadata only), propose realistic starting thresholds for this project: rules (new_code_only, max_secrets, vuln_block_from, sast_block_from, iac_block_from; "none" = does not block), rationale (2 to 6 factual sentences: expected effect on analyses and releases, trade-offs), exceptions (at most 8 candidate exceptions, only for rules listed in the history rules, with a reason and a short duration). Never propose an exception for a MAL- advisory. A person will simulate and then decide: you only propose, you decide nothing.',
+    ? 'À partir de cet historique de quality gate (métadonnées seulement), propose des seuils de départ réalistes pour ce projet : rules (new_code_only, max_secrets, vuln_block_from, sast_block_from, iac_block_from ; « none » = ne bloque pas ; et, seulement si l\'historique contient « critical », critical_block_from (gravité ou « none ») et critical_chains_block, en gardant « none » et false sans raison claire de bloquer), rationale (2 à 6 phrases factuelles : effet attendu sur les analyses et les releases, compromis), exceptions (au plus 8 exceptions candidates, seulement pour des règles listées dans rules de l\'historique, avec un motif et une durée courte). Ne propose jamais d\'exception pour un avis MAL-. Une personne simulera puis décidera : tu proposes seulement, tu ne décides rien.'
+    : 'From this quality gate history (metadata only), propose realistic starting thresholds for this project: rules (new_code_only, max_secrets, vuln_block_from, sast_block_from, iac_block_from; "none" = does not block; and, only if the history contains "critical", critical_block_from (severity or "none") and critical_chains_block, keeping "none" and false without a clear reason to block), rationale (2 to 6 factual sentences: expected effect on analyses and releases, trade-offs), exceptions (at most 8 candidate exceptions, only for rules listed in the history rules, with a reason and a short duration). Never propose an exception for a MAL- advisory. A person will simulate and then decide: you only propose, you decide nothing.',
   jsonSchema: {
     type: 'object',
     additionalProperties: false,
@@ -150,6 +194,8 @@ export const suggestGate: TaskDefinition<SuggestGateInput, SuggestGateOutput> = 
           vuln_block_from: oneOf(SEVERITY_OR_NONE),
           sast_block_from: oneOf(SEVERITY_OR_NONE),
           iac_block_from: oneOf(SEVERITY_OR_NONE),
+          critical_block_from: oneOf(SEVERITY_OR_NONE),
+          critical_chains_block: { type: 'boolean' },
         },
       },
       rationale: text(1500),
@@ -174,7 +220,8 @@ export const suggestGate: TaskDefinition<SuggestGateInput, SuggestGateOutput> = 
   finalize: (out, input) => {
     const known = new Set(input.rules.map(r => `${r.tool}\u0000${r.rule_id}`))
     return {
-      rules: out.rules,
+      // 1.2.2 : sans chemin critique dans l'historique, les règles critical_* restent celles du gate.
+      rules: input.critical ? out.rules : withoutCriticalKeys(out.rules),
       rationale: sanitizeText(out.rationale, 1500),
       // Seulement des règles de l'historique, jamais un avis malveillant (H4).
       exceptions: out.exceptions

@@ -78,6 +78,11 @@ export const GateRules = z.object({
   // 1.1.11 : résultats SAST, IaC et qualité des chemins de tests comptés dans le verdict
   // (faux par défaut : déclassés, visibles et comptés à part ; shared/test-paths.ts).
   count_test_paths: z.boolean().default(false),
+  // 1.2.2 (P3, docs/CHEMIN-CRITIQUE.md) : règles du chemin critique, toutes inactives par
+  // défaut ; une valeur n'entre que par un administrateur, après simulation (F9) ou suggestion (I19).
+  critical_block_from: severity.nullable().default(null), // résultat de criticité ≥ 2 bloquant à partir de cette gravité
+  critical_chains_block: z.boolean().default(false), // résultat pris dans une chaîne toxique C1–C6 bloquant
+  critical_coverage_required: z.boolean().default(false), // chemin critique non calculé ou incomplet = non concluant
 }).strict()
 export type GateRules = z.infer<typeof GateRules>
 
@@ -106,6 +111,7 @@ export const VerdictReason = z.object({
     'malicious-package', 'secret', 'vuln', 'sast', 'iac', 'other',
     'module-error', 'module-missing', 'output-invalid', 'coverage-gap', 'feed-stale',
     'license-denied', 'license-review', 'kev', 'epss', 'quarantine', 'test-paths',
+    'critical-chain', 'critical-score', 'critical-coverage',
     // 1.3.0 (W15) : résultats sur un avis retiré de la base OSV, plus comptés (information).
     'advisory-withdrawn',
   ]),

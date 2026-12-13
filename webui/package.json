@@ -7,7 +7,7 @@
   "author": "Vincent Tisseront",
   "type": "module",
   "engines": {
-    "node": ">=22.12.0 <23"
+    "node": ">=22.13.0 <23"
   },
   "scripts": {
     "dev": "nuxt dev",
@@ -24,9 +24,12 @@
     "test:e2e": "vitest run --config vitest.e2e.config.ts"
   },
   "dependencies": {
+    "@astryxdesign/core": "0.7.23",
+    "@astryxdesign/theme-neutral": "0.7.23",
     "@iconify-json/lucide": "1.2.158",
     "@nuxt/ui": "4.13.0",
     "@nuxtjs/i18n": "10.6.0",
+    "@stylexjs/stylex": "0.19.2",
     "h3": "1.15.11",
     "ldapts": "9.2.0",
     "nodemailer": "10.5.0",
@@ -41,6 +44,7 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@astryxdesign/cli": "0.7.23",
     "@nuxt/eslint": "1.17.0",
     "@nuxt/test-utils": "4.4.0",
     "@types/node": "22.20.5",

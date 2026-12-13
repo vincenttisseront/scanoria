@@ -2769,6 +2769,12 @@ export default {
       quarantine_days: 'New version quarantine (days)',
       quarantine_days_help: 'A dependency published more recently blocks a release. 0: no quarantine.',
       count_test_paths: 'Count findings in tests',
+      critical_block_from: 'Findings in a critical zone blocking from',
+      critical_block_from_help: 'Off by default ("does not block"): criticality only raises the priority. Otherwise a new finding of criticality 2 or more (file in a zone Z1–Z8, delivery secret) fails the verdict from this severity, even below the other thresholds.',
+      critical_chains_block: 'Toxic chain blocks',
+      critical_chains_block_help: 'Off by default. A new finding caught in a toxic chain C1–C6 (external PR to secret, entry to exploited dependency, exposed injection, delivery secret, critical zone without review, armed agent) fails the verdict.',
+      critical_coverage_required: 'Critical path required',
+      critical_coverage_required_help: 'Off by default. A code analysis whose critical path could not be fully computed, or whose zone Z1–Z4 no SAST tool examined, is inconclusive, hence blocking.',
       count_test_paths_help: 'Off by default: medium or lower SAST, IaC and quality findings in tests (tests/, test_*.py, *.spec.ts…) are downgraded, hidden by default from the findings list and exports (one click shows them) and left out of the verdict. When on, they are shown and count in the verdict. Critical and high findings, secrets and dependencies always count.',
     },
     severities: {
@@ -2801,6 +2807,9 @@ export default {
       'epss': 'Vulnerabilities likely to be exploited (EPSS) ×{count}',
       'quarantine': 'Dependencies too recent (quarantine) ×{count}',
       'test-paths': 'Downgraded because in tests ×{count}',
+      'critical-chain': 'Critical path toxic chains ×{count}',
+      'critical-score': 'Findings in a critical zone ×{count}',
+      'critical-coverage': 'Critical path not fully computed',
       'advisory-withdrawn': 'Advisories withdrawn by their source, no longer counted ×{count}',
     },
     actions: {
@@ -4229,6 +4238,26 @@ export default {
     },
   },
   critical: {
+    chains: {
+      title: 'Toxic chains',
+      help: 'Signals that, together, make a finding exploitable. Computed without AI; they only block if the gate rule “Toxic chain blocks” is on.',
+      name: {
+        C1: 'External PR to secret',
+        C2: 'Entry to exploited dependency',
+        C3: 'Exposed injection',
+        C4: 'Delivery secret',
+        C5: 'Critical zone without review',
+        C6: 'Armed agent',
+      },
+      desc: {
+        C1: 'A workflow triggered by an external PR (pull_request_target, workflow_run) also holds a secret, a template injection, excessive permissions or an exposed artifact.',
+        C2: 'Actively exploited (KEV) or likely exploited (EPSS) dependency, imported on a path from an HTTP route.',
+        C3: 'Injection (command, SQL, code, deserialization, SSRF, path, XXE) reached from an HTTP route.',
+        C4: 'Secret found in build or delivery (CI, deployment).',
+        C5: 'Finding in an authentication, CI or delivery zone with no CODEOWNERS owner, while the repository declares some.',
+        C6: 'The repository holds an agent or an MCP server, and a workflow opens it to external input.',
+      },
+    },
     paths: {
       title: 'Attack paths',
       loading: 'Computing paths…',
@@ -4547,6 +4576,7 @@ export default {
       activeWarning: 'Active mode: active probes (injections, submitted forms) will be sent to {url}.',
       activeConfirm: 'I confirm active mode on this target (recorded in the audit log).',
       activeNeedsConfirm: 'Launching will ask you to confirm active mode on this target.',
+      permanentWarning: 'Permanent target: the browser agent will submit forms and inject payloads. If this is production, real data can be written or changed.',
       confirmTitle: 'Confirm active mode on {name}',
       confirmBody: 'The DAST modules will send active probes to {url}: injections, submitted forms, data written into the application. Only this target is reached; its authentication stays in the appliance. The target stays in active mode after this scan until it is set back to passive (DAST page). The confirmation is recorded in the audit log.',
       confirmLaunch: 'Confirm and launch',
@@ -5025,7 +5055,8 @@ export default {
     scanModal: {
       title: 'Scan {name}',
       body: 'Passive DAST scan with the dast profile. Follow the result on the scan page.',
-      bodyActive: 'DAST scan in active mode with the dast profile: real attack payloads are sent to the target, and the modules that only act in active mode (browser agent, Xalgorix) run if the target is a test environment. The result follows on the scan page; AI module findings stay out of the verdict until someone confirms them.',
+      bodyActive: 'DAST scan in active mode with the dast profile: real attack payloads are sent to the target, and the modules that only act in active mode run: the browser agent on any target, Xalgorix on a test environment only. The result follows on the scan page; AI module findings stay out of the verdict until someone confirms them.',
+      permanentWarning: 'Permanent target: the browser agent will submit forms and inject payloads on {url}. If this is production, real data can be written or changed.',
     },
     reasons: {
       'not-human': 'People only: an agent or bot account never declares or activates a target.',

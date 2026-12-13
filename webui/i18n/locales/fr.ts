@@ -2769,6 +2769,12 @@ export default {
       quarantine_days: 'Quarantaine des nouvelles versions (jours)',
       quarantine_days_help: 'Une dépendance publiée depuis moins longtemps bloque en release. 0 : pas de quarantaine.',
       count_test_paths: 'Compter les résultats des tests',
+      critical_block_from: 'Résultats en zone critique bloquants à partir de',
+      critical_block_from_help: 'Inactif par défaut (« ne bloque pas ») : la criticité relève seulement la priorité. Sinon, un nouveau résultat de criticité 2 ou plus (fichier en zone Z1–Z8, secret de livraison) fait échouer le verdict dès cette gravité, même sous les autres seuils.',
+      critical_chains_block: 'Chaîne toxique bloquante',
+      critical_chains_block_help: 'Inactif par défaut. Un nouveau résultat pris dans une chaîne toxique C1–C6 (PR externe vers secret, entrée vers dépendance exploitée, injection exposée, secret de livraison, zone critique sans revue, agent armé) fait échouer le verdict.',
+      critical_coverage_required: 'Chemin critique exigé',
+      critical_coverage_required_help: 'Inactif par défaut. Une analyse de code dont le chemin critique n’a pas pu être calculé en entier, ou dont une zone Z1–Z4 n’a été vue par aucun outil SAST, est non concluante, donc bloquante.',
       count_test_paths_help: 'Désactivé par défaut : les résultats SAST, IaC et qualité de gravité moyenne ou moins trouvés dans les tests (tests/, test_*.py, *.spec.ts…) sont déclassés, masqués par défaut de la liste des résultats et des exports (affichables d’un clic) et hors verdict. Activé, ces résultats sont affichés et comptent dans le verdict. Les résultats critiques ou élevés, les secrets et les dépendances comptent toujours.',
     },
     severities: {
@@ -2801,6 +2807,9 @@ export default {
       'epss': 'Vulnérabilités à forte probabilité d’exploitation (EPSS) ×{count}',
       'quarantine': 'Dépendances trop récentes (quarantaine) ×{count}',
       'test-paths': 'Déclassés car dans les tests ×{count}',
+      'critical-chain': 'Chaînes toxiques du chemin critique ×{count}',
+      'critical-score': 'Résultats en zone critique ×{count}',
+      'critical-coverage': 'Chemin critique non calculé en entier',
       'advisory-withdrawn': 'Avis retirés par leur source, plus comptés ×{count}',
     },
     actions: {
@@ -4229,6 +4238,26 @@ export default {
     },
   },
   critical: {
+    chains: {
+      title: 'Chaînes toxiques',
+      help: 'Signaux qui, réunis, rendent un résultat exploitable. Calculées sans IA ; elles ne bloquent que si la règle « Chaîne toxique bloquante » du gate est activée.',
+      name: {
+        C1: 'PR externe vers secret',
+        C2: 'Entrée vers dépendance exploitée',
+        C3: 'Injection exposée',
+        C4: 'Secret de livraison',
+        C5: 'Zone critique sans revue',
+        C6: 'Agent armé',
+      },
+      desc: {
+        C1: 'Un workflow déclenché par une PR externe (pull_request_target, workflow_run) contient aussi un secret, une injection de gabarit, des droits trop larges ou un artefact exposé.',
+        C2: 'Dépendance exploitée activement (KEV) ou à forte probabilité d’exploitation (EPSS), importée sur un chemin depuis une route HTTP.',
+        C3: 'Injection (commande, SQL, code, désérialisation, SSRF, chemin, XXE) atteinte depuis une route HTTP.',
+        C4: 'Secret trouvé dans la construction ou la livraison (CI, déploiement).',
+        C5: 'Résultat en zone d’authentification, de CI ou de livraison sans propriétaire CODEOWNERS, alors que le dépôt en déclare.',
+        C6: 'Le dépôt contient un agent ou un serveur MCP, et un workflow lui ouvre une entrée externe.',
+      },
+    },
     paths: {
       title: 'Chemins d’attaque',
       loading: 'Calcul des chemins…',
@@ -4547,6 +4576,7 @@ export default {
       activeWarning: 'Mode actif : des sondes actives (injections, formulaires soumis) seront envoyées à {url}.',
       activeConfirm: 'Je confirme le mode actif sur cette cible (tracé dans l’audit).',
       activeNeedsConfirm: 'Le lancement vous demandera de confirmer le mode actif sur cette cible.',
+      permanentWarning: 'Cible permanente : l’agent navigateur va soumettre des formulaires et injecter des charges. Si c’est la production, des données réelles peuvent être écrites ou modifiées.',
       confirmTitle: 'Confirmer le mode actif sur {name}',
       confirmBody: 'Les modules DAST enverront des sondes actives à {url} : injections, formulaires soumis, données écrites dans l’application. Seule cette cible est jointe ; son authentification reste dans l’appliance. La cible reste en mode actif après cette analyse, jusqu’à son retour au passif (page DAST). La confirmation est tracée dans l’audit.',
       confirmLaunch: 'Confirmer et lancer',
@@ -5025,7 +5055,8 @@ export default {
     scanModal: {
       title: 'Analyser {name}',
       body: 'Analyse DAST en mode passif avec le profil dast. Le résultat suit dans la page de l’analyse.',
-      bodyActive: 'Analyse DAST en mode actif avec le profil dast : de vraies charges d’attaque partent vers la cible, et les modules qui n’agissent qu’en actif (agent navigateur, Xalgorix) tournent si la cible est une recette. Le résultat suit dans la page de l’analyse ; les constats des modules IA restent hors verdict tant que personne ne les a confirmés.',
+      bodyActive: 'Analyse DAST en mode actif avec le profil dast : de vraies charges d’attaque partent vers la cible, et les modules qui n’agissent qu’en actif tournent : l’agent navigateur sur toute cible, Xalgorix sur une recette seulement. Le résultat suit dans la page de l’analyse ; les constats des modules IA restent hors verdict tant que personne ne les a confirmés.',
+      permanentWarning: 'Cible permanente : l’agent navigateur va soumettre des formulaires et injecter des charges sur {url}. Si c’est la production, des données réelles peuvent être écrites ou modifiées.',
     },
     reasons: {
       'not-human': 'Réservé à une personne : un compte agent ou bot ne déclare ni n’active jamais une cible.',

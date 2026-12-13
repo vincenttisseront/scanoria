@@ -92,6 +92,16 @@ Certaines combinaisons sont graves alors que chaque élément pris seul est moye
 | C5 « Zone critique sans revue » | fichier Z2/Z6/Z7 sans propriétaire `CODEOWNERS`, ou branche sans revue obligatoire (Scorecard) |
 | C6 « Agent armé » | fichier d'instructions d'agent ou serveur MCP + workflow qui donne à l'agent un jeton d'écriture sur une entrée externe (issue, PR) |
 
+**Livré en P3 (1.2.2)**. Écart assumé avec la proposition : une chaîne n'est **pas** un résultat de synthèse. Un résultat de plus entrerait dans le verdict par les seuils de gravité habituels, alors que les règles du chemin critique sont inactives par défaut, et n'aurait pas de cycle de vie (jamais « corrigé » à part de ses résultats d'origine). Elle est donc une ligne de la table `critical_chains` (migration 037), rattachée au résultat qui la porte dans le calcul de l'analyse, avec sa preuve (route, fichier, CWE, zones…), et remplacée avec ce calcul. Règles appliquées, sans IA :
+- C1 : résultat zizmor `dangerous-triggers` dont le workflow contient aussi un secret, une injection de gabarit, des droits trop larges, un artefact exposé, `secrets: inherit` ou un empoisonnement de cache ; une action non épinglée seule ne suffit pas ;
+- C2 : dépendance KEV ou EPSS ≥ 0,1 importée sur un chemin d'attaque P2 ; l'appel de la fonction vulnérable n'est pas démontré ;
+- C3 : résultat SAST CWE-22, 78, 89, 94, 95, 502, 611 ou 918 atteint par un chemin d'attaque P2 ;
+- C4 : secret de score 3 (trouvé en Z6 ou Z7) ;
+- C5 : résultat de gravité moyenne ou plus en Z2, Z6 ou Z7 sans propriétaire, **seulement si le dépôt a un fichier CODEOWNERS** (sinon tous les résultats le seraient ; l'absence de revue obligatoire de branche reste du ressort de Scorecard) ;
+- C6 : le dépôt a une zone Z8 et zizmor relève un déclencheur dangereux, une injection de gabarit ou des droits trop larges dans un workflow.
+
+La fiche résultat et l'onglet « Chemin critique » montrent les chaînes ; le calcul passe **avant** le verdict, pour que les règles du gate le lisent.
+
 ## 4. Modèle de données (migration 035, par l'intégrateur)
 
 ```sql
@@ -146,6 +156,10 @@ Trois nouveaux champs de `GateRules`, **vides par défaut** :
 | `critical_chains_block` | une chaîne toxique C1–C6 nouvelle bloque |
 | `critical_coverage_required` | une zone Z1–Z4 sans aucun outil SAST applicable rend le verdict non concluant (G13) |
 
+Livré en P3 (1.2.2) : les trois champs valent `null`, `false`, `false`. Ils suivent les règles du verdict (nouveau code, tri humain, exceptions datées, résultats IA non confirmés exclus, paquets malveillants laissés à H4) ; un résultat bloqué par eux n'est plus compté une seconde fois dans les raisons par gravité, sauf un secret, toujours compté contre `max_secrets`. `critical_coverage_required` rend aussi non concluante une analyse de code dont le chemin critique n'a pas été calculé en entier (liste des fichiers absente ou tronquée) ; il ne s'applique ni aux images, ni aux SBOM, ni aux re-corrélations, ni au rejeu d'un plan d'avant la 1.2.2 (G11). Verrous (G8) : gravité plus basse, `true` plus stricts. Le simulateur F9 attribue les raisons `critical-chain`, `critical-score` et `critical-coverage` à leur règle ; I19 peut proposer `critical_block_from` et `critical_chains_block` à partir des seuls comptes de la période (résultats par score, analyses par chaîne), jamais `critical_coverage_required`.
+
+Limites connues : une analyse faite avant la 1.2.2 n'a pas de chaînes calculées, donc le simulateur ne peut pas les y compter ; un résultat recoupé (F16) garde sur son représentant la criticité la plus haute et toutes les chaînes du groupe ; au-delà de 5 000 chaînes par analyse, les moins directes (C6, C5) sont écartées d'abord et, si `critical_chains_block` est actif, l'analyse est non concluante.
+
 Pourquoi vides par défaut alors que le principe 8 demande des défauts actifs : activer d'office bloquerait des releases qui passaient la veille. Proposition : la console lance le **simulateur F9** automatiquement sur l'historique, affiche « N releases auraient été bloquées », et **I19 propose** les valeurs ; l'administrateur valide d'un clic. Les profils `release` d'entreprise peuvent les verrouiller (G8). Décision du 2026-12-12 : ce défaut prudent est retenu.
 
 ### 5.3 Autres usages, sans réglage
@@ -153,7 +167,7 @@ Pourquoi vides par défaut alors que le principe 8 demande des défauts actifs :
 - **DAST** (K14, ZAP, Nuclei) : l'agent navigateur et ZAP visitent d'abord les routes Z1 qui mènent à Z2–Z4.
 - **I2, I3, I4** : le contexte envoyé à l'IA cite le chemin (sans changer les garde-fous) ; I3 ne peut pas classer « faux positif probable » un résultat de score 3 sans citation.
 - **Remédiation** (H8, I4) : les PR de correctif des dépendances critiques sont ouvertes d'abord.
-- **Revue** : une PR qui modifie une zone Z2, Z6 ou Z7 reçoit dans son commentaire la mention « modifie le chemin critique » et la liste des zones touchées.
+- **Revue** : une PR qui modifie une zone Z2, Z6 ou Z7 reçoit dans son commentaire la mention « modifie le chemin critique » et la liste des zones touchées (livré en P3 : section « Chemin critique modifié », 20 fichiers au plus, calcul de l'analyse de la PR).
 
 ## 6. Méthodes de compromission et corrections
 
@@ -168,6 +182,11 @@ Pour chaque famille : la technique, un cas réel qui l'illustre, ce que Scanoria
 | Confusion de dépendances (paquet public au nom d'un paquet interne) | recherche Birsan (2021) | aucun | tout | dans `.scanoria.yml` ou les réglages : **espaces de noms internes** ; tout paquet de cet espace résolu depuis un registre public est un résultat `critical` ; lockfile vérifié |
 | Lockfile modifié vers une source hors registre | URL `resolved` vers un hôte tiers | aucun | contrôle d'intégrité des lockfiles | vérification `resolved`/`integrity` des lockfiles npm, pnpm, yarn, poetry (déterministe, intégrée au runner) ; ou module **lockfile-lint** (à revérifier) |
 | Image de base ou action non épinglée | `tj-actions/changed-files` (2025) : étiquettes réécrites | zizmor (actions non épinglées), hadolint (`latest`) | `FROM` sans `@sha256:` hors `latest`, lien avec Z6/Z7 | règle « image de base non épinglée par empreinte » dans les Dockerfile Z7 ; chaîne C1 si l'action est dans un workflow avec secrets |
+
+**Livré en P4 (1.2.3)**, module `supply-check` (outil de l'appliance, sans réseau ni exécution) : confusion de dépendances, intégrité des lockfiles (npm, yarn, pnpm, Poetry, uv, Pipenv, Cargo), URL en `http://`, distance de nom (une opération près d'un paquet populaire de la liste embarquée) et images de base non épinglées. Écarts assumés avec le tableau ci-dessus :
+- les espaces de noms internes sont **déduits** de `.npmrc` (`@portée:registry=` vers un hôte autre que le registre public) et du mélange de registres dans le lockfile, sans réglage (principe 8) ; un miroir privé unique, qui sert aussi les paquets publics, ne donne aucun signal ;
+- la confusion est de gravité **medium**, et non `critical` : un `critical` bloquerait le verdict par le seuil `vuln_block_from` par défaut, alors que les règles du chemin critique sont inactives par défaut ;
+- la provenance des artefacts publiés (attestations npm, PyPI, Sigstore) demande d'interroger les registres : elle n'est pas dans cette version.
 
 ### 6.2 CI/CD et secrets
 | Technique | Cas réel | Déjà couvert | Manque | Correction |

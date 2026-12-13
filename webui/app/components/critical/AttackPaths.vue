@@ -5,8 +5,10 @@ Copyright (C) 2026 Vincent Tisseront
 Chemins d'attaque d'un résultat (P2), dans sa fiche : route HTTP d'entrée,
 garde d'authentification vue ou non dans le fichier de la route, puis les
 fichiers reliés par les imports internes jusqu'au fichier du résultat ou à
-l'import de son composant (GET /api/findings/:id/attack-paths). Présomption
-statique, calculée sans IA : lecture seule, aucun effet sur le verdict.
+l'import de son composant (GET /api/findings/:id/attack-paths) ; et les
+chaînes toxiques C1–C6 que porte le résultat (P3). Présomption statique,
+calculée sans IA : lecture seule ; une chaîne n'entre dans le verdict que si
+la règle critical_chains_block du gate est activée.
 -->
 
 <script setup lang="ts">
@@ -21,6 +23,7 @@ interface Out {
   scan_id: string | null
   coverage: { graph: boolean, entries: number, truncated: boolean } | null
   paths: AttackPath[]
+  chains?: { chain: string, evidence: Record<string, unknown> }[]
 }
 
 const data = ref<Out | null>(null)
@@ -45,7 +48,15 @@ watch(() => props.findingId, async (id) => {
   }
 }, { immediate: true })
 
-const visible = computed(() => loading.value || failed.value || !!data.value?.coverage)
+const visible = computed(() => loading.value || failed.value || !!data.value?.coverage || !!data.value?.chains?.length)
+/** Preuve d'une chaîne, champ par champ, en texte (jamais de HTML). */
+function evidenceText(e: Record<string, unknown>): string {
+  return Object.entries(e)
+    .filter(([, v]) => v !== null && v !== undefined && v !== '')
+    .map(([k, v]) => `${k} : ${Array.isArray(v) ? v.join(', ') : String(v)}`)
+    .join(' · ')
+    .slice(0, 600)
+}
 const authColor = (a: Entry['auth']) => (a === 'not-seen' ? 'error' : a === 'seen' ? 'success' : 'neutral')
 const authLabel = (a: Entry['auth']) => t(`critical.paths.auth.${a ?? 'unknown'}`)
 </script>
@@ -88,15 +99,43 @@ const authLabel = (a: Entry['auth']) => t(`critical.paths.auth.${a ?? 'unknown'}
     />
 
     <template v-else-if="data">
+      <ul
+        v-if="data.chains?.length"
+        class="space-y-1"
+        data-slot="attack-chains"
+      >
+        <li
+          v-for="c in data.chains"
+          :key="c.chain"
+          class="space-y-0.5 rounded-md border border-error/40 bg-error/5 p-2 text-xs"
+          :data-chain="c.chain"
+        >
+          <div class="flex flex-wrap items-center gap-1.5">
+            <UBadge
+              size="sm"
+              color="error"
+              variant="subtle"
+              :label="c.chain"
+            />
+            <span class="font-medium">{{ t(`critical.chains.name.${c.chain}`) }}</span>
+          </div>
+          <p class="text-muted">
+            {{ t(`critical.chains.desc.${c.chain}`) }}
+          </p>
+          <p class="break-all font-mono text-dimmed">
+            {{ evidenceText(c.evidence) }}
+          </p>
+        </li>
+      </ul>
       <p
-        v-if="!data.paths.length"
+        v-if="!data.paths.length && data.coverage"
         data-slot="attack-paths-none"
         class="text-sm text-muted"
       >
         {{ t('critical.paths.none', { count: data.coverage?.entries ?? 0 }) }}
       </p>
       <ol
-        v-else
+        v-else-if="data.paths.length"
         class="space-y-2"
       >
         <li

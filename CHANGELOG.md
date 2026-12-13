@@ -17,7 +17,58 @@ jamais reconstruits : une version rejetée est remplacée par la suivante.
 - **Veille vulnérabilités, première étape (`docs/VEILLE.md`, W1, W15, W8).** Le but de la série 1.3 : savoir, sans rien régler, quel avis publié touche un projet enregistré, pourquoi, et quoi faire.
 - **OSV toutes les heures (W1)** : un nouveau minuteur `scanoria-feeds-delta` applique chaque heure les avis publiés ou modifiés depuis le dernier passage (`modified_id.csv` de chaque écosystème OSV), en plus du vidage complet quotidien. Les seuls projets dont le dernier SBOM contient un paquet touché sont aussitôt re-corrélés, sans réanalyse. Une panne garde la base active, et le vidage quotidien rattrape ; un miroir hors ligne n’est jamais interrogé par ce minuteur.
 - **Avis modifiés ou retirés (W15)** : la console suit les avis OSV publiés, modifiés, retirés ou disparus des 7 derniers jours. Un résultat dont la règle est un avis **retiré par sa source** ne compte plus dans le quality gate (raison informative `advisory-withdrawn`) ; un avis `MAL-` n’est jamais écarté. La fiche d’un résultat de dépendance montre l’**historique de l’avis**.
-- **Fins de vie (W8)** : nouvelle base `eol` (endoflife.date, MIT). Un runtime, un framework, une base de données ou un système présent dans un SBOM et **hors support**, ou à moins de 90 jours de sa fin, devient un résultat `scanoria/eol/<produit>` (gravité `medium` hors support, `low` bientôt), qui ne bloque jamais le gate. Catalogue 55.
+- **Fins de vie (W8)** : nouvelle base `eol` (endoflife.date, MIT). Un runtime, un framework, une base de données ou un système présent dans un SBOM et **hors support**, ou à moins de 90 jours de sa fin, devient un résultat `scanoria/eol/<produit>` (gravité `medium` hors support, `low` bientôt), qui ne bloque jamais le gate. Catalogue 57.
+
+## 1.2.6 — non publiée
+
+### Ajouté
+
+- **Système de conception Astryx installé dans la console** (demande de Vincent) : `@astryxdesign/core`, `@astryxdesign/theme-neutral` et `@stylexjs/stylex` en dépendances, `@astryxdesign/cli` en dépendance de développement, toutes en version exacte (0.7.23 et 0.19.2, MIT, publiées par Meta). Astryx est une bibliothèque **React 19** : `react` et `react-dom` entrent dans le fichier de verrouillage comme dépendances de pair. Aucune page ne l'importe encore : la sortie Nitro livrée dans l'appliance est inchangée.
+- **Documentation pour les agents** : `npx astryx init` a créé `webui/AGENTS.md` (conventions Astryx entre les marqueurs `ASTRYX:START` / `ASTRYX:END`) et `webui/GEMINI.md`, qui l'importe. Ces conventions visent des pages React ; la console reste en Vue et Nuxt UI tant qu'aucune migration n'est décidée.
+- **Dépendances transitives** : l'outil `@astryxdesign/cli` fait monter quelques paquets Babel déjà présents (`@babel/parser`, `@babel/types`, `@babel/traverse`… de 7.29.15 à 7.29.19), utilisés seulement pendant la construction. Node.js 22.13 au moins est désormais exigé (`engines`), ce que respecte le Node épinglé de l'appliance.
+
+## 1.2.5 — non publiée
+
+### Corrigé
+
+- **Cible DAST retirée puis redéclarée** : après « Retirer », redéclarer une cible du même nom répondait « Cet élément existe déjà », alors que la liste ne la montrait plus. La cible retirée garde sa ligne pour l'historique des analyses et de l'audit, mais son nom est libéré : il n'est plus unique que parmi les cibles non retirées (migration 038).
+- **Catalogue relu aussi par le contrôle de santé qui suit une mise à jour** : en 1.2.4, la relecture du catalogue après une mise à jour était faite par le helper de la version *précédente*. Une appliance passée de 1.2.3 à 1.2.4 gardait donc l'ancien manifeste de l'agent navigateur (`E_DAST_AI_REFUSED : … created via manual (allowed: recette)`) jusqu'à l'actualisation quotidienne du catalogue. Le contrôle de santé lancé cinq minutes après la mise à jour tourne avec la nouvelle version : quand la santé est bonne, il relit maintenant le catalogue, et les manifestes de même version sont resynchronisés.
+
+## 1.2.4 — non publiée
+
+### Modifié
+
+- **Agent navigateur sur toute cible déclarée** (décisions de Vincent du 2026-12-12) : `browser-agent` n'exige plus une cible créée par la recette (J14), ni même une cible éphémère. Toute cible DAST déclarée par un administrateur suffit, éphémère ou permanente, à la main ou proposée par la cartographie. Le **mode actif confirmé** reste obligatoire. Les refus `E_DAST_AI_REFUSED : … created via manual (allowed: recette)` et `… refuses a permanent target` disparaissent donc. Le mode passif reste refusé, par le runner puis par l'agent. Le manifeste est resynchronisé par l'actualisation du catalogue (56), sans réinstaller le module. Xalgorix (K11) garde la recette seule.
+- **Avertissement sur une cible permanente** : quand une analyse active vise une cible permanente, la modale « Analyser (actif) » de la page Cibles DAST et le choix DAST du lancement d'une analyse affichent un avertissement rouge. L'agent navigateur va soumettre des formulaires et injecter des charges : si c'est la production, des données réelles peuvent être écrites ou modifiées.
+- **Catalogue relu après chaque mise à jour de la console** : une mise à jour réussie actualise aussitôt l'index du catalogue. Un manifeste modifié sans changement de version ni d'image (bloc `scan.dast`, commande) s'applique donc dès la mise à jour, sans attendre un clic sur « Actualiser » ni la fenêtre des mises à jour automatiques. Hors ligne ou en échec, l'index en place sert et la mise à jour reste réussie (`catalog_refreshed` dans le résultat).
+
+## 1.2.3 — non publiée
+
+### Ajouté
+
+- **Chaîne d’approvisionnement (chemin critique P4), module « Contrôles de chaîne d’approvisionnement » (`supply-check`)** : un nouveau scanner de l’appliance lit, **sans rien télécharger ni exécuter**, les manifestes, lockfiles, configurations de registre et Dockerfile du dépôt. Il signale :
+  - la **confusion de dépendances** : portée npm déclarée privée dans `.npmrc` mais résolue sur le registre public, paquet sans portée servi par un registre privé alors que d’autres viennent du public, `--extra-index-url` ou `PIP_EXTRA_INDEX_URL` (pip prend la version la plus haute de tous les index), source Poetry `supplemental` ;
+  - les **lockfiles sans empreinte** (npm, yarn, pnpm, Poetry, uv, Pipenv, Cargo) et les registres ou archives en `http://` ;
+  - les **noms proches d’un paquet populaire** (typosquat, une lettre de différence, ou les mêmes lettres sans tiret) parmi les dépendances directes npm et PyPI ;
+  - les **images de base non épinglées** par empreinte (`FROM` sans `@sha256:`).
+  Gravité **moyenne** au plus : avec le gate par défaut, aucun verdict ne change. Le module est proposé dès qu’un projet a un gestionnaire de paquets ou un Dockerfile, et il entre dans les packs Node.js et Python. Les identifiants et la requête d’une URL de registre ne sont jamais recopiés.
+- Catalogue 55.
+
+### Limites connues
+
+- GuardDog (analyse du code des nouvelles dépendances) et la provenance des paquets publiés suivront dans une prochaine version.
+
+## 1.2.2 — non publiée
+
+### Ajouté
+
+- **Chaînes toxiques (chemin critique P3)** : à la fin de chaque analyse, la console repère, **sans IA**, six combinaisons qui rendent un résultat exploitable et les rattache au résultat qui les porte, avec leur preuve : C1 PR externe vers secret (déclencheur `pull_request_target` ou `workflow_run` et, dans le même workflow, un secret, une injection de gabarit, des droits trop larges ou un artefact exposé), C2 dépendance exploitée (KEV ou EPSS ≥ 0,1) importée depuis une route, C3 injection (commande, SQL, code, désérialisation, SSRF, chemin, XXE) atteinte depuis une route, C4 secret dans la CI ou la livraison, C5 zone d’authentification, de CI ou de livraison sans propriétaire `CODEOWNERS` (si le dépôt en a un), C6 agent ou serveur MCP avec un workflow ouvert à une entrée externe. La fiche résultat et l’onglet « Chemin critique » les montrent. Une chaîne ne change ni la gravité ni le score.
+- **Trois règles de quality gate facultatives, inactives par défaut** : « Résultats en zone critique bloquants à partir de » (gravité, résultats de criticité 2 ou plus), « Chaîne toxique bloquante » et « Chemin critique exigé » (analyse non concluante si le chemin critique n’a pas été calculé en entier, ou si une zone Z1–Z4 n’a été vue par aucun outil SAST). Elles suivent les règles habituelles (nouveau code, tri, exceptions datées) et les verrous de profil. Le simulateur montre leur effet sur l’historique, et la suggestion de seuils par l’IA peut proposer les deux premières ; l’enregistrement reste un clic d’administrateur. **Un gate existant ne change pas.**
+- **Commentaire de PR** : une PR qui modifie des fichiers d’authentification, de construction ou de livraison (zones Z2, Z6, Z7) reçoit une section « Chemin critique modifié » qui les liste.
+
+### Modifié
+
+- Le chemin critique est calculé **juste avant** le verdict, et non plus juste après, pour que les règles ci-dessus le lisent. Sans ces règles, le verdict est identique.
 
 ## 1.2.1 — non publiée
 

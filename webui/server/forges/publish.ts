@@ -230,6 +230,7 @@ export async function publishScan(db: Queryable, scanId: string, opts: PublishOp
         dependencies: phase === 'final' ? await dependencyDiff(db, scan, ctx, base?.baseScanId ?? null) : null,
         quarantineDays: scan.quarantine_days ?? 7,
         aiVerdict: phase === 'final' ? await aiVerdict(db, scan.id, locale) : null,
+        criticalChanges: phase === 'final' ? await criticalChanges(db, scan.id, pr.changed_files).catch(() => []) : [],
       })
       const existing = (await publication(db, scan.id, 'pr-comment'))?.external_id ?? await previousComment(db, scan)
       const id = await ctx.publisher.upsertComment(ctx.repo, pr.number, body, existing)
@@ -255,4 +256,16 @@ export async function publishScan(db: Queryable, scanId: string, opts: PublishOp
     }
   }
   return failed ? 'error' : 'published'
+}
+
+/** 1.2.2 (P3) : fichiers modifiés par la PR en zone Z2, Z6 ou Z7 du calcul de l'analyse. */
+async function criticalChanges(db: Queryable, scanId: string, changed: unknown): Promise<{ zone: string, path: string }[]> {
+  if (!Array.isArray(changed)) return []
+  const files = changed.filter((p): p is string => typeof p === 'string' && p.length > 0 && p.length <= 1024).slice(0, 3000)
+  if (!files.length) return []
+  const r = await db.query<{ zone: string, path: string }>(
+    `SELECT DISTINCT ON (path) zone, path FROM critical_zones
+      WHERE scan_id = $1 AND zone IN ('Z2', 'Z6', 'Z7') AND path = ANY ($2::text[])
+      ORDER BY path, zone LIMIT 200`, [scanId, files])
+  return r.rows
 }

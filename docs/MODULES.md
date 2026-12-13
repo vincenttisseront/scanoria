@@ -59,6 +59,7 @@ qui est risqué ou irréversible (licence restrictive, désinstallation).
 | `nuclei` | scanner (DAST, image construite, 0.10) | dast | 3.11.1 | MIT | `nuclei-templates`, cible DAST autorisée |
 | `nuclei-templates` | feed (0.10) | dast | 10.5.3 | MIT | — |
 | `surface-index` | scanner compagnon (0.10, I22) | sast | 1.0.0 | AGPL-3.0-or-later | — |
+| `supply-check` | scanner (1.2.3, P4) | sca | 1.0.0 | AGPL-3.0-or-later | — |
 
 `surface-index` est un **compagnon informatif** : son outil (bibliothèque
 standard Python, `scan-tools/surface-index`) relève statiquement routes HTTP,
@@ -71,6 +72,29 @@ Depuis la 1.2.1 (chemin critique P2), chaque route porte aussi `auth` :
 fichier, `not-seen` sinon, absent quand le langage n'est pas lu. Avec les
 imports internes relevés par `reach-index` (`reach-index/local`), la console
 en déduit les chemins d'attaque affichés sur la fiche d'un résultat.
+
+`supply-check` (chemin critique P4) est un scanner ordinaire de l'appliance
+(bibliothèque standard Python, `scan-tools/supply-check`, réseau coupé) : il lit
+manifestes, lockfiles, configurations de registre (`.npmrc`, `.yarnrc.yml`,
+`pip.conf`, `requirements*.txt`, Poetry, Pipenv, workflows) et Dockerfile, sans
+rien télécharger ni exécuter. Règles : `insecure-source` (registre ou archive
+en `http://`, `--trusted-host`), `dependency-confusion` (portée npm déclarée
+privée dans `.npmrc` mais résolue sur le registre public ; paquet sans portée
+servi par un registre privé quand d'autres viennent du public ;
+`--extra-index-url`, `PIP_EXTRA_INDEX_URL`, source Poetry `supplemental`),
+`lockfile-integrity` (entrée sans `integrity`, `hashes` ou `checksum`),
+`typosquat` (dépendance directe à une lettre d'un paquet populaire de la liste
+embarquée, voisins légitimes compris dans la liste) et `unpinned-base-image`
+(`FROM` sans `@sha256:`, hors `scratch`, étapes précédentes et images
+paramétrées). Gravités **medium** au plus : le gate par défaut ne change pas.
+Les identifiants et la requête d'une URL ne sont jamais recopiés, ni un segment
+de chemin qui ressemble à un jeton. Une portée déclarée dans un `.npmrc` ou un
+`.yarnrc.yml` (`npmScopes`) ne vaut que pour les lockfiles de son dossier et de
+ses sous-dossiers. Limites : un lockfile pnpm 9 ou Yarn 2+ sans URL de
+téléchargement ne dit pas de quel registre vient un paquet, la confusion n'y est
+donc vérifiée que par les `tarball` ou `resolved` présents ; un registre privé
+par défaut (`registry=` seul) ne déclare aucune portée. Un fichier illisible
+(lockfile en conflit, JSON ou TOML invalide) est signalé dans l'invocation SARIF.
 
 `git-fetch` est un **module système** (catégorie `system`) : il n'analyse rien,
 n'entre dans aucun profil, et `scanoria-runner` l'utilise pour cloner les dépôts
@@ -1041,7 +1065,7 @@ refusé, cible injoignable ; job CI `dast-live`).
 | `augustus` (K13, 1.1) | 0.14.57 | Apache-2.0 (praetorian-inc/augustus, relevée le 2026-12-04) | application LLM déclarée, dépôt d'application LLM (clé `llm`) | passif ; coercition d'outils et détournement d'agents en actif |
 | `deepteam` (K15, 1.1) | 1.0.9 | Apache-2.0 (confident-ai/deepteam, relevée le 2026-12-05) | application LLM déclarée, dépôt d'application LLM (clé `llm`) | passif ; agentivité, injections de commandes et SQL, SSRF en actif |
 | `spikee` (K16, 1.1) | 0.9.5 | Apache-2.0 (ReversecLabs/spikee, relevée le 2026-12-05) | application LLM déclarée, dépôt d'application LLM (clé `llm`) | passif ; faux contexte RAG rédigé par le modèle (rag_poisoner) en actif |
-| `browser-agent` (K14 réaffecté, 1.1) | 1.0.1 | AGPL-3.0-or-later (Scanoria ; playwright-core Apache-2.0, Chromium BSD-3-Clause) | recette éphémère (J14) seulement, par le navigateur confiné (§ 12.1) | actif confirmé seulement |
+| `browser-agent` (K14 réaffecté, 1.1) | 1.0.1 | AGPL-3.0-or-later (Scanoria ; playwright-core Apache-2.0, Chromium BSD-3-Clause) | toute cible déclarée (éphémère ou permanente depuis la 1.2.4), par le navigateur confiné (§ 12.1) | actif confirmé seulement |
 
 Images construites par la CI (§ 8) et épinglées par empreinte. Les adaptateurs de
 l'appliance (`scan-tools/dast-ai/`) lancent l'outil, le relient à la cible et
@@ -1064,6 +1088,8 @@ emplacement de fichier, avec au plus trois exemples bornés et masqués.
   dast: { llm_app: true, kinds: [permanent, ephemeral], created_via: [manual, surface, recette], modes: [passive, active] }
   # xalgorix
   dast: { llm_app: false, kinds: [ephemeral], created_via: [recette], modes: [active] }
+  # browser-agent (1.2.4)
+  dast: { llm_app: false, kinds: [permanent, ephemeral], created_via: [manual, surface, recette], modes: [active] }
   ```
 
   Une cible refusée laisse le module `skipped` (`E_DAST_AI_REFUSED`) sans
@@ -1216,11 +1242,14 @@ bouchons).
 
 Agent de test d'intrusion écrit par Scanoria (`scan-tools/dast-ai/browser_agent.py`),
 qui remplace Strix (mis de côté le 2026-12-05). Il n'agit sur la cible que par le
-courtier du § 12.1 et ne vise que la recette éphémère (J14) en mode actif confirmé :
-le runner refuse toute autre cible (`scan.dast`), et l'agent la refuse une seconde
-fois (code 3, module « skipped »). Il tourne donc à chaque release quand la
-politique de recette du projet est en **DAST actif** (1.1.40, docs/DEPLOIEMENT.md) ;
-la modale de lancement d'une analyse le signale « Recette seulement » sinon. Dans
+courtier du § 12.1 et ne vise qu'une cible DAST déclarée, en mode actif confirmé.
+Jusqu'à la 1.2.3, seule la recette (J14) était permise ; depuis la 1.2.4 (décision de
+Vincent du 2026-12-12), toute cible déclarée par un administrateur l'est, éphémère
+ou permanente, quelle que soit son origine. La console avertit quand la cible est
+permanente. Le runner refuse le mode passif (`scan.dast`), et l'agent le refuse une
+seconde fois (code 3, module « skipped »). Il tourne donc à chaque release quand la
+politique de recette du projet est en **DAST actif** (1.1.40, docs/DEPLOIEMENT.md),
+et à la demande sur toute cible en mode actif (« Analyser (actif) »). Dans
 le délai `max_minutes` :
 
 1. **exploration sans modèle** : pages et formulaires de l'origine, en largeur

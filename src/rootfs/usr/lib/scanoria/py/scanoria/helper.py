@@ -489,7 +489,28 @@ def act_apply_update(c):
     else:
         args = ["apply", "--upload-id", c.params["upload_id"]]
     out, _ = common.run_protocol("scanoria-selfupdate", args, timeout=c.left(), env=update_env(c))
+    if isinstance(out, dict) and out.get("rolled_back") is False:
+        out["catalog_refreshed"] = refresh_catalog_after_update(c)
     return out
+
+
+def refresh_catalog_after_update(c):
+    """Index du catalogue relu après une mise à jour réussie (1.2.4), puis par le
+    contrôle de santé qui suit (1.2.5) : un manifeste
+    modifié sans changer de version ni d'image (bloc scan.dast, commande) est ainsi
+    resynchronisé tout de suite, sans attendre une actualisation à la main ni la
+    fenêtre des mises à jour automatiques. Au mieux : hors ligne ou en échec,
+    l'index en place sert et la mise à jour reste réussie."""
+    if c.left() < 60:
+        return False
+    try:
+        modules.act_refresh_catalog(c)
+        return True
+    except Fail as e:
+        common.log("catalog refresh after update skipped: %s" % e.message)
+    except (OSError, ValueError) as e:
+        common.log("catalog refresh after update skipped: %r" % e)
+    return False
 
 
 def act_rollback_update(c):
@@ -833,6 +854,11 @@ def cmd_scheduled(job):
         try:
             with Lock(wait=60):
                 out, _ = common.run_protocol("scanoria-selfupdate", ["watch"], timeout=900)
+                if out.get("state") == "healthy":
+                    # 1.2.5 : catalogue relu par le helper de la nouvelle version, même
+                    # quand la mise à jour a été appliquée par une version qui ne le
+                    # faisait pas encore (manifestes de même version resynchronisés).
+                    refresh_catalog_after_update(Ctx({"params": {}}, time.monotonic() + TIMEOUTS["refresh-catalog"]))
                 if out.get("state") != "unhealthy":
                     return 0
                 params = common.dumps({"expected_current": out["to_version"], "expected_target": out["from_version"]})
