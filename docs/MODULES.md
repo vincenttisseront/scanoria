@@ -1267,6 +1267,15 @@ le délai `max_minutes` :
    Une boîte de dialogue dont le texte figure dans ce que le modèle a injecté est
    une XSS « vérifiée » ; un constat que le modèle déclare seul (`report`) est
    « à vérifier », de gravité au plus moyenne.
+   Depuis la 1.2.7, l'invite rappelle les 12 dernières actions et leur résultat
+   (dans le bloc `<untrusted>`, car elles décrivent des éléments de la page) ; une
+   action déjà faite deux fois sur le même élément de la même page, sans changement
+   de la page (quatre fois quel que soit l'état), est refusée sans joindre le
+   courtier ; après trois refus de suite, l'agent passe à une page explorée qu'il
+   n'a pas encore visitée, ou s'arrête (`stop: loop`). Après une saisie, le
+   résultat rappelle que le formulaire n'est pas encore soumis. Le courtier
+   retrouve un élément remplacé par un nouveau rendu de la page (même balise,
+   type, nom, id, libellé, texte d'aide) et rejoue l'action une fois.
 
 Règles : `browser-agent/cwe-79`, `cwe-89`, `cwe-601`, `missing-security-header`,
 `ai-report`. Tous les constats sont « IA », hors verdict tant qu'une personne ne

@@ -19,6 +19,17 @@ jamais reconstruits : une version rejetée est remplacée par la suivante.
 - **Avis modifiés ou retirés (W15)** : la console suit les avis OSV publiés, modifiés, retirés ou disparus des 7 derniers jours. Un résultat dont la règle est un avis **retiré par sa source** ne compte plus dans le quality gate (raison informative `advisory-withdrawn`) ; un avis `MAL-` n’est jamais écarté. La fiche d’un résultat de dépendance montre l’**historique de l’avis**.
 - **Fins de vie (W8)** : nouvelle base `eol` (endoflife.date, MIT). Un runtime, un framework, une base de données ou un système présent dans un SBOM et **hors support**, ou à moins de 90 jours de sa fin, devient un résultat `scanoria/eol/<produit>` (gravité `medium` hors support, `low` bientôt), qui ne bloque jamais le gate. Catalogue 57.
 
+## 1.2.7 — non publiée
+
+### Corrigé
+
+- **Agent navigateur qui tournait en rond** : sur une application monopage, l'agent cliquait huit fois de suite sur le même bouton, ou remplissait le même champ à chaque tour sans jamais envoyer le formulaire, jusqu'à épuiser son délai sans résultat. Quatre corrections, quel que soit le modèle :
+  - **mémoire des actions** : l'invite rappelle au modèle ses 12 dernières actions et leur résultat, avec la consigne de ne jamais refaire une action qui n'a rien changé ;
+  - **répétitions refusées** : la même action sur le même élément de la même page, sans changement de la page, est refusée après deux essais, sans joindre la cible. Après trois refus de suite, l'agent passe lui-même à une page explorée qu'il n'a pas encore visitée, ou s'arrête (« stop: loop » dans le résumé, avec le nombre de répétitions refusées) ;
+  - **formulaire à soumettre** : après une saisie, le résultat rappelle au modèle d'envoyer le formulaire (Entrée ou bouton d'envoi) ;
+  - **élément remplacé par un nouveau rendu** : l'erreur « Element is not attached to the DOM » disparaît. Le courtier retrouve l'élément par sa description (balise, type, nom, id, libellé) et rejoue l'action une fois ; un élément vraiment disparu est refusé avec un message clair.
+- **Première page relancée une fois** : un délai dépassé au premier chargement de la cible (démarrage à froid) faisait perdre la page d'accueil à l'exploration, et la sonde des en-têtes. Les deux sont relancés une fois.
+
 ## 1.2.6 — non publiée
 
 ### Ajouté
