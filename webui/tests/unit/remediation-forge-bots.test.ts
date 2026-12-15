@@ -9,35 +9,43 @@ import { covers, dependabotUpdate, samePackage } from '../../server/remediation/
 import { buildRemediationJob, type VulnerablePackage } from '../../server/remediation/renovate'
 
 const pr = (head_ref: string, title: string | null, author: string | null = 'dependabot[bot]') => ({ number: 12, head_ref, title, author })
+const gh = (p: ReturnType<typeof pr>) => dependabotUpdate('github', p)
 const pkg = (name: string, fixed: string, datasource: VulnerablePackage['datasource'] = 'npm'): VulnerablePackage => ({
   ecosystem: 'npm', datasource, name, from: '1.0.0', fixed, vuln_ids: ['CVE-2026-0001'], kev: false, epss: null, malicious: false, severity: 'high', priority: 50,
 })
 
 describe('PR Dependabot', () => {
   it('une dépendance : branche, auteur et titre reconnus', () => {
-    expect(dependabotUpdate(pr('dependabot/npm_and_yarn/minimist-1.2.8', 'Bump minimist from 1.2.5 to 1.2.8')))
+    expect(gh(pr('dependabot/npm_and_yarn/minimist-1.2.8', 'Bump minimist from 1.2.5 to 1.2.8')))
       .toEqual({ number: 12, branch: 'dependabot/npm_and_yarn/minimist-1.2.8', datasource: 'npm', name: 'minimist', from: '1.2.5', to: '1.2.8' })
-    expect(dependabotUpdate(pr('dependabot/npm_and_yarn/webui/types/node-26.6.11', 'fix(deps-dev): bump @types/node from 22.20.5 to 26.6.11 in /webui')))
+    expect(gh(pr('dependabot/npm_and_yarn/types/node-26.6.11', 'fix(deps-dev): bump @types/node from 22.20.5 to 26.6.11')))
       .toMatchObject({ name: '@types/node', to: '26.6.11' })
-    expect(dependabotUpdate(pr('dependabot/go_modules/golang.org/x/net-0.17.0', 'Bump golang.org/x/net from v0.7.0 to v0.17.0', 'dependabot')))
+    expect(gh(pr('dependabot/go_modules/golang.org/x/net-0.17.0', 'Bump golang.org/x/net from v0.7.0 to v0.17.0')))
       .toMatchObject({ datasource: 'go', name: 'golang.org/x/net', from: '0.7.0', to: '0.17.0' })
-    expect(dependabotUpdate(pr('dependabot/pip/requests-2.32.4', 'Bump requests from 2.31.0 to 2.32.4')))
+    expect(gh(pr('dependabot/pip/requests-2.32.4', 'Bump requests from 2.31.0 to 2.32.4')))
       .toMatchObject({ datasource: 'pypi' })
   })
 
-  it('refusée : autre auteur, autre branche, PR groupée, écosystème ou titre inconnu', () => {
-    expect(dependabotUpdate(pr('dependabot/npm_and_yarn/minimist-1.2.8', 'Bump minimist from 1.2.5 to 1.2.8', 'dev-une'))).toBeNull()
-    expect(dependabotUpdate(pr('dependabot/npm_and_yarn/minimist-1.2.8', 'Bump minimist from 1.2.5 to 1.2.8', null))).toBeNull()
-    expect(dependabotUpdate(pr('feat/minimist', 'Bump minimist from 1.2.5 to 1.2.8'))).toBeNull()
-    expect(dependabotUpdate(pr('dependabot/npm_and_yarn/webui/nuxt-980b459ab9', 'Bump the nuxt group across 1 directory with 6 updates'))).toBeNull()
-    expect(dependabotUpdate(pr('dependabot/docker/node-22', 'Bump node from 20 to 22'))).toBeNull()
-    expect(dependabotUpdate(pr('dependabot/npm_and_yarn/x-1', null))).toBeNull()
-    expect(dependabotUpdate(pr('dependabot/bundler/rails-7', 'Update rails requirement from ~> 6.0 to ~> 7.0'))).toBeNull()
-    expect(dependabotUpdate(pr('dependabot/npm_and_yarn/x-1', 'Bump x from 1 to $(id)'))).toBeNull()
+  it('refusée : autre forge, autre auteur, autre branche, sous-répertoire, PR groupée, écosystème ou titre inconnu', () => {
+    const ok = pr('dependabot/npm_and_yarn/minimist-1.2.8', 'Bump minimist from 1.2.5 to 1.2.8')
+    expect(dependabotUpdate('forgejo', ok)).toBeNull()
+    expect(dependabotUpdate('gitlab', ok)).toBeNull()
+    expect(gh(pr('dependabot/npm_and_yarn/minimist-1.2.8', 'Bump minimist from 1.2.5 to 1.2.8', 'dependabot'))).toBeNull()
+    expect(gh(pr('dependabot/npm_and_yarn/docs/minimist-1.2.8', 'Bump minimist from 1.2.5 to 1.2.8 in /docs'))).toBeNull()
+    expect(gh(pr('dependabot/__proto__/minimist-1.2.8', 'Bump minimist from 1.2.5 to 1.2.8'))).toBeNull()
+    expect(gh(pr(`dependabot/npm_and_yarn/${'a'.repeat(170)}`, 'Bump minimist from 1.2.5 to 1.2.8'))).toBeNull()
+    expect(gh(pr('dependabot/npm_and_yarn/minimist-1.2.8', 'Bump minimist from 1.2.5 to 1.2.8', 'dev-une'))).toBeNull()
+    expect(gh(pr('dependabot/npm_and_yarn/minimist-1.2.8', 'Bump minimist from 1.2.5 to 1.2.8', null))).toBeNull()
+    expect(gh(pr('feat/minimist', 'Bump minimist from 1.2.5 to 1.2.8'))).toBeNull()
+    expect(gh(pr('dependabot/npm_and_yarn/webui/nuxt-980b459ab9', 'Bump the nuxt group across 1 directory with 6 updates'))).toBeNull()
+    expect(gh(pr('dependabot/docker/node-22', 'Bump node from 20 to 22'))).toBeNull()
+    expect(gh(pr('dependabot/npm_and_yarn/x-1', null))).toBeNull()
+    expect(gh(pr('dependabot/bundler/rails-7', 'Update rails requirement from ~> 6.0 to ~> 7.0'))).toBeNull()
+    expect(gh(pr('dependabot/npm_and_yarn/x-1', 'Bump x from 1 to $(id)'))).toBeNull()
   })
 
   it('couvre la dépendance si la version proposée atteint la version corrigée', () => {
-    const up = dependabotUpdate(pr('dependabot/npm_and_yarn/minimist-1.2.8', 'Bump minimist from 1.2.5 to 1.2.8'))!
+    const up = gh(pr('dependabot/npm_and_yarn/minimist-1.2.8', 'Bump minimist from 1.2.5 to 1.2.8'))!
     expect(covers(up, pkg('minimist', '1.2.6'))).toBe(true)
     expect(covers(up, pkg('minimist', '1.2.8'))).toBe(true)
     expect(covers(up, pkg('minimist', '1.3.0'))).toBe(false)

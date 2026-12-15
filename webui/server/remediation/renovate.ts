@@ -379,7 +379,7 @@ export async function enqueueRemediation(db: Queryable, input: {
   installed: InstalledModule[]
   catalog: Map<string, PlanCatalogEntry>
   /** Tests : PR ouvertes du dépôt (par défaut, lues dans la forge du projet). */
-  openPullRequests?: (db: Queryable, projectId: string) => Promise<PullRequestRef[]>
+  openPullRequests?: (db: Queryable, projectId: string) => Promise<{ kind: ForgeAccess['kind'], prs: PullRequestRef[] }>
 }): Promise<string | null> {
   const mod = renovateModule(input.installed, input.catalog)
   if (!mod) return null
@@ -390,8 +390,8 @@ export async function enqueueRemediation(db: Queryable, input: {
   const pkgs = await vulnerablePackages(db, input.projectId)
   if (!pkgs.length) return null
   // Aucune PR en double : les PR Dependabot ouvertes qui corrigent déjà une dépendance sont rattachées.
-  const prs = await (input.openPullRequests ?? projectOpenPullRequests)(db, input.projectId).catch(() => [] as PullRequestRef[])
-  await recordDependabotPrs(db, input.projectId, pkgs, prs)
+  const open = await (input.openPullRequests ?? projectOpenPullRequests)(db, input.projectId).catch(() => null)
+  if (open) await recordDependabotPrs(db, input.projectId, pkgs, open, m => console.error(`[remediation] ${m}`))
   if (!(await withoutDependabotPrs(db, input.projectId, pkgs)).length) return null
   const p = await db.query<{ default_branch: string, profile_id: string, gate_id: string, pslug: string, gslug: string, rules: unknown }>(
     `SELECT p.default_branch, p.profile_id::text, p.gate_id::text, pf.slug AS pslug, g.slug AS gslug, g.rules
@@ -419,10 +419,11 @@ export async function remediationJobFor(db: Queryable, scan: { id: string, proje
   return buildRemediationJob({ access: acc.access, repository: acc.repository, baseBranch: acc.baseBranch, packages, options, minReleaseAgeDays: await quarantineDays(db, scan.project_id) })
 }
 
-/** PR ouvertes du dépôt du projet (lecture seule) ; aucune sans forge. */
-export async function projectOpenPullRequests(db: Queryable, projectId: string): Promise<PullRequestRef[]> {
+/** PR ouvertes du dépôt du projet (lecture seule) ; GitHub seulement, seule forge où Dependabot existe. */
+export async function projectOpenPullRequests(db: Queryable, projectId: string): Promise<{ kind: ForgeAccess['kind'], prs: PullRequestRef[] } | null> {
   const ctx = await projectForge(db, projectId)
-  return ctx ? ctx.publisher.openPullRequests(ctx.repo, MAX_OPEN_PRS) : []
+  if (!ctx || ctx.forge.kind !== 'github') return null
+  return { kind: ctx.forge.kind, prs: await ctx.publisher.openPullRequests(ctx.repo, MAX_OPEN_PRS) }
 }
 
 /** H5 : durée de quarantaine du quality gate du projet (jours, 0 à 365 ; 0 = aucune). */
@@ -430,7 +431,7 @@ export async function quarantineDays(db: Queryable, projectId: string): Promise<
   const r = await db.query<{ rules: unknown }>(
     `SELECT g.rules FROM projects p JOIN gates g ON g.id = p.gate_id WHERE p.id = $1`, [projectId])
   if (!r.rows[0]) return 0
-  // Règle absente (gate antérieur à H5) : le défaut du schéma (7 jours) ; règle illisible : aucune quarantaine.
+  // Règle absente (gate antérieur à H5) ou gate illisible : le défaut du schéma (7 jours), jamais moins sûr.
   const rules = GateRules.safeParse(r.rows[0].rules ?? {})
-  return rules.success ? rules.data.quarantine_days : 0
+  return (rules.success ? rules.data : GateRules.parse({})).quarantine_days
 }
