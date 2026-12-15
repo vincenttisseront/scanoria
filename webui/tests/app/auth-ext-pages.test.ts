@@ -2,15 +2,14 @@
 // Copyright (C) 2026 Vincent Tisseront
 //
 // 1.0 (chantier A) : page Système > Identité (fournisseurs LDAP et OIDC, essai,
-// activation confirmée, rattachement explicite) et boutons de connexion unique
-// de la page de connexion.
+// activation confirmée, rattachement explicite). Les boutons de connexion
+// unique de la page de connexion : tests/ui/login.test.tsx.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount } from '@vue/test-utils'
 import { mockNuxtImport } from '@nuxt/test-utils/runtime'
 import { apiFail, bodyText, button, callsTo, clearBody, click, mountIn, resetApi, route, setLocale, settle, setUser } from './helpers'
 import IdentityPage from '~/pages/system/identity.vue'
-import LoginPage from '~/pages/login.vue'
 
 const { navigateToMock, toastAdd } = vi.hoisted(() => ({ navigateToMock: vi.fn(), toastAdd: vi.fn() }))
 mockNuxtImport('navigateTo', () => navigateToMock)
@@ -275,55 +274,5 @@ describe('Système > Identité', () => {
     expect(toastAdd).toHaveBeenLastCalledWith(expect.objectContaining({ color: 'success' }))
     await click(button('Copier'))
     expect(toastAdd).toHaveBeenLastCalledWith(expect.objectContaining({ color: 'warning' }))
-  })
-})
-
-describe('connexion : fournisseurs d\'identité', () => {
-  const ABOUT = { version: '1.0.0', license: 'AGPL-3.0-or-later', source_url: null }
-
-  it('un bouton par fournisseur OIDC actif, « next » transmis ; indication d\'annuaire', async () => {
-    setUser(null)
-    route('GET', '/api/about', () => ABOUT)
-    route('GET', '/api/auth/providers', () => ({ ldap: true, oidc: [{ id: 'p-oidc', name: 'sso', label: 'SSO entreprise' }] }))
-    const w = await mountIn(LoginPage, { route: '/login?next=/projects' })
-    await settle()
-    expect(w.find('[data-testid="login-ldap-hint"]').exists()).toBe(true)
-    const sso = w.findAll('[data-testid="login-sso"]')
-    expect(sso).toHaveLength(1)
-    expect(sso[0]!.text()).toContain('Se connecter avec SSO entreprise')
-    await sso[0]!.trigger('click')
-    expect(assign).toHaveBeenCalledWith('/api/auth/oidc/p-oidc/start?next=%2Fprojects')
-  })
-
-  it('sans fournisseur : aucun bouton ; « next » externe neutralisé', async () => {
-    setUser(null)
-    route('GET', '/api/about', () => ABOUT)
-    route('GET', '/api/auth/providers', () => ({ ldap: false, oidc: [] }))
-    const w = await mountIn(LoginPage, { route: '/login?next=//exemple.test' })
-    await settle()
-    expect(w.find('[data-testid="login-ldap-hint"]').exists()).toBe(false)
-    expect(w.findAll('[data-testid="login-sso"]')).toHaveLength(0)
-  })
-
-  it('retour du fournisseur : session relue puis « next » ; refus et erreur expliqués', async () => {
-    setUser(null)
-    let user: Record<string, unknown> | null = { id: 7, username: 'dana', display_name: null, role: 'viewer', locale: 'fr', must_change_password: false }
-    route('GET', '/api/about', () => ABOUT)
-    route('GET', '/api/auth/providers', () => ({ ldap: false, oidc: [{ id: 'p-oidc', name: 'sso', label: 'sso' }] }))
-    route('GET', '/api/auth/session', () => ({ authenticated: !!user, csrf: user ? 'c' : null, address: null, user }))
-    await mountIn(LoginPage, { route: '/login?sso=ok&next=/projects' })
-    await vi.waitFor(() => expect(navigateToMock).toHaveBeenCalledWith('/projects'))
-    clearBody()
-    user = null
-    setUser(null)
-    const w = await mountIn(LoginPage, { route: '/login?sso=ok&next=/projects' })
-    await settle()
-    expect(w.text()).toContain('La connexion par le fournisseur d’identité a échoué')
-    const denied = await mountIn(LoginPage, { route: '/login?sso=denied' })
-    await settle()
-    expect(denied.text()).toContain('Connexion refusée : votre compte n’a aucun rôle')
-    const error = await mountIn(LoginPage, { route: '/login?sso=error' })
-    await settle()
-    expect(error.text()).toContain('a échoué')
   })
 })

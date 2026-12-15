@@ -18,7 +18,7 @@ import { Languages, SunMoon } from 'lucide-react'
 import { LOCALES, useI18n, type Locale } from '../lib/i18n'
 import { useDisplay } from './display'
 
-function DisplayPrefs() {
+export function DisplayPrefs() {
   const { t } = useI18n()
   const { theme, setTheme, density, setDensity } = useDisplay()
   return (
@@ -43,7 +43,7 @@ function DisplayPrefs() {
   )
 }
 
-function LocaleSwitch() {
+export function LocaleSwitch() {
   const { t, locale, setLocale } = useI18n()
   return (
     <Selector

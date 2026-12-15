@@ -333,12 +333,15 @@ describe('garde de navigation', () => {
     expect(navigateToMock).toHaveBeenLastCalledWith({ path: '/login', query: {} })
   })
 
-  it('pages publiques : libres, sauf la connexion déjà authentifié', async () => {
-    expect(await guard(to('/system/about', { public: true }), to('/'))).toBeUndefined()
+  it('pages publiques libres ; pages React (connexion comprise) laissées à leur propre garde', async () => {
+    expect(await guard(to('/modules/unavailable', { public: true }), to('/'))).toBeUndefined()
     expect(navigateToMock).not.toHaveBeenCalled()
+    // Sans session, /login ne renvoie pas vers /login?next=/login : le plugin ui-switch recharge la page.
+    setUser(null)
+    expect(await guard(to('/login'), to('/'))).toBeUndefined()
     setUser('viewer')
-    await guard(to('/login', { public: true }), to('/'))
-    expect(navigateToMock).toHaveBeenLastCalledWith('/')
+    expect(await guard(to('/login'), to('/'))).toBeUndefined()
+    expect(navigateToMock).not.toHaveBeenCalled()
   })
 
   it('mot de passe à changer, puis rôle insuffisant', async () => {
@@ -348,10 +351,10 @@ describe('garde de navigation', () => {
     navigateToMock.mockClear()
     expect(await guard(to('/account'), to('/'))).toBeUndefined()
     setUser('operator')
-    await guard(to('/system/users', { role: 'admin' }), to('/'))
+    await guard(to('/system/identity', { role: 'admin' }), to('/'))
     expect(navigateToMock).toHaveBeenLastCalledWith('/')
     navigateToMock.mockClear()
-    expect(await guard(to('/system/audit', { role: 'operator' }), to('/'))).toBeUndefined()
+    expect(await guard(to('/scans', { role: 'operator' }), to('/'))).toBeUndefined()
     expect(navigateToMock).not.toHaveBeenCalled()
   })
 })
