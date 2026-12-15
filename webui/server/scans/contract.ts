@@ -79,6 +79,8 @@ export const remediationJob = z.strictObject({
     priority: z.number().int().min(0).max(100),
   })).min(1).max(50),
   max_prs: z.number().int().min(1).max(20).optional(),
+  /** H5 : âge minimal (jours) d'une version proposée, sauf priorité ≥ 90 (malveillant, KEV). */
+  min_release_age_days: z.number().int().min(1).max(365).optional(),
 })
 export type RemediationJob = z.infer<typeof remediationJob>
 

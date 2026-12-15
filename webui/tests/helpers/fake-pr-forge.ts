@@ -21,6 +21,7 @@ export interface FakePr {
   base_ref: string
   author: string
   files: string[]
+  title?: string
 }
 
 export interface FakeComment { id: number, body: string, user: { login: string, type: string }, created_at: string }
@@ -94,7 +95,7 @@ async function readBody(req: IncomingMessage): Promise<Record<string, unknown>> 
 }
 
 function prJson(p: FakePr) {
-  return { number: p.number, head: { sha: p.head, ref: p.head_ref }, base: { sha: p.base, ref: p.base_ref }, user: { login: p.author }, draft: false, state: 'open' }
+  return { number: p.number, head: { sha: p.head, ref: p.head_ref }, base: { sha: p.base, ref: p.base_ref }, user: { login: p.author }, draft: false, state: 'open', title: p.title ?? `PR ${p.number}` }
 }
 
 async function handle(f: FakePrForge, req: IncomingMessage, res: ServerResponse) {

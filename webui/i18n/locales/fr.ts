@@ -4655,6 +4655,7 @@ export default {
       empty: 'Aucune PR de remédiation pour ce projet.',
       renovate: 'Renovate',
       aiFix: 'Correctif IA',
+      dependabot: 'Dependabot (PR déjà ouverte)',
       upgrade: '{name} {from} → {to}',
       pr: 'PR {number}',
     },

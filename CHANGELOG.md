@@ -10,6 +10,14 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.3.7 — non publiée
+
+### Modifié
+
+- **Remédiation Renovate (H8) : aucune PR en double d'une PR Dependabot.** Avant de lancer Renovate, l'appliance lit les PR ouvertes du dépôt (lecture seule). Une PR de Dependabot qui monte une dépendance vulnérable au moins jusqu'à la version corrigée est rattachée au projet comme remédiation « Dependabot (PR déjà ouverte) » ; Renovate n'ouvre pas de seconde PR pour cette dépendance tant qu'elle reste ouverte. Fusionnée ou fermée, la dépendance redevient candidate si elle est encore vulnérable. L'appliance ne commente pas cette PR (I13) et ne notifie pas son ouverture : elle n'en est pas l'auteur. Reconnaissance stricte (branche `dependabot/<écosystème>/…`, auteur `dependabot[bot]`, titre « Bump <paquet> from <a> to <b> ») ; une PR Dependabot groupée n'est pas reconnue et Renovate garde la dépendance. Une forge injoignable ne bloque rien.
+- **Remédiation Renovate : quarantaine des nouvelles versions (H5).** Renovate ne propose plus une version publiée depuis moins de la durée de quarantaine du quality gate du projet (7 jours par défaut, `minimumReleaseAge`), pour ne jamais ouvrir une PR que le gate de release bloquerait. Un paquet malveillant ou exploité activement (KEV) est corrigé sans attendre. Un registre qui ne donne pas la date de publication n'empêche pas la PR, comme pour le gate.
+- Migration `039_remediation_dependabot.sql` (source de remédiation `dependabot`) ; contrat de tâche : champ `remediation.min_release_age_days`.
+
 ## 1.2.10 — non publiée
 
 ### Modifié
