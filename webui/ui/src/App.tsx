@@ -23,15 +23,19 @@ import TlsPage from './pages/Tls'
 import AuditPage from './pages/Audit'
 import SeveritiesPage from './pages/Severities'
 import UsersPage from './pages/Users'
+import LoginPage from './pages/Login'
 
 export interface PageDef {
   path: string
   Component: ComponentType
   public?: boolean
+  /** Page plein écran, sans la coque (menu, barre de titre). */
+  bare?: boolean
   role?: Role
 }
 
 export const PAGES: PageDef[] = [
+  { path: '/login', Component: LoginPage, public: true, bare: true },
   { path: '/system/about', Component: AboutPage, public: true },
   { path: '/help/glossary', Component: GlossaryPage },
   { path: '/system', Component: SystemPage },
@@ -62,6 +66,7 @@ function Guarded({ page }: { page: PageDef }) {
   if (!session.state.loaded || target) {
     return <Center height="100dvh"><Spinner size="lg" label={t('app.loading')} /></Center>
   }
+  if (page.bare) return <page.Component />
   return <Shell><page.Component /></Shell>
 }
 

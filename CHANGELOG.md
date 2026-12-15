@@ -10,6 +10,12 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.2.11 — non publiée
+
+### Modifié
+
+- **Nouvelle page de connexion, servie par la console React.** Carte en deux volets sur un écran large : à gauche le formulaire (identifiant, mot de passe, connexion unique par chaque fournisseur OIDC actif, rappel de l'annuaire LDAP), à droite ce que fait l'appliance en trois points. Sur un téléphone, le formulaire seul, en pleine largeur. Thème clair, sombre ou système et langue choisis depuis la page même ; version, licence et lien vers le code source de la version installée en pied de page. Une erreur s'affiche au-dessus du bouton et reçoit le focus ; le mot de passe est effacé après un échec ; des champs vides sont signalés sans appel à l'API. Mêmes règles qu'avant : « next » limité à un chemin interne, retour du fournisseur d'identité (`?sso=ok`, `denied`, `error`) expliqué, renvoi immédiat quand la session est déjà ouverte. La page Vue est retirée ; la garde de navigation Vue laisse désormais les pages React à leur propre garde (aucune boucle vers `/login`).
+
 ## 1.2.10 — non publiée
 
 ### Modifié
