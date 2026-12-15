@@ -7,7 +7,7 @@
 // Sur un écran large, la carte montre à côté du formulaire ce que fait
 // l'appliance ; sur un téléphone, le formulaire seul.
 
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { useLocation } from 'react-router'
 import { Banner } from '@astryxdesign/core/Banner'
 import { Button } from '@astryxdesign/core/Button'
@@ -37,9 +37,16 @@ import { DisplayPrefs, LocaleSwitch } from '../shell/PageFrame'
 interface AboutLite { version: string, license: string, source_url: string | null }
 interface Providers { ldap: boolean, oidc: { id: string, name: string, label: string }[] }
 
-/** Chemin interne seulement : « //hôte » ou « /\hôte » mèneraient ailleurs. */
+/**
+ * Chemin interne seulement, même règle que le serveur (server/auth/pending.ts,
+ * safeNext) : « //hôte », « /\\hôte » ou une tabulation (retirée par le
+ * navigateur) mèneraient ailleurs, /api/ n'est pas une page. La connexion
+ * elle-même renvoie vers « / ».
+ */
+const SAFE_NEXT = /^\/(?![/\\])[A-Za-z0-9/_.~%=&?-]{0,400}$/
 export function nextPath(raw: string | null): string {
-  return raw && raw.startsWith('/') && !raw.startsWith('//') && !raw.startsWith('/\\') ? raw : '/'
+  if (!raw || !SAFE_NEXT.test(raw) || raw.startsWith('/api/')) return '/'
+  return /^\/login(?:[/?]|$)/.test(raw) ? '/' : raw
 }
 
 function Pitch() {
@@ -88,7 +95,13 @@ export default function LoginPage() {
   const [password, setPassword] = useState('')
   const [loading, setLoading] = useState(false)
   const [ssoLoading, setSsoLoading] = useState<string | null>(null)
-  const [error, setError] = useState(() => (sso === 'denied' ? t('login.ssoDenied') : sso === 'error' ? t('login.ssoError') : ''))
+  const [error, setErrorText] = useState(() => (sso === 'denied' ? t('login.ssoDenied') : sso === 'error' ? t('login.ssoError') : ''))
+  // Chaque erreur, même identique à la précédente, reprend le focus et s'annonce.
+  const [errorSeq, setErrorSeq] = useState(0)
+  const setError = useCallback((text: string) => {
+    setErrorText(text)
+    if (text) setErrorSeq(n => n + 1)
+  }, [])
   const errorRef = useRef<HTMLElement>(null)
 
   useEffect(() => {
@@ -117,11 +130,11 @@ export default function LoginPage() {
   }, [sso, refresh])
   useEffect(() => {
     if (sso === 'ok' && ssoDone && !signedIn) setError(t('login.ssoError'))
-  }, [sso, ssoDone, signedIn, t])
+  }, [sso, ssoDone, signedIn, t, setError])
 
   useEffect(() => {
     if (error) errorRef.current?.focus()
-  }, [error])
+  }, [error, errorSeq])
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault()

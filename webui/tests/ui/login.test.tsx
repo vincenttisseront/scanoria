@@ -82,6 +82,37 @@ describe('connexion', () => {
     expect(nextPath('/\\exemple.test')).toBe('/')
     expect(nextPath('https://exemple.test')).toBe('/')
     expect(nextPath(null)).toBe('/')
+    // Le navigateur retire tabulations et fins de ligne : « /\t/hôte » deviendrait « //hôte ».
+    expect(nextPath('/\t/exemple.test')).toBe('/')
+    expect(nextPath('/\n/exemple.test')).toBe('/')
+    expect(nextPath('/api/auth/logout')).toBe('/')
+    expect(nextPath('/login')).toBe('/')
+    expect(nextPath('/login?next=/x')).toBe('/')
+    expect(nextPath('/loginx')).toBe('/loginx')
+  })
+
+  it('« next » avec tabulation encodée : connexion puis retour à l’accueil', async () => {
+    route('GET', '/api/about', () => ABOUT)
+    route('GET', '/api/auth/providers', () => NO_PROVIDERS)
+    route('POST', '/api/auth/login', () => ({ ok: true, csrf: 'c' }))
+    route('GET', '/api/auth/session', () => SIGNED_IN)
+    const { container, assign } = await renderApp('/login?next=%2F%09%2Fexemple.test', { user: null })
+    fill('alice', 'un-mot-de-passe-long')
+    await submit(container)
+    await vi.waitFor(() => expect(assign).toHaveBeenCalledWith('/'))
+    expect(assign).toHaveBeenCalledTimes(1)
+  })
+
+  it('erreur répétée : reprend le focus à chaque envoi', async () => {
+    route('GET', '/api/about', () => ABOUT)
+    route('GET', '/api/auth/providers', () => NO_PROVIDERS)
+    const { container } = await renderApp('/login', { user: null })
+    await submit(container)
+    const alert = container.querySelector('[data-testid="login-error"]') as HTMLElement
+    expect(document.activeElement).toBe(alert)
+    screen.getByLabelText('Identifiant').focus()
+    await submit(container)
+    expect(document.activeElement).toBe(container.querySelector('[data-testid="login-error"]'))
   })
 })
 
