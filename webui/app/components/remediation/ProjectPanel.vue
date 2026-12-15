@@ -13,7 +13,7 @@ const props = defineProps<{ projectId: string }>()
 
 interface Remediation {
   id: string
-  source: 'renovate' | 'ai-fix'
+  source: 'renovate' | 'ai-fix' | 'dependabot'
   state: string
   finding_title: string | null
   package: { name?: string, from?: string | null, to?: string | null } | null
@@ -58,8 +58,10 @@ async function runRenovate() {
   }
 }
 
+const SOURCE_KEY = { 'renovate': 'renovate', 'ai-fix': 'aiFix', 'dependabot': 'dependabot' } as const
+
 function label(r: Remediation): string {
-  if (r.source === 'renovate' && r.package?.name) {
+  if (r.source !== 'ai-fix' && r.package?.name) {
     return t('remediation.project.upgrade', { name: r.package.name, from: r.package.from ?? '?', to: r.package.to ?? '?' })
   }
   return r.finding_title ?? r.id.slice(0, 8)
@@ -119,8 +121,8 @@ onMounted(load)
         <span class="flex items-center gap-2">
           <UBadge
             variant="subtle"
-            :color="r.source === 'renovate' ? 'neutral' : 'primary'"
-            :label="r.source === 'renovate' ? t('remediation.project.renovate') : t('remediation.project.aiFix')"
+            :color="r.source === 'ai-fix' ? 'primary' : 'neutral'"
+            :label="t(`remediation.project.${SOURCE_KEY[r.source]}`)"
           />
           <span>{{ label(r) }}</span>
         </span>
