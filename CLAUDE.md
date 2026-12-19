@@ -80,6 +80,7 @@ Hors périmètre initial : la haute disponibilité (un seul nœud) et le multi-t
   - **Sauvegardes** ;
   - **Système** (réseau, TLS, utilisateurs, connecteur IA, journal d'audit, À propos et licence).
 - **API REST** documentée (OpenAPI) et jetons d'API par projet pour la CI.
+- **Serveur MCP** pour Claude sur `https://<nom>/mcp`, adossé à la même API et aux mêmes rôles, avec des jetons personnels à durée limitée puis OAuth 2.1 (M1–M8, section 15).
 
 ### 3.4 Accès aux applications par nom
 - L'appliance a un nom complet, par exemple `analyse.exemple.test`. La **console** répond sur ce nom.
@@ -332,7 +333,7 @@ docs/                    # ARCHITECTURE, MODULES, SECURITE, TESTING, RELEASING, 
 - **Dépôt public, mais non annoncé** : rien dans le dépôt ne doit trahir une infrastructure réelle (principe 3), et aucun secret n'y entre jamais ; gitleaks bloque la CI au moindre doute.
 
 ## 13. Itérations
-Chaque fonctionnalité retenue de la section 15 (F1–F20, G1–G20, H1–H10, I1–I26, J1–J16, K1–K16, P1–P7, V1–V10, W1–W20) est rattachée à une itération.
+Chaque fonctionnalité retenue de la section 15 (F1–F20, G1–G20, H1–H10, I1–I26, J1–J16, K1–K16, M1–M8, P1–P7, V1–V10, W1–W20) est rattachée à une itération.
 
 | Version | Contenu |
 |---|---|
@@ -350,6 +351,7 @@ Chaque fonctionnalité retenue de la section 15 (F1–F20, G1–G20, H1–H10, I
 | 1.1 | Red team par IA : **OpenAnt (K12)**, **Augustus (K13)**, **DeepTeam (K15)**, **Spikee (K16)**, lancés selon le contenu détecté (langages pris en charge, application LLM). **Navigateur confiné** (contrat 60) et **agent navigateur Scanoria (K14)**, contre la seule recette éphémère J14, à la place de Strix, écarté (section 14) |
 | 1.2 | **Chemin critique** (étude `docs/CHEMIN-CRITIQUE.md`), une version par étape : **zones critiques (P1)**, **chemins d'attaque (P2)**, **chaînes toxiques et règles de gate facultatives (P3)**, **chaîne d'approvisionnement renforcée avec GuardDog (P4)**, **CI/CD multi-forges avec poutine (P5)**, **posture des comptes et dépôts avec Legitify (P6)**, **DAST guidé par le chemin critique (P7)** |
 | 1.3 | **Veille vulnérabilités** (étude `docs/VEILLE.md`), une version par étape : **OSV toutes les heures (W1)**, **avis modifiés ou retirés (W15)**, **fins de vie (W8)** ; puis **CVE V5 et Vulnrichment (W2)**, **EUVD (W4)**, **maturité d'exploitation (W7)**, **indice de menace (W14)** ; puis **page Veille (W12)**, **alerte immédiate (W13)**, **abonnements par défaut (W17)**, **couverture de veille (W20)** ; puis **CERT-FR (W5)**, **NVD et CPE (W3)**, **produits hors SBOM (W16)** ; puis **CSAF et VEX des éditeurs (W6)** ; puis **signaux des registres (W9)**, **notes de version amont (W10)**, **alertes des forges (W11)** ; enfin **résumé de veille IA (W18)** et **lot hors ligne de veille (W19)** |
+| 1.4 | **Scanoria comme serveur MCP** (étude `docs/MCP.md`), après la dernière 1.3.x : **point MCP (M1)**, **jetons MCP personnels (M2)**, **outils en lecture (M3)**, **garde-fous MCP (M5)**, **page « Accès MCP » (M8)** et configuration Claude Code (M7) ; puis **outils d'action (M4)** : lancer une analyse, attendre le verdict, demander une exception ; enfin **OAuth 2.1 intégré (M6)**, pont stdio et tunnel MCP documentés (M7) |
 
 ## 14. Décisions
 **Prises**
@@ -382,10 +384,12 @@ Chaque fonctionnalité retenue de la section 15 (F1–F20, G1–G20, H1–H10, I
 
 - **Console en React + Astryx** (2026-12-13, décision de Vincent : « oui passe en react », thème neutral d'Astryx) : migration **progressive**, une version par étape, sans casser la console livrée. Les deux applications cohabitent dans le même serveur Nitro, sous les mêmes adresses, avec la même session ; une page migrée est retirée de Vue dans la même version. La bascule finale retire Vue, Nuxt UI et @nuxtjs/i18n ; Nitro, l'API et les migrations restent.
 
+- **Scanoria comme serveur MCP M1–M8** (2026-12-19, décision de Vincent, étude `docs/MCP.md`) : toute la série 1.4 retenue, après la série 1.3. Serveur dans l'appliance (*Streamable HTTP*, `https://<nom>/mcp`), sans nouveau nom ni certificat. **D1** : jetons MCP personnels à durée limitée en 1.4.0, puis OAuth 2.1 intégré en 1.4.2, connecté à l'authentification existante (locale, LDAP, OIDC). **D2** : Claude peut lire, lancer une analyse et demander une exception ; tout appel MCP est **non humain**, plafonné au rôle `operator`, et n'approuve jamais rien (J15) ; aucun outil de tri, de réglage, de DAST actif ni de déploiement. **D3** : accès par le réseau local (Claude Code, pont stdio) ; claude.ai et Claude Desktop par le **tunnel MCP de Claude Enterprise**, documenté et posé hors de l'appliance ; **aucune exposition publique**. Un projet « aucun envoi à l'IA » est invisible par MCP.
+
 **Ouvertes**
 - Aucune à ce jour.
 
-## 15. Fonctionnalités retenues (F1–F20, G1–G20, H1–H10, I1–I26, J1–J16, K1–K16, P1–P7, V1–V10, W1–W20)
+## 15. Fonctionnalités retenues (F1–F20, G1–G20, H1–H10, I1–I26, J1–J16, K1–K16, M1–M8, P1–P7, V1–V10, W1–W20)
 
 ### Console
 | # | Fonctionnalité | Ce qu'elle doit faire |
@@ -578,7 +582,7 @@ Retenues le 2026-12-12 (décision de Vincent). Détail : `docs/VEILLE.md`. But :
 | W4 | EUVD | Feed `euvd` (ENISA) : identifiants EUVD, drapeau « exploitée », alias reliés aux CVE |
 | W5 | CERT-FR | Feed `cert-fr` : avis et alertes rattachés par CVE et par produit ; une alerte CERT-FR qui touche un projet compte comme KEV pour la priorité |
 | W6 | CSAF et VEX des éditeurs | Feed `csaf` : avis CSAF 2.0 des éditeurs présents dans les SBOM, VEX éditeur importé (H7) pour écarter les faux positifs des images |
-| W7 | Maturité d'exploitation | Feed `exploits` : PoC public (Exploit-DB), module Metasploit, modèle Nuclei, KEV, en un niveau à 4 crans ; métadonnées seulement |
+| W7 | Maturité d'exploitation | Feeds `exploitdb`, `metasploit-meta` et `nuclei-cves` : PoC public (Exploit-DB), module Metasploit, modèle Nuclei, plus KEV, EUVD et SSVC, en un niveau à 4 crans ; métadonnées seulement |
 | W8 | Fins de vie | Feed `eol` (endoflife.date) : résultat `scanoria/eol/*` pour un runtime, framework, base ou OS hors support ou à moins de 90 jours de la fin |
 | W9 | Signaux des registres | Extension de H5 : version retirée, paquet déprécié, mainteneur changé, dépôt archivé, provenance absente |
 | W10 | Notes de version amont | Atom des releases des dépendances directes ; détection par mots-clés sans IA, puis lecture IA facultative (texte public seulement) qui propose « correctif de sécurité probable », marqué IA |
@@ -592,6 +596,20 @@ Retenues le 2026-12-12 (décision de Vincent). Détail : `docs/VEILLE.md`. But :
 | W18 | Résumé de veille hebdomadaire | Synthèse rédigée par l'IA à partir de données calculées sans IA, marquée IA, reprise dans le rapport mensuel I20 |
 | W19 | Lot hors ligne de veille | Toutes les bases W dans le lot signé F17, âge de chaque source affiché et soumis à G16 |
 | W20 | Couverture de veille | Sources qui ont couvert chaque composant ; composant qu'aucune source ne couvre signalé, jamais compté comme sain (G15) |
+
+### Scanoria comme serveur MCP (M1–M8)
+Retenues le 2026-12-19 (décision de Vincent). Détail : `docs/MCP.md`. But : que Claude lance une analyse, lise verdict et résultats, corrige et demande une exception, sans jamais accepter un risque à la place d'une personne (J15, J16). Les outils appellent les mêmes fonctions que l'API REST, avec les mêmes contrôles ; le serveur ne joint rien et fonctionne hors ligne.
+
+| # | Fonctionnalité | Ce qu'elle doit faire |
+|---|---|---|
+| M1 | Point MCP de l'appliance | Transport *Streamable HTTP* servi par Nitro sur `https://<nom>/mcp`, derrière nginx et nftables ; SDK officiel MCP (licence à revérifier) |
+| M2 | Jetons MCP personnels | Rattachés à un utilisateur, préfixe distinct, stockés par empreinte, expiration obligatoire (30 jours par défaut, 90 au plus), portées `read`, `scan`, `exception:request`, restriction facultative à des projets, révocables ; commande `claude mcp add` prête à coller |
+| M3 | Outils en lecture | Projets, analyses, verdict (I9), résultats filtrés et paginés, détail d'un résultat (I2, F16, P2, W14), chemin critique (P1, P3), recherche F3, rapport de release, page Veille (W12) ; réponses structurées |
+| M4 | Outils d'action | `start_scan` (jamais de DAST actif), `wait_for_verdict` avec progression, `request_exception` (`requested_via: mcp`, demandeur non humain) |
+| M5 | Garde-fous MCP | Appel toujours non humain, rôle plafonné à `operator`, jamais d'approbation, de tri, de réglage ni de déploiement ; code analysé renvoyé comme donnée délimitée et neutralisée ; projets « aucun envoi à l'IA » invisibles ; quotas (requêtes, analyses par heure) ; journal des appels sans contenu |
+| M6 | OAuth 2.1 intégré | Code + PKCE, Client ID Metadata Documents, audience RFC 8707, métadonnées RFC 9728 et RFC 8414 ; connexion par l'authentification existante, sans réglage nouveau |
+| M7 | Kit et documentation | Configuration Claude Code et Claude Desktop dans le kit F20 (AC interne comprise), pont stdio `scanoria-mcp`, tunnel MCP de Claude Enterprise documenté ; aucune exposition publique |
+| M8 | Page « Accès MCP » | Interrupteur global, jetons de tous les utilisateurs pour l'administrateur, journal des appels MCP, modale d'information au premier jeton (ce que Claude lira et qui quitte le réseau depuis le poste) |
 
 ### Délais d'analyse (V1–V10)
 Retenus le 2026-11-24. Référence : **2 vCPU / 4 Go** (D6). Gains estimés, **mesurés** par une batterie de référence en CI (conteneurs bornés à 2 vCPU / 4 Go, même jeu de dépôts à chaque version) ; une régression de plus de 15 % est signalée. Aucune optimisation n'affaiblit G11 (reproductibilité), G13 (échec par défaut) ni le confinement (section 6.4). Complètent G17 et G18.

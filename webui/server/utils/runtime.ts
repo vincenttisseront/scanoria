@@ -14,6 +14,7 @@ import { IngestMemory, ingestResults, markRunning } from './ingest'
 import { readPublishedState } from './appliance'
 import { purgeSessions } from './sessions'
 import { syncIntel } from '../intel/import'
+import { syncWatch } from '../intel/watch'
 import { syncVeille } from '../intel/veille'
 import { backfillCorrelationKeys } from '../findings/correlation'
 import { packageDatesTick } from '../sbom/dates'
@@ -132,6 +133,16 @@ async function syncIntelNow(pool: ReturnType<typeof getPool>, modulesStateFile: 
   for (const r of veille) {
     if (r.action === 'imported') console.log(`[veille] ${r.feed}: ${r.rows} lines imported${r.events === undefined ? '' : ` (${r.events} new advisory events)`}, ${r.skipped} invalid lines skipped`)
     else if (r.action === 'cleared') console.log(`[veille] ${r.feed}: feed removed, data cleared`)
+    else if (r.action === 'error') console.error(`[veille] ${r.feed}: import failed (${r.error})`)
+  }
+  // 1.3.1 (W2, W4, W7) : CVE V5 et Vulnrichment, EUVD, maturité d'exploitation.
+  const watch = await syncWatch(pool, { modulesStateFile }).catch((err: Error) => {
+    console.error('[veille] error:', err.message)
+    return []
+  })
+  for (const r of watch) {
+    if (r.action === 'imported') console.log(`[veille] ${r.feed}: ${r.rows} CVE imported (${r.changed} changed, ${r.cleared} cleared, ${r.skipped} invalid lines skipped)`)
+    else if (r.action === 'cleared') console.log(`[veille] ${r.feed}: feed removed, ${r.cleared} values cleared`)
     else if (r.action === 'error') console.error(`[veille] ${r.feed}: import failed (${r.error})`)
   }
 }

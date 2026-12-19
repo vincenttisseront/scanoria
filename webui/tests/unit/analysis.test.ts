@@ -28,6 +28,9 @@ const GATE_RULES_05 = {
   critical_block_from: null,
   critical_chains_block: false,
   critical_coverage_required: false,
+  // 1.3.1 (W7, W14, D4) : règles vides par défaut, aucune migration des gates.
+  exploit_maturity_block_from: null,
+  threat_block_from: null,
 }
 const schema = (name: string) => JSON.parse(readFileSync(root(`src/rootfs/usr/share/scanoria/schemas/${name}.schema.json`), 'utf8'))
 const quoted = (values: readonly string[]) => values.map(v => `'${v}'`).join(', ')

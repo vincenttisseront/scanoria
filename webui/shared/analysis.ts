@@ -83,6 +83,11 @@ export const GateRules = z.object({
   critical_block_from: severity.nullable().default(null), // résultat de criticité ≥ 2 bloquant à partir de cette gravité
   critical_chains_block: z.boolean().default(false), // résultat pris dans une chaîne toxique C1–C6 bloquant
   critical_coverage_required: z.boolean().default(false), // chemin critique non calculé ou incomplet = non concluant
+  // 1.3.1 (W7, W14, décision D4) : vides par défaut, simulées (F9), suggérées (I19) et
+  // validées par un administrateur. Maturité d'exploitation 1 à 3 (1 preuve de
+  // concept, 2 exploit outillé, 3 exploitée) et indice de menace 1 à 100.
+  exploit_maturity_block_from: z.number().int().min(1).max(3).nullable().default(null),
+  threat_block_from: z.number().int().min(1).max(100).nullable().default(null),
 }).strict()
 export type GateRules = z.infer<typeof GateRules>
 
@@ -114,6 +119,8 @@ export const VerdictReason = z.object({
     'critical-chain', 'critical-score', 'critical-coverage',
     // 1.3.0 (W15) : résultats sur un avis retiré de la base OSV, plus comptés (information).
     'advisory-withdrawn',
+    // 1.3.1 (W7, W14) : maturité d'exploitation ou indice de menace au-dessus du seuil du gate.
+    'exploit-maturity', 'threat',
   ]),
   blocking: z.boolean(),
   count: z.number().int().min(0),

@@ -102,6 +102,7 @@ const T = {
       'critical-chain': 'chaîne toxique du chemin critique', 'critical-score': 'résultat en zone critique',
       'critical-coverage': 'chemin critique non calculé en entier',
       'advisory-withdrawn': 'avis retiré par sa source',
+      'exploit-maturity': 'exploitation au-dessus du seuil (maturité)', 'threat': 'indice de menace au-dessus du seuil',
     } as Record<string, string>,
   },
   en: {
@@ -133,6 +134,7 @@ const T = {
       'critical-chain': 'critical path toxic chain', 'critical-score': 'finding in a critical zone',
       'critical-coverage': 'critical path not fully computed',
       'advisory-withdrawn': 'advisory withdrawn by its source',
+      'exploit-maturity': 'exploitation above the threshold (maturity)', 'threat': 'threat index above the threshold',
     } as Record<string, string>,
   },
 }

@@ -1,0 +1,48 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Vincent Tisseront
+#
+# Liste CVE V5 de CVE.org et données Vulnrichment de la CISA (module feed,
+# 1.3.1, W2, docs/VEILLE.md). Le helper lit chaque jour la liste des releases du
+# dépôt CVEProject/cvelistV5 (API GitHub, sans jeton), télécharge le vidage
+# complet le plus récent (« AAAA-MM-JJ_all_CVEs_at_midnight.zip », environ
+# 0,5 Go), puis publie pour la console, une ligne par CVE : état (publiée ou
+# rejetée), note CVSS et CWE de la CNA, à défaut ceux ajoutés par l'ADP de la
+# CISA, et décision SSVC de la CISA (exploitation, automatisable, impact
+# technique). Ces données relèvent la priorité, jamais ne baissent une gravité.
+# Aucune requête ne cite une CVE de nos projets : la liste entière est lue.
+# Conditions relevées le 2026-12-12 : conditions d'utilisation du programme CVE
+# (README du dépôt) et CC0 pour Vulnrichment (github.com/cisagov/vulnrichment).
+id: cvelist
+name: CVE List V5 et Vulnrichment
+description:
+  fr: Enregistrements CVE de CVE.org avec la note CVSS, les CWE et la décision SSVC de la CISA, mis à jour chaque jour.
+  en: CVE records from CVE.org with CVSS score, CWEs and the CISA SSVC decision, updated daily.
+type: feed
+categories: [sca]
+license:
+  spdx: cve-tou AND CC0-1.0
+  url: https://www.cve.org/Legal/TermsOfUse
+  restrictions: none
+  verified_at: "2026-12-12"
+  notes: Conditions d'utilisation du programme CVE (reproduction et redistribution permises, mention du programme CVE) ; données ADP de la CISA (Vulnrichment) en CC0 1.0. Mention affichée dans la page À propos.
+upstream:
+  homepage: https://www.cve.org
+  source: https://github.com/CVEProject/cvelistV5
+version: "1"
+resources: { min_ram_mb: 512, min_cpu: 0.5, disk_mb: 2500 }
+hostname: null
+requires: { modules: [], feeds: [], appliance: ">=1.3.1" }
+conflicts: []
+options:
+  type: object
+  additionalProperties: false
+  properties: {}
+feed:
+  format: cvelist-zip
+  mount: /feeds/cvelist
+  max_age_days: 7
+  source:
+    kind: https
+    ref: "https://api.github.com/repos/CVEProject/cvelistV5/releases?per_page=30"
+  schedule: daily
+  export: { format: jsonl.gz }

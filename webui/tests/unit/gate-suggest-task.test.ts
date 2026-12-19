@@ -18,7 +18,7 @@ const PID = '00000000-0000-4000-8000-000000000001'
 
 const input = (): SuggestGateInput => ({
   window_days: 90,
-  current_rules: { new_code_only: false, max_secrets: 0, vuln_block_from: 'high', sast_block_from: 'medium', iac_block_from: 'high' },
+  current_rules: { new_code_only: false, max_secrets: 0, vuln_block_from: 'high', sast_block_from: 'medium', iac_block_from: 'high', exploit_maturity_block_from: null, threat_block_from: null },
   scans: { total: 3, passed: 0, failed: 3, inconclusive: 0, releases: 1, releases_blocked: 1 },
   blocking_reasons: [{ code: 'sast', scans: 3 }],
   rules: [
@@ -69,6 +69,18 @@ describe('I19 : seuils de quality gate suggérés', () => {
     const current = { ...GateRules.parse({}), kev_blocks: true, epss_block_from: 0.2, quarantine_days: 14 }
     const merged = mergeSuggestedRules(current, output().rules)
     expect(merged).toMatchObject({ new_code_only: true, iac_block_from: null, sast_block_from: 'high', kev_blocks: true, epss_block_from: 0.2, quarantine_days: 14, block_malicious: true, inconclusive_blocks: true })
+  })
+
+  it('fusion 1.3.1 : maturité et menace, 0 = ne bloque pas, absentes = inchangées', () => {
+    const current = { ...GateRules.parse({}), exploit_maturity_block_from: 3, threat_block_from: 70 }
+    const kept = mergeSuggestedRules(current, output().rules)
+    expect(kept).toMatchObject({ exploit_maturity_block_from: 3, threat_block_from: 70 })
+    const off = mergeSuggestedRules(current, { ...output().rules, exploit_maturity_block_from: 0, threat_block_from: 0 })
+    expect(off).toMatchObject({ exploit_maturity_block_from: null, threat_block_from: null })
+    const on = mergeSuggestedRules(GateRules.parse({}), { ...output().rules, exploit_maturity_block_from: 2, threat_block_from: 60 })
+    expect(on).toMatchObject({ exploit_maturity_block_from: 2, threat_block_from: 60 })
+    expect(SuggestGateOutput.safeParse(output({ rules: { ...output().rules, threat_block_from: 101 } })).success).toBe(false)
+    expect(SuggestGateOutput.safeParse(output({ rules: { ...output().rules, exploit_maturity_block_from: 4 } })).success).toBe(false)
   })
 
   it('load : seulement le projet de la tâche, et rien sans historique', async () => {
