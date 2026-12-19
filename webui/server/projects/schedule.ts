@@ -23,6 +23,7 @@ import { discoverForge, dueForges } from './discover'
 import { runCiIntegration } from '../ci/integration'
 import { nightlyFullScans, pollPullRequests } from '../forges/poll'
 import { pollReleases } from '../release/poll'
+import { forgeAlertsPass } from '../forges/alerts'
 import { getProject, projectClient, refreshDetection, type ProjectRow } from './service'
 import { branchState, logSkipped } from './unchanged'
 
@@ -235,5 +236,8 @@ export async function runProjectSchedules(db: ScheduleDb, now: Date, enqueue: En
   // Ses erreurs (forge injoignable, tags illisibles) sont journalisées et retentées avec recul.
   const rel = await pollReleases(db, now).catch(() => null)
   if (rel) result.enqueued += rel.scans
+  // 1.3.5 (W11) : alertes de sécurité des forges, lecture seule, 6 h par projet au plus ; ne lève jamais.
+  const alerts = await forgeAlertsPass(db, now).catch(() => null)
+  if (alerts) result.errors += alerts.errors
   return result
 }

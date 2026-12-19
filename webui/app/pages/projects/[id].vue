@@ -438,6 +438,7 @@ async function remove() {
       />
 
       <CriticalProjectPanel :project-id="project.id" />
+      <VeilleForgeAlerts :project-id="project.id" />
       <SurfaceProjectPanel :project-id="project.id" />
       <VexProjectPanel :project-id="project.id" />
       <TicketsProjectTickets :project-id="project.id" />

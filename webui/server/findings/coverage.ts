@@ -29,6 +29,8 @@ export type CoverageGap
     | { kind: 'ai-module-failed', module: string, code: string }
     // 1.3.2 (W20) : composants du SBOM qu'aucune source de veille ne couvre (par type de purl).
     | { kind: 'watch-uncovered', count: number, types: Record<string, number>, sample: string[] }
+    // 1.3.5 (W11) : alertes ouvertes de la forge (Dependabot, GitLab) qu'aucun résultat de l'analyse ne cite.
+    | { kind: 'forge-only', count: number, source: 'dependabot' | 'gitlab', sample: string[] }
 
 export function scansDir(): string {
   return process.env.SCANORIA_SCANS_DIR || '/var/lib/scanoria/scans'
