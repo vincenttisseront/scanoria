@@ -41,6 +41,7 @@ CONFIG_MOUNT = "/renovate"
 CONFIG_FILE = CONFIG_MOUNT + "/config.json"
 TMP_SIZE = "3g"
 DEFAULT_MAX_PRS = 10
+URGENT_PRIORITY = 90
 
 # Gestionnaires dont la mise à jour n'exécute aucun code du dépôt : pas de
 # Gemfile (Ruby), ni de build.gradle, ni de setup.py, ni de poetry (build).
@@ -108,15 +109,26 @@ def build_config(rem):
     datasources = sorted({p["datasource"] for p in pkgs})
     managers = sorted({x for d in datasources for x in MANAGERS[d]})
     rules = [{"matchPackageNames": ["*"], "enabled": False}]
+    # H5 : une version publiée depuis moins de N jours n'est pas proposée (le gate de
+    # release la bloquerait) ; un paquet malveillant ou KEV (priorité >= 90) n'attend pas.
+    # internalChecksFilter reste « strict » (défaut de Renovate) : aucune branche ni PR
+    # tant que la seule version corrigée est trop récente.
+    age = int(rem.get("min_release_age_days") or 0)
     for p in sorted(pkgs, key=lambda x: (-x["priority"], x["datasource"], x["name"])):
-        rules.append({
+        rule = {
             "matchDatasources": [p["datasource"]],
             "matchPackageNames": [p["name"]],
             "enabled": True,
             "prPriority": int(p["priority"]),
             "allowedVersions": allowed_versions(p["datasource"], p["fixed"]),
             "labels": ["scanoria-remediation"],
-        })
+        }
+        if age > 0 and int(p["priority"]) < URGENT_PRIORITY:
+            rule["minimumReleaseAge"] = "%d days" % age
+            # Registre sans date de publication (registre interne) : la PR part quand même,
+            # comme le gate H5 qui ne bloque que sur une date connue.
+            rule["minimumReleaseAgeBehaviour"] = "timestamp-optional"
+        rules.append(rule)
     for r in rem.get("registries") or []:
         rules.append({"matchDatasources": [r["datasource"]], "registryUrls": [r["url"]]})
     cfg = {

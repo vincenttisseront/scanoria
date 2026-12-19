@@ -153,6 +153,8 @@ check("remediation avec un diff refusé", bool(v.errors(job(("renovate",), cache
 check("remediation avec cache refusé", bool(v.errors(job(("renovate",), cache=True, remediation=rem))))
 check("remediation : API en http refusée", bool(v.errors(job(("renovate",), cache=False, remediation=dict(rem, endpoint="http://forge.exemple.test/api/v1/")))))
 check("remediation : source de paquets inconnue refusée", bool(v.errors(job(("renovate",), cache=False, remediation=dict(rem, packages=[dict(rem["packages"][0], datasource="rubygems")])))))
+check("remediation : quarantaine H5 de 7 jours acceptée", not v.errors(job(("renovate",), cache=False, remediation=dict(rem, min_release_age_days=7))))
+check("remediation : quarantaine nulle ou hors bornes refusée", all(v.errors(job(("renovate",), cache=False, remediation=dict(rem, min_release_age_days=d))) for d in (0, 366, "7")))
 check("remediation : option libre refusée", bool(v.errors(job(("renovate",), cache=False, remediation=dict(rem, postUpgradeTasks={"commands": ["id"]})))))
 EOF
 
@@ -188,6 +190,12 @@ check("syntaxe des plages par écosystème", [forgenet.allowed_versions(d, v) fo
 check("priorités H3 transmises (prPriority)", [r["prPriority"] for r in cfg["packageRules"][1:] if r.get("enabled")] == [80, 40])
 check("une PR par dépendance (aucun regroupement)", cfg["separateMajorMinor"] is False and "{{{depNameSanitized}}}" in cfg["branchTopic"])
 check("PR au plus : max_prs", cfg["prConcurrentLimit"] == 5)
+check("H5 : aucune quarantaine sans min_release_age_days", not any("minimumReleaseAge" in r for r in cfg["packageRules"]))
+q = forgenet.build_config(dict(rem, min_release_age_days=7, packages=rem["packages"] + [{"datasource": "npm", "name": "lodash", "fixed": "4.17.21", "priority": 95}]))
+ages = {r["matchPackageNames"][0]: (r.get("minimumReleaseAge"), r.get("minimumReleaseAgeBehaviour")) for r in q["packageRules"][1:] if r.get("enabled")}
+check("H5 : quarantaine de 7 jours sur les dépendances non urgentes", ages["minimist"] == ("7 days", "timestamp-optional") and ages["requests"] == ("7 days", "timestamp-optional"))
+check("H5 : paquet urgent (KEV, malveillant) sans quarantaine", ages["lodash"] == (None, None))
+check("H5 : filtre interne strict (défaut de Renovate, jamais assoupli)", "internalChecksFilter" not in q)
 eps = forgenet.endpoints(dict(rem, registries=[{"datasource": "npm", "url": "https://npm.exemple.test:8443/repo"}]))
 check("réseau : forge, registres publics et registre déclaré seulement", eps == [("forge.exemple.test", 443), ("registry.npmjs.org", 443), ("npm.exemple.test", 8443)])
 def err(fn):

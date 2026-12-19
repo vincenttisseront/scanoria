@@ -465,6 +465,12 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 20
+        },
+        "min_release_age_days": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 365,
+          "description": "H5 : âge minimal (jours) d'une version proposée par Renovate (minimumReleaseAge), sauf dépendance urgente (priorité ≥ 90 : paquet malveillant, KEV)."
         }
       }
     },
