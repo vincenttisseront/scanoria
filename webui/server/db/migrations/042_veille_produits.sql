@@ -45,7 +45,7 @@ CREATE TABLE nvd_cves (
 -- sa version ne peut pas être vérifiée, la correspondance est signalée comme telle.
 CREATE TABLE nvd_cpe_matches (
     vuln_id     text        NOT NULL REFERENCES nvd_cves (vuln_id) ON DELETE CASCADE,
-    part        char(1)     NOT NULL CHECK (part IN ('a', 'o', 'h')),
+    part        text        NOT NULL CHECK (part IN ('a', 'o', 'h')),
     vendor      text        NOT NULL CHECK (length(vendor) BETWEEN 1 AND 100),
     product     text        NOT NULL CHECK (length(product) BETWEEN 1 AND 100),
     version     text        CHECK (length(version) BETWEEN 1 AND 64),
