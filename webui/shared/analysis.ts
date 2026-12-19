@@ -121,6 +121,8 @@ export const VerdictReason = z.object({
     'advisory-withdrawn',
     // 1.3.1 (W7, W14) : maturité d'exploitation ou indice de menace au-dessus du seuil du gate.
     'exploit-maturity', 'threat',
+    // 1.3.3 (W3, W16) : correspondances CPE du NVD non confirmées, plus comptées (information).
+    'cpe-match',
   ]),
   blocking: z.boolean(),
   count: z.number().int().min(0),

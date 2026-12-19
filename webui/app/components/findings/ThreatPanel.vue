@@ -4,14 +4,16 @@ Copyright (C) 2026 Vincent Tisseront
 
 Menace réelle d'un résultat de vulnérabilité (1.3.1, W2, W4, W7, W14), dans la
 fiche : indice de menace et ses facteurs, maturité d'exploitation, puis pour
-chaque identifiant l'enregistrement CVE (CVSS, SSVC de la CISA), l'EUVD et les
-exploits publics connus (métadonnées seulement), et les sources consultées
+chaque identifiant l'enregistrement CVE (CVSS, SSVC de la CISA), l'EUVD, les
+exploits publics connus (métadonnées seulement), le CERT-FR et le NVD (1.3.3),
+et les sources consultées
 (GET /api/findings/:id/threat). Une maturité sans source d'exploits importée
 est dite inconnue, jamais nulle (G15). Lecture seule.
 -->
 
 <script setup lang="ts">
 import type { ThreatFactor } from '#shared/threat'
+import { certfrUrl } from '#shared/certfr'
 
 const props = defineProps<{ findingId: string }>()
 
@@ -29,6 +31,8 @@ interface ThreatVuln {
   exploitdb: { edb?: number } | null
   metasploit: { msf_exploit?: number, msf_other?: number } | null
   nuclei: { nuclei?: number } | null
+  certfr?: { refs?: string[], count?: number, alert?: string | null, alert_open?: boolean } | null
+  nvd?: { status: string, cvss: number | null, cvss_version: string | null } | null
 }
 interface ThreatOut {
   maturity: number | null
@@ -79,9 +83,17 @@ function ssvcText(c: NonNullable<ThreatVuln['cvelist']>): string | null {
   if (!c.ssvc_exploitation && !c.ssvc_automatable && !c.ssvc_impact) return null
   return t('findings.threat.ssvcValues', { exploitation: c.ssvc_exploitation ?? '—', automatable: c.ssvc_automatable ?? '—', impact: c.ssvc_impact ?? '—' })
 }
+interface Line { key: string, text: string, strong?: boolean, links?: { label: string, href: string }[] }
+const NVD_STATUSES = new Set(['received', 'awaiting', 'undergoing', 'analyzed', 'modified', 'deferred'])
+function refLinks(refs: string[]): { label: string, href: string }[] {
+  return refs.flatMap((r) => {
+    const href = certfrUrl(r)
+    return href ? [{ label: r, href }] : []
+  })
+}
 /** Lignes lisibles d'un identifiant ; vide si aucune source ne le connaît. */
-function lines(v: ThreatVuln): { key: string, text: string, strong?: boolean }[] {
-  const out: { key: string, text: string, strong?: boolean }[] = []
+function lines(v: ThreatVuln): Line[] {
+  const out: Line[] = []
   const c = v.cvelist
   if (c?.state === 'rejected') out.push({ key: 'rejected', text: t('findings.threat.rejected') })
   if (c && typeof c.cvss === 'number' && c.cvss_version) {
@@ -100,6 +112,20 @@ function lines(v: ThreatVuln): { key: string, text: string, strong?: boolean }[]
     out.push({ key: 'msf', text: t('findings.threat.msf', { exploits: v.metasploit.msf_exploit ?? 0, other: v.metasploit.msf_other ?? 0 }), strong: (v.metasploit.msf_exploit ?? 0) > 0 })
   }
   if (v.nuclei?.nuclei) out.push({ key: 'nuclei', text: t('findings.threat.nuclei', { n: v.nuclei.nuclei }), strong: true })
+  // 1.3.3 (W5) : publications du CERT-FR ; une alerte compte comme une exploitation avérée.
+  const cf = v.certfr
+  if (cf && (cf.count ?? 0) > 0) {
+    const alert = cf.alert ? t(cf.alert_open ? 'findings.threat.certfrAlertOpen' : 'findings.threat.certfrAlert', { ref: cf.alert }) : null
+    out.push({ key: 'certfr', text: [t('findings.threat.certfr', { n: cf.count ?? 0 }), alert].filter(Boolean).join(' · '), strong: !!cf.alert, links: refLinks(cf.refs ?? []) })
+  }
+  // 1.3.3 (W3) : note et état d'analyse du NVD.
+  const n = v.nvd
+  if (n && NVD_STATUSES.has(n.status)) {
+    const status = t(`findings.threat.nvdStatus.${n.status}`)
+    out.push({ key: 'nvd', text: typeof n.cvss === 'number' && n.cvss_version
+      ? t('findings.threat.nvd', { version: n.cvss_version, score: n.cvss.toFixed(1), status })
+      : t('findings.threat.nvdUnscored', { status }) })
+  }
   return out
 }
 const known = computed(() => (data.value?.vulns ?? []).map(v => ({ id: v.vuln_id, lines: lines(v) })).filter(v => v.lines.length > 0))
@@ -204,6 +230,20 @@ const known = computed(() => (data.value?.vulns ?? []).map(v => ({ id: v.vuln_id
               :class="l.strong ? 'text-error' : 'text-toned'"
             >
               {{ l.text }}
+              <template v-if="l.links?.length">
+                ·
+                <template
+                  v-for="(k, i) in l.links"
+                  :key="k.label"
+                >
+                  {{ i ? ', ' : '' }}<a
+                    :href="k.href"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="font-mono hover:underline"
+                  >{{ k.label }}</a>
+                </template>
+              </template>
             </li>
           </ul>
         </li>

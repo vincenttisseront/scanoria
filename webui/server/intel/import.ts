@@ -69,7 +69,8 @@ export function readExport(feed: IntelFeed, file: string): Promise<{ rows: Map<s
 
 /** Une ligne vuln_intel sans aucune donnée (toutes sources confondues) est supprimée. */
 export const EMPTY_INTEL_ROW = `epss IS NULL AND epss_percentile IS NULL AND NOT kev AND cardinality(aliases) = 0
-  AND cvelist IS NULL AND euvd IS NULL AND exploitdb IS NULL AND metasploit IS NULL AND nuclei IS NULL`
+  AND cvelist IS NULL AND euvd IS NULL AND exploitdb IS NULL AND metasploit IS NULL AND nuclei IS NULL
+  AND certfr IS NULL`
 
 /** Lecture bornée d'un export (taille, taille décompressée, nombre de lignes), contrôlée par schema. */
 export async function readExportWith<S extends z.ZodType<{ vuln_id: string }>>(schema: S, file: string): Promise<{ rows: Map<string, z.infer<S>>, skipped: number, sha256: string }> {

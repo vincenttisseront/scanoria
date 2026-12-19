@@ -1,0 +1,48 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Vincent Tisseront
+#
+# Avis et alertes du CERT-FR (ANSSI) (module feed, 1.3.3, W5, docs/VEILLE.md).
+# Le helper lit chaque jour les deux listes publiées par l'API JSON du CERT-FR
+# (avis de sécurité et alertes), puis le détail de chaque avis nouveau ou
+# révisé : référence, titre, dates, CVE citées, produits et éditeurs touchés,
+# clôture d'une alerte. Avis des 365 derniers jours et toutes les alertes ; la
+# première mise à jour lit environ 2 000 publications, les suivantes quelques
+# dizaines. La console rattache chaque avis à ses CVE ; une alerte compte comme
+# une exploitation avérée (KEV) pour la priorité, jamais pour le verdict.
+# Aucune requête ne cite un composant de nos projets. Actif par défaut
+# (décision D3). Conditions relevées le 2026-12-12 : Licence Ouverte 2.0
+# (Etalab), sauf mention de propriété de tiers (page « À propos » du CERT-FR).
+id: cert-fr
+name: CERT-FR (ANSSI)
+description:
+  fr: Avis de sécurité et alertes du CERT-FR, rattachés aux CVE et aux produits touchés, mis à jour chaque jour.
+  en: CERT-FR security advisories and alerts, linked to CVEs and affected products, updated daily.
+type: feed
+categories: [sca]
+license:
+  spdx: etalab-2.0
+  url: https://cert.cyber.gouv.fr/about-cert-fr/
+  restrictions: none
+  verified_at: "2026-12-12"
+  notes: Licence Ouverte 2.0 (Etalab) ; réutilisation libre avec mention de la source (CERT-FR, ANSSI) et de la date de mise à jour. Mention affichée dans la page À propos.
+upstream:
+  homepage: https://cert.cyber.gouv.fr
+  source: https://cert.cyber.gouv.fr/openapi
+version: "1"
+resources: { min_ram_mb: 128, min_cpu: 0.1, disk_mb: 100 }
+hostname: null
+requires: { modules: [], feeds: [], appliance: ">=1.3.3" }
+conflicts: []
+options:
+  type: object
+  additionalProperties: false
+  properties: {}
+feed:
+  format: certfr-json
+  mount: /feeds/cert-fr
+  max_age_days: 7
+  source:
+    kind: https
+    ref: "https://cert.cyber.gouv.fr/"
+  schedule: daily
+  export: { format: jsonl.gz }

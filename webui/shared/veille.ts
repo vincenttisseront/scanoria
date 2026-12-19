@@ -173,16 +173,22 @@ export function watchMatches(w: WatchTarget, ecosystem: unknown, name: unknown):
  * documentations amont (couverture de Trivy, écosystèmes de Grype) et, pour
  * OSV, des écosystèmes effectivement téléchargés par le module osv-db.
  * Dependency-Track n'est pas compté : sa couverture dépend de ses propres
- * analyseurs, que la console ne lit pas.
+ * analyseurs, que la console ne lit pas. 1.3.3 (W3) : le NVD (feed nvd-cpe)
+ * couvre les composants « generic » qui ont un CPE et une version, comparés
+ * par la console elle-même (findings/nvd.ts, sans scanner) : type CPE_TYPE.
  */
-export const WATCH_SOURCES = ['osv', 'trivy', 'grype'] as const
+export const WATCH_SOURCES = ['osv', 'trivy', 'grype', 'nvd'] as const
 export type WatchSource = (typeof WATCH_SOURCES)[number]
 
-export const SOURCE_MODULES: Record<WatchSource, { scanner: string, feed: string }> = {
+export const SOURCE_MODULES: Record<WatchSource, { scanner: string | null, feed: string }> = {
   osv: { scanner: 'osv-scanner', feed: 'osv-db' },
   trivy: { scanner: 'trivy', feed: 'trivy-db' },
   grype: { scanner: 'grype', feed: 'grype-db' },
+  nvd: { scanner: null, feed: 'nvd-cpe' },
 }
+
+/** Type de couverture d'un composant « generic » rapprochable par CPE (W3). */
+export const CPE_TYPE = 'generic-cpe'
 
 export const TRIVY_TYPES: readonly string[] = [
   'apk', 'deb', 'rpm', 'npm', 'pypi', 'golang', 'maven', 'cargo', 'nuget', 'gem', 'composer',
@@ -217,6 +223,7 @@ export function sourceTypes(active: readonly WatchSource[], osvEcosystems: reado
   const out = new Map<WatchSource, Set<string>>()
   for (const s of active) {
     if (s === 'osv') out.set(s, new Set(osvEcosystems.map(osvPurlType).filter((x): x is string => !!x)))
+    else if (s === 'nvd') out.set(s, new Set([CPE_TYPE]))
     else out.set(s, new Set(s === 'trivy' ? TRIVY_TYPES : GRYPE_TYPES))
   }
   return out
