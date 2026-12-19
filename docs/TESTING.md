@@ -92,6 +92,21 @@ gros, rien d'exécuté, motifs pathologiques, arguments). Test console :
 `projects-detect` (module proposé dès qu'un gestionnaire de paquets ou un
 Dockerfile est vu).
 
+### CI/CD multi-forges (1.2.12, P5)
+
+`tests/b64-cicd.sh` (sans root) : banc d'essai de `cicd-check` (sortie
+identique à `recorded.sarif`, gravités ≤ medium, caractères jamais recopiés),
+formats OIDC (CloudFormation, GitLab, Terraform Cloud, fournisseur Terraform
+désigné indirectement), faux positifs évités (sujet précis, rôle EKS, GCP avec
+`attribute_condition`, BOM initial, drapeau, ZWJ, traductions), cas hostiles
+(liens, binaires, gros fichiers, `node_modules`, motif pathologique,
+arguments), puis l'enveloppe `sast_run.py poutine` avec un faux binaire
+(configuration vide, répertoire courant hors des sources, règles préfixées,
+provenance retirée). `b31-sast` et `b31-live` comptent `poutine` (image
+construite et banc d'essai réel). Tests console : `sast-modules` (verdict par
+défaut inchangé), `critical-chains` (C1 avec les règles de poutine),
+`projects-detect`.
+
 ### Durcissement et documentation (1.0)
 
 `tests/b55-durcissement.sh` (sans root, puis relancé en root par la CI pour

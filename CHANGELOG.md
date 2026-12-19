@@ -17,7 +17,16 @@ jamais reconstruits : une version rejetée est remplacée par la suivante.
 - **Veille vulnérabilités, première étape (`docs/VEILLE.md`, W1, W15, W8).** Le but de la série 1.3 : savoir, sans rien régler, quel avis publié touche un projet enregistré, pourquoi, et quoi faire.
 - **OSV toutes les heures (W1)** : un nouveau minuteur `scanoria-feeds-delta` applique chaque heure les avis publiés ou modifiés depuis le dernier passage (`modified_id.csv` de chaque écosystème OSV), en plus du vidage complet quotidien. Les seuls projets dont le dernier SBOM contient un paquet touché sont aussitôt re-corrélés, sans réanalyse. Une panne garde la base active, et le vidage quotidien rattrape ; un miroir hors ligne n’est jamais interrogé par ce minuteur.
 - **Avis modifiés ou retirés (W15)** : la console suit les avis OSV publiés, modifiés, retirés ou disparus des 7 derniers jours. Un résultat dont la règle est un avis **retiré par sa source** ne compte plus dans le quality gate (raison informative `advisory-withdrawn`) ; un avis `MAL-` n’est jamais écarté. La fiche d’un résultat de dépendance montre l’**historique de l’avis**.
-- **Fins de vie (W8)** : nouvelle base `eol` (endoflife.date, MIT). Un runtime, un framework, une base de données ou un système présent dans un SBOM et **hors support**, ou à moins de 90 jours de sa fin, devient un résultat `scanoria/eol/<produit>` (gravité `medium` hors support, `low` bientôt), qui ne bloque jamais le gate. Catalogue 57.
+- **Fins de vie (W8)** : nouvelle base `eol` (endoflife.date, MIT). Un runtime, un framework, une base de données ou un système présent dans un SBOM et **hors support**, ou à moins de 90 jours de sa fin, devient un résultat `scanoria/eol/<produit>` (gravité `medium` hors support, `low` bientôt), qui ne bloque jamais le gate. Catalogue 58.
+
+## 1.2.12 — non publiée
+
+### Ajouté
+
+- **Chemin critique P5 : CI/CD multi-forges.** Nouveau module **poutine** (BoostSecurity, v1.1.6, Apache-2.0), lancé dès qu'un pipeline est vu, hors réseau : injections dans les scripts de GitHub Actions, GitLab CI, Azure Pipelines et Tekton, code de PR exécuté par un déclencheur privilégié, runner auto-hébergé sur un déclencheur de PR, droits par défaut sur un événement à risque, composants de CI vulnérables. La configuration `.poutine.yml` du dépôt analysé est ignorée. Ses règles alimentent aussi les chaînes toxiques C1 et C6. Image construite par la CI : l'empreinte sera épinglée par la version suivante.
+- **Module `cicd-check`** (outil de l'appliance, sans réseau ni exécution), lancé sur tout dépôt : politiques de confiance OIDC des clouds (AWS en JSON, Terraform ou CloudFormation, fournisseur d'identité GCP) qui admettent tout dépôt de la forge, aucun sujet ou toute branche ; caractères de contrôle bidirectionnels (« Trojan Source ») ; caractères invisibles, dont les étiquettes Unicode qui cachent du texte, plus graves dans un fichier d'instructions d'agent (`AGENTS.md`, `CLAUDE.md`, `.cursor/rules`, skills…) ou une configuration MCP. Les caractères sont nommés par leur code, jamais recopiés. Ajouté au pack IaC.
+- Gravités **medium** au plus pour les deux modules : le verdict par défaut ne change pas (règles du chemin critique inactives par défaut).
+- Les fichiers `azure-pipelines*.yml` comptent comme pipeline pour l'applicabilité des modules de CI.
 
 ## 1.2.11 — non publiée
 

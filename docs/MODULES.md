@@ -60,6 +60,8 @@ qui est risqué ou irréversible (licence restrictive, désinstallation).
 | `nuclei-templates` | feed (0.10) | dast | 10.5.3 | MIT | — |
 | `surface-index` | scanner compagnon (0.10, I22) | sast | 1.0.0 | AGPL-3.0-or-later | — |
 | `supply-check` | scanner (1.2.3, P4) | sca | 1.0.0 | AGPL-3.0-or-later | — |
+| `poutine` | scanner (image construite, 1.2.12, P5) | ci | 1.1.6 | Apache-2.0 | — |
+| `cicd-check` | scanner (1.2.12, P5) | ci | 1.0.0 | AGPL-3.0-or-later | — |
 
 `surface-index` est un **compagnon informatif** : son outil (bibliothèque
 standard Python, `scan-tools/surface-index`) relève statiquement routes HTTP,
@@ -95,6 +97,32 @@ téléchargement ne dit pas de quel registre vient un paquet, la confusion n'y e
 donc vérifiée que par les `tarball` ou `resolved` présents ; un registre privé
 par défaut (`registry=` seul) ne déclare aucune portée. Un fichier illisible
 (lockfile en conflit, JSON ou TOML invalide) est signalé dans l'invocation SARIF.
+
+`poutine` (chemin critique P5) audite les pipelines de plusieurs forges (GitHub
+Actions, GitLab CI, Azure Pipelines, Tekton) : injection d'une entrée
+contrôlable dans un script, code de la PR exécuté par un déclencheur privilégié
+(`untrusted_checkout_exec`), runner auto-hébergé sur un déclencheur de PR, droits
+par défaut sur un événement à risque, composants de CI vulnérables (avis OSV
+embarqués dans le binaire). Il passe par l'enveloppe `sast_run.py poutine`, hors
+réseau, avec une configuration vide passée explicitement et un répertoire
+courant hors de `/src` : le `.poutine.yml` du dépôt analysé ne peut pas écarter
+de règle. Règles préfixées `poutine/`, gravités **medium** au plus. Pour les
+chaînes toxiques C1 et C6, ses règles sont ramenées au vocabulaire de zizmor.
+Image construite par la CI (Go, commit épinglé), d'où `image_pending` jusqu'à
+la PR qui épingle l'empreinte.
+
+`cicd-check` (P5) est un scanner de l'appliance (bibliothèque standard Python,
+`scan-tools/cicd-check`, réseau coupé), lancé sur tout dépôt : politiques de
+confiance OIDC des clouds envers une forge ou une CI (AWS en JSON, Terraform
+`jsonencode` ou `aws_iam_policy_document`, CloudFormation ; GCP
+`google_iam_workload_identity_pool_provider`) dont le sujet admet tout dépôt
+(`oidc-trust-broad-subject`), aucun sujet (`oidc-trust-missing-subject`) ou toute
+branche (`oidc-trust-any-ref`, low) ; caractères de contrôle bidirectionnels
+(`bidi-control`, hors fichiers de traduction) ; caractères invisibles
+(`invisible-unicode-agent` dans un fichier d'instructions d'agent ou une
+configuration MCP, `invisible-unicode`, low, ailleurs). Les caractères sont
+nommés par leur code, jamais recopiés. ZWJ et ZWNJ, le BOM initial et les trois
+drapeaux de subdivision recommandés ne sont pas signalés. Gravités **medium** au plus.
 
 `git-fetch` est un **module système** (catégorie `system`) : il n'analyse rien,
 n'entre dans aucun profil, et `scanoria-runner` l'utilise pour cloner les dépôts

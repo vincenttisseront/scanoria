@@ -34,3 +34,6 @@ modules:
   supply-check:
     empty: true
     reason: go.mod seul (go.sum porte toujours les empreintes), aucun Dockerfile ni configuration de registre
+  cicd-check:
+    empty: true
+    reason: aucune politique de confiance OIDC ni caractère invisible ou bidirectionnel
