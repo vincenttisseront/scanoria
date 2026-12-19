@@ -18,6 +18,7 @@ export const REACT_ROUTES = [
   '/system/audit',
   '/system/severities',
   '/system/users',
+  '/system/mcp',
 ] as const
 
 function segments(path: string): string[] {

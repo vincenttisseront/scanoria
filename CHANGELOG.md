@@ -10,6 +10,21 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.4.0 — non publiée
+
+### Ajouté
+
+- **Scanoria comme serveur MCP pour Claude (M1, M2, M3, M5, M7, M8).** L'appliance répond au protocole MCP sur `https://<nom>/mcp` (*Streamable HTTP*, sans état), sur son nom et son certificat habituels, sans rien exposer de plus. Claude Code s'y branche depuis le poste avec une commande prête à coller.
+- **Jetons MCP personnels** (`scp_…`) : créés par chaque utilisateur depuis la nouvelle page **Accès MCP**, montrés une seule fois et gardés par empreinte, valables 30 jours par défaut et 90 au plus, limités à des projets si besoin, révocables, dix actifs au plus par personne. Une modale explique, au premier jeton, ce que Claude lira et que ces données quittent le réseau depuis le poste.
+- **Dix outils en lecture** : projets, analyses, verdict expliqué (I9), résultats filtrés et paginés, détail d'un résultat (explication I2, recoupement F16, chemins d'attaque P2), chemin critique (P1, P3), recherche transverse de composants (F3), rapport de release.
+- **Garde-fous** : appel toujours non humain, rôle plafonné à opérateur, aucun outil d'écriture dans cette version ; projets « aucun envoi à l'IA » et archivés invisibles ; texte venu du code analysé débarrassé des caractères invisibles et des secrets, puis tronqué ; en-tête `Origin` étranger refusé ; quotas par jeton et par adresse ; journal des appels sans contenu, gardé 30 jours ; création et révocation tracées dans l'audit.
+- **Administration** : interrupteur global du serveur MCP, jetons de tous les utilisateurs (révocables) et journal des appels, sur la même page.
+- API : `GET/POST /api/account/mcp-tokens`, `DELETE /api/account/mcp-tokens/:id`, `GET/PATCH /api/system/mcp`, `DELETE /api/system/mcp/tokens/:id`, documentées dans l'OpenAPI.
+
+### Limites connues
+
+- Lancer une analyse, attendre le verdict et demander une exception arrivent en 1.4.1 ; OAuth 2.1, le pont stdio et le tunnel MCP de Claude Enterprise en 1.4.2.
+
 ## 1.2.12 — non publiée
 
 ### Ajouté

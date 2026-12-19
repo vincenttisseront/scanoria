@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Vincent Tisseront
+//
+// 1.4.0 (M8) : interrupteur global du point MCP et journal des appels.
+// Le point MCP est actif par défaut (principe 8) : sans jeton, il ne sert rien.
+// Le journal ne garde aucun contenu (outil, projet, durée, taille) et ne
+// conserve que 30 jours.
+
+import type { Queryable } from '../utils/db'
+import { writeAudit, type AuditActor } from '../utils/audit'
+import type { CallRecord } from './protocol'
+
+export const SETTINGS_KEY = 'mcp.settings'
+export const CALLS_RETENTION_DAYS = 30
+
+export interface McpSettings {
+  enabled: boolean
+}
+
+export async function getMcpSettings(db: Queryable): Promise<McpSettings> {
+  const { rows } = await db.query<{ value: { enabled?: unknown } }>('SELECT value FROM appliance_settings WHERE key = $1', [SETTINGS_KEY])
+  return { enabled: rows[0]?.value?.enabled !== false }
+}
+
+export async function setMcpSettings(db: Queryable, s: McpSettings, actor: AuditActor): Promise<void> {
+  await db.query(
+    `INSERT INTO appliance_settings (key, value, updated_at, updated_by) VALUES ($1, $2, now(), $3)
+     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now(), updated_by = EXCLUDED.updated_by`,
+    [SETTINGS_KEY, JSON.stringify(s), actor.userId ?? null])
+  await writeAudit(db, { actor, action: 'mcp.settings', outcome: 'success', targetType: 'mcp', targetId: 'settings', details: { ...s } })
+}
+
+let lastPurge = 0
+
+export async function recordCall(db: Queryable, c: CallRecord & { tokenId: string, userId: number, durationMs: number }): Promise<void> {
+  await db.query(
+    `INSERT INTO mcp_calls (token_id, user_id, method, tool, project_id, outcome, error_code, duration_ms, response_bytes)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+    [c.tokenId, c.userId, c.method, c.tool, c.projectId, c.outcome, c.errorCode, Math.max(0, Math.round(c.durationMs)), c.bytes],
+  )
+  if (Date.now() - lastPurge > 3_600_000) {
+    lastPurge = Date.now()
+    await db.query(`DELETE FROM mcp_calls WHERE at < now() - make_interval(days => $1::int)`, [CALLS_RETENTION_DAYS])
+  }
+}
+
+export interface McpCallView {
+  at: string
+  username: string | null
+  token_prefix: string | null
+  method: string
+  tool: string | null
+  project_slug: string | null
+  outcome: string
+  error_code: string | null
+  duration_ms: number
+  response_bytes: number
+}
+
+export async function recentMcpCalls(db: Queryable, opts: { userId?: number, limit?: number } = {}): Promise<McpCallView[]> {
+  const params: unknown[] = [Math.min(Math.max(opts.limit ?? 100, 1), 500)]
+  if (opts.userId !== undefined) params.push(opts.userId)
+  const { rows } = await db.query<McpCallView>(
+    `SELECT to_char(c.at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS at, u.username, t.prefix AS token_prefix,
+            c.method, c.tool, p.slug AS project_slug, c.outcome, c.error_code, c.duration_ms, c.response_bytes
+       FROM mcp_calls c
+       LEFT JOIN users u ON u.id = c.user_id
+       LEFT JOIN mcp_tokens t ON t.id = c.token_id
+       LEFT JOIN projects p ON p.id = c.project_id
+      ${opts.userId !== undefined ? 'WHERE c.user_id = $2' : ''}
+      ORDER BY c.at DESC, c.id DESC LIMIT $1`,
+    params,
+  )
+  return rows
+}

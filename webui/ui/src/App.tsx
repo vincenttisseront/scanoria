@@ -23,6 +23,7 @@ import TlsPage from './pages/Tls'
 import AuditPage from './pages/Audit'
 import SeveritiesPage from './pages/Severities'
 import UsersPage from './pages/Users'
+import McpPage from './pages/Mcp'
 import LoginPage from './pages/Login'
 
 export interface PageDef {
@@ -43,6 +44,7 @@ export const PAGES: PageDef[] = [
   { path: '/system/audit', Component: AuditPage, role: 'operator' },
   { path: '/system/severities', Component: SeveritiesPage },
   { path: '/system/users', Component: UsersPage, role: 'admin' },
+  { path: '/system/mcp', Component: McpPage },
 ]
 
 /** Où envoyer l'utilisateur avant d'afficher la page ; null = la page s'affiche. */

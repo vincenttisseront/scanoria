@@ -1,0 +1,98 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Vincent Tisseront
+//
+// POST /mcp (1.4.0, M1) : point MCP de l'appliance, transport Streamable HTTP sans
+// état. Hors de /api : ni session, ni CSRF ; l'authentification est un jeton
+// MCP personnel « Authorization: Bearer scp_… » (M2), vérifié à chaque requête.
+// - un message JSON-RPC par requête, réponse application/json (ou 202 pour
+//   une notification) ; GET et DELETE : 405 (mcp.get.ts, mcp.delete.ts).
+// - En-tête Origin présent et étranger au nom de la console : refusé (contre
+//   le rebond DNS, exigé par la spécification).
+// - 300 requêtes par minute par jeton ; 30 jetons refusés par adresse et par
+//   tranche de 10 minutes ; interrupteur global de la page « Accès MCP ».
+// - Chaque tools/call est journalisé sans contenu (mcp_calls).
+
+import { defineEventHandler, getHeader, getRequestHost, readRawBody, setHeader, setResponseStatus, type H3Event } from 'h3'
+import { getPool } from '../utils/db'
+import { clientAddress } from '../utils/http'
+import { getConfig } from '../utils/config'
+import { getRunningVersion } from '../utils/appliance'
+import { FixedWindowLimiter } from '../utils/ratelimit'
+import { verifyMcpToken } from '../mcp/tokens'
+import { PROTOCOL_VERSIONS, RPC, handleMessage } from '../mcp/protocol'
+import { getMcpSettings, recordCall } from '../mcp/settings'
+
+export const mcpTokenLimiter = new FixedWindowLimiter(300, 60_000)
+export const badMcpTokenLimiter = new FixedWindowLimiter(30, 10 * 60_000)
+const MAX_BODY = 256 * 1024
+
+function json(event: H3Event, status: number, body: unknown) {
+  setResponseStatus(event, status)
+  setHeader(event, 'content-type', 'application/json')
+  return JSON.stringify(body)
+}
+
+function rpcError(event: H3Event, status: number, code: number, message: string) {
+  return json(event, status, { jsonrpc: '2.0', id: null, error: { code, message } })
+}
+
+function sameOrigin(origin: string, host: string | undefined): boolean {
+  try {
+    return !!host && new URL(origin).host === host
+  }
+  catch {
+    return false
+  }
+}
+
+export default defineEventHandler(async (event) => {
+  setHeader(event, 'cache-control', 'no-store')
+  setHeader(event, 'x-content-type-options', 'nosniff')
+  const origin = getHeader(event, 'origin')
+  if (origin && !sameOrigin(origin, getRequestHost(event, { xForwardedHost: false }))) return json(event, 403, { error: 'E_ORIGIN' })
+  const pv = getHeader(event, 'mcp-protocol-version')
+  if (pv && !(PROTOCOL_VERSIONS as readonly string[]).includes(pv)) return rpcError(event, 400, RPC.invalidRequest, 'unsupported MCP-Protocol-Version')
+
+  const db = getPool()
+  if (!(await getMcpSettings(db)).enabled) return json(event, 403, { error: 'E_MCP_DISABLED' })
+
+  const ip = clientAddress(event) ?? 'unknown'
+  const m = /^bearer\s+(\S+)$/i.exec(getHeader(event, 'authorization') ?? '')
+  const check = m ? await verifyMcpToken(db, m[1]!) : null
+  if (!check?.ok) {
+    if (!badMcpTokenLimiter.hit(ip)) {
+      setHeader(event, 'retry-after', badMcpTokenLimiter.retryAfterSeconds(ip))
+      return json(event, 429, { error: 'E_RATE_LIMITED' })
+    }
+    setHeader(event, 'www-authenticate', check ? 'Bearer realm="scanoria-mcp", error="invalid_token"' : 'Bearer realm="scanoria-mcp"')
+    return json(event, 401, { error: check ? check.code : 'E_UNAUTHENTICATED' })
+  }
+  const caller = check.caller
+  if (!mcpTokenLimiter.hit(caller.tokenId)) {
+    setHeader(event, 'retry-after', mcpTokenLimiter.retryAfterSeconds(caller.tokenId))
+    return json(event, 429, { error: 'E_RATE_LIMITED' })
+  }
+
+  const raw = await readRawBody(event, 'utf8')
+  if (!raw || Buffer.byteLength(raw, 'utf8') > MAX_BODY) return rpcError(event, 400, RPC.invalidRequest, 'empty or too large request')
+  let body: unknown
+  try {
+    body = JSON.parse(raw)
+  }
+  catch {
+    return rpcError(event, 400, RPC.parse, 'parse error')
+  }
+
+  const started = performance.now()
+  const version = await getRunningVersion(getConfig().versionFile).catch(() => null) ?? 'unknown'
+  const { response, record } = await handleMessage(db, caller, body, version)
+  if (record) {
+    await recordCall(db, { ...record, tokenId: caller.tokenId, userId: caller.userId, durationMs: performance.now() - started })
+      .catch(e => console.error('mcp: call journal failed:', e instanceof Error ? e.message : e))
+  }
+  if (!response) {
+    setResponseStatus(event, 202)
+    return ''
+  }
+  return json(event, 200, response)
+})

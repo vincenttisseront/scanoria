@@ -602,7 +602,7 @@ Retenues le 2026-12-19 (décision de Vincent). Détail : `docs/MCP.md`. But : qu
 
 | # | Fonctionnalité | Ce qu'elle doit faire |
 |---|---|---|
-| M1 | Point MCP de l'appliance | Transport *Streamable HTTP* servi par Nitro sur `https://<nom>/mcp`, derrière nginx et nftables ; SDK officiel MCP (licence à revérifier) |
+| M1 | Point MCP de l'appliance | Transport *Streamable HTTP* servi par Nitro sur `https://<nom>/mcp`, derrière nginx et nftables ; protocole écrit dans la console (JSON-RPC sans état, réponses JSON), sans dépendance nouvelle, vérifié contre le client officiel du SDK MCP |
 | M2 | Jetons MCP personnels | Rattachés à un utilisateur, préfixe distinct, stockés par empreinte, expiration obligatoire (30 jours par défaut, 90 au plus), portées `read`, `scan`, `exception:request`, restriction facultative à des projets, révocables ; commande `claude mcp add` prête à coller |
 | M3 | Outils en lecture | Projets, analyses, verdict (I9), résultats filtrés et paginés, détail d'un résultat (I2, F16, P2, W14), chemin critique (P1, P3), recherche F3, rapport de release, page Veille (W12) ; réponses structurées |
 | M4 | Outils d'action | `start_scan` (jamais de DAST actif), `wait_for_verdict` avec progression, `request_exception` (`requested_via: mcp`, demandeur non humain) |

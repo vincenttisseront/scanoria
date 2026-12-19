@@ -27,7 +27,7 @@ Il n'y a aucun code MCP aujourd'hui (seuls K5, K7 et la zone Z8 *analysent* des 
 
 | # | Nouveauté | Ce qu'elle doit faire | Version |
 |---|---|---|---|
-| M1 | **Point MCP de l'appliance** | Transport *Streamable HTTP* (spécification MCP 2026-07-28) servi par Nitro sur `https://<appliance>/mcp`, derrière nginx et nftables comme le reste de la console. Pas de nouveau nom DNS, pas de nouveau certificat. SDK officiel `@modelcontextprotocol/sdk` (MIT, licence à revérifier) | 1.4.0 |
+| M1 | **Point MCP de l'appliance** | Transport *Streamable HTTP* (spécification MCP 2026-07-28) servi par Nitro sur `https://<appliance>/mcp`, derrière nginx et nftables comme le reste de la console. Pas de nouveau nom DNS, pas de nouveau certificat. Protocole écrit dans la console (mode sans état, réponses JSON, méthodes `initialize`, `ping`, `tools/list`, `tools/call`) plutôt que le SDK officiel `@modelcontextprotocol/sdk`, qui apporterait express, hono et cors pour quatre méthodes ; l'interopérabilité est vérifiée avec le client du SDK | 1.4.0 |
 | M2 | **Jetons MCP personnels** | Préfixe distinct (`scp_`), rattachés à un utilisateur, stockés par empreinte, **expiration obligatoire** (30 jours par défaut, 90 au plus), portées, restriction facultative à des projets, révocables, dernier usage affiché. Créés depuis « Mon compte » en un clic, avec la ligne `claude mcp add …` prête à coller | 1.4.0 |
 | M3 | **Outils en lecture** | Voir section 4. Résultats paginés et bornés, réponses structurées (`structuredContent` + schéma de sortie) | 1.4.0 |
 | M4 | **Outils d'action** | `start_scan`, `wait_for_verdict`, `request_exception`. Annotations MCP `readOnlyHint` / `destructiveHint` posées pour que le client demande confirmation | 1.4.1 |
@@ -86,7 +86,7 @@ Les connecteurs de claude.ai, de Claude Desktop et de Cowork **partent des serve
 
 | Version | Contenu | Tests |
 |---|---|---|
-| 1.4.0 | M1, M2, M3, M5 (lecture), M7 (Claude Code), M8 | batterie `b6x-mcp` : client MCP officiel contre la console, portées, `ai_opt_out` invisible, données hostiles, quotas ; **K5 (Cisco MCP Scanner) passé sur notre propre serveur** en CI |
+| 1.4.0 | M1, M2, M3, M5 (lecture), M7 (Claude Code), M8 | tests d'intégration contre un vrai PostgreSQL : jeton montré une fois, portées, `ai_opt_out` invisible, restriction par projet, données hostiles, rôle plafonné, jetons révoqués ou expirés, Origin, quotas ; client officiel du SDK vérifié à la main (initialize, tools/list, tools/call) ; batterie automatique avec ce client et **K5 (Cisco MCP Scanner) sur notre propre serveur** reportés à la 1.4.2, avec OAuth |
 | 1.4.1 | M4 (`start_scan`, `wait_for_verdict`, `request_exception`), M5 (actions) | « non humain jamais approbateur », DAST actif refusé, quota d'analyses |
 | 1.4.2 | M6 (OAuth 2.1 intégré, D1), M7 complété (pont stdio, tunnel) | flux complet code + PKCE, audience, CIMD, jeton refusé sur une autre ressource, aucun jeton transmis à une API tierce |
 
@@ -99,3 +99,24 @@ Chaque version : une PR, une section du `CHANGELOG.md`, CI verte, fusion seuleme
 - **D3. Accès depuis claude.ai** : **décidé le 2026-12-19 (Vincent) : réseau local seulement, tunnel MCP de Claude Enterprise documenté.** Aucune option d'exposition publique.
 
 Décidé d'office, car cela découle des principes : projets `ai_opt_out` invisibles ; aucun outil d'approbation, de tri ni de déploiement ; serveur dans l'appliance, sur le nom existant.
+
+## 9. Utilisation (1.4.0)
+
+1. Dans la console, **Administration › Accès › Accès MCP** (`/system/mcp`) : « Nouveau jeton MCP ». Au premier jeton, une modale rappelle ce que Claude lira et que ces données quittent le réseau depuis le poste. Le jeton (`scp_…`, 30 jours par défaut, 90 au plus, lecture seule) n'est affiché qu'une fois ; seule son empreinte est gardée en base.
+2. Sur le poste, ajouter le serveur à Claude Code avec la commande proposée :
+
+   ```sh
+   claude mcp add --transport http scanoria https://analyse.exemple.test/mcp --header "Authorization: Bearer scp_…"
+   ```
+
+3. Si l'appliance utilise son AC interne, télécharger son certificat (bouton de la même page, ou **Certificats TLS**) et le donner à Node.js : `export NODE_EXTRA_CA_CERTS="$HOME/scanoria-ca.crt"` (PowerShell : `setx NODE_EXTRA_CA_CERTS "$HOME\scanoria-ca.crt"`).
+
+Ce que fait le serveur à chaque appel :
+
+- **Authentification** : jeton porteur seulement, comparé par empreinte ; compte désactivé, verrouillé ou dont le mot de passe doit changer refusé ; `401` avec `WWW-Authenticate: Bearer`. Une requête avec un en-tête `Origin` étranger est refusée (`403`), contre le rebinding DNS.
+- **Droits** : rôle de la personne plafonné à `operator` ; outils en lecture seule (`readOnlyHint`) ; projets `ai_opt_out` et archivés invisibles, comme les projets hors de la restriction du jeton.
+- **Données hostiles** : messages, extraits, titres et descriptions débarrassés des caractères de contrôle, directionnels et invisibles, puis des secrets ; texte tronqué à 4 000 caractères, listes à 500 éléments, réponse à 512 Ko.
+- **Quotas** : 300 appels par minute et par jeton ; 30 jetons invalides par 10 minutes et par adresse.
+- **Journal** : chaque appel (outil, projet, résultat, durée, taille) dans `mcp_calls`, sans contenu, gardé 30 jours ; création et révocation de jeton dans le journal d'audit, avec le préfixe seulement.
+- **Interrupteur** : l'administrateur coupe le serveur depuis la même page ; le point `/mcp` refuse alors tout appel (`403 E_MCP_DISABLED`).
+
