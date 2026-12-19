@@ -21,7 +21,7 @@ jamais reconstruits : une version rejetée est remplacée par la suivante.
 - **Maturité d’exploitation (W7)** à quatre crans : exploitée (KEV de la CISA, EUVD ou SSVC « active »), exploit outillé, preuve de concept, aucun exploit connu. Sans source d’exploits installée, elle reste **inconnue**, jamais « aucune ».
 - **Indice de menace (W14)** de 0 à 100, calculé sans IA : maturité, EPSS, SSVC et chemin critique. Il relève la priorité des Résultats (badges « Exploitée », « Exploit outillé », « Menace N » dans la liste) et ne baisse jamais une gravité.
 - **Fiche « Menace réelle »** d’un résultat de vulnérabilité : indice et facteurs, note CVSS, décision SSVC, EUVD, exploits connus et date de chaque source. Nouvelle route `GET /api/findings/:id/threat`.
-- **Deux règles de quality gate, vides par défaut** : bloquer à partir d’une maturité d’exploitation (`exploit_maturity_block_from`) ou d’un indice de menace (`threat_block_from`). Le simulateur de quality gate rejoue leur effet, et les seuils suggérés par l’IA peuvent les proposer ; seul un administrateur les enregistre. Catalogue 58.
+- **Deux règles de quality gate, vides par défaut** : bloquer à partir d’une maturité d’exploitation (`exploit_maturity_block_from`) ou d’un indice de menace (`threat_block_from`). Le simulateur de quality gate rejoue leur effet, et les seuils suggérés par l’IA peuvent les proposer ; seul un administrateur les enregistre. Catalogue 59.
 
 ## 1.3.0 — non publiée
 
