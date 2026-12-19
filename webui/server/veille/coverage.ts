@@ -7,13 +7,16 @@
 // couvre (écosystème absent, type inconnu, binaire sans paquet) est signalé,
 // jamais compté comme sain (G15). La même mesure est ajoutée à la couverture
 // de chaque analyse qui produit un SBOM (trou « watch-uncovered »).
+// 1.3.6 (W19) : une base plus vieille que son seuil (âge maximal du manifeste,
+// sinon 7 jours, comme G16) ne couvre plus rien.
 
 import type { Queryable } from '../utils/db'
 import { getConfig } from '../utils/config'
 import { latestModules, readCatalogIndex, readModulesState, type CatalogIndex, type FeedStatus, type InstalledModule } from '../utils/catalog'
 import { mergeCoverageGaps } from '../findings/coverage'
 import { latestSbomScans } from '../scans/recorrelate'
-import { CPE_TYPE, SOURCE_MODULES, WATCH_SOURCES, coveringSources, sourceTypes, type WatchSource } from '#shared/veille'
+import { CPE_TYPE, SOURCE_MODULES, WATCH_SOURCES, WATCH_FEEDS, WATCH_FEEDS_UNKNOWN, coveringSources, feedAgeDays, feedFresh, sourceTypes, type WatchSource } from '#shared/veille'
+import { FEED_ALERT_DAYS } from '#shared/analysis'
 
 /** Défauts d'osv-db des versions précédentes (même règle que le helper, feeds.py : ecosystems_of). */
 const OLD_DEFAULT_ECOSYSTEMS = [['npm', 'PyPI', 'Go', 'Maven', 'crates.io', 'NuGet', 'RubyGems', 'Packagist']]
@@ -35,7 +38,11 @@ export interface WatchSourceView {
   scanner_active: boolean
   feed_status: FeedStatus['status'] | null
   updated_at: string | null
-  /** Scanner actif et base utilisable (à jour ou trop ancienne, signalée). */
+  /** 1.3.6 (W19) : âge de la base, seuil (âge maximal du manifeste, sinon 7 jours) et fraîcheur. */
+  age_days: number | null
+  max_age_days: number
+  fresh: boolean
+  /** Scanner actif et base utilisable et à jour (1.3.6 : une base plus vieille que son seuil ne couvre plus rien). */
   active: boolean
   types: string[]
 }
@@ -64,14 +71,18 @@ export function osvEcosystems(ctx: CoverageContext): string[] {
 }
 
 /** Sources de veille et types de purl couverts par chacune. */
-export function watchSources(ctx: CoverageContext): { views: WatchSourceView[], types: Map<WatchSource, Set<string>> } {
+export function watchSources(ctx: CoverageContext, now = Date.now()): { views: WatchSourceView[], types: Map<WatchSource, Set<string>> } {
   const views: WatchSourceView[] = WATCH_SOURCES.map((id) => {
     const { scanner, feed } = SOURCE_MODULES[id]
     const s = scanner ? ctx.installed.find(m => m.id === scanner) : null
     const f = ctx.feeds.find(x => x.id === feed) ?? null
     const scannerActive = scanner === null || (!!s && s.enabled && s.status === 'healthy')
-    const active = scannerActive && (f?.status === 'ok' || f?.status === 'stale')
-    return { id, scanner, feed, scanner_active: scannerActive, feed_status: f?.status ?? null, updated_at: f?.updated_at ?? null, active, types: [] }
+    const fresh = feedFresh(f, now)
+    const active = scannerActive && (f?.status === 'ok' || f?.status === 'stale') && fresh
+    return {
+      id, scanner, feed, scanner_active: scannerActive, feed_status: f?.status ?? null, updated_at: f?.updated_at ?? null,
+      age_days: feedAgeDays(f?.updated_at, now), max_age_days: f?.max_age_days ?? FEED_ALERT_DAYS, fresh, active, types: [],
+    }
   })
   const types = sourceTypes(views.filter(v => v.active).map(v => v.id), osvEcosystems(ctx))
   for (const v of views) v.types = [...(types.get(v.id) ?? [])].sort((a, b) => a.localeCompare(b, 'en'))
@@ -122,7 +133,21 @@ export async function veilleCoverage(db: Queryable, ctx: CoverageContext): Promi
  * si l'analyse n'a pas de SBOM ou si tout est couvert. Ne lève pas.
  */
 export async function recordWatchCoverage(db: Queryable, args: { scanId: string }, ctx?: CoverageContext): Promise<number> {
-  const c = ctx ?? await loadCoverageContext()
+  // 1.3.6 (W19, G16) : bases de veille installées, figées une fois pour l'analyse
+  // (un rejeu G11 juge leur âge comme à l'époque). Lues par le gate seulement
+  // si une règle de veille est active. État illisible : instantané « inconnu »
+  // (WATCH_FEEDS_UNKNOWN), que le gate traite comme des bases trop anciennes (G13).
+  const snapshot = (feeds: unknown) => db.query('UPDATE scans SET watch_feeds = $2::jsonb WHERE id = $1 AND watch_feeds IS NULL',
+    [args.scanId, JSON.stringify(feeds)])
+  let c: CoverageContext
+  try {
+    c = ctx ?? await loadCoverageContext()
+  }
+  catch (e) {
+    await snapshot([{ id: WATCH_FEEDS_UNKNOWN, updated_at: null, max_age_days: null }])
+    throw e
+  }
+  await snapshot(watchFeedSnapshot(c.feeds))
   const covered = coveredTypes(watchSources(c).types)
   const r = await db.query<{ type: string, n: number, sample: string[] }>(
     `SELECT ${coverageTypeSql()} AS type, count(DISTINCT (name, version))::int AS n,
@@ -137,7 +162,15 @@ export async function recordWatchCoverage(db: Queryable, args: { scanId: string 
   return count
 }
 
-async function loadCoverageContext(): Promise<CoverageContext> {
+/** W19 (G16) : instantané [{id, updated_at, max_age_days}] des bases de veille installées. */
+export function watchFeedSnapshot(feeds: FeedStatus[]): Array<{ id: string, updated_at: string | null, max_age_days: number | null }> {
+  const ids = new Set<string>(WATCH_FEEDS)
+  return feeds.filter(f => ids.has(f.id))
+    .map(f => ({ id: f.id, updated_at: f.updated_at ?? null, max_age_days: f.max_age_days ?? null }))
+    .sort((a, b) => a.id.localeCompare(b.id))
+}
+
+export async function loadCoverageContext(): Promise<CoverageContext> {
   const cfg = getConfig()
   const [index, modules] = await Promise.all([readCatalogIndex(cfg.catalogIndexFile), readModulesState(cfg.modulesStateFile)])
   return { installed: modules.modules, feeds: modules.feeds, index }

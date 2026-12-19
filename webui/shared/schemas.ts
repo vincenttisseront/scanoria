@@ -262,17 +262,20 @@ export const requestParamSchemas = {
   'restore-module': z.strictObject({ id: z.string().regex(MODULE_ID_RE), backup: z.string().regex(BACKUP_ID_RE) }),
   'reset-service-admin': z.strictObject({ id: z.string().regex(MODULE_ID_RE) }),
   'export-bundle': z.union([
+    // 1.3.6 (W19) : watch ajoute les bases de veille installées ; un module ou watch au moins.
     z.strictObject({
-      modules: z.array(z.string().regex(MODULE_ID_RE)).min(1).max(64).refine(unique, { message: 'duplicate' }),
+      modules: z.array(z.string().regex(MODULE_ID_RE)).max(64).refine(unique, { message: 'duplicate' }),
+      watch: z.boolean().optional(),
       dry_run: z.boolean().optional(),
       keep: z.int().min(1).max(10).optional(),
-    }),
+    }).refine(p => p.modules.length > 0 || p.watch === true, { message: 'empty', path: ['modules'] }),
     z.strictObject({
       schedule: z.strictObject({
         enabled: z.boolean(),
         every_days: z.int().min(1).max(31),
         keep: z.int().min(1).max(10),
         modules: z.array(z.string().regex(MODULE_ID_RE)).max(64).refine(unique, { message: 'duplicate' }),
+        watch: z.boolean().optional(),
       }),
     }),
     z.strictObject({ scheduled: z.literal(true) }),
