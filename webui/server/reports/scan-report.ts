@@ -288,6 +288,9 @@ export function gapLine(g: unknown, locale: 'fr' | 'en'): string | null {
     }
     case 'ai-module-failed': return fr ? `Module d'analyse IA ${s('module') ?? '?'} en échec` : `AI analysis module ${s('module') ?? '?'} failed`
     case 'sbom-fallback': return fr ? `${s('module') ?? '?'} a relu le dépôt faute de SBOM` : `${s('module') ?? '?'} read the repository for lack of an SBOM`
+    case 'packages-unscanned': return fr
+      ? `${s('module') ?? '?'} : ${s('count') ?? '?'} dépendances non analysées (${s('reason') === 'offline' ? 'appliance hors ligne' : 'archive absente ou borne atteinte'})`
+      : `${s('module') ?? '?'}: ${s('count') ?? '?'} dependencies not analysed (${s('reason') === 'offline' ? 'appliance offline' : 'archive missing or limit reached'})`
     case 'transitive-unresolved': return fr
       ? `${s('module') ?? '?'} : dépendances transitives non résolues (${s('reason') === 'failed' ? 'résolution en échec' : 'service injoignable'}), dépendances déclarées seulement`
       : `${s('module') ?? '?'}: transitive dependencies not resolved (${s('reason') === 'failed' ? 'resolution failed' : 'service unreachable'}), declared dependencies only`

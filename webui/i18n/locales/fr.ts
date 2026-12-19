@@ -1870,6 +1870,8 @@ export default {
       sbomFallback: 'Module {module} : SBOM de l’analyse absent ou invalide, le dépôt a été analysé directement.',
       transitiveOffline: 'Module {module} : service de résolution des dépendances injoignable, seules les dépendances déclarées ont été vérifiées (ajoutez un fichier de verrouillage pour couvrir tout l’arbre).',
       transitiveFailed: 'Module {module} : résolution des dépendances transitives en échec, seules les dépendances déclarées ont été vérifiées.',
+      packagesOffline: 'Module {module} : appliance hors ligne, {count} dépendances n’ont pas été téléchargées ni analysées.',
+      packagesIncomplete: 'Module {module} : {count} dépendances non analysées (archive introuvable, empreinte différente du lockfile ou plus de 300 paquets).',
       aiModuleFailed: 'Module d’analyse par IA {module} en échec ({code}) : ses résultats manquent, sans effet sur le verdict.',
       dastNotApplicable: 'DAST non lancé : aucune cible autorisée n’est rattachée au projet (non applicable, jamais compté comme absent).',
       language: 'Langage {language} ({files} fichier(s)) : aucun module d’analyse de code installé n’a abouti. Modules qui le couvriraient : {modules}.',
@@ -1900,6 +1902,7 @@ export default {
       'not-applicable': 'Non applicable',
       'sbom-fallback': 'SBOM absent, dépôt analysé',
       'transitive-unresolved': 'Dépendances transitives non résolues',
+      'packages-unscanned': 'Dépendances non analysées',
       'ai-module-failed': 'Module d’IA en échec',
     },
     gapReason: {

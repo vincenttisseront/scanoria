@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Vincent Tisseront
+#
+# Image du module guarddog (1.2.13, P4) : GuardDog 3.2.0 de Datadog
+# (Apache-2.0), installé depuis PyPI par empreintes, roues seulement
+# (requirements.lock, en-tête du fichier). L'enveloppe de l'appliance
+# (scan-tools/guarddog/guarddog_scan.py) lance « guarddog <npm|pypi> scan »
+# sur les archives que le runner a téléchargées et vérifiées (/packages,
+# lecture seule) : rien n'est installé ni exécuté, et le conteneur n'a aucun
+# réseau. GuardDog tente au démarrage de rafraîchir ses listes de paquets
+# populaires : sans réseau, il continue avec celles qu'il embarque. Le
+# contrôle de construction n'importe donc pas guarddog.cli, qui réécrirait
+# ces listes dans l'image pendant la construction (image non reproductible).
+#
+# Bac à sable noyau de GuardDog (nono, Landlock) désactivé par l'enveloppe
+# (--no-sandbox) : le conteneur jetable et confiné de l'appliance en tient
+# lieu (§ 6.4).
+#
+# Base : python 3.13.18-slim (même empreinte que les modules deepteam, fraim et
+# pr-agent).
+ARG SOURCE_DATE_EPOCH=0
+FROM docker.io/library/python@sha256:7249d5587b78209a006dc4a3b5340678f84ea729239193aa559962cd8c1fce50
+ARG SOURCE_DATE_EPOCH
+COPY requirements.lock /tmp/
+RUN python3 -m venv /opt/guarddog \
+ && /opt/guarddog/bin/pip install --no-cache-dir --no-compile --require-hashes --no-deps --only-binary :all: \
+      -r /tmp/requirements.lock \
+ && rm -f /tmp/requirements.lock \
+ && cd /tmp \
+ && HOME=/tmp /opt/guarddog/bin/python3 -I -c "import importlib.metadata as m; assert m.version('guarddog') == '3.2.0'; import yara" \
+ && rm -rf /tmp/.cache \
+ && test -z "$(ls -A /tmp)"
+ENV PATH=/opt/guarddog/bin:/usr/local/bin:/usr/bin:/bin \
+    HOME=/tmp \
+    PYTHONDONTWRITEBYTECODE=1 \
+    SCANORIA_GUARDDOG_VERSION=3.2.0
+LABEL org.opencontainers.image.source="https://github.com/DataDog/guarddog" \
+      org.opencontainers.image.revision="v3.2.0" \
+      org.opencontainers.image.version="3.2.0" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.description="GuardDog for Scanoria (verified dependency archives, no network)" \
+      io.scanoria.module="guarddog"
+USER 65534:65534

@@ -234,6 +234,19 @@ export const scanResultSchema = z.strictObject({
     reused_from: cacheKey.optional(),
     input: z.enum(['src', 'sbom']).optional(),
     resolution: z.enum(['online', 'offline', 'failed']).optional(),
+    // 1.2.13 (P4) : archives de dépendances préparées pour /packages (GuardDog).
+    packages: z.strictObject({
+      packages: z.number().int().min(0).optional(),
+      cached: z.number().int().min(0).optional(),
+      fetched: z.number().int().min(0).optional(),
+      unfetched: z.number().int().min(0).optional(),
+      private: z.number().int().min(0).optional(),
+      unverifiable: z.number().int().min(0).optional(),
+      unreadable: z.number().int().min(0).optional(),
+      unsupported: z.number().int().min(0).optional(),
+      truncated: z.number().int().min(0).optional(),
+      offline: z.number().int().min(0).max(1).optional(),
+    }).optional(),
     sbom_fallback: z.boolean().optional(),
     // 0.7 (A, contrat 34) : jeux de règles montés sous /rules.
     rulesets: z.array(resultRuleset).max(16).optional(),

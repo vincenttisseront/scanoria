@@ -1,0 +1,108 @@
+{
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "guarddog",
+          "version": "3.2.0",
+          "informationUri": "https://github.com/DataDog/guarddog",
+          "rules": [
+            {
+              "id": "guarddog/high-risk",
+              "shortDescription": {
+                "text": "Dependency rated high risk by GuardDog (possible malicious package)"
+              },
+              "help": {
+                "text": "GuardDog found malicious patterns (install hooks, obfuscated execution, exfiltration, reverse shell) in the published archive of this dependency."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "properties": {
+                "security-severity": "5.5",
+                "tags": [
+                  "security",
+                  "supply-chain",
+                  "malware"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "properties": {
+        "scanoria/guarddog": {
+          "packages": 3,
+          "invalid": 0,
+          "scanned": 2,
+          "reused": 1,
+          "failed": 0,
+          "high_risk": 2,
+          "suspicious": 0
+        }
+      },
+      "results": [
+        {
+          "ruleId": "guarddog/high-risk",
+          "level": "warning",
+          "message": {
+            "text": "Dependency exemple-connu@3.0.0 (npm) is rated high risk by GuardDog (score 9.1): threat-npm-preinstall-script in package/package.json. Check the package before installing it; its code was read, never run."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "README.md"
+                },
+                "region": {
+                  "startLine": 1
+                }
+              }
+            }
+          ],
+          "properties": {
+            "security-severity": "5.5",
+            "package": "exemple-connu@3.0.0",
+            "ecosystem": "npm",
+            "guarddog-score": 9.1,
+            "guarddog-rules": [
+              "threat-npm-preinstall-script"
+            ]
+          }
+        },
+        {
+          "ruleId": "guarddog/high-risk",
+          "level": "warning",
+          "message": {
+            "text": "Dependency exemple-piege@1.0.0 (npm) is rated high risk by GuardDog (score 8.6): threat-network-reverse-shell, threat-npm-preinstall-script, threat-runtime-obfuscation-base64exec in package/index.js, package/package.json. Check the package before installing it; its code was read, never run."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "README.md"
+                },
+                "region": {
+                  "startLine": 1
+                }
+              }
+            }
+          ],
+          "properties": {
+            "security-severity": "5.5",
+            "package": "exemple-piege@1.0.0",
+            "ecosystem": "npm",
+            "guarddog-score": 8.6,
+            "guarddog-rules": [
+              "threat-network-reverse-shell",
+              "threat-npm-preinstall-script",
+              "threat-runtime-obfuscation-base64exec"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

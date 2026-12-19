@@ -1870,6 +1870,8 @@ export default {
       sbomFallback: 'Module {module}: the SBOM of the scan is missing or invalid, the repository was scanned directly.',
       transitiveOffline: 'Module {module}: the dependency resolution service was unreachable, only declared dependencies were checked (add a lockfile to cover the whole tree).',
       transitiveFailed: 'Module {module}: transitive dependency resolution failed, only declared dependencies were checked.',
+      packagesOffline: 'Module {module}: the appliance is offline, {count} dependencies were neither downloaded nor analysed.',
+      packagesIncomplete: 'Module {module}: {count} dependencies not analysed (archive not found, digest differs from the lockfile or more than 300 packages).',
       aiModuleFailed: 'AI analysis module {module} failed ({code}): its findings are missing, with no effect on the verdict.',
       dastNotApplicable: 'DAST not run: no authorized target is attached to the project (not applicable, never counted as missing).',
       language: 'Language {language} ({files} file(s)): no installed code analysis module completed. Modules that would cover it: {modules}.',
@@ -1900,6 +1902,7 @@ export default {
       'not-applicable': 'Not applicable',
       'sbom-fallback': 'SBOM missing, repository scanned',
       'transitive-unresolved': 'Transitive dependencies not resolved',
+      'packages-unscanned': 'Dependencies not analysed',
       'ai-module-failed': 'AI module failed',
     },
     gapReason: {

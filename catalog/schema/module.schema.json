@@ -602,6 +602,21 @@
           },
           "description": "argv lancé à la place de command quand la source est un SBOM (entrée « sbom », re-corrélation de la 0.5, contrat 16) : le runner écrit le CycloneDX dans /src/sbom.cdx.json (lecture seule). Sans ce champ, le module est ignoré (skipped) pour une source SBOM."
         },
+        "packages": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["ecosystems"],
+          "description": "1.2.13 (P4, GuardDog) : le runner télécharge, avant le conteneur, les archives publiées des dépendances verrouillées de ces écosystèmes (registre public seulement, empreinte du lockfile vérifiée, au plus 300 paquets) et les monte en lecture seule sur /packages avec un index.json ; le conteneur reste sans réseau. Les verdicts rendus dans /out/verdicts.json sont gardés en cache par empreinte d'archive et d'image. Sans Internet ou au-delà des bornes, noté dans la couverture (G15).",
+          "properties": {
+            "ecosystems": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 2,
+              "uniqueItems": true,
+              "items": { "enum": ["npm", "pypi"] }
+            }
+          }
+        },
         "resolution": {
           "type": "object",
           "additionalProperties": false,

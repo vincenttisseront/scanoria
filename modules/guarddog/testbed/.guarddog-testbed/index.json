@@ -1,0 +1,6 @@
+{"packages": [
+  {"id": "p0001", "ecosystem": "npm", "name": "exemple-piege", "version": "1.0.0", "lockfile": "README.md", "line": 1, "file": "p0001.tgz", "verdict": null},
+  {"id": "p0002", "ecosystem": "npm", "name": "exemple-sain", "version": "2.0.0", "lockfile": "README.md", "line": 1, "file": "p0002.tgz", "verdict": null},
+  {"id": "p0003", "ecosystem": "npm", "name": "exemple-connu", "version": "3.0.0", "lockfile": "README.md", "line": 1, "file": null,
+   "verdict": {"label": "high_risk", "score": 9.1, "rules": ["threat-npm-preinstall-script"], "files": ["package/package.json"]}}
+]}

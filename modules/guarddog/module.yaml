@@ -1,0 +1,71 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Vincent Tisseront
+#
+# Module guarddog (1.2.13, P4) : GuardDog de Datadog sur les archives publiées
+# des dépendances npm et PyPI verrouillées, pour repérer un paquet malveillant
+# qu'aucun avis ne signale encore (script d'installation, exécution obscurcie,
+# exfiltration, shell inversé).
+#
+# Décision du 2026-12-19 : le runner télécharge lui-même les archives avant le
+# conteneur (scan.packages, py/scanoria/pkgarchive.py) : registre public
+# seulement, jamais un paquet d'un registre privé, empreinte du lockfile
+# vérifiée, au plus 300 paquets ; le conteneur les lit sur /packages sans
+# réseau, rien n'est installé ni exécuté. Les verdicts sont gardés en cache par
+# empreinte d'archive et d'image : seules les nouvelles dépendances sont
+# téléchargées et analysées. Hors ligne : noté dans la couverture (G15).
+#
+# Gravité medium au plus (security-severity 5.5) : avec le gate par défaut
+# (vuln_block_from: high), aucun verdict ne change (décision P1–P7). Un avis
+# MAL- d'OSV reste, lui, toujours bloquant (H4).
+id: guarddog
+name: GuardDog
+description:
+  fr: Repère les paquets malveillants parmi les dépendances npm et PyPI verrouillées, en lisant sans réseau leurs archives publiées, téléchargées et vérifiées par l'appliance.
+  en: Finds malicious packages among locked npm and PyPI dependencies by reading, without network, their published archives, downloaded and verified by the appliance.
+type: scanner
+categories: [sca]
+license:
+  spdx: Apache-2.0
+  url: https://github.com/DataDog/guarddog/blob/v3.2.0/LICENSE
+  restrictions: none
+  verified_at: "2026-12-19"
+  notes: GuardDog (Apache-2.0) et ses dépendances PyPI installées par empreintes (requirements.lock) ; image de base python 3.13-slim (PSF-2.0, Debian).
+upstream:
+  homepage: https://securitylabs.datadoghq.com/
+  source: https://github.com/DataDog/guarddog
+image_pending: true
+version: "3.2.0"
+resources: { min_ram_mb: 512, min_cpu: 1, disk_mb: 1200 }
+hostname: null
+requires: { modules: [git-fetch], feeds: [], appliance: ">=1.2.13" }
+conflicts: []
+needs: { sysctl: {}, postgres: false }
+options:
+  type: object
+  additionalProperties: false
+  properties: {}
+scan:
+  inputs: [repo, archive]
+  command: ["python3", "-I", "/scanoria/guarddog_scan.py", "/out/guarddog.sarif"]
+  tool: guarddog
+  env:
+    PYTHONDONTWRITEBYTECODE: "1"
+  packages:
+    ecosystems: [npm, pypi]
+  # V6 (contrat 23) : sans lockfile, le module n'est pas lancé.
+  applies_to:
+    detect: [lockfiles]
+    paths:
+      - "**/requirements*.txt"
+  timeout_s: 1800
+  network: none
+  exit_codes_ok: [0]
+outputs:
+  sarif: { path: /out/guarddog.sarif, version: "2.1.0" }
+testbed:
+  path: testbed/
+  expect:
+    # exemple-piege (archive piégée) et exemple-connu (verdict repris du cache).
+    - { rule: guarddog/high-risk, min: 2 }
+health: { command: ["guarddog", "--version"] }
+upgrade: { policy: on-demand }

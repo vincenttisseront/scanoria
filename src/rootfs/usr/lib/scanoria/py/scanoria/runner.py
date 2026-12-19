@@ -38,7 +38,7 @@ import contextlib
 
 from . import airelay, applicability, catalogverify, codeowners, common, feeds, fetch, forgenet, gitmirror, modules, resultcache, \
     sbom, schedule, schema, svcnet, testbed, vigilance, workspace
-from . import activity, aidast, browser, dastnet, imagesrc, maintenance, resolvenet, treeindex
+from . import activity, aidast, browser, dastnet, imagesrc, maintenance, pkgarchive, resolvenet, treeindex
 from . import patch as patch_mod
 from .common import Fail
 from . import rulesets as rulesets_mod
@@ -1118,6 +1118,23 @@ def run_module(job, entry, spec, ws, rdir, reg, secrets, ctx=None):
         finish("ok")
         _drop_stats(entry)
         return None
+    staged = None
+    if pkgarchive.spec_of(m) and job["source"]["kind"] in ("git", "archive") and not use_sbom:
+        # 1.2.13 (P4, GuardDog) : archives publiées des dépendances verrouillées, récupérées
+        # ici et vérifiées contre le lockfile ; le module les lit sans réseau sur /packages.
+        pdir = os.path.join(ws, "packages", mid)
+        try:
+            staged = pkgarchive.stage(os.path.join(ws, "src"), pdir, m)
+        except (OSError, Fail) as e:
+            return finish("error", _err("E_PACKAGES", "infra", "dependency archives of module %s could not be "
+                                        "prepared (%s)" % (mid, getattr(e, "message", type(e).__name__))))
+        entry["packages"] = staged.summary()
+        if staged.incomplete:
+            # Appliance hors ligne, archive absente ou trop de paquets : noté (G15), jamais repris (V4).
+            entry.pop("cache_key", None)
+            journal.emit("module.packages_incomplete", level="warn", mod=mid, **staged.summary())
+        testbed._give_to_container(pdir)
+        mounts.append((pdir, pkgarchive.MOUNT, "ro"))
     name = "scanoria-scan-%s-%s" % (job["id"][:8], os.urandom(4).hex())
     try:
         args = [a for a in testbed.confined_args(m, mounts + feed_mounts(m, leases), name=name) if a != "--rm"]
@@ -1294,6 +1311,8 @@ def run_module(job, entry, spec, ws, rdir, reg, secrets, ctx=None):
                 entry["browser"] = comp.final
         if cache:
             verify_cache(m, cache)
+        if staged is not None:
+            pkgarchive.remember(staged, out)
     stats = entry.setdefault("stats", {})
     if sampler.peak:
         stats["peak_memory_mb"] = int(sampler.peak // (1 << 20))

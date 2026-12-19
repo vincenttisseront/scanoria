@@ -25,6 +25,8 @@ export type CoverageGap
     | { kind: 'sbom-fallback', module: string }
     // 1.1.29 : dépendances transitives non résolues (service injoignable ou en échec) : déclarées seulement.
     | { kind: 'transitive-unresolved', module: string, reason: 'offline' | 'failed' }
+    // 1.2.13 (P4) : dépendances dont l'archive publiée n'a pas été analysée (GuardDog).
+    | { kind: 'packages-unscanned', module: string, count: number, reason: 'offline' | 'incomplete' }
     // 0.7 (§ 3.5) : module d'analyse par IA en échec (relais, modèle, sortie) : hors verdict, mais signalé (G15).
     | { kind: 'ai-module-failed', module: string, code: string }
 

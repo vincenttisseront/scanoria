@@ -232,6 +232,10 @@ function gapText(g: CoverageGap): string {
   if (g.kind === 'transitive-unresolved') {
     return t(g.reason === 'failed' ? 'scans.gaps.transitiveFailed' : 'scans.gaps.transitiveOffline', { module: g.module ?? '?' })
   }
+  // 1.2.13 (P4) : archives de dépendances non analysées (hors ligne, borne atteinte).
+  if (g.kind === 'packages-unscanned') {
+    return t(g.reason === 'offline' ? 'scans.gaps.packagesOffline' : 'scans.gaps.packagesIncomplete', { module: g.module ?? '?', count: g.count ?? 0 })
+  }
   // 0.7 (§ 3.5) : module d'analyse par IA en échec, hors verdict mais signalé.
   if (g.kind === 'ai-module-failed') return t('scans.gaps.aiModuleFailed', { module: g.module ?? '?', code: g.code ?? '?' })
   if (g.kind === 'profile-module' || (!g.kind && g.module)) {

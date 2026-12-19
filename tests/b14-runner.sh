@@ -101,6 +101,14 @@ if ep == ["/bin/sh"]:   # git-fetch
         open(src + "/requirements-outils.txt", "w").write("six>=1.16\n")
     if scen == "resol-lock":
         open(src + "/uv.lock", "w").write("version = 1\n")
+    if scen.startswith("pkgs"):
+        # 1.2.13 (P4) : une dépendance publique et une d'un registre privé, jamais demandée.
+        lock = {"lockfileVersion": 3, "packages": {
+            "node_modules/bon": {"version": "1.0.0", "resolved": "https://registry.npmjs.org/bon/-/bon-1.0.0.tgz",
+                                 "integrity": "sha512-" + "A" * 86 + "=="},
+            "node_modules/@maison/outil": {"version": "1.0.0", "resolved": "https://npm.exemple.test/@maison/outil/-/outil-1.0.0.tgz",
+                                           "integrity": "sha512-" + "B" * 86 + "=="}}}
+        open(src + "/package-lock.json", "w").write(json.dumps(lock))
     with open(src + "/gros.bin", "wb") as f:
         f.truncate(101 << 20)
     os.mkfifo(src + "/tube")
@@ -112,6 +120,11 @@ out = vols["/out"]
 print("scan de /src avec " + os.environ.get("SCANORIA_GIT_TOKEN", "aucun jeton"))
 print("valeur trouvée : $TOKEN")
 open("$TMP/last-cmd", "w").write(json.dumps([ep[0]] + rest))
+if "/packages" in vols:
+    open("$TMP/last-index", "w").write(open(vols["/packages"] + "/index.json").read())
+    if scen == "pkgs":
+        open(out + "/verdicts.json", "w").write(json.dumps({"verdicts": {"p0001": {"label": "high_risk", "score": 8.0,
+                                                                                   "rules": ["threat-process-hooks"], "files": []}}}))
 if os.path.isfile(vols.get("/src", "") + "/sbom.cdx.json"):
     open("$TMP/last-sbom", "w").write(open(vols["/src"] + "/sbom.cdx.json").read())
 if scen == "scan-exit3":
@@ -204,6 +217,8 @@ reg = {"modules": {
     "resol": m("resol", img, {"resolution": {"command": ["faux", "resolve", "/src", "--out", "/out/result.sarif"],
                                              "hosts": ["deps.exemple.test"], "paths": ["**/requirements*.txt"],
                                              "lockfiles": ["uv.lock", "pylock*.toml"]}}, cats=("sca",)),
+    # 1.2.13 (P4) : archives des dépendances préparées par le runner (scan.packages, GuardDog).
+    "gdog": m("gdog", img, {"packages": {"ecosystems": ["npm", "pypi"]}}, cats=("sca",)),
     "resol-boucle": m("resol-boucle", img, {"resolution": {"command": ["faux", "resolve", "/src", "--out", "/out/result.sarif"],
                                                            "hosts": ["boucle.exemple.test"]}}, cats=("sca",)),
 }, "operations": []}
@@ -666,5 +681,28 @@ except Exception as e: print(r._internal_error("internal runner error", e)["mess
 [[ "$msg" != *jeton* ]] && ok "erreur interne : texte de l'exception jamais repris" || ko "erreur interne : texte de l'exception repris"
 
 echo
+# --- 12. Archives des dépendances (1.2.13, scan.packages, GuardDog) -------------------------
+export SCANORIA_TEST_PKGARCHIVE_BASE="https://127.0.0.1:1"
+id=$(resol_case pkgs '[{"id": "gdog", "version": "1.0.0"}]')
+R=$(res "$id")
+expect "paquets : module ok" "$(jq -r '.modules[0].status' <<< "$R")" ok
+expect "paquets : hors ligne, noté (registre privé jamais demandé)" "$(jq -c '.modules[0].packages | [.packages, .unfetched, .private, .offline]' <<< "$R")" "[1,1,1,1]"
+expect "paquets : incomplet, jamais repris (V4)" "$(jq -r '.modules[0].cache_key // "aucune"' <<< "$R")" aucune
+grep '"--name", "scanoria-scan-' "$TMP/podman.log" | head -n 1 | jq -e 'index("--network=none") != null and (map(select(test("/packages/gdog:/packages:ro$"))) | length == 1)' > /dev/null \
+	&& ok "paquets : /packages en lecture seule, conteneur sans réseau" || ko "paquets : montage ou réseau inattendu"
+expect "paquets : index vide hors ligne" "$(jq -c .packages "$TMP/last-index")" "[]"
+valid "$id" > /dev/null && ok "paquets : résultat conforme" || ko "paquets : résultat non conforme ($(valid "$id"))"
+KEY=$(python3 -I -B -c 'import sys; sys.path.insert(0, sys.argv[1]); from scanoria import pkgarchive
+print(pkgarchive.key_of({"ecosystem": "npm", "name": "bon", "version": "1.0.0", "hashes": ["sha512-" + "A" * 86 + "=="]}))' "$PYLIB")
+VD="$T/var/lib/scanoria/cache/package-verdicts/gdog/$(printf 'faux' | sha256sum | cut -c1-16)"
+mkdir -p "$VD"
+jq -n --arg k "$KEY" '{key: $k, verdict: {label: "high_risk", score: 9.0, rules: ["threat-npm-preinstall-script"], files: []}}' > "$VD/$KEY.json"
+id=$(resol_case pkgs '[{"id": "gdog", "version": "1.0.0"}]')
+R=$(res "$id")
+expect "paquets : verdict connu repris du cache, sans téléchargement" "$(jq -c '.modules[0].packages | [.cached, .unfetched]' <<< "$R")" "[1,0]"
+expect "paquets : verdict transmis dans l'index" "$(jq -c '.packages[0] | [.name, .file, .verdict.label]' "$TMP/last-index")" '["bon",null,"high_risk"]'
+expect "paquets : verdict rendu par le conteneur rangé en cache" "$(jq -r .verdict.score "$VD/$KEY.json")" 8.0
+unset SCANORIA_TEST_PKGARCHIVE_BASE
+
 echo "b14 : $PASS réussis, $FAIL échoués"
 [[ "$FAIL" -eq 0 ]]

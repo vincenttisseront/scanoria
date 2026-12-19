@@ -409,6 +409,23 @@
             ],
             "description": "1.1.29 : dépendances transitives résolues en ligne (online), service injoignable et commande hors ligne (offline), ou résolution en échec pendant l'exécution (failed) ; offline et failed sont notés dans la couverture (G15)."
           },
+          "packages": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "1.2.13 (P4) : archives de dépendances préparées pour /packages (scan.packages) : paquets retenus, verdicts repris du cache, archives récupérées, non récupérées, paquets d'un registre privé jamais demandés, sans empreinte vérifiable, illisibles ou non pris en charge, au-delà de la borne, et 1 si l'appliance était hors ligne.",
+            "properties": {
+              "packages": { "type": "integer", "minimum": 0 },
+              "cached": { "type": "integer", "minimum": 0 },
+              "fetched": { "type": "integer", "minimum": 0 },
+              "unfetched": { "type": "integer", "minimum": 0 },
+              "private": { "type": "integer", "minimum": 0 },
+              "unverifiable": { "type": "integer", "minimum": 0 },
+              "unreadable": { "type": "integer", "minimum": 0 },
+              "unsupported": { "type": "integer", "minimum": 0 },
+              "truncated": { "type": "integer", "minimum": 0 },
+              "offline": { "type": "integer", "minimum": 0, "maximum": 1 }
+            }
+          },
           "sbom_fallback": {
             "type": "boolean",
             "description": "0.6 (V3) : le module préfère le SBOM de l'analyse, absent ou invalide ; il a lu le dépôt."

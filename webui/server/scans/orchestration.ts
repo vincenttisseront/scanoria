@@ -51,6 +51,11 @@ export function orchestrationGaps(result: ScanResult): CoverageGap[] {
     if (m.resolution === 'offline' || m.resolution === 'failed') {
       gaps.push({ kind: 'transitive-unresolved', module: m.id, reason: m.resolution })
     }
+    // 1.2.13 (P4) : dépendances dont l'archive n'a pas pu être lue (hors ligne, borne, archive absente).
+    const unscanned = (m.packages?.unfetched ?? 0) + (m.packages?.truncated ?? 0)
+    if (m.packages && unscanned > 0) {
+      gaps.push({ kind: 'packages-unscanned', module: m.id, count: unscanned, reason: m.packages.offline ? 'offline' : 'incomplete' })
+    }
   }
   return gaps
 }
@@ -66,7 +71,7 @@ export async function recordOrchestration(db: Queryable, result: ScanResult, inp
        ON CONFLICT (tree_sha) DO UPDATE SET detected = EXCLUDED.detected, computed_at = now()`,
       [result.source.tree, JSON.stringify({ v: 1, keys: detectionOf(result.source.detection), files: result.source.files })])
   }
-  await mergeCoverageGaps(db, input.scanId, orchestrationGaps(result), ['not-applicable', 'sbom-fallback', 'ai-module-failed', 'transitive-unresolved'])
+  await mergeCoverageGaps(db, input.scanId, orchestrationGaps(result), ['not-applicable', 'sbom-fallback', 'ai-module-failed', 'transitive-unresolved', 'packages-unscanned'])
   const rows = await db.query<{ module_id: string, status: string, image_digest: string | null, results_count: number | null, duration_ms: number | null }>(
     'SELECT module_id, status, image_digest, results_count, duration_ms FROM scan_modules WHERE scan_id = $1', [input.scanId])
   const byId = new Map(rows.rows.map(r => [r.module_id, r]))
