@@ -17,9 +17,6 @@
 // l'IA » : gabarit standard.
 // Un résultat faux positif ou accepté n'a jamais de ticket ; un ticket n'est
 // jamais fermé par l'appliance.
-// 1.3.2 (W13) : un résultat ouvert visé par une alerte de veille (exploitation
-// avérée, exploit outillé, paquet malveillant) a son ticket sans attendre le
-// tri d'une personne ; le seuil de gravité du projet reste appliqué.
 
 import type pg from 'pg'
 import type { Queryable } from '../utils/db'
@@ -56,8 +53,6 @@ export interface EnsureOptions {
   manual?: boolean
   /** Rattachement manuel à ce ticket (même projet, ouvert). */
   attachTo?: string | null
-  /** W13 : création demandée par une alerte de veille (résultat nouveau ou confirmé). */
-  veille?: boolean
   actor?: AuditActor
   now?: Date
 }
@@ -83,12 +78,6 @@ export function meetsThreshold(severity: string, min: MinSeverity): boolean {
 
 const lockKey = (findingId: string) => `scanoria:ticket:${findingId}`
 
-/** W13 : instant de l'alerte de veille du résultat (jamais une reprise sans alerte). */
-async function veilleAlertAt(db: Queryable, findingId: string): Promise<Date | null> {
-  const r = await db.query<{ alerted_at: Date }>(`SELECT alerted_at FROM veille_alerts WHERE finding_id = $1 AND NOT baseline`, [findingId])
-  return r.rows[0]?.alerted_at ?? null
-}
-
 /** Contrat 44 : crée ou rattache le ticket d'un résultat confirmé ; jamais deux tickets. */
 export async function ensureTicket(db: Db, findingId: string, opts: EnsureOptions = {}): Promise<EnsureOutcome> {
   const client = await db.connect()
@@ -111,22 +100,17 @@ async function ensureLocked(db: pg.PoolClient, findingId: string, opts: EnsureOp
   if (linked.rows[0]) return { status: 'exists', ticketId: linked.rows[0].ticket_id }
   const f = (await db.query<FindingRowT>(FINDING_SQL, [findingId])).rows[0]
   if (!f) return { status: 'skipped', reason: 'not-found' }
-  // H9 : seul un résultat confirmé (statut de tri d'une personne) a un ticket ;
-  // W13 : un résultat ouvert visé par une alerte de veille aussi.
-  const alertAt = opts.veille ? await veilleAlertAt(db, findingId) : null
-  if (opts.veille ? alertAt === null || (f.status !== 'new' && f.status !== 'confirmed') : f.status !== 'confirmed') {
-    return { status: 'skipped', reason: 'not-confirmed' }
-  }
+  // H9 : seul un résultat confirmé (statut de tri d'une personne) a un ticket.
+  if (f.status !== 'confirmed') return { status: 'skipped', reason: 'not-confirmed' }
   const pt = await projectTracker(db, f.project_id)
   if (!pt?.tracker) return { status: 'skipped', reason: 'no-tracker' }
   if (pt.status !== 'ok') return { status: 'skipped', reason: pt.status as SkipReason }
   const tracker = pt.tracker
   if (!opts.manual) {
-    if (!opts.veille && f.status_by_kind !== 'human') return { status: 'skipped', reason: 'not-human' }
+    if (f.status_by_kind !== 'human') return { status: 'skipped', reason: 'not-human' }
     if (!meetsThreshold(f.severity, pt.minSeverity)) return { status: 'skipped', reason: 'below-threshold' }
-    // Création automatique pour les confirmations (ou alertes) faites depuis la mise en service du gestionnaire.
-    const since = opts.veille ? alertAt : f.status_at
-    if (!since || since.getTime() < Date.parse(tracker.created_at)) return { status: 'skipped', reason: 'before-tracker' }
+    // Création automatique pour les confirmations faites depuis la mise en service du gestionnaire.
+    if (!f.status_at || f.status_at.getTime() < Date.parse(tracker.created_at)) return { status: 'skipped', reason: 'before-tracker' }
   }
   const url = await getConsoleUrl()
   let tc: TicketClient

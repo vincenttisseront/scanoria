@@ -54,8 +54,7 @@ interface ReportRow { id: string, period: string, project_id: string | null, dat
 
 async function prepare(db: Queryable, row: ReportRow): Promise<void> {
   const locale = await defaultLocale(db)
-  // 1.3.6 (W18) : titres des résumés de veille IA seulement si le connecteur est actif.
-  const data = await buildMonthlyData(db, row.period, row.project_id, locale, { aiNotes: await connectorEnabled() })
+  const data = await buildMonthlyData(db, row.period, row.project_id, locale)
   // Vue IA : agrégats seulement ; la vue globale est recalculée sans les projets « aucun envoi à l'IA ».
   const aiView = row.project_id ? (row.ai_opt_out ? null : data) : await buildMonthlyData(db, row.period, null, locale, { aiOnly: true })
   const stored = { ...data, ai_input: aiView ? aiInputOf(aiView) : null }
@@ -74,15 +73,6 @@ async function comment(db: Queryable, id: string, locale: 'fr' | 'en'): Promise<
   const o = t.output
   if (t.status !== 'done' || !o?.headline || !o.trends) return { ready: true, comment: null }
   return { ready: true, comment: { headline: o.headline, trends: o.trends, attention: Array.isArray(o.attention) ? o.attention : [], model: t.model ?? '?', digest: t.model_digest } }
-}
-
-/**
- * 1.3.6 (W18) : connecteur coupé entre la préparation et la fin du rapport :
- * les titres des résumés de veille IA déjà relevés ne sont pas imprimés.
- */
-function withoutVeilleAi<T extends { data: MonthlyData }>(row: T, ai: boolean): T {
-  if (ai || !row.data.veille?.some(w => w.summary)) return row
-  return { ...row, data: { ...row.data, veille: row.data.veille.map(w => ({ ...w, summary: null })) } }
 }
 
 async function finish(db: Queryable, row: ReportRow & { data: MonthlyData }, c: MonthlyComment | null, dir: string): Promise<void> {
@@ -138,7 +128,7 @@ export async function monthlyReportTick(db: Queryable, now = new Date(), dir = r
       const c = await comment(db, row.id, locale)
       const waited = now.getTime() - row.created_at.getTime() > AI_WAIT_MS
       if (!c.ready && ai && !waited) continue
-      await finish(db, withoutVeilleAi(row as ReportRow & { data: MonthlyData }, ai), c.comment, dir)
+      await finish(db, row as ReportRow & { data: MonthlyData }, c.comment, dir)
       out.done += 1
     }
     catch (err) {

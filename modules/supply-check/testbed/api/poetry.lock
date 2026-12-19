@@ -1,0 +1,23 @@
+# Lockfile Poetry factice du banc d'essai.
+[[package]]
+name = "exemple-sain"
+version = "1.0.0"
+description = "Banc d'essai"
+optional = false
+python-versions = ">=3.6"
+files = [
+    {file = "exemple_sain-1.0.0-py3-none-any.whl", hash = "sha256:0000000000000000000000000000000000000000000000000000000000000000"},
+]
+
+[[package]]
+name = "exemple-sans-hash"
+version = "1.0.0"
+description = "Banc d'essai"
+optional = false
+python-versions = ">=3.7"
+files = []
+
+[metadata]
+lock-version = "2.0"
+python-versions = "^3.12"
+content-hash = "0000000000000000000000000000000000000000000000000000000000000000"

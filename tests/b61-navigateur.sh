@@ -105,6 +105,20 @@ def record(kind, handler):
         f.write(json.dumps({"server": kind, "path": handler.path, "body": body,
                             "auth": handler.headers.get("X-Essai-Auth")}) + "\n")
 
+# 1.2.7 : application monopage qui remplace ses nœuds (nouveau rendu) entre la lecture et l'action.
+RENDU = """<html><body><div id="zone"></div>
+<button id="refaire" onclick="dessine()">Refaire</button><button id="vider" onclick="vide()">Vider</button>
+<div id="lignes"><button onclick="lignes()">Supprimer</button><button onclick="lignes()">Supprimer</button></div>
+<script>
+function dessine() {
+  document.getElementById("zone").innerHTML = '<form action="/rendu-recu" method="get">'
+    + '<input name="email" type="email" placeholder="adresse"><button type="submit">Envoyer</button></form>';
+}
+function vide() { document.getElementById("zone").innerHTML = ""; }
+function lignes() { var z = document.getElementById("lignes"); z.innerHTML = z.innerHTML; }
+dessine();
+</script></body></html>"""
+
 PAGE = """<html><head><title>Essai</title></head><body><h1>Boutique</h1>
 <form action="/recherche" method="post"><input name="q" placeholder="recherche">
 <input type="password" name="pw" value="motdepasse-cache"><button>Chercher</button></form>
@@ -147,6 +161,8 @@ class App(http.server.BaseHTTPRequestHandler):
                              [("Set-Cookie", "session=valeur-de-session; HttpOnly")])
         if self.path.startswith("/sw.js"):
             return self.send(200, "self.addEventListener('fetch', function () {});", "text/javascript")
+        if self.path == "/rendu":
+            return self.send(200, RENDU)
         self.send(200, PAGE.replace("OTHER", other).replace("AUTHVALUE", auth))
 
     do_POST = do_GET
@@ -219,6 +235,21 @@ step("lecture-recherche", "read")
 step("touche-interdite", "press", key="Control+W")
 step("reference-inconnue", "click", ref="e999")
 step("saisie-element-inconnu", "fill", ref="e998", text="saisie-inconnue-b61")
+# 1.2.7 : élément remplacé par un nouveau rendu après la lecture : retrouvé par sa description et rempli.
+step("rendu", "goto", url="/rendu")
+r = step("rendu-lecture", "read")
+ref = lambda **kw: next((e["ref"] for e in r.get("elements", []) if all(e.get(k) == v for k, v in kw.items())), "e999")
+step("rendu-refaire", "click", ref=ref(id="refaire"))
+step("rendu-saisie", "fill", ref=ref(name="email"), text="rendu-b61@exemple.test")
+step("rendu-envoi", "press", key="Enter")
+step("rendu-2", "goto", url="/rendu")
+r = step("rendu-lecture-2", "read")
+step("rendu-vider", "click", ref=ref(id="vider"))
+step("rendu-disparu", "fill", ref=ref(name="email"), text="perdu-b61")
+r = step("rendu-lecture-3", "read")
+sup = [e["ref"] for e in r.get("elements", []) if e.get("text") == "Supprimer"]
+step("rendu-ligne-1", "click", ref=sup[0] if sup else "e999")
+step("rendu-ligne-2", "click", ref=sup[1] if len(sup) > 1 else "e999")
 step("http-echo", "http", method="GET", url="/echo", headers={"X-Essai": "1"})
 step("http-corps-sensible", "http", method="POST", url="/echo?client_secret=cs-b61&db_password=pw-b61&page=2",
      body='{"user": "essai", "new_password": "corps-b61", "nested": {"api_key": "cle-b61"}}')
@@ -274,6 +305,12 @@ expect "téléchargement refusé (aucun fichier)" "$(find "$TMP" -name 'essai.bi
 expect "injection de script : boîte de dialogue gardée comme observation" "$(s lecture-xss '.dialogs')" '[{"type":"alert","message":"CANARI-B61"}]'
 expect "saisie puis Entrée : formulaire soumis dans la cible" "$(s lecture-recherche '[.ok, .path]')" '[true,"/recherche"]'
 expect "saisie : texte reçu par la cible" "$(jq -s '[.[] | select(.path == "/recherche" and .body != null and (.body | contains("texte-saisi-b61")))] | length' "$TMP/hits.log")" 1
+expect "nouveau rendu : élément remplacé retrouvé, rempli puis formulaire soumis" \
+	"$(s rendu-saisie '.ok')$(jq -s '[.[] | select(.path | startswith("/rendu-recu?email=rendu-b61"))] | length' "$TMP/hits.log")" true1
+expect "nouveau rendu : élément disparu refusé, sans erreur du navigateur" "$(s rendu-disparu '[.ok, .error]')" \
+	'[false,"element no longer on the page: read the page again"]'
+expect "nouveau rendu : élément ambigu (deux lignes identiques) refusé, jamais deviné" "$(s rendu-ligne-1 '.ok') $(s rendu-ligne-2 '.error')" \
+	'true "element ambiguous after the page changed: read the page again"'
 expect "touche hors liste refusée" "$(s touche-interdite '.error')" '"key not allowed"'
 expect "référence d'élément inconnue refusée" "$(s reference-inconnue '.error')" '"unknown element reference: read the page again"'
 expect "http : réponse de la cible, authentification ajoutée puis masquée" "$(s http-echo '[.http.status, (.http.body | fromjson | .auth), (.http.body | fromjson | .x)]')" '[200,"***","1"]'
@@ -302,7 +339,7 @@ grep -qF -e "$SECRET_VALUE" -e "motdepasse" -e "Boutique" -e "jeton affiché" "$
 # 1.1.44 : détail de chaque étape (élément visé, valeur envoyée, adresse demandée, statut, dialogue, erreur).
 bl() { jq -c "select(.action) | del(.t, .shot, .origin, .kind)" "$LDIR/broker.log"; }
 expect "détail : saisie avec l'élément visé et la valeur envoyée, mot de passe masqué" \
-	"$(bl | jq -sc '[.[] | select(.action == "fill" and .ok) | [.target, .value]]')" '[["input « q »","texte-saisi-b61"],["input[password] « pw »","***"]]'
+	"$(bl | jq -sc '[.[] | select(.action == "fill" and .ok) | [.target, .value]]')" '[["input « q »","texte-saisi-b61"],["input[password] « pw »","***"],["input[email] « email »","rendu-b61@exemple.test"]]'
 expect "détail : sonde XSS dans l'adresse demandée, boîte de dialogue relevée comme preuve" \
 	"$(bl | jq -sc '[.[] | select((.url // "" | test("CANARI")) or .dialog) | [.action, .url, .status, .dialog]]')" \
 	'[["goto","/?q=%3Cimg%20src=x%20onerror=alert(%27CANARI-B61%27)%3E",200,null],["read",null,null,"alert: CANARI-B61"]]'
@@ -315,8 +352,9 @@ expect "détail : requête HTTP avec méthode, adresse et statut ; touche refus�
 expect "détail : paramètres, clés JSON et champs de formulaire sensibles masqués, le reste gardé" \
 	"$(bl | jq -sc '[.[] | select(.action == "http" and .method == "POST") | [.url, .value]]')$(grep -cF -e cs-b61 -e pw-b61 -e corps-b61 -e cle-b61 -e form-b61 "$LDIR/broker.log" || true)" \
 	'[["/echo?client_secret=***&db_password=***&page=2","{\"user\":\"essai\",\"new_password\":\"***\",\"nested\":{\"api_key\":\"***\"}}"],["/echo","login=essai&passwd=***"]]0'
+# 1.2.7 : un élément disparu depuis la lecture reste décrit par cette lecture (champ connu, non secret).
 expect "détail : saisie dans un élément non décrit toujours masquée" \
-	"$(bl | jq -sc '[.[] | select(.action == "fill" and .ok == false) | .value]')$(grep -cF saisie-inconnue-b61 "$LDIR/broker.log" || true)" '["***"]0'
+	"$(bl | jq -sc '[.[] | select(.action == "fill" and .ok == false) | .value]')$(grep -cF saisie-inconnue-b61 "$LDIR/broker.log" || true)" '["***","perdu-b61"]0'
 expect "détail : authentification de la cible absente de tout le détail" "$(grep -cF "$SECRET_VALUE" "$LDIR/broker.log" || true)" 0
 expect "broker.log hors du répertoire partagé avec l'agent" "$(find "$BDIR" -name broker.log | wc -l)" 0
 # Hors journal : l'action refusée par le client, le JSON invalide, la ligne trop longue,
@@ -476,14 +514,19 @@ agent() { # genre origine mode socket → code de sortie
 		OPENAI_BASE_URL="https://127.0.0.1:$RPORT/v1" OPENAI_API_KEY="cle-relais-b61" SSL_CERT_FILE="$TMP/relay.crt" \
 		python3 -I "$DASTAI/browser_agent.py" "$TMP/aout/browser-agent.sarif" 5 2> "$TMP/agent.err"
 }
-rc=0; agent permanent manual active "$ABDIR/broker.sock" || rc=$?
-expect "agent : cible permanente refusée (code 3), rien envoyé au modèle" "$rc $([[ -f "$TMP/relay.log" ]] && wc -l < "$TMP/relay.log" || echo 0)" "3 0"
+rc=0; agent inconnu manual active "$ABDIR/broker.sock" || rc=$?
+expect "agent : genre de cible inconnu refusé (code 3), rien envoyé au modèle" "$rc $([[ -f "$TMP/relay.log" ]] && wc -l < "$TMP/relay.log" || echo 0)" "3 0"
+rc=0; agent permanent manual passive "$ABDIR/broker.sock" || rc=$?
+expect "agent : cible permanente en mode passif refusée (code 3)" "$rc" 3
 rc=0; agent ephemeral recette passive "$ABDIR/broker.sock" || rc=$?
 expect "agent : mode passif refusé (code 3)" "$rc" 3
 rc=0; agent ephemeral recette active "$TMP/absent.sock" || rc=$?
 expect "agent : courtier injoignable (code 3, module skipped)" "$rc" 3
-rc=0; agent ephemeral recette active "$ABDIR/broker.sock" || rc=$?
-expect "agent : SARIF écrit (code 0)" "$rc" 0
+rc=0; agent ephemeral manual passive "$ABDIR/broker.sock" || rc=$?
+expect "agent : cible éphémère déclarée en mode passif refusée (code 3)" "$rc" 3
+# 1.2.4 : toute cible déclarée (permanente comprise, pas seulement la recette J14) est acceptée en mode actif.
+rc=0; agent permanent manual active "$ABDIR/broker.sock" || rc=$?
+expect "agent : SARIF écrit sur une cible permanente déclarée (code 0)" "$rc" 0
 [[ "$rc" -eq 0 ]] || cat "$TMP/agent.err"
 SARIF="$TMP/aout/browser-agent.sarif"
 r() { jq -c "[.runs[0].results[] | $1]" "$SARIF" 2> /dev/null; }
@@ -529,6 +572,61 @@ expect "relais : contenu de la cible (page, corps HTTP) jamais hors du bloc <unt
 expect "agent : lien et redirection mal formés sans effet sur le passage" "$(jq -r '.runs[0].properties.stopped' "$SARIF")" complete
 expect "agent : texte « ERROR » propre à la page jamais pris pour une erreur SQL" "$(r 'select(.ruleId == "browser-agent/cwe-89" and (.message.text | test("/suite")))' | jq length)" 0
 grep -qF -e "$SECRET_VALUE" -e "$FAKE_GHP" -e "$FAKE_TOK" -e "cle-relais-b61" "$SARIF" && ko "SARIF : secret écrit" || ok "SARIF : aucun secret"
+
+# 1.2.7 : phase guidée face à un modèle qui répète la même action (boucle vue sur une application monopage) :
+# mémoire des actions dans l'invite, répétition refusée sans appeler le courtier, changement de page, arrêt.
+cat > "$TMP/boucle.py" <<'EOF'
+import json, sys, time, types
+sys.path.insert(0, sys.argv[1])
+import browser_agent as ba
+
+BASE = "http://127.0.0.1:9/"
+
+class FakeBrowser:
+    def __init__(self):
+        self.url, self.calls = BASE, []
+
+    def call(self, action, **args):
+        self.calls.append([action, args.get("origin"), args.get("ref") or args.get("url")])
+        if action == "goto":
+            self.url = BASE.rstrip("/") + args["url"] if args["url"].startswith("/") else args["url"]
+        if action == "read":
+            return {"url": self.url, "title": "Docs", "snapshot": "- button \"Search the site\"\n- textbox \"Email\"",
+                    "elements": [{"ref": "e0", "tag": "button", "text": "Search the site"},
+                                 {"ref": "e1", "tag": "input", "type": "email", "name": "email", "label": "Email"}]}
+        return {"url": self.url}
+
+class FakeModel:
+    def __init__(self, answers):
+        self.answers, self.prompts = answers, []
+
+    def next_action(self, prompt):
+        self.prompts.append(prompt)
+        return self.answers.pop(0) if self.answers else {"action": "click", "ref": "e0"}
+
+target = types.SimpleNamespace(url=BASE, scheme="http", host="127.0.0.1", port=9)
+model = FakeModel([{"action": "fill", "ref": "e1", "text": "essai@exemple.test"}])
+b = FakeBrowser()
+a = ba.Agent(b, target, lambda v, limit=4000: str(v)[:limit], time.monotonic() + 600, model)
+a.pages = {"/": BASE, "/docs": BASE + "docs"}
+a.phase = a.kind = "model"
+a.guided()
+clicks = [c for c in b.calls if c[0] == "click"]
+p = model.prompts[-1]
+block = p[p.index("<untrusted>"):p.index("</untrusted>")]
+print(json.dumps({
+    "stopped": a.stopped, "repeats": a.repeats, "clicks": len(clicks),
+    "paths": sorted({c[2] for c in b.calls if c[0] == "goto"}),
+    "fill_hint": "not submitted yet" in model.prompts[1],
+    "history_in_block": "click button « Search the site » -> refused as a repeat" in block,
+    "history_bounded": block.count("\nstep ") <= ba.MAX_HISTORY,
+    "history_recent": a.recent().endswith(a.history[-1]) and len(a.recent()) <= ba.MAX_LAST,
+    "rule_outside": "never repeat an action that changed nothing" in ba.SYSTEM,
+}, sort_keys=True))
+EOF
+expect "agent guidé : répétition refusée sans le courtier, changement de page, puis arrêt « loop »" \
+	"$(python3 -I "$TMP/boucle.py" "$DASTAI" 2>&1)" \
+	'{"clicks": 4, "fill_hint": true, "history_bounded": true, "history_in_block": true, "history_recent": true, "paths": ["http://127.0.0.1:9/", "http://127.0.0.1:9/docs"], "repeats": 6, "rule_outside": true, "stopped": "loop"}'
 
 # Banc d'essai (F12, I23) : application d'essai de l'appliance (aidast.testbed_handler), budgets réduits,
 # modèle qui termine aussitôt (« done ») : la sonde déterministe suffit au constat attendu.

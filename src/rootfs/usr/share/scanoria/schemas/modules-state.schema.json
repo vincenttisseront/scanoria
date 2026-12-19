@@ -675,19 +675,6 @@
               "null"
             ],
             "maxLength": 500
-          },
-          "max_age_days": {
-            "description": "1.3.6 (W19) : âge maximal déclaré par le manifeste du module (feed.max_age_days).",
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 365
-          },
-          "origin": {
-            "description": "1.3.6 (W19) : bundle si la base vient d'un lot hors ligne ou d'un miroir, sinon download.",
-            "enum": [
-              "bundle",
-              "download"
-            ]
           }
         }
       }

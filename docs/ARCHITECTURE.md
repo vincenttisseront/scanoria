@@ -1038,15 +1038,3 @@ par `GET /api/catalog/modules/:id/dtrack` ; le plugin
 `server/plugins/dtrack.ts` dépose `sync` toutes les heures tant que le module
 est sain et actif ; `cleanup` n'est déposé que par un administrateur.
 
-
-**Notes de version amont (1.3.5, W10).** Demande `upstream-releases {repos}`
-(délai 360 s) : au plus 300 dépôts `propriétaire/nom` de github.com, choisis
-par la console parmi les dépôts que les registres déclarent pour les
-dépendances directes (W9). `relnotes.py` construit lui-même l'adresse du flux
-Atom public des releases (sans jeton), ne suit aucune redirection, borne la
-taille (2 Mio) et le délai, refuse tout `DOCTYPE` ou entité, garde 20
-releases au plus par dépôt (lien de release du même dépôt, tag et date
-valides, texte brut de 4 000 caractères au plus) et rend un état par dépôt
-(`ok`, `absent`, `invalid`, `unfinished` hors ligne ou faute de temps). La
-console fait la détection par mots-clés (`shared/upstream.ts`) et ne garde
-que les releases des 365 derniers jours qui parlent de sécurité.

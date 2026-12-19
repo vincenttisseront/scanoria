@@ -24,16 +24,7 @@ Sources (déclarées par le manifeste signé, feed.source) :
   « feed.export: {format: jsonl.gz} » et le helper publie ce fichier pour la
   console dans /var/lib/scanoria/feeds-export/<id>.jsonl.gz (contrat 17 de la
   0.5, root:scanoria 0640, écriture atomique). La console ne lit jamais
-  /var/lib/scanoria/feeds/. Même chemin pour eol-json (1.3.0) et pour les
-  sources de veille de la 1.3.1 (watchfeeds.py) : cvelist-zip (liste des
-  releases de CVEProject/cvelistV5, puis le vidage complet le plus récent),
-  euvd-dumps (deux vidages de l'API ENISA sous la base ref), exploitdb-csv,
-  msf-json et nuclei-cves (un seul fichier d'index chacun) ; aucune requête
-  ne cite une CVE ni un composant de nos projets. 1.3.3 (advisoryfeeds.py) :
-  certfr-json (API JSON du CERT-FR) et nvd-api (API CVE 2.0 du NVD), qui
-  repartent de la base active (export et state.json) et ne téléchargent que
-  ce qui a changé. 1.3.4 (csaffeed.py) : csaf-providers (agrégateur CSAF,
-  fournisseurs de confiance et leurs distributions publiques), même reprise.
+  /var/lib/scanoria/feeds/.
 
 Rien de téléchargé n'est exécuté (seule une image épinglée lit une base, hors
 réseau) et aucun conteneur n'a de réseau : seul curl
@@ -191,11 +182,11 @@ class DownloadError(Exception):
     pass
 
 
-def _curl_args(max_size, timeout, follow=True):
+def _curl_args(max_size, timeout):
     return ["--proto", "=https", "--proto-redir", "=https", "--tlsv1.2", "--silent",
             "--connect-timeout", "20", "--max-time", str(timeout),
             "--speed-limit", "1024", "--speed-time", "120",
-            "--max-filesize", str(max_size)] + (["--location", "--max-redirs", "5"] if follow else []) + [
+            "--max-filesize", str(max_size), "--location", "--max-redirs", "5",
             "--user-agent", user_agent()]
 
 
@@ -222,37 +213,14 @@ def curl(url, dest, max_size, timeout, headers=(), dump_header=None):
     return code
 
 
-def curl_no_redirect(url, dest, max_size, timeout, headers=()):
-    """Comme curl, sans suivre de redirection : (code HTTP, adresse de redirection ou "").
-    Pour les sources dont les adresses viennent de documents tiers (csaf) : l'appelant
-    contrôle chaque cible avant de la demander."""
-    if not isinstance(url, str) or not url.startswith("https://") or len(url) > 2048:
-        raise DownloadError("only https URLs are allowed")
-    timeout = max(10, int(timeout))
-    args = _curl_args(max_size, timeout, follow=False) + ["--output", dest, "--write-out", "%{http_code} %{redirect_url}"]
-    for h in headers:
-        args += ["--header", h]
-    args.append(url)
-    r = common.run("curl", args, timeout=timeout + 60, env=proxy_env())
-    if r.returncode != 0:
-        raise DownloadError(CURL_REASONS.get(r.returncode, "network error (curl %d)" % r.returncode))
-    code, _, location = r.text.strip().partition(" ")
-    if not code.isdigit():
-        raise DownloadError("no HTTP answer")
-    if os.path.exists(dest) and os.path.getsize(dest) > max_size:
-        raise DownloadError("download larger than allowed")
-    return int(code), location.strip()
-
-
 CURL_MANY_PARALLEL = 6
 URL_SAFE_RE = re.compile(r"https://[A-Za-z0-9._~%!$&'()*+,;=:@/-]{1,2040}\Z")
 
 
-def curl_many(items, max_size, timeout, work, redirects=None):
+def curl_many(items, max_size, timeout, work):
     """Télécharge plusieurs petits documents par un seul curl (--parallel) ;
     items = [(url, dest)], dest sous work ; retourne {dest: code HTTP} (absent :
-    transfert en échec). DownloadError si curl ne répond rien. Avec redirects
-    (dict), aucune redirection n'est suivie : redirects[dest] reçoit la cible."""
+    transfert en échec). DownloadError si curl ne répond rien."""
     if not items:
         return {}
     timeout = max(10, int(timeout))
@@ -263,19 +231,15 @@ def curl_many(items, max_size, timeout, work, redirects=None):
                     or not dest.startswith(work + os.sep):
                 raise DownloadError("unexpected download target")
             f.write('url = "%s"\noutput = "%s"\n' % (url, dest))
-    follow = redirects is None
-    args = _curl_args(max_size, min(timeout, 120), follow=follow) + [
+    args = _curl_args(max_size, min(timeout, 120)) + [
         "--parallel", "--parallel-max", str(CURL_MANY_PARALLEL), "--config", cfg,
-        "--write-out", "%{http_code} %{filename_effective}\\n" if follow else "%{http_code} %{filename_effective} %{redirect_url}\\n"]
+        "--write-out", "%{http_code} %{filename_effective}\\n"]
     r = common.run("curl", args, timeout=timeout + 60, env=proxy_env())
     codes = {}
     for line in r.text.splitlines():
-        code, _, rest = line.strip().partition(" ")
-        dest, _, location = rest.partition(" ") if not follow else (rest, "", "")
+        code, _, dest = line.strip().partition(" ")
         if code.isdigit() and dest:
             codes[dest] = int(code)
-            if not follow and location.strip():
-                redirects[dest] = location.strip()
     if not codes and r.returncode != 0:
         raise DownloadError(CURL_REASONS.get(r.returncode, "network error (curl %d)" % r.returncode))
     return codes
@@ -683,8 +647,7 @@ def fetch_any(m, options, work, deadline):
                         details, data = fetch_grype(m, ref, work, deadline)
                         return dict(details, source=ref), data
                     if feed_format(m) in INTEL_FORMATS:
-                        return dict(fetch_intel(m, ref, work, deadline, options), source=ref), \
-                            os.path.join(work, "data")
+                        return dict(fetch_intel(m, ref, work, deadline), source=ref), os.path.join(work, "data")
                     if feed_format(m) == GIT_TREE_FORMAT:
                         return dict(fetch_git_tree(m, ref, work, deadline), source=ref), os.path.join(work, "data")
                     return dict(fetch_osv(m, ref, options, work, deadline), source=ref), work
@@ -944,10 +907,8 @@ def write_status(mid, st):
     common.write_json(status_file(mid), st, 0o600, group_scanoria=False)
 
 
-def public_status(mid, m=None):
-    """{id, updated_at, size_mb, status, error, checked_at} publié dans l'état des modules ;
-    avec le manifeste m (1.3.6, W19) : âge maximal déclaré et origine de la base
-    (lot hors ligne ou miroir, sinon téléchargement)."""
+def public_status(mid):
+    """{id, updated_at, size_mb, status, error, checked_at} publié dans l'état des modules."""
     st = read_status(mid) or {}
     ready = has_data(mid)
     status = st.get("status") if st.get("status") in ("ok", "stale", "failed") else None
@@ -955,15 +916,9 @@ def public_status(mid, m=None):
         status = "missing"
     elif status is None:
         status = "ok"
-    out = {"id": mid, "updated_at": st.get("updated_at") if ready else None,
-           "size_mb": st.get("size_mb") if ready else None, "status": status,
-           "error": st.get("error"), "checked_at": st.get("checked_at")}
-    if isinstance(m, dict):
-        age = (m.get("feed") or {}).get("max_age_days")
-        if isinstance(age, int) and not isinstance(age, bool) and 1 <= age <= 365:
-            out["max_age_days"] = age
-        out["origin"] = "bundle" if ready and st.get("source") == "bundle" else "download"
-    return out
+    return {"id": mid, "updated_at": st.get("updated_at") if ready else None,
+            "size_mb": st.get("size_mb") if ready else None, "status": status,
+            "error": st.get("error"), "checked_at": st.get("checked_at")}
 
 
 SHRINK_RATIO = 0.5
@@ -981,9 +936,6 @@ def check_shrink(prev, details, size_mb):
             raise DownloadError("%s: %d entries instead of %d, new database refused" % (eco, n, old))
     old_rows = (prev.get("details") or {}).get("rows")
     rows = details.get("rows")
-    # csaf (1.3.4) : sélection de fournisseurs changée par l'administrateur.
-    if "selection" in details and (prev.get("details") or {}).get("selection") != details["selection"]:
-        old_rows = None
     if isinstance(old_rows, int) and old_rows > 0 and isinstance(rows, int) and rows < old_rows * SHRINK_RATIO:
         raise DownloadError("%d entries instead of %d, new database refused" % (rows, old_rows))
     old_size = prev.get("size_mb")
@@ -1232,18 +1184,8 @@ def require_ready(manifest):
 
 EXPORT_DIR = common.VARLIB + "/feeds-export"
 EXPORT_FILE = "export.jsonl.gz"
-# 1.3.1 (W2, W4, W7) : sources de veille, normalisées par watchfeeds.py.
-WATCH_FORMATS = ("cvelist-zip", "euvd-dumps", "exploitdb-csv", "msf-json", "nuclei-cves")
-# 1.3.3 (W5, W3) et 1.3.4 (W6) : sources incrémentales, qui repartent de la base active
-# (advisoryfeeds.py, csaffeed.py).
-ADVISORY_FORMATS = ("certfr-json", "nvd-api", "csaf-providers")
-INTEL_FORMATS = ("epss-csv", "kev-json", "eol-json") + WATCH_FORMATS + ADVISORY_FORMATS
+INTEL_FORMATS = ("epss-csv", "kev-json", "eol-json")
 MAX_EOL_JSON = 64 << 20
-MAX_RELEASES_JSON = 16 << 20
-MAX_CVELIST_ZIP = 2 << 30
-MAX_WATCH_FILE = {"euvd-dumps": 128 << 20, "exploitdb-csv": 64 << 20, "msf-json": 96 << 20,
-                  "nuclei-cves": 64 << 20}
-EUVD_PATHS = ("dump/cve-euvd-mapping", "kev/dump")
 MAX_EPSS_GZ = 64 << 20
 MAX_EPSS_CSV = 512 << 20
 MAX_EPSS_ROWS = 2_000_000
@@ -1385,15 +1327,11 @@ def parse_kev(path, out):
             "catalog_version": version if isinstance(version, str) and len(version) <= 40 else None}
 
 
-def fetch_intel(m, ref, work, deadline, options=None):
+def fetch_intel(m, ref, work, deadline):
     """Source https d'un seul fichier (EPSS ou KEV) → <work>/data/export.jsonl.gz."""
     fmt = feed_format(m)
     if "{" in ref:
         raise Fail("E_PRECONDITION", "feed %s: invalid source" % m["id"])
-    if fmt in WATCH_FORMATS:
-        return fetch_watch(fmt, ref, work, deadline)
-    if fmt in ADVISORY_FORMATS:
-        return fetch_advisory(m, fmt, ref, work, deadline, options)
     dest = os.path.join(work, "download")
     limit = {"epss-csv": MAX_EPSS_GZ, "kev-json": MAX_KEV_JSON, "eol-json": MAX_EOL_JSON}[fmt]
     _expect_200(curl(ref, dest, limit, deadline.left()), fmt)
@@ -1408,148 +1346,6 @@ def fetch_intel(m, ref, work, deadline, options=None):
         details = parse_eol_file(dest, out)
     os.unlink(dest)
     return details
-
-
-def fetch_watch(fmt, ref, work, deadline):
-    """1.3.1 : sources de veille (W2, W4, W7), lues en entier puis normalisées par
-    watchfeeds.py en <work>/data/export.jsonl.gz. Aucune requête ne cite une CVE
-    ni un composant de nos projets."""
-    from . import watchfeeds
-    data = os.path.join(work, "data")
-    os.mkdir(data, 0o700)
-    out = os.path.join(data, EXPORT_FILE)
-    try:
-        if fmt == "cvelist-zip":
-            # Liste des releases de l'API GitHub (sans jeton) → vidage complet le plus récent.
-            listing = os.path.join(work, "releases.json")
-            _expect_200(curl(ref, listing, MAX_RELEASES_JSON, min(deadline.left(), 300),
-                             headers=("Accept: application/vnd.github+json",)), "release list")
-            try:
-                doc = common.load_json_file(listing, MAX_RELEASES_JSON)
-            except (OSError, common.JsonError):
-                raise DownloadError("release list is not valid JSON")
-            url, day = watchfeeds.pick_baseline(doc, ref)
-            os.unlink(listing)
-            archive = os.path.join(work, "cves.zip")
-            _expect_200(curl(url, archive, MAX_CVELIST_ZIP, deadline.left()), "CVE list")
-            details = watchfeeds.parse_cvelist_zip(archive, out, work, check=deadline.left)
-            return dict(details, baseline=day)
-        limit = MAX_WATCH_FILE[fmt]
-        if fmt == "euvd-dumps":
-            # Base de l'API ENISA (…/api/) : correspondance CVE → EUVD et vidage KEV.
-            if not ref.endswith("/"):
-                raise DownloadError("EUVD source must end with /")
-            files = []
-            for i, rel in enumerate(EUVD_PATHS):
-                dest = os.path.join(work, "euvd-%d" % i)
-                _expect_200(curl(ref + rel, dest, limit, deadline.left()), "EUVD " + rel)
-                files.append(dest)
-            return watchfeeds.parse_euvd(files[0], files[1], out, limit)
-        dest = os.path.join(work, "download")
-        _expect_200(curl(ref, dest, limit, deadline.left()), fmt)
-        parse = {"exploitdb-csv": watchfeeds.parse_exploitdb, "msf-json": watchfeeds.parse_metasploit,
-                 "nuclei-cves": watchfeeds.parse_nuclei}[fmt]
-        details = parse(dest, out, limit)
-        os.unlink(dest)
-        return details
-    except watchfeeds.Invalid as e:
-        raise DownloadError("%s refused (%s)" % (fmt, e))
-    except (zipfile.BadZipFile, EOFError, zlib_error()) as e:
-        raise DownloadError("%s: archive unreadable (%s)" % (fmt, type(e).__name__))
-
-
-def fetch_advisory(m, fmt, ref, work, deadline, options=None):
-    """1.3.3 : CERT-FR (W5) et NVD (W3), incrémentaux : la base active (export et
-    état) sert de point de départ, seuls les avis nouveaux ou révisés et les CVE
-    modifiées sont téléchargés. 1.3.4 : avis CSAF des éditeurs (W6), de même.
-    Aucune requête ne cite un composant de nos projets."""
-    from . import advisoryfeeds
-    if fmt == "csaf-providers":
-        return fetch_csaf(m, ref, work, deadline, options)
-    mid = _check_id(m["id"])
-    prev_dir = os.path.realpath(link_path(mid)) if has_data(mid) else None
-    data = os.path.join(work, "data")
-    os.mkdir(data, 0o700)
-    out = os.path.join(data, EXPORT_FILE)
-
-    def fetch(url, dest, limit):
-        return curl(url, dest, limit, min(deadline.left(), 600), headers=("Accept: application/json",))
-
-    try:
-        if fmt == "certfr-json":
-            def fetch_200(url, dest, limit):
-                _expect_200(fetch(url, dest, limit), "CERT-FR listing")
-
-            def fetch_many(items, limit):
-                return curl_many(items, limit, min(deadline.left(), 300), work)
-
-            return advisoryfeeds.certfr_sync(ref, work, out, prev_dir, fetch_200, fetch_many, deadline.left)
-        return advisoryfeeds.nvd_sync(ref, work, out, prev_dir, fetch, deadline.left)
-    except advisoryfeeds.Invalid as e:
-        raise DownloadError("%s refused (%s)" % (fmt, e))
-    except (EOFError, zlib_error(), sqlite_error()) as e:
-        raise DownloadError("%s: previous database unreadable (%s)" % (fmt, type(e).__name__))
-
-
-def fetch_csaf(m, ref, work, deadline, options):
-    """1.3.4 (W6) : avis CSAF 2.0 de tous les fournisseurs de confiance d'une liste
-    d'agrégateur (csaffeed.py) ; aucune sélection d'après nos SBOM."""
-    from . import csaffeed
-    mid = _check_id(m["id"])
-    prev_dir = os.path.realpath(link_path(mid)) if has_data(mid) else None
-    data = os.path.join(work, "data")
-    os.mkdir(data, 0o700)
-    out = os.path.join(data, EXPORT_FILE)
-
-    # Les adresses viennent de documents tiers : aucune redirection n'est suivie par curl,
-    # chaque cible est contrôlée (safe_url) avant d'être demandée.
-    def fetch(url, dest, limit):
-        try:
-            for _ in range(csaffeed.MAX_REDIRECTS + 1):
-                code, location = curl_no_redirect(url, dest, limit, min(deadline.left(), 300),
-                                                  headers=("Accept: application/json, text/csv",))
-                if code not in csaffeed.REDIRECT_CODES:
-                    return code
-                if not csaffeed.safe_url(location):
-                    raise csaffeed.Unreachable("redirect to a refused address")
-                url = location
-            raise csaffeed.Unreachable("too many redirects")
-        except DownloadError as e:
-            raise csaffeed.Unreachable(str(e))
-
-    def fetch_many(items, limit):
-        redirects = {}
-        try:
-            codes = curl_many(items, limit, min(deadline.left(), 300), work, redirects=redirects)
-        except DownloadError:
-            return {}
-        for _, dest in items:
-            if codes.get(dest) in csaffeed.REDIRECT_CODES:
-                try:
-                    if not csaffeed.safe_url(redirects.get(dest)):
-                        raise csaffeed.Unreachable("redirect to a refused address")
-                    codes[dest] = fetch(redirects[dest], dest, limit)
-                except csaffeed.Unreachable:
-                    codes.pop(dest, None)
-        return codes
-
-    if options is None:
-        # Export d'un lot (bundle.py) sans options du registre : défauts du manifeste.
-        props = (m.get("options") or {}).get("properties") or {}
-        options = {k: p["default"] for k, p in props.items() if isinstance(p, dict) and "default" in p}
-    try:
-        return csaffeed.csaf_sync(ref, options, work, out, prev_dir, fetch, fetch_many, deadline.left)
-    except csaffeed.Unreachable as e:
-        raise DownloadError(str(e))
-    except csaffeed.Invalid as e:
-        raise DownloadError("csaf-providers refused (%s)" % e)
-    except (EOFError, zlib_error()) as e:
-        raise DownloadError("csaf-providers: previous database unreadable (%s)" % type(e).__name__)
-
-
-def sqlite_error():
-    import sqlite3
-    return sqlite3.Error
 
 
 def parse_eol_file(path, out):

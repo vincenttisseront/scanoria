@@ -9,7 +9,7 @@ import { GateRules } from '#shared/analysis'
 
 export type GateField
   = | { key: string, kind: 'boolean' }
-    | { key: string, kind: 'number', min: number, nullable?: boolean }
+    | { key: string, kind: 'number', min: number, max?: number, nullable?: boolean }
     | { key: string, kind: 'severity', options: string[], nullable: boolean }
     | { key: string, kind: 'locked', value: unknown, reason: string }
 
@@ -42,7 +42,9 @@ export function gateFields(): GateField[] {
       out.push({ key, kind: 'boolean' })
     }
     else if (d.type === 'number') {
-      out.push({ key, kind: 'number', min: (s as unknown as { minValue?: number }).minValue ?? 0, ...(nullable ? { nullable } : {}) })
+      const bounds = s as unknown as { minValue?: number | null, maxValue?: number | null }
+      const max = typeof bounds.maxValue === 'number' && Number.isFinite(bounds.maxValue) ? bounds.maxValue : undefined
+      out.push({ key, kind: 'number', min: bounds.minValue ?? 0, ...(max !== undefined ? { max } : {}), ...(nullable ? { nullable } : {}) })
     }
     else if (d.type === 'enum') {
       out.push({ key, kind: 'severity', options: (s as unknown as { options: string[] }).options, nullable })
@@ -57,9 +59,6 @@ const sevRank = (v: unknown) => (typeof v === 'string' ? SEVERITY_RANK[v] ?? 0 :
 /** Rang d'un nombre « plus souple quand plus grand », null le plus souple. */
 const upRank = (v: unknown) => (typeof v === 'number' ? v : Number.POSITIVE_INFINITY)
 
-/** Seuils « bloquant à partir de » numériques (les autres sont des gravités). */
-const NUMERIC_THRESHOLDS = new Set(['epss_block_from', 'exploit_maturity_block_from', 'threat_block_from'])
-
 /**
  * Règles que les règles candidates ASSOUPLISSENT par rapport aux règles
  * actuelles (I19 et F9 : signalées avant l'enregistrement).
@@ -71,10 +70,10 @@ export function loosenedRules(current: Record<string, unknown>, candidate: Recor
     const b = candidate[k]
     if (a === b) continue
     let looser = false
-    if (k.endsWith('_block_from') && !NUMERIC_THRESHOLDS.has(k)) looser = sevRank(b) > sevRank(a)
+    if (k.endsWith('_block_from') && k !== 'epss_block_from') looser = sevRank(b) > sevRank(a)
     else if (k === 'new_code_only') looser = b === true
     else if (typeof a === 'boolean' || typeof b === 'boolean') looser = a === true && b === false
-    else if (k === 'max_secrets' || NUMERIC_THRESHOLDS.has(k) || k === 'feed_max_age_days') looser = upRank(b) > upRank(a)
+    else if (k === 'max_secrets' || k === 'epss_block_from' || k === 'feed_max_age_days') looser = upRank(b) > upRank(a)
     else if (k === 'quarantine_days') looser = Number(b) < Number(a)
     if (looser) out.push(k)
   }

@@ -25,7 +25,6 @@ import { translateRule } from './tasks/translate'
 import { embedFinding } from './tasks/similar'
 import { assessReachability } from './tasks/reach'
 import { explainLicense } from './tasks/license'
-import { readUpstreamRelease } from './tasks/upstream'
 import { diagnoseAppliance } from './tasks/diagnose-appliance'
 import { nlSearch } from './tasks/nl-search'
 import { generateRule } from './tasks/rulegen'
@@ -36,7 +35,6 @@ import { assistantGlobal, assistantProject } from './tasks/assistant'
 import { proposeFix } from './tasks/propose-fix'
 import { assessRemediation } from './tasks/assess-remediation'
 import { commentMonthlyReport } from './tasks/monthly-report'
-import { summarizeVeille } from './tasks/veille-digest'
 import { draftTicket } from './tasks/ticket'
 import { mapSurface } from './tasks/surface'
 
@@ -172,11 +170,7 @@ export const TASKS: Record<string, TaskDefinition> = Object.fromEntries(
     // 0.9 (E) : I21, assistant « Demander à Scanoria ».
     assistantProject, assistantGlobal,
     // 0.10 (E) : I22, cartographie de la surface d'attaque.
-    mapSurface,
-    // 1.3.5 (W10) : lecture des notes de version amont.
-    readUpstreamRelease,
-    // 1.3.6 (W18) : résumé de veille hebdomadaire.
-    summarizeVeille]
+    mapSurface]
     .map(d => [d.kind, d as unknown as TaskDefinition]),
 )
 export const TASK_KINDS = Object.keys(TASKS)

@@ -14,11 +14,11 @@ packs:
     technologies: []
   - id: node
     name: Node.js
-    modules: [gitleaks, osv-scanner, trivy, syft, grype]
+    modules: [gitleaks, osv-scanner, trivy, syft, grype, supply-check]
     technologies: [javascript, typescript, npm]
   - id: python
     name: Python
-    modules: [gitleaks, osv-scanner, trivy, syft, grype]
+    modules: [gitleaks, osv-scanner, trivy, syft, grype, supply-check]
     technologies: [python, pip, poetry]
   - id: java
     name: Java
@@ -26,7 +26,7 @@ packs:
     technologies: [java, maven, gradle]
   - id: iac
     name: IaC
-    modules: [gitleaks, trivy, hadolint]
+    modules: [gitleaks, trivy, hadolint, cicd-check]
     technologies: [terraform, kubernetes, helm, dockerfile]
   - id: conteneurs
     name: Conteneurs

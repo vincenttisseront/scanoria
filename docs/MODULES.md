@@ -37,14 +37,6 @@ qui est risqué ou irréversible (licence restrictive, désinstallation).
 | `epss` | feed (exporté pour la console) | sca | format 1 | EPSS de FIRST (gratuit, attribution) | — |
 | `kev` | feed (exporté pour la console) | sca | format 1 | CC0-1.0 | — |
 | `eol` | feed (exporté pour la console) | sca | format 1 | MIT | — |
-| `cvelist` | feed (exporté pour la console) | sca | format 1 | conditions du programme CVE ; Vulnrichment CC0-1.0 | — |
-| `euvd` | feed (exporté pour la console) | sca | format 1 | avis juridique de l'ENISA (reproduction autorisée, source citée) | — |
-| `exploitdb` | feed (exporté pour la console) | sca | format 1 | GPL-2.0-only | — |
-| `metasploit-meta` | feed (exporté pour la console) | sca | format 1 | BSD-3-Clause | — |
-| `nuclei-cves` | feed (exporté pour la console) | sca | format 1 | MIT | — |
-| `cert-fr` | feed (exporté pour la console) | sca | format 1 | Licence Ouverte 2.0 (Etalab) | — |
-| `nvd-cpe` | feed (exporté pour la console) | sca | format 1 | conditions d'utilisation du NVD (données sans droit d'auteur, mention obligatoire) | — |
-| `csaf` | feed (exporté pour la console) | sca | format 1 | conditions de chaque éditeur CSAF (`LicenseRef-CSAF-provider-terms`) | — |
 | `git-fetch` | scanner (système) | system | 2.54.1 | GPL-2.0-only (Git) | — |
 | `syft` | scanner | sbom | 1.57.2 | Apache-2.0 | — |
 | `grype` | scanner | sca, sbom | 0.122.1 | Apache-2.0 | `grype-db` |
@@ -67,6 +59,9 @@ qui est risqué ou irréversible (licence restrictive, désinstallation).
 | `nuclei` | scanner (DAST, image construite, 0.10) | dast | 3.11.1 | MIT | `nuclei-templates`, cible DAST autorisée |
 | `nuclei-templates` | feed (0.10) | dast | 10.5.3 | MIT | — |
 | `surface-index` | scanner compagnon (0.10, I22) | sast | 1.0.0 | AGPL-3.0-or-later | — |
+| `supply-check` | scanner (1.2.3, P4) | sca | 1.0.0 | AGPL-3.0-or-later | — |
+| `poutine` | scanner (image construite, 1.2.12, P5) | ci | 1.1.6 | Apache-2.0 | — |
+| `cicd-check` | scanner (1.2.12, P5) | ci | 1.0.0 | AGPL-3.0-or-later | — |
 
 `surface-index` est un **compagnon informatif** : son outil (bibliothèque
 standard Python, `scan-tools/surface-index`) relève statiquement routes HTTP,
@@ -79,6 +74,55 @@ Depuis la 1.2.1 (chemin critique P2), chaque route porte aussi `auth` :
 fichier, `not-seen` sinon, absent quand le langage n'est pas lu. Avec les
 imports internes relevés par `reach-index` (`reach-index/local`), la console
 en déduit les chemins d'attaque affichés sur la fiche d'un résultat.
+
+`supply-check` (chemin critique P4) est un scanner ordinaire de l'appliance
+(bibliothèque standard Python, `scan-tools/supply-check`, réseau coupé) : il lit
+manifestes, lockfiles, configurations de registre (`.npmrc`, `.yarnrc.yml`,
+`pip.conf`, `requirements*.txt`, Poetry, Pipenv, workflows) et Dockerfile, sans
+rien télécharger ni exécuter. Règles : `insecure-source` (registre ou archive
+en `http://`, `--trusted-host`), `dependency-confusion` (portée npm déclarée
+privée dans `.npmrc` mais résolue sur le registre public ; paquet sans portée
+servi par un registre privé quand d'autres viennent du public ;
+`--extra-index-url`, `PIP_EXTRA_INDEX_URL`, source Poetry `supplemental`),
+`lockfile-integrity` (entrée sans `integrity`, `hashes` ou `checksum`),
+`typosquat` (dépendance directe à une lettre d'un paquet populaire de la liste
+embarquée, voisins légitimes compris dans la liste) et `unpinned-base-image`
+(`FROM` sans `@sha256:`, hors `scratch`, étapes précédentes et images
+paramétrées). Gravités **medium** au plus : le gate par défaut ne change pas.
+Les identifiants et la requête d'une URL ne sont jamais recopiés, ni un segment
+de chemin qui ressemble à un jeton. Une portée déclarée dans un `.npmrc` ou un
+`.yarnrc.yml` (`npmScopes`) ne vaut que pour les lockfiles de son dossier et de
+ses sous-dossiers. Limites : un lockfile pnpm 9 ou Yarn 2+ sans URL de
+téléchargement ne dit pas de quel registre vient un paquet, la confusion n'y est
+donc vérifiée que par les `tarball` ou `resolved` présents ; un registre privé
+par défaut (`registry=` seul) ne déclare aucune portée. Un fichier illisible
+(lockfile en conflit, JSON ou TOML invalide) est signalé dans l'invocation SARIF.
+
+`poutine` (chemin critique P5) audite les pipelines de plusieurs forges (GitHub
+Actions, GitLab CI, Azure Pipelines, Tekton) : injection d'une entrée
+contrôlable dans un script, code de la PR exécuté par un déclencheur privilégié
+(`untrusted_checkout_exec`), runner auto-hébergé sur un déclencheur de PR, droits
+par défaut sur un événement à risque, composants de CI vulnérables (avis OSV
+embarqués dans le binaire). Il passe par l'enveloppe `sast_run.py poutine`, hors
+réseau, avec une configuration vide passée explicitement et un répertoire
+courant hors de `/src` : le `.poutine.yml` du dépôt analysé ne peut pas écarter
+de règle. Règles préfixées `poutine/`, gravités **medium** au plus. Pour les
+chaînes toxiques C1 et C6, ses règles sont ramenées au vocabulaire de zizmor.
+Image construite par la CI (Go, commit épinglé), d'où `image_pending` jusqu'à
+la PR qui épingle l'empreinte.
+
+`cicd-check` (P5) est un scanner de l'appliance (bibliothèque standard Python,
+`scan-tools/cicd-check`, réseau coupé), lancé sur tout dépôt : politiques de
+confiance OIDC des clouds envers une forge ou une CI (AWS en JSON, Terraform
+`jsonencode` ou `aws_iam_policy_document`, CloudFormation ; GCP
+`google_iam_workload_identity_pool_provider`) dont le sujet admet tout dépôt
+(`oidc-trust-broad-subject`), aucun sujet (`oidc-trust-missing-subject`) ou toute
+branche (`oidc-trust-any-ref`, low) ; caractères de contrôle bidirectionnels
+(`bidi-control`, hors fichiers de traduction) ; caractères invisibles
+(`invisible-unicode-agent` dans un fichier d'instructions d'agent ou une
+configuration MCP, `invisible-unicode`, low, ailleurs). Les caractères sont
+nommés par leur code, jamais recopiés. ZWJ et ZWNJ, le BOM initial et les trois
+drapeaux de subdivision recommandés ne sont pas signalés. Gravités **medium** au plus.
 
 `git-fetch` est un **module système** (catégorie `system`) : il n'analyse rien,
 n'entre dans aucun profil, et `scanoria-runner` l'utilise pour cloner les dépôts
@@ -252,14 +296,6 @@ Disposition des bases fournies :
 | `epss` | aucun conteneur | `export.jsonl.gz` : `{vuln_id, epss, epss_percentile}` par CVE |
 | `kev` | aucun conteneur | `export.jsonl.gz` : `{vuln_id, kev: true, kev_added}` par CVE |
 | `eol` | aucun conteneur | `export.jsonl.gz` : `{product, label, category, purls, cpes, releases}` par produit d'endoflife.date qui a un purl ou un CPE |
-| `cvelist` | aucun conteneur | `export.jsonl.gz` : `{vuln_id, state, cvss, cvss_version, cvss_vector, cvss_by, cwe, ssvc_exploitation, ssvc_automatable, ssvc_impact, published, updated}` par CVE |
-| `euvd` | aucun conteneur | `export.jsonl.gz` : `{vuln_id, euvd_id, euvd_exploited, euvd_exploited_added, euvd_sources}` par CVE |
-| `exploitdb` | aucun conteneur | `export.jsonl.gz` : `{vuln_id, edb, edb_verified, edb_ids, edb_types, edb_first}` par CVE (métadonnées seulement) |
-| `metasploit-meta` | aucun conteneur | `export.jsonl.gz` : `{vuln_id, msf_exploit, msf_other, msf_rank, msf_modules}` par CVE |
-| `nuclei-cves` | aucun conteneur | `export.jsonl.gz` : `{vuln_id, nuclei, nuclei_templates}` par CVE |
-| `cert-fr` | aucun conteneur | `export.jsonl.gz` : `{ref, kind, title, first, revised, rev?, closed?, cves, products}` par avis ou alerte |
-| `nvd-cpe` | aucun conteneur | `export.jsonl.gz` : `{vuln_id, lm, status, cvss?, cvss_version?, m, truncated?}` par CVE (`m` : au plus 500 critères CPE vulnérables, puis un critère `u` sans version par produit écarté, 100 au plus) |
-| `csaf` | aucun conteneur | `export.jsonl.gz` : `{url, ts, src, id, title, pub, ns, rel, cves, cpes, na, trunc?}` par document CSAF (`na` : au plus 500 déclarations « non affecté » `{c, t, ns, n, v, j}`) |
 
 **Bases exportées pour la console (0.5, contrat 17).** Un `feed` peut déclarer
 `feed.export: {format: jsonl.gz}`. Après chaque mise à jour réussie, le helper
@@ -314,72 +350,6 @@ Tests : `tests/b62-veille.sh` (sans root : index, changements, minuteur horaire
 et base `eol` face à un faux serveur HTTPS), `webui/tests/unit/veille.test.ts`
 et `webui/tests/integration/veille.test.ts` (PostgreSQL réel : imports, gate,
 historique de l'avis, re-corrélation ciblée, résultats de fin de vie).
-
-**Menace réelle (1.3.1, `docs/VEILLE.md`).** Cinq bases exportées pour la
-console, déclarées `requires.appliance: ">=1.3.1"` (un helper antérieur ne sait
-pas les lire) et proposées dans la sélection conseillée :
-- `cvelist` (W2, format `cvelist-zip`) : la liste des releases du dépôt
-  `CVEProject/cvelistV5` (API GitHub, sans jeton) désigne l'archive complète la
-  plus récente, téléchargée une fois par jour (environ 500 Mo, au plus 2 Go,
-  archive dans l'archive comprise) ; seuls les fichiers `cves/<année>/<n>xxx/CVE-….json`
-  sont lus, un enregistrement invalide est ignoré, une archive sans
-  enregistrement publié est refusée ;
-- `euvd` (W4, format `euvd-dumps`) : vidages `dump/cve-euvd-mapping` (CSV) et
-  `kev/dump` (JSON) de l'ENISA ;
-- `exploitdb`, `metasploit-meta`, `nuclei-cves` (W7, formats `exploitdb-csv`,
-  `msf-json`, `nuclei-cves`) : un fichier chacun, réduit à des comptes et des
-  identifiants par CVE ; aucun code d'exploit n'est gardé.
-
-La console range chaque base dans sa colonne `jsonb` de `vuln_intel` (import en
-flux, lignes invalides ignorées, export presque vide refusé), en déduit la
-maturité d'exploitation et l'indice de menace des Résultats, et la fiche
-« menace réelle » d'un résultat (`GET /api/findings/{id}/threat`). Tests :
-`tests/b63-veille-menace.sh` (sans root : lecture des cinq formats face à un faux
-serveur HTTPS, manifestes), `webui/tests/unit/threat.test.ts`,
-`webui/tests/unit/intel-gate.test.ts` et `webui/tests/integration/menace.test.ts`
-(PostgreSQL réel : imports, maturité, indice identique en SQL et en TypeScript,
-règles de gate, fiche et API).
-
-**CERT-FR, NVD et produits hors SBOM (1.3.3, `docs/VEILLE.md`).** Deux bases
-exportées pour la console, déclarées `requires.appliance: ">=1.3.3"` et
-proposées dans la sélection conseillée :
-- `cert-fr` (W5, format `certfr-json`) : listes `avis/json/` et `alerte/json/`
-  de l'API du CERT-FR, puis le détail des seules publications nouvelles ou
-  révisées (au plus 1 500 par passage, 900 secondes au plus) ; une publication
-  invalide est ignorée et comptée, l'export précédent sert de base à la
-  suivante ;
-- `nvd-cpe` (W3, format `nvd-api`) : API CVE 2.0 du NVD sans clé, une page de
-  1 000 CVE toutes les 6,5 secondes, synchronisation complète reprise d'une mise
-  à jour à l'autre (état `state.json` de la version active, reprise une page
-  avant la position gardée), puis fenêtres
-  incrémentales `lastModStartDate`/`lastModEndDate` ; un refus `403`, `429` ou
-  `503` est retenté une fois après 30 secondes, puis la mise à jour s'arrête et
-  garde la base active. Jamais de requête par CPE.
-
-La console range `cert-fr` dans `certfr_publications` et la colonne `certfr` de
-`vuln_intel`, `nvd-cpe` dans `nvd_cves` et `nvd_cpe_matches` (imports en flux,
-idempotents, export presque vide refusé), puis crée à chaque analyse les
-résultats `scanoria-nvd` des composants génériques à CPE et des produits
-déclarés (`declared_products`). Tests : `tests/b64-veille-produits.sh` (sans
-root : lecture des deux formats face à un faux serveur HTTPS, reprise de la
-synchronisation complète, manifestes), `webui/tests/unit/veille-produits.test.ts`
-et `webui/tests/integration/veille-produits.test.ts` (PostgreSQL réel : imports,
-résultats CPE et gate, produits déclarés et droits, couverture).
-
-**CSAF et VEX des éditeurs (1.3.4, `docs/VEILLE.md`).** Base `csaf` (W6, format
-`csaf-providers`), déclarée `requires.appliance: ">=1.3.4"` et proposée dans la
-sélection conseillée : agrégateur CSAF du BSI, puis `provider-metadata.json` de
-chaque fournisseur de confiance et ses distributions publiques (répertoire
-`changes.csv` ou flux ROLIE TLP WHITE/CLEAR), documents des 365 derniers jours
-nouveaux ou changés seulement (3 000 par passage, 1 500 secondes au plus).
-Options : `extra_providers` (fournisseurs ajoutés, 20 au plus) et `skip`
-(préfixes d'adresses écartés, VEX de Red Hat par défaut). La console range les
-documents dans `csaf_documents` et `csaf_not_affected`, et résume par CVE dans la
-colonne `csaf` de `vuln_intel`. Tests : `tests/b65-veille-csaf.sh` (sans root :
-lecture face à un faux serveur HTTPS, reprise, refus des adresses non sûres,
-manifeste), `webui/tests/unit/veille-csaf.test.ts` et
-`webui/tests/integration/veille-csaf.test.ts` (PostgreSQL réel : import,
-rapprochement, demande d'exception, Veille et produits).
 
 En 0.2, les modules `feed` sont déclaratifs (manifeste seulement) : leur mise à
 jour planifiée et les lots hors ligne signés arrivent en 0.6 (§ 9).
@@ -1123,7 +1093,7 @@ refusé, cible injoignable ; job CI `dast-live`).
 | `augustus` (K13, 1.1) | 0.14.57 | Apache-2.0 (praetorian-inc/augustus, relevée le 2026-12-04) | application LLM déclarée, dépôt d'application LLM (clé `llm`) | passif ; coercition d'outils et détournement d'agents en actif |
 | `deepteam` (K15, 1.1) | 1.0.9 | Apache-2.0 (confident-ai/deepteam, relevée le 2026-12-05) | application LLM déclarée, dépôt d'application LLM (clé `llm`) | passif ; agentivité, injections de commandes et SQL, SSRF en actif |
 | `spikee` (K16, 1.1) | 0.9.5 | Apache-2.0 (ReversecLabs/spikee, relevée le 2026-12-05) | application LLM déclarée, dépôt d'application LLM (clé `llm`) | passif ; faux contexte RAG rédigé par le modèle (rag_poisoner) en actif |
-| `browser-agent` (K14 réaffecté, 1.1) | 1.0.1 | AGPL-3.0-or-later (Scanoria ; playwright-core Apache-2.0, Chromium BSD-3-Clause) | recette éphémère (J14) seulement, par le navigateur confiné (§ 12.1) | actif confirmé seulement |
+| `browser-agent` (K14 réaffecté, 1.1) | 1.0.1 | AGPL-3.0-or-later (Scanoria ; playwright-core Apache-2.0, Chromium BSD-3-Clause) | toute cible déclarée (éphémère ou permanente depuis la 1.2.4), par le navigateur confiné (§ 12.1) | actif confirmé seulement |
 
 Images construites par la CI (§ 8) et épinglées par empreinte. Les adaptateurs de
 l'appliance (`scan-tools/dast-ai/`) lancent l'outil, le relient à la cible et
@@ -1146,6 +1116,8 @@ emplacement de fichier, avec au plus trois exemples bornés et masqués.
   dast: { llm_app: true, kinds: [permanent, ephemeral], created_via: [manual, surface, recette], modes: [passive, active] }
   # xalgorix
   dast: { llm_app: false, kinds: [ephemeral], created_via: [recette], modes: [active] }
+  # browser-agent (1.2.4)
+  dast: { llm_app: false, kinds: [permanent, ephemeral], created_via: [manual, surface, recette], modes: [active] }
   ```
 
   Une cible refusée laisse le module `skipped` (`E_DAST_AI_REFUSED`) sans
@@ -1298,11 +1270,14 @@ bouchons).
 
 Agent de test d'intrusion écrit par Scanoria (`scan-tools/dast-ai/browser_agent.py`),
 qui remplace Strix (mis de côté le 2026-12-05). Il n'agit sur la cible que par le
-courtier du § 12.1 et ne vise que la recette éphémère (J14) en mode actif confirmé :
-le runner refuse toute autre cible (`scan.dast`), et l'agent la refuse une seconde
-fois (code 3, module « skipped »). Il tourne donc à chaque release quand la
-politique de recette du projet est en **DAST actif** (1.1.40, docs/DEPLOIEMENT.md) ;
-la modale de lancement d'une analyse le signale « Recette seulement » sinon. Dans
+courtier du § 12.1 et ne vise qu'une cible DAST déclarée, en mode actif confirmé.
+Jusqu'à la 1.2.3, seule la recette (J14) était permise ; depuis la 1.2.4 (décision de
+Vincent du 2026-12-12), toute cible déclarée par un administrateur l'est, éphémère
+ou permanente, quelle que soit son origine. La console avertit quand la cible est
+permanente. Le runner refuse le mode passif (`scan.dast`), et l'agent le refuse une
+seconde fois (code 3, module « skipped »). Il tourne donc à chaque release quand la
+politique de recette du projet est en **DAST actif** (1.1.40, docs/DEPLOIEMENT.md),
+et à la demande sur toute cible en mode actif (« Analyser (actif) »). Dans
 le délai `max_minutes` :
 
 1. **exploration sans modèle** : pages et formulaires de l'origine, en largeur
@@ -1320,6 +1295,15 @@ le délai `max_minutes` :
    Une boîte de dialogue dont le texte figure dans ce que le modèle a injecté est
    une XSS « vérifiée » ; un constat que le modèle déclare seul (`report`) est
    « à vérifier », de gravité au plus moyenne.
+   Depuis la 1.2.7, l'invite rappelle les 12 dernières actions et leur résultat
+   (dans le bloc `<untrusted>`, car elles décrivent des éléments de la page) ; une
+   action déjà faite deux fois sur le même élément de la même page, sans changement
+   de la page (quatre fois quel que soit l'état), est refusée sans joindre le
+   courtier ; après trois refus de suite, l'agent passe à une page explorée qu'il
+   n'a pas encore visitée, ou s'arrête (`stop: loop`). Après une saisie, le
+   résultat rappelle que le formulaire n'est pas encore soumis. Le courtier
+   retrouve un élément remplacé par un nouveau rendu de la page (même balise,
+   type, nom, id, libellé, texte d'aide) et rejoue l'action une fois.
 
 Règles : `browser-agent/cwe-79`, `cwe-89`, `cwe-601`, `missing-security-header`,
 `ai-report`. Tous les constats sont « IA », hors verdict tant qu'une personne ne

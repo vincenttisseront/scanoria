@@ -5,8 +5,7 @@
 // la migration 003_analyses.sql, au schéma des modules et aux schémas
 // scan-job / scan-result du runner (docs/ARCHITECTURE.md § 12).
 
-import { readdirSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import Ajv2020 from 'ajv/dist/2020.js'
 import { describe, expect, it } from 'vitest'
@@ -25,11 +24,10 @@ const GATE_RULES_05 = {
   ...JSON.parse(/'(\{[^']*"feed_max_age_days"[^']*\})'::jsonb/.exec(readFileSync(root('webui/server/db/migrations/012_offline.sql'), 'utf8'))![1]!),
   // 1.1.11 : tests déclassés par défaut (défaut du schéma, aucune migration des gates).
   count_test_paths: false,
-  // 1.3.1 (W7, W14, D4) : règles vides par défaut, aucune migration des gates.
-  exploit_maturity_block_from: null,
-  threat_block_from: null,
-  // 1.3.5 (W9) : signaux des registres non bloquants par défaut.
-  registry_signals_block: false,
+  // 1.2.2 (P3) : règles du chemin critique, inactives par défaut (défaut du schéma).
+  critical_block_from: null,
+  critical_chains_block: false,
+  critical_coverage_required: false,
 }
 const schema = (name: string) => JSON.parse(readFileSync(root(`src/rootfs/usr/share/scanoria/schemas/${name}.schema.json`), 'utf8'))
 const quoted = (values: readonly string[]) => values.map(v => `'${v}'`).join(', ')
@@ -52,14 +50,10 @@ describe('contrats des analyses', () => {
   // 0.9 : la contrainte de 020 porte les sujets de tous les chantiers (remediation,
   // report, conversation, ticket) ; chacun ajoute le sien au code. Tout sujet du
   // code doit être permis par la dernière contrainte.
-  // 0.10 : 022 reprend la contrainte et ajoute « surface » (I22) ; 1.3.5 (W10)
-  // ajoute « upstream ». La dernière migration qui la réécrit fait foi.
-  it('sujets des tâches IA permis par la dernière contrainte', () => {
-    const dir = root('webui/server/db/migrations')
-    const last = readdirSync(dir).filter(f => f.endsWith('.sql')).sort((a, b) => a.localeCompare(b))
-      .map(f => readFileSync(join(dir, f), 'utf8').replace(/\s+/g, ' ').replace(/\( /g, '('))
-      .filter(sql => sql.includes('ai_tasks_subject_type_check CHECK')).at(-1) ?? ''
-    const allowed = /ai_tasks_subject_type_check CHECK \(subject_type IN \(([^)]*)\)\)/.exec(last)?.[1]?.split(',').map(x => x.trim().replace(/'/g, '')) ?? []
+  // 0.10 : 022 reprend la contrainte et ajoute « surface » (I22).
+  it('sujets des tâches IA permis par la dernière contrainte (022_socle_010.sql)', () => {
+    const sql020 = readFileSync(root('webui/server/db/migrations/022_socle_010.sql'), 'utf8').replace(/\s+/g, ' ').replace(/\( /g, '(')
+    const allowed = /ai_tasks_subject_type_check CHECK \(subject_type IN \(([^)]*)\)\)/.exec(sql020)?.[1]?.split(',').map(x => x.trim().replace(/'/g, '')) ?? []
     expect(allowed).toContain('ticket')
     for (const t of AI_SUBJECT_TYPES) expect(allowed).toContain(t)
   })

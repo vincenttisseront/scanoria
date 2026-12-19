@@ -16,18 +16,6 @@ export function useFormat() {
     }).format(d)
   }
 
-  /** Jour seul ; une date sans heure (AAAA-MM-JJ) est lue telle quelle, sans décalage de fuseau. */
-  function day(iso: string | null | undefined): string {
-    if (!iso) return t('common.never')
-    const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(iso)
-    const d = new Date(dateOnly ? `${iso}T12:00:00Z` : iso)
-    if (Number.isNaN(d.getTime())) return iso
-    return new Intl.DateTimeFormat(locale.value === 'en' ? 'en-GB' : 'fr-FR', {
-      dateStyle: 'medium',
-      ...(dateOnly ? { timeZone: 'UTC' } : {}),
-    }).format(d)
-  }
-
   function gb(mb: number | null | undefined): string {
     if (typeof mb !== 'number') return '?'
     return (mb / 1024).toLocaleString(locale.value === 'en' ? 'en-GB' : 'fr-FR', { maximumFractionDigits: 1 })
@@ -56,5 +44,5 @@ export function useFormat() {
     return new Intl.DateTimeFormat(locale.value === 'en' ? 'en-GB' : 'fr-FR', { timeStyle: 'medium' }).format(d)
   }
 
-  return { date, day, gb, fingerprint, duration, time }
+  return { date, gb, fingerprint, duration, time }
 }

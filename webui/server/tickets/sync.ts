@@ -28,7 +28,7 @@ import type { RemoteTicket, TicketClient } from './client'
 
 type Db = Queryable & Pick<pg.Pool, 'connect'>
 
-export const PASS_LIMITS = { create: 20, veille: 10, sync: 25, fixed: 50, verify: 20 }
+export const PASS_LIMITS = { create: 20, sync: 25, fixed: 50, verify: 20 }
 /** Relecture d'un ticket ouvert au plus toutes les 10 minutes, d'un ticket fermé (réouverture) toutes les heures pendant 30 jours. */
 /** Tickets dont le gestionnaire peut encore écrire (les autres attendent sans bloquer les files). */
 const WRITABLE = `EXISTS (SELECT 1 FROM ticket_trackers k WHERE k.id = t.tracker_id AND k.enabled AND k.last_error IS DISTINCT FROM '${MISSING_PERMISSION}')`
@@ -125,7 +125,6 @@ export async function ticketsPass(db: Db, opts: { now?: Date } = {}): Promise<Pa
     }
   }
   await createPass(db, report, opts.now)
-  await veillePass(db, report, opts.now)
   await syncPass(db, clients, report)
   await verifyPass(db, clients, report)
   await fixedPass(db, clients, report)
@@ -157,40 +156,6 @@ async function createPass(db: Db, report: PassReport, now?: Date): Promise<void>
   for (const { id } of r.rows) {
     try {
       count(report, await ensureTicket(db, id, { now }))
-    }
-    catch {
-      report.errors++
-    }
-  }
-}
-
-/**
- * 1.3.2 (W13) : tickets des alertes de veille des 30 derniers jours, sans
- * attendre le tri. Mêmes conditions de gestionnaire et de seuil que les
- * confirmations ; au plus PASS_LIMITS.veille par passe.
- */
-async function veillePass(db: Db, report: PassReport, now?: Date): Promise<void> {
-  const r = await db.query<{ id: string }>(
-    `SELECT f.id::text FROM veille_alerts va
-       JOIN findings f ON f.id = va.finding_id
-       JOIN projects p ON p.id = f.project_id
-       JOIN LATERAL (
-         SELECT k.enabled, k.last_error, k.created_at FROM ticket_trackers k
-          WHERE (p.ticket_tracker_id IS NOT NULL AND k.id = p.ticket_tracker_id)
-             OR (p.ticket_tracker_id IS NULL AND k.kind <> 'jira' AND k.forge_id = p.forge_id)
-          ORDER BY k.created_at LIMIT 1) k ON k.enabled AND k.last_error IS DISTINCT FROM '${MISSING_PERMISSION}'
-      WHERE NOT va.baseline AND va.alerted_at > now() - interval '30 days' AND va.alerted_at >= k.created_at
-        AND f.status IN ('new', 'confirmed') AND p.archived_at IS NULL AND p.ticket_min_severity <> 'off'
-        AND (CASE f.severity WHEN 'critical' THEN 5 WHEN 'high' THEN 4 WHEN 'medium' THEN 3 WHEN 'low' THEN 2 ELSE 1 END)
-            >= (CASE p.ticket_min_severity WHEN 'critical' THEN 5 WHEN 'high' THEN 4 WHEN 'medium' THEN 3 WHEN 'low' THEN 2 ELSE 1 END)
-        AND NOT EXISTS (SELECT 1 FROM ticket_findings tf WHERE tf.finding_id = f.id)
-        AND (va.ticket_tried_at IS NULL OR va.ticket_tried_at < now() - interval '1 hour')
-      ORDER BY va.ticket_tried_at NULLS FIRST, va.alerted_at DESC, f.id
-      LIMIT $1`, [PASS_LIMITS.veille])
-  for (const { id } of r.rows) {
-    try {
-      await db.query(`UPDATE veille_alerts SET ticket_tried_at = now() WHERE finding_id = $1`, [id])
-      count(report, await ensureTicket(db, id, { now, veille: true }))
     }
     catch {
       report.errors++

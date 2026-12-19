@@ -26,8 +26,7 @@ import { SBOM_PURL_RE, type ScanJob } from './contract'
 export const RECORRELATE_TRIGGER = 'recorrelate'
 /** G17 : sous les analyses planifiées (10). */
 export const RECORRELATE_PRIORITY = 5
-// 1.3.3 (W3) : une base NVD mise à jour recompare aussi les CPE des composants (résultats scanoria-nvd).
-export const RECORRELATE_FEEDS = ['osv-db', 'trivy-db', 'grype-db', 'epss', 'kev', 'nvd-cpe'] as const
+export const RECORRELATE_FEEDS = ['osv-db', 'trivy-db', 'grype-db', 'epss', 'kev'] as const
 const SETTING_KEY = 'scan.recorrelation'
 const DAY_MS = 86_400_000
 /** La tâche du runner est bornée à 256 Kio : la liste des purl doit y tenir. */

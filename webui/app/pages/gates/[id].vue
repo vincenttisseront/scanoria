@@ -85,7 +85,7 @@ const severityModels = Object.fromEntries(fields.filter(f => f.kind === 'severit
  * libellé (« seulement signaler »), proposé quand gates.fields.<clé>_null existe.
  */
 const lastNumber: Record<string, number> = {}
-function nullToggle(key: string, min: number) {
+function nullToggle(key: string, min: number, max?: number) {
   return computed({
     get: () => rules.value[key] === null,
     set: (isNull: boolean) => {
@@ -94,12 +94,12 @@ function nullToggle(key: string, min: number) {
         rules.value[key] = null
       }
       else {
-        rules.value[key] = lastNumber[key] ?? Math.max(min, 7)
+        rules.value[key] = lastNumber[key] ?? Math.min(max ?? Number.POSITIVE_INFINITY, Math.max(min, 7))
       }
     },
   })
 }
-const nullModels = Object.fromEntries(fields.flatMap(f => f.kind === 'number' && f.nullable && te(`gates.fields.${f.key}_null`) ? [[f.key, nullToggle(f.key, f.min)]] : []))
+const nullModels = Object.fromEntries(fields.flatMap(f => f.kind === 'number' && f.nullable && te(`gates.fields.${f.key}_null`) ? [[f.key, nullToggle(f.key, f.min, f.max)]] : []))
 
 const parsed = computed(() => GateRules.safeParse(rules.value))
 const dirty = computed(() => !!gate.value && JSON.stringify(GateRules.parse(gate.value.rules)) !== JSON.stringify(parsed.value.success ? parsed.value.data : null))
@@ -319,6 +319,7 @@ async function remove() {
                 v-if="rules[f.key] !== null"
                 v-model="(rules[f.key] as number)"
                 :min="f.min"
+                :max="f.max"
                 :disabled="!canEdit"
               />
               <UCheckbox
@@ -332,6 +333,7 @@ async function remove() {
               v-else-if="f.kind === 'number'"
               v-model="(rules[f.key] as number)"
               :min="f.min"
+              :max="f.max"
               :disabled="!canEdit"
             />
             <USelect

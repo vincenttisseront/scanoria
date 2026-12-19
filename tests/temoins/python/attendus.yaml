@@ -55,3 +55,9 @@ modules:
       - { rule: scorecard/score-below-threshold, min: 1 }
   agentic-radar: { empty: true, reason: "aucun workflow d'agent" }
   mcp-scanner: { empty: true, reason: "aucune configuration MCP" }
+  supply-check:
+    empty: true
+    reason: requirements.txt sans index supplémentaire ni nom proche d'un paquet populaire, aucun lockfile ni Dockerfile
+  cicd-check:
+    empty: true
+    reason: aucune politique de confiance OIDC ni caractère invisible ou bidirectionnel

@@ -13,8 +13,8 @@ useHead({ title: computed(() => t('notify.mine.title')) })
 const { api, errorToast } = useApi()
 const toast = useToast()
 
-interface Subscription { id: string, event: string, project_id: string | null, project_name: string | null, scope?: 'all' | 'mine' }
-interface Me { channel: { id: string, name: string } | null, email: string | null, events: string[], mine_events?: string[], subscriptions: Subscription[] }
+interface Subscription { id: string, event: string, project_id: string | null, project_name: string | null }
+interface Me { channel: { id: string, name: string } | null, email: string | null, events: string[], subscriptions: Subscription[] }
 const me = ref<Me | null>(null)
 const projects = ref<{ id: string, name: string }[]>([])
 const loading = ref(false)
@@ -37,19 +37,14 @@ async function load() {
 }
 onMounted(() => void load())
 
-const form = reactive({ project_id: 'all', events: [] as string[], scope: 'all' as 'all' | 'mine' })
+const form = reactive({ project_id: 'all', events: [] as string[] })
 const projectItems = computed(() => [{ label: t('notify.allProjects'), value: 'all' }, ...projects.value.map(p => ({ label: p.name, value: p.id }))])
-// 1.3.2 (W17) : « ce qui me touche » ne vaut que pour les événements qui portent leur public.
-const scopeItems = computed(() => [{ label: t('notify.mine.scopeAll'), value: 'all' }, { label: t('notify.mine.scopeMine'), value: 'mine' }])
-const eventItems = computed(() => (form.scope === 'mine' ? me.value?.mine_events ?? [] : me.value?.events ?? []).map(e => ({ label: eventLabel(e), value: e })))
-watch(() => form.scope, () => {
-  form.events = form.events.filter(e => eventItems.value.some(i => i.value === e))
-})
+const eventItems = computed(() => (me.value?.events ?? []).map(e => ({ label: eventLabel(e), value: e })))
 const saving = ref(false)
 async function subscribe() {
   saving.value = true
   try {
-    await api('/api/notifications/me', { method: 'POST', body: { events: form.events, project_id: form.project_id === 'all' ? null : form.project_id, scope: form.scope } })
+    await api('/api/notifications/me', { method: 'POST', body: { events: form.events, project_id: form.project_id === 'all' ? null : form.project_id } })
     form.events = []
     await load()
   }
@@ -115,18 +110,6 @@ async function remove(s: Subscription) {
               class="w-full"
             />
           </UFormField>
-          <UFormField
-            v-if="me.mine_events?.length"
-            :label="t('notify.mine.scope')"
-            :help="form.scope === 'mine' ? t('notify.mine.scopeMineHelp') : undefined"
-          >
-            <URadioGroup
-              v-model="form.scope"
-              :items="scopeItems"
-              orientation="horizontal"
-              data-testid="notify-me-scope"
-            />
-          </UFormField>
           <UFormField :label="t('notify.eventsLabel')">
             <UCheckboxGroup
               v-model="form.events"
@@ -158,7 +141,7 @@ async function remove(s: Subscription) {
             class="flex items-center justify-between py-1.5"
             data-testid="notify-me-subscription"
           >
-            <span>{{ eventLabel(s.event) }} · {{ s.project_name ?? t('notify.allProjects') }}<template v-if="s.scope === 'mine'"> · {{ t('notify.mine.mineTag') }}</template></span>
+            <span>{{ eventLabel(s.event) }} · {{ s.project_name ?? t('notify.allProjects') }}</span>
             <UButton
               size="xs"
               variant="ghost"

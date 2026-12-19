@@ -14,13 +14,9 @@ import { IngestMemory, ingestResults, markRunning } from './ingest'
 import { readPublishedState } from './appliance'
 import { purgeSessions } from './sessions'
 import { syncIntel } from '../intel/import'
-import { syncWatch } from '../intel/watch'
-import { syncAdvisories } from '../intel/advisories'
-import { veilleAlertPass } from '../veille/alerts'
 import { syncVeille } from '../intel/veille'
 import { backfillCorrelationKeys } from '../findings/correlation'
 import { packageDatesTick } from '../sbom/dates'
-import { upstreamTick } from '../veille/upstream'
 import { vigilanceTick } from '../vigilance/tick'
 import { triageTick } from '../findings/tick'
 import { releaseTick } from '../release/tick'
@@ -104,10 +100,6 @@ async function ingestPassBody(): Promise<void> {
     if (ticks % 12 === 1) await vigilanceTick(pool, cfg)
     // 0.9 (C) : correctifs IA vérifiés (I4), Renovate (H8), évaluations des PR (I13).
     if (ticks % 12 === 7) await remediationTick(pool, cfg)
-    // 1.3.2 (W13) : alerte immédiate quand un avis à haut risque touche un projet (après l'import des bases).
-    if (ticks % 12 === 4) await veilleAlertTick(pool)
-    // 1.3.5 (W10) : notes de version amont (une demande par heure au plus, chaque dépôt relu une fois par jour).
-    if (ticks % 12 === 10) await upstreamTick(pool, cfg.requestsDir)
     // 0.7 (B) : échéance des exceptions (F5), règles de tri échues (F4), verdicts recalculés.
     if (ticks % 720 === 1) await triageTick(pool).catch((e: unknown) => console.error('[triage] tick error:', (e as Error).message))
     if (ticks % 720 === 1) {
@@ -142,30 +134,6 @@ async function syncIntelNow(pool: ReturnType<typeof getPool>, modulesStateFile: 
     else if (r.action === 'cleared') console.log(`[veille] ${r.feed}: feed removed, data cleared`)
     else if (r.action === 'error') console.error(`[veille] ${r.feed}: import failed (${r.error})`)
   }
-  // 1.3.1 (W2, W4, W7) : CVE V5 et Vulnrichment, EUVD, maturité d'exploitation.
-  const watch = await syncWatch(pool, { modulesStateFile }).catch((err: Error) => {
-    console.error('[veille] error:', err.message)
-    return []
-  })
-  // 1.3.3 (W5, W3) : avis et alertes du CERT-FR, CVE du NVD par CPE.
-  const advisories = await syncAdvisories(pool, { modulesStateFile }).catch((err: Error) => {
-    console.error('[veille] error:', err.message)
-    return []
-  })
-  for (const r of [...watch, ...advisories]) {
-    if (r.action === 'imported') console.log(`[veille] ${r.feed}: ${r.rows} lines imported (${r.changed} changed, ${r.cleared} cleared, ${r.skipped} invalid lines skipped)`)
-    else if (r.action === 'cleared') console.log(`[veille] ${r.feed}: feed removed, ${r.cleared} values cleared`)
-    else if (r.action === 'error') console.error(`[veille] ${r.feed}: import failed (${r.error})`)
-  }
-}
-
-async function veilleAlertTick(pool: ReturnType<typeof getPool>): Promise<void> {
-  const r = await veilleAlertPass(pool).catch((err: Error) => {
-    console.error('[veille] alerts error:', err.message)
-    return null
-  })
-  if (r?.baseline) console.log(`[veille] alerts started: ${r.baseline} high-risk findings taken over without alert`)
-  if (r?.alerted) console.log(`[veille] ${r.alerted} high-risk findings alerted (${r.notified} notifications)`)
 }
 
 /** Archives encore utilisées : celle d'un projet, ou d'une analyse pas encore terminée. */

@@ -55,10 +55,6 @@ interface FindingRow {
   kev_added?: string | null
   criticality?: number | null
   critical_zones?: string[]
-  // 1.3.1 (W7, W14) : maturité d'exploitation (0–3), exploitée (KEV, EUVD, SSVC), indice de menace.
-  maturity?: number | null
-  exploited?: boolean
-  threat?: number | null
   group?: { confirmations: number, tools: string[], members: { id: string, tool: string, severity: string, status: string }[] } | null
   // 0.6 (J6) : résultat externe et sa source.
   origin?: 'module' | 'external' | 'ai'
@@ -375,7 +371,7 @@ const columns = computed<TableColumn<FindingRow>[]>(() => [
     id: 'intel',
     header: withTerm(t('intel.epss'), 'epss'),
     meta: { class: { th: 'hidden lg:table-cell', td: 'hidden lg:table-cell align-top' } },
-    cell: ({ row }) => h(IntelBadges, { epss: row.original.epss, epssPercentile: row.original.epss_percentile, kev: row.original.kev, kevAdded: row.original.kev_added, criticality: row.original.criticality, criticalZones: row.original.critical_zones, maturity: row.original.maturity, exploited: row.original.exploited, threat: row.original.threat }),
+    cell: ({ row }) => h(IntelBadges, { epss: row.original.epss, epssPercentile: row.original.epss_percentile, kev: row.original.kev, kevAdded: row.original.kev_added, criticality: row.original.criticality, criticalZones: row.original.critical_zones }),
   },
   {
     accessorKey: 'status',
@@ -1232,7 +1228,7 @@ const setSecret = (state: 'to-revoke' | 'false-positive') => post('secret', { st
           </dl>
 
           <CriticalAttackPaths
-            v-if="['sast', 'sca', 'sbom'].includes(detail.category)"
+            v-if="['sast', 'sca', 'sbom', 'secrets', 'ci'].includes(detail.category)"
             :finding-id="detail.id"
           />
 
@@ -1243,10 +1239,6 @@ const setSecret = (state: 'to-revoke' | 'false-positive') => post('secret', { st
           />
           <FindingsAdvisoryHistory
             v-if="detail.package && !detail.secret_type"
-            :finding-id="detail.id"
-          />
-          <FindingsThreatPanel
-            v-if="detail.vuln_ids.length > 0 && !detail.secret_type"
             :finding-id="detail.id"
           />
 

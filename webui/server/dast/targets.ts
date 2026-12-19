@@ -286,7 +286,7 @@ export async function createDastTarget(db: Queryable, input: CreateDastTargetInp
     const p = await db.query('SELECT 1 FROM projects WHERE id = $1', [input.projectId])
     if (!p.rowCount) throw new DastError('E_NOT_FOUND', 'project')
   }
-  const exists = await db.query('SELECT 1 FROM dast_targets WHERE name = $1', [input.name])
+  const exists = await db.query(`SELECT 1 FROM dast_targets WHERE name = $1 AND state <> 'removed'`, [input.name])
   if (exists.rowCount) throw new DastError('E_EXISTS')
 
   const credentialId = input.auth ? await storeAuth(db, input.auth, attestant.id) : null

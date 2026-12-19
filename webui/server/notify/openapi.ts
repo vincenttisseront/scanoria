@@ -19,13 +19,13 @@ export const NOTIFY_OPS: Record<string, Record<string, Op>> = {
   '/api/notifications/channels/{id}/test': { post: { summary: 'Send a test message now (email to the administrator, signed webhook, Mattermost, Teams, Matrix or syslog frame) → {ok, error}', role: 'admin' } },
   '/api/notifications/subscriptions': {
     get: { summary: 'All subscriptions (query channel_id)', role: 'admin' },
-    post: { summary: 'Subscribe a channel, or a user on an SMTP channel, to events {channel_id, events, project_id?, user_id?, scope?}; a user only gets events their role may see; scope mine (1.3.2, W17, personal subscriptions to veille.alert only): only what affects the files the user owns (CODEOWNERS) or the components they follow', role: 'admin' },
+    post: { summary: 'Subscribe a channel, or a user on an SMTP channel, to events {channel_id, events, project_id?, user_id?}; a user only gets events their role may see', role: 'admin' },
   },
   '/api/notifications/subscriptions/{id}': { delete: { summary: 'Remove a subscription (administrators: any; others: their own)', role: 'viewer' } },
   '/api/notifications/deliveries': { get: { summary: 'Latest deliveries (query channel_id, status, limit): status, attempts, error; never the content', role: 'admin' } },
   '/api/notifications/me': {
-    get: { summary: 'Personal subscriptions (with their scope), SMTP channel, account address, events allowed by the role and mine_events (events that accept scope mine)', role: 'viewer' },
-    post: { summary: 'Subscribe oneself by email {events, project_id?, scope?: all|mine}; scope mine (veille.alert only) receives only what affects the files one owns (CODEOWNERS) or the components one follows', role: 'viewer' },
+    get: { summary: 'Personal subscriptions, SMTP channel, account address and events allowed by the role', role: 'viewer' },
+    post: { summary: 'Subscribe oneself by email {events, project_id?}', role: 'viewer' },
   },
   '/api/reports/monthly': {
     get: { summary: 'Monthly reports (query project_id, limit): status, totals, AI comment present', role: 'viewer' },

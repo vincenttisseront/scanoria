@@ -189,10 +189,6 @@ s "manage-dtrack action inconnue → E_SCHEMA" manage-dtrack '{"action": "drop"}
 s "manage-dtrack liste de projets fournie → E_SCHEMA" manage-dtrack '{"action": "cleanup", "projects": ["scanoria-aaaaaaaaaaaa"]}' E_SCHEMA
 s "manage-dtrack keep_versions nul → E_SCHEMA" manage-dtrack '{"action": "cleanup", "keep_versions": 0}' E_SCHEMA
 s "manage-dtrack keep_versions en texte → E_SCHEMA" manage-dtrack '{"action": "sync", "keep_versions": "20"}' E_SCHEMA
-# 1.3.5 (W10) : notes de version amont ; jamais une URL, seulement « propriétaire/nom ».
-s "upstream-releases URL fournie → E_SCHEMA" upstream-releases '{"repos": ["https://github.com/exemple/x"]}' E_SCHEMA
-s "upstream-releases chemin remontant → E_SCHEMA" upstream-releases '{"repos": ["exemple/.."]}' E_SCHEMA
-s "upstream-releases hôte fourni → E_SCHEMA" upstream-releases '{"repos": ["exemple/x"], "host": "exemple.test"}' E_SCHEMA
 # En-têtes de clé privée factices construits à l'exécution : aucune clé, même
 # fausse, n'apparaît en clair dans le dépôt (gitleaks, check-repo).
 PKB="-----BEGIN PRIVATE"" KEY-----"
@@ -345,6 +341,50 @@ dl=$(python3 -I -B - "$ROOT/src/rootfs/usr/lib/scanoria/py" <<-'EOF'
 EOF
 )
 expect "apply-update : 3300 s et échéance transmise à scanoria-selfupdate" "$dl" ok
+# 1.2.4 : après une mise à jour réussie, l'index du catalogue est relu (manifestes
+# de même version resynchronisés) ; jamais après un retour arrière, et un échec
+# de l'actualisation ne fait pas échouer la mise à jour.
+rc=$(python3 -I -B - "$ROOT/src/rootfs/usr/lib/scanoria/py" <<-'EOF'
+	import sys, time
+	sys.path.insert(0, sys.argv[1])
+	from scanoria import helper
+	calls = []
+	fail = [False]
+	def refresh(c):
+	    calls.append(1)
+	    if fail[0]:
+	        raise helper.Fail("E_NETWORK", "hors ligne")
+	    return {}
+	helper.modules.act_refresh_catalog = refresh
+	res = []
+	for out, f in (({"rolled_back": False}, False), ({"rolled_back": True}, False), ({"rolled_back": False}, True), ({}, False)):
+	    fail[0] = f
+	    helper.common.run_protocol = lambda *a, o=out, **k: (dict(o), "")
+	    c = helper.Ctx({"params": {"source": "github", "version": "1.2.4"}}, time.monotonic() + 3300)
+	    res.append(str(helper.act_apply_update(c).get("catalog_refreshed")))
+	print(" ".join(res), len(calls))
+EOF
+)
+expect "apply-update : catalogue relu après succès, jamais après retour arrière, échec toléré" "$rc" "True None False None 2"
+# 1.2.5 : le contrôle de santé qui suit une mise à jour (helper de la nouvelle
+# version) relit aussi le catalogue quand la santé est bonne, et seulement alors.
+rc=$(python3 -I -B - "$ROOT/src/rootfs/usr/lib/scanoria/py" <<-'EOF'
+	import os, sys
+	sys.path.insert(0, sys.argv[1])
+	from scanoria import common, helper
+	os.makedirs(os.path.dirname(common.UPDATE_WATCH_FILE), exist_ok=True)
+	calls = []
+	helper.modules.act_refresh_catalog = lambda c: calls.append(1) or {}
+	res = []
+	for state in ("healthy", "waiting", "none"):
+	    open(common.UPDATE_WATCH_FILE, "w").write("{}")
+	    helper.common.run_protocol = lambda *a, s=state, **k: ({"state": s}, "")
+	    res.append(str(helper.cmd_scheduled("update-watch")))
+	os.unlink(common.UPDATE_WATCH_FILE)
+	print(" ".join(res), len(calls))
+EOF
+)
+expect "update-watch : catalogue relu après un contrôle de santé bon, seulement" "$rc" "0 0 0 1"
 cp "$TMP/selfupdate.orig" "$STUBS/scanoria-selfupdate"
 
 # --- 10 ter. Analyse PEM en temps linéaire ----------------------------------------------------

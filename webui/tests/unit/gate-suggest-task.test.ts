@@ -18,7 +18,7 @@ const PID = '00000000-0000-4000-8000-000000000001'
 
 const input = (): SuggestGateInput => ({
   window_days: 90,
-  current_rules: { new_code_only: false, max_secrets: 0, vuln_block_from: 'high', sast_block_from: 'medium', iac_block_from: 'high', exploit_maturity_block_from: null, threat_block_from: null, registry_signals_block: false },
+  current_rules: { new_code_only: false, max_secrets: 0, vuln_block_from: 'high', sast_block_from: 'medium', iac_block_from: 'high' },
   scans: { total: 3, passed: 0, failed: 3, inconclusive: 0, releases: 1, releases_blocked: 1 },
   blocking_reasons: [{ code: 'sast', scans: 3 }],
   rules: [
@@ -71,22 +71,6 @@ describe('I19 : seuils de quality gate suggérés', () => {
     expect(merged).toMatchObject({ new_code_only: true, iac_block_from: null, sast_block_from: 'high', kev_blocks: true, epss_block_from: 0.2, quarantine_days: 14, block_malicious: true, inconclusive_blocks: true })
   })
 
-  it('fusion 1.3.1 : maturité et menace, 0 = ne bloque pas, absentes = inchangées', () => {
-    const current = { ...GateRules.parse({}), exploit_maturity_block_from: 3, threat_block_from: 70 }
-    const kept = mergeSuggestedRules(current, output().rules)
-    expect(kept).toMatchObject({ exploit_maturity_block_from: 3, threat_block_from: 70 })
-    const off = mergeSuggestedRules(current, { ...output().rules, exploit_maturity_block_from: 0, threat_block_from: 0 })
-    expect(off).toMatchObject({ exploit_maturity_block_from: null, threat_block_from: null })
-    const on = mergeSuggestedRules(GateRules.parse({}), { ...output().rules, exploit_maturity_block_from: 2, threat_block_from: 60 })
-    expect(on).toMatchObject({ exploit_maturity_block_from: 2, threat_block_from: 60 })
-    expect(SuggestGateOutput.safeParse(output({ rules: { ...output().rules, threat_block_from: 101 } })).success).toBe(false)
-    // 1.3.5 (W9) : registry_signals_block repris tel quel, absent = inchangé.
-    expect(mergeSuggestedRules({ ...GateRules.parse({}), registry_signals_block: true }, output().rules).registry_signals_block).toBe(true)
-    expect(mergeSuggestedRules(GateRules.parse({}), { ...output().rules, registry_signals_block: true }).registry_signals_block).toBe(true)
-    expect(SuggestGateOutput.safeParse(output({ rules: { ...output().rules, registry_signals_block: 'oui' as never } })).success).toBe(false)
-    expect(SuggestGateOutput.safeParse(output({ rules: { ...output().rules, exploit_maturity_block_from: 4 } })).success).toBe(false)
-  })
-
   it('load : seulement le projet de la tâche, et rien sans historique', async () => {
     const none = { query: async () => ({ rows: [], rowCount: 0 }) } as unknown as Queryable
     expect(await suggestGate.load(none, { projectId: PID, subjectId: PID })).toBeNull()
@@ -100,5 +84,24 @@ describe('I19 : seuils de quality gate suggérés', () => {
     expect(await suggestGate.load(empty, { projectId: PID, subjectId: PID })).toBeNull()
     // Aucune requête ne lit de chemin, de message ni d'extrait.
     expect(sql.join('\n')).not.toMatch(/\b(path|message|snippet)\b/)
+  })
+
+  it('1.2.2 : règles du chemin critique gardées seulement si l\'historique en contient', async () => {
+    const crit = output({ rules: { ...output().rules, critical_block_from: 'medium', critical_chains_block: true } })
+    expect(SuggestGateOutput.safeParse(crit).success).toBe(true)
+    expect(SuggestGateOutput.safeParse(output({ rules: { ...output().rules, critical_block_from: '2' as never } })).success).toBe(false)
+    expect(suggestGate.finalize(crit, input()).rules).not.toHaveProperty('critical_block_from')
+    const withCrit = { ...input(), critical: { scans: 2, findings_by_score: [{ score: 3, findings: 1, scans: 1 }], chains: [{ chain: 'C1', scans: 1 }] } }
+    expect(suggestGate.finalize(crit, withCrit).rules).toMatchObject({ critical_block_from: 'medium', critical_chains_block: true })
+    const db = { query: async (q: string) => {
+      if (q.includes('JOIN gates')) return { rows: [{ rules: {} }] }
+      if (q.includes('count(*)::int AS total')) return { rows: [{ total: 4, passed: 4, failed: 0, inconclusive: 0, releases: 0, releases_blocked: 0 }] }
+      if (q.includes('FROM critical_runs')) return { rows: [{ scans: 2 }] }
+      if (q.includes('FROM critical_chains')) return { rows: [{ chain: 'C3', scans: 1 }] }
+      return { rows: [] }
+    } } as unknown as Queryable
+    const loaded = await suggestGate.load(db, { projectId: PID, subjectId: PID })
+    expect(loaded?.critical).toEqual({ scans: 2, findings_by_score: [], chains: [{ chain: 'C3', scans: 1 }] })
+    expect(loaded?.current_rules).toMatchObject({ critical_block_from: null, critical_chains_block: false })
   })
 })

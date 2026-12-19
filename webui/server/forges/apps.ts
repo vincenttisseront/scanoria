@@ -33,11 +33,7 @@ export interface ForgeAppRow {
   permissions: Record<string, unknown>
 }
 
-/**
- * Droits demandés à GitHub : statuts, checks, contenus en lecture, PR en écriture (commentaires et revues).
- * 1.3.5 (W11) : alertes Dependabot en lecture (veille) ; une application créée avant doit recevoir ce
- * droit à la main dans ses réglages GitHub (la console le signale sur le projet).
- */
+/** Droits demandés à GitHub : statuts, checks, contenus en lecture, PR en écriture (commentaires et revues). */
 export const GITHUB_APP_PERMISSIONS = {
   metadata: 'read',
   contents: 'read',
@@ -46,7 +42,6 @@ export const GITHUB_APP_PERMISSIONS = {
   pull_requests: 'write',
   // 0.9 (B, H9) : tickets synchronisés (création, commentaires ; jamais de fermeture).
   issues: 'write',
-  vulnerability_alerts: 'read',
 } as const
 export const GITHUB_APP_EVENTS = ['push', 'pull_request', 'issue_comment', 'repository', 'issues'] as const
 

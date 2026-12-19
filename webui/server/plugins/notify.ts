@@ -4,7 +4,7 @@
 // 0.9 (A) : processus de fond des notifications (F10, contrat 43) et du
 // rapport mensuel (F10, I20), une fois la console prête (migrations
 // appliquées). Envois échus toutes les 5 s (et dès qu'un événement arrive),
-// relevé des événements, rapport mensuel et résumé de veille (W18) chaque minute.
+// relevé des événements et rapport mensuel chaque minute.
 // Désactivable en test par NUXT_NOTIFY_INTERVAL_MS=0.
 
 import { getPool } from '../utils/db'
@@ -14,7 +14,6 @@ import { deliverDue } from '../notify/sender'
 import { notifyTick, registerNotifyListeners } from '../notify/events'
 import { monthlyReportTick } from '../reports/tick'
 import { weeklyExportTick } from '../reports/weekly'
-import { veilleDigestTick } from '../veille/digest'
 
 export default defineNitroPlugin((nitroApp) => {
   const raw = Number(process.env.NUXT_NOTIFY_INTERVAL_MS ?? 5_000)
@@ -54,8 +53,6 @@ export default defineNitroPlugin((nitroApp) => {
       await notifyTick(getPool())
       await monthlyReportTick(getPool()).catch((e: unknown) => console.error('[reports] tick error:', (e as Error).message))
       await weeklyExportTick(getPool()).catch((e: unknown) => console.error('[reports] weekly tick error:', (e as Error).message))
-      // 1.3.6 (W18) : résumé de veille de la semaine (lundi 7 h).
-      await veilleDigestTick(getPool()).catch((e: unknown) => console.error('[veille] digest tick error:', (e as Error).message))
     }
     finally {
       ticking = false

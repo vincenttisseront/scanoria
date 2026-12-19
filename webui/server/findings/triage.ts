@@ -7,7 +7,7 @@
 
 import type { Queryable } from '../utils/db'
 import { redact } from './redact'
-import { exploitPointsSql, INTEL_COLUMNS, intelJoin, threatSql } from '../intel/lookup'
+import { INTEL_COLUMNS, intelJoin } from '../intel/lookup'
 import { groupsFor, type FindingGroup } from './correlation'
 import { mineClause } from './owners'
 import { testNoiseSql, testsClause, type TestsFilter } from './test-noise'
@@ -78,11 +78,6 @@ export interface FindingRow {
   epss_percentile: number | null
   kev: boolean
   kev_added: string | null
-  /** 1.3.1 (W7) : maturité d'exploitation 0–3 (null : aucune source ne connaît la vulnérabilité) et exploitation avérée (KEV, EUVD, SSVC). */
-  maturity?: number | null
-  exploited?: boolean
-  /** 1.3.1 (W14) : indice de menace 0–100 (null : inconnu ou pas une vulnérabilité). */
-  threat?: number | null
   /** F16 (0.5) : groupe de résultats recoupés (null sans clé de recoupement). */
   /** J6 (0.6) : origine, et source du dernier téléversement d'un résultat externe. */
   origin: 'module' | 'external' | 'ai'
@@ -141,7 +136,6 @@ const LIST_COLUMNS = `f.id, f.project_id, p.slug AS project_slug, p.name AS proj
   ${INTEL_COLUMNS}, f.correlation_key,
   f.owners, f.triage_rule_id,
   fc.score AS criticality, COALESCE(fc.zones, '{}') AS critical_zones,
-  CASE WHEN cardinality(f.vuln_ids) > 0 THEN ${threatSql('intel', 'fc.score')} END AS threat,
   f.origin, (SELECT s.external_source FROM scans s WHERE s.id = f.last_scan_id AND f.origin = 'external') AS external_source`
 
 const SEV_RANK = `CASE f.severity WHEN 'critical' THEN 5 WHEN 'high' THEN 4 WHEN 'medium' THEN 3 WHEN 'low' THEN 2 ELSE 1 END`
@@ -160,17 +154,10 @@ const VULN_ROW = `f.category IN ('sca', 'container', 'sbom')`
  * vulnérabilités, et les paquets malveillants et KEV restent en tête.
  */
 const CRIT_JOIN = 'LEFT JOIN finding_criticality fc ON fc.finding_id = f.id AND fc.scan_id = f.last_scan_id'
-/**
- * 1.3.1 (W7, W14) : la maturité d'exploitation et la décision SSVC de la CISA
- * ajoutent jusqu'à 2,4 points aux vulnérabilités (60 points d'indice / 25) :
- * un exploit outillé (Metasploit, Nuclei) passe devant le même résultat sans
- * exploit, sans jamais baisser une gravité. Une exploitation avérée (KEV, KEV
- * de l'ENISA, SSVC « active ») range le résultat avec les KEV.
- */
-const PRIORITY = `COALESCE(fc.score, 0) * 0.075 + CASE WHEN ${VULN_ROW} THEN COALESCE(round(intel.epss::numeric, 6), 0) * 10 + ${exploitPointsSql('intel')} / 25.0 + ${SEV_RANK} / 10.0 ELSE ${SEV_RANK} / 10.0 END`
+const PRIORITY = `COALESCE(fc.score, 0) * 0.075 + CASE WHEN ${VULN_ROW} THEN COALESCE(round(intel.epss::numeric, 6), 0) * 10 + ${SEV_RANK} / 10.0 ELSE ${SEV_RANK} / 10.0 END`
 
 function orderBy(): string {
-  return 'ORDER BY x.malicious DESC, x.exploited DESC, x.priority DESC, x.sev_rank DESC, x.updated_at DESC, x.id'
+  return 'ORDER BY x.malicious DESC, x.kev DESC, x.priority DESC, x.sev_rank DESC, x.updated_at DESC, x.id'
 }
 
 export async function listFindings(db: Queryable, filter: FindingFilter): Promise<{ items: FindingRow[], total: number, tests_hidden: number }> {

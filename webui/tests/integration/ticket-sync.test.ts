@@ -336,27 +336,4 @@ describe.skipIf(!DATABASE_URL)('tickets synchronisés (PostgreSQL réel)', () =>
     await setProjectTicketSettings(db.pool, projectId, { tracker_id: null, project_key: null, min_severity: 'high' }, actor)
     await expect(deleteTracker(db.pool, jira.id, actor)).rejects.toMatchObject({ code: 'E_PRECONDITION' })
   })
-
-  it('W13 : alerte de veille → ticket sans attendre le tri ; reprise sans alerte et seuil respectés', async () => {
-    const alerted = await finding({ severity: 'critical', tool: 'osv-scanner' })
-    const baseline = await finding({ severity: 'critical', tool: 'osv-scanner' })
-    const low = await finding({ severity: 'medium', tool: 'osv-scanner' })
-    const old = await finding({ severity: 'critical', tool: 'osv-scanner' })
-    const alert = (fid: string, base: boolean, at = 'now()') => db.pool.query(
-      `INSERT INTO veille_alerts (finding_id, project_id, advisory, reasons, baseline, alerted_at, updated_at)
-       VALUES ($1, $2, 'CVE-2026-1001', '{exploited}', $3, ${at}, now())`, [fid, projectId, base])
-    await alert(alerted, false)
-    await alert(baseline, true)
-    await alert(low, false)
-    await alert(old, false, `now() - interval '31 days'`)
-    await ticketsPass(db.pool)
-    expect(await ticketOf(alerted)).toMatchObject({ linked_by: 'created' })
-    expect(await ticketOf(baseline)).toBeUndefined()
-    expect(await ticketOf(low)).toBeUndefined()
-    expect(await ticketOf(old)).toBeUndefined()
-    // Sans alerte (reprise) ou résultat trié faux positif : rien, même demandé par la veille.
-    expect(await ensureTicket(db.pool, baseline, { veille: true })).toEqual({ status: 'skipped', reason: 'not-confirmed' })
-    await db.pool.query(`UPDATE findings SET status = 'false-positive', status_by = $2, status_at = now() WHERE id = $1`, [low, human])
-    expect(await ensureTicket(db.pool, low, { veille: true })).toEqual({ status: 'skipped', reason: 'not-confirmed' })
-  })
 })

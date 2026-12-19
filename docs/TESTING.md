@@ -80,6 +80,33 @@ bornes et arguments, puis cas hostiles de la politique de recette (vitest).
 de recette, rapport d'URL et décision de production. Tests console :
 `surface-*` et `recette-*` (unitaires, intégration, pages).
 
+### Chaîne d'approvisionnement (1.2.3, P4)
+
+`tests/b63-approvisionnement.sh` (sans root) : banc d'essai de `supply-check`
+(sortie identique à `recorded.sarif`, gravités ≤ medium), formats (yarn v1 et
+2+, pnpm, Pipfile.lock, uv.lock, Cargo.lock, pip.conf, workflow), faux positifs
+évités (miroir privé unique, paquets populaires, noms courts, dépendance Git,
+étape de build, image paramétrée), puis cas hostiles (identifiants d'URL jamais
+recopiés, caractères bidirectionnels retirés, liens symboliques, fichier trop
+gros, rien d'exécuté, motifs pathologiques, arguments). Test console :
+`projects-detect` (module proposé dès qu'un gestionnaire de paquets ou un
+Dockerfile est vu).
+
+### CI/CD multi-forges (1.2.12, P5)
+
+`tests/b64-cicd.sh` (sans root) : banc d'essai de `cicd-check` (sortie
+identique à `recorded.sarif`, gravités ≤ medium, caractères jamais recopiés),
+formats OIDC (CloudFormation, GitLab, Terraform Cloud, fournisseur Terraform
+désigné indirectement), faux positifs évités (sujet précis, rôle EKS, GCP avec
+`attribute_condition`, BOM initial, drapeau, ZWJ, traductions), cas hostiles
+(liens, binaires, gros fichiers, `node_modules`, motif pathologique,
+arguments), puis l'enveloppe `sast_run.py poutine` avec un faux binaire
+(configuration vide, répertoire courant hors des sources, règles préfixées,
+provenance retirée). `b31-sast` et `b31-live` comptent `poutine` (image
+construite et banc d'essai réel). Tests console : `sast-modules` (verdict par
+défaut inchangé), `critical-chains` (C1 avec les règles de poutine),
+`projects-detect`.
+
 ### Durcissement et documentation (1.0)
 
 `tests/b55-durcissement.sh` (sans root, puis relancé en root par la CI pour

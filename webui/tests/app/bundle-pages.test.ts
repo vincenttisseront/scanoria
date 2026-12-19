@@ -4,9 +4,7 @@
 // Page Système > Hors ligne (0.6, chantier A) : actions réservées aux
 // administrateurs, modales de la console (jamais alert/confirm), indicateur
 // d'attente pendant les demandes au service root, état relu sans recharger,
-// français et anglais. 1.3.6 (W19) : bases de veille ajoutées à l'export par
-// défaut (case décochable), export des seules bases de veille, export
-// périodique avec les bases de veille, détail des bases importées.
+// français et anglais.
 
 import { createHash, randomBytes } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -189,7 +187,7 @@ describe('bundle : page Hors ligne', () => {
     await settle()
     await click(button('Estimer la taille'))
     await drive()
-    expect(callsTo('POST', '/api/system/offline/export')[0]!.body).toEqual({ modules: ['gitleaks'], watch: true, dry_run: true })
+    expect(callsTo('POST', '/api/system/offline/export')[0]!.body).toEqual({ modules: ['gitleaks'], dry_run: true })
     expect(w.find('[data-testid="export-estimate"]').text()).toContain('50')
     resetApi()
     routes()
@@ -201,71 +199,9 @@ describe('bundle : page Hors ligne', () => {
     await settle()
     expect(w.find('[data-testid="offline-running"]').exists()).toBe(true)
     await drive()
-    expect(callsTo('POST', '/api/system/offline/export')[0]!.body).toEqual({ modules: ['gitleaks'], watch: true })
+    expect(callsTo('POST', '/api/system/offline/export')[0]!.body).toEqual({ modules: ['gitleaks'] })
     expect(toastAdd).toHaveBeenLastCalledWith(expect.objectContaining({ title: 'Échec' }))
     expect(JSON.stringify(toastAdd.mock.calls.at(-1))).not.toContain('E_BUNDLE_IMAGE')
-  })
-
-  it('bases de veille : ajoutées par défaut, export sans module, case décochée', async () => {
-    setUser('admin')
-    routes()
-    const w = await mountIn(OfflinePage)
-    await settle()
-    const box = w.find('[data-testid="export-watch"]')
-    expect(box.exists()).toBe(true)
-    expect(w.text()).toContain('Inclure les bases de veille installées (1)')
-    expect(w.text()).toContain('OSV. Une appliance sans Internet')
-    const run = () => w.find('[data-testid="export-run"]').element as HTMLButtonElement
-    expect(run().disabled).toBe(false)
-    fakeTimers()
-    helperRoute('/api/system/offline/export', 'e3', { status: 'ok', code: 'OK', output: { name: 'lot.tar', feeds: ['osv-db'], watch_missing: ['kev'], images: [] } })
-    await click(run())
-    Array.from(dialog().querySelectorAll('button')).find(b => b.textContent?.trim() === 'Exporter')!
-      .dispatchEvent(new MouseEvent('click', { bubbles: true }))
-    await drive()
-    expect(callsTo('POST', '/api/system/offline/export')[0]!.body).toEqual({ modules: [], watch: true })
-    // Base de veille encore sans données : signalée absente du lot.
-    expect(w.find('[data-testid="export-watch-missing"]').text()).toContain('absentes du lot : kev')
-    vi.useRealTimers()
-    await click(box.element.querySelector('[role="checkbox"]') ?? box.element)
-    expect(run().disabled).toBe(true)
-  })
-
-  it('export périodique : bases de veille seules acceptées', async () => {
-    setUser('admin')
-    routes()
-    const w = await mountIn(OfflinePage)
-    await settle()
-    const card = w.find('[data-testid="offline-schedule"]')
-    card.findComponent({ name: 'USwitch' }).vm.$emit('update:modelValue', true)
-    await settle()
-    expect(card.text()).toContain('Choisissez au moins un module, ou les bases de veille.')
-    const box = card.find('[data-testid="schedule-watch"]')
-    await click(box.element.querySelector('[role="checkbox"]') ?? box.element)
-    expect(card.text()).not.toContain('Choisissez au moins un module')
-    fakeTimers()
-    helperRoute('/api/system/offline/schedule', 's1')
-    await click(Array.from(card.element.querySelectorAll('button')).find(b => b.textContent?.trim() === 'Enregistrer')!)
-    await drive()
-    expect(callsTo('POST', '/api/system/offline/schedule')[0]!.body).toEqual({ schedule: { enabled: true, every_days: 7, keep: 2, modules: [], watch: true } })
-  })
-
-  it('import : date d’origine et application de chaque base', async () => {
-    setUser('admin')
-    state = view({ last_import: {
-      at: '2026-11-24T03:00:00Z', signer_fingerprint: FPR, created_at: '2026-11-24T02:00:00Z', catalog_version: 12, feeds: ['kev'], images: [],
-      feeds_detail: [
-        { id: 'kev', updated_at: new Date(Date.now() - 2 * 86_400_000).toISOString(), applied: true, reason: null },
-        { id: 'osv-db', updated_at: new Date(Date.now() - 86_400_000).toISOString(), applied: false, reason: 'not-newer' },
-      ],
-    } })
-    routes()
-    const w = await mountIn(OfflinePage)
-    await settle()
-    const list = w.find('[data-testid="last-import-feeds"]').text()
-    expect(list).toContain('kev : base du')
-    expect(list).toContain('(âge actuel : 2 j), appliquée')
-    expect(list).toContain('(âge actuel : 1 j), non appliquée, la base installée est plus récente')
   })
 
   it('import interrompu : avertissement affiché', async () => {

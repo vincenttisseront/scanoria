@@ -77,8 +77,6 @@ export const SubscriptionCreate = z.strictObject({
   events: z.array(event).min(1).max(NOTIFY_EVENTS.length),
   project_id: uuid.nullable().default(null),
   user_id: z.int().positive().nullable().default(null),
-  /** W17 : « mine » (abonnement personnel) : seulement ce qui touche les fichiers ou composants suivis de la personne. */
-  scope: z.enum(['all', 'mine']).default('all'),
 })
 
 /** Abonnement personnel : canal SMTP, courriel de l'utilisateur, projets qu'il voit. */
@@ -86,7 +84,6 @@ export const MySubscriptionCreate = z.strictObject({
   events: z.array(event).min(1).max(NOTIFY_EVENTS.length),
   project_id: uuid.nullable().default(null),
   channel_id: uuid.optional(),
-  scope: z.enum(['all', 'mine']).default('all'),
 })
 
 export const DeliveriesQuery = z.strictObject({

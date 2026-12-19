@@ -1,0 +1,73 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Vincent Tisseront
+#
+# Module poutine (1.2.12, P5) : audit des pipelines de CI/CD de plusieurs
+# forges (GitHub Actions, GitLab CI, Azure Pipelines, Tekton) : injection
+# d'une entrée contrôlable dans un script, code de la PR exécuté avec des
+# droits, runner auto-hébergé sur un déclencheur de PR, droits par défaut,
+# composants de CI vulnérables (avis OSV embarqués dans le binaire). Complète
+# zizmor (GitHub Actions seulement) ; les doublons sont fusionnés par F16.
+# Lancé dès que le dépôt contient un pipeline (détection F1 « ci »), hors
+# réseau ; la configuration .poutine.yml du dépôt analysé est ignorée.
+#
+# Gravités ≤ medium : avec le gate par défaut (sast_block_from: high), aucun
+# verdict ne change (décision P1–P7 : effet sur le verdict seulement par une
+# règle validée par un administrateur ; G5 permet de relever la table).
+#
+# Amont relevé le 2026-12-19 : poutine v1.1.6 (2026-05-22, commit 8918c66),
+# Apache-2.0 (LICENSE de l'étiquette) ; la v1.1.7 du 2026-12-14 est encore en
+# quarantaine (H5). Image d'outil Scanoria (image/Containerfile).
+id: poutine
+name: poutine
+description:
+  fr: Audit de sécurité des pipelines GitHub Actions, GitLab CI, Azure Pipelines et Tekton (injections, code de PR exécuté, runners auto-hébergés, composants vulnérables).
+  en: Security audit of GitHub Actions, GitLab CI, Azure Pipelines and Tekton pipelines (injections, PR code executed, self-hosted runners, vulnerable components).
+type: scanner
+categories: [ci]
+license:
+  spdx: Apache-2.0
+  url: https://github.com/boostsecurityio/poutine/blob/v1.1.6/LICENSE
+  restrictions: none
+  verified_at: "2026-12-19"
+  notes: poutine (Apache-2.0, binaire Go statique, dépendances Go vérifiées par go.sum) ; image de base python 3.13-slim (PSF-2.0, Debian).
+upstream:
+  homepage: https://boostsecurityio.github.io/poutine/
+  source: https://github.com/boostsecurityio/poutine
+image_pending: true
+version: "1.1.6"
+resources: { min_ram_mb: 256, min_cpu: 1, disk_mb: 200 }
+hostname: null
+requires: { modules: [git-fetch], feeds: [], appliance: ">=1.2.12" }
+conflicts: []
+needs: { sysctl: {}, postgres: false }
+options:
+  type: object
+  additionalProperties: false
+  properties: {}
+scan:
+  inputs: [repo, archive]
+  command: ["python3", "-I", "/scanoria/sast_run.py", "poutine", "--out=/out/poutine.sarif"]
+  tool: sast
+  env:
+    PYTHONDONTWRITEBYTECODE: "1"
+  applies_to:
+    detect: [ci]
+    paths:
+      - ".github/workflows/*.{yml,yaml}"
+      - ".gitlab-ci.yml"
+      - "azure-pipelines*.{yml,yaml}"
+      - "**/action.{yml,yaml}"
+  timeout_s: 600
+  network: none
+  exit_codes_ok: [0]
+  severity_map: { "level:error": medium, "level:warning": medium, "level:note": low }
+outputs:
+  sarif: { path: /out/poutine.sarif, version: "2.1.0" }
+testbed:
+  path: testbed/
+  expect:
+    # GitHub Actions, GitLab CI (expand_vars) et Azure Pipelines.
+    - { rule: poutine/injection, category: ci, min: 3 }
+    - { rule: poutine/pr_runs_on_self_hosted, category: ci, min: 1 }
+health: { command: ["poutine", "version", "--disable-version-check"] }
+upgrade: { policy: on-demand }

@@ -11,7 +11,6 @@
 // Une publication ne lève jamais : l'erreur est rangée dans forge_publications.
 
 import { VerdictDetails } from '#shared/analysis'
-import { BLOCKING_SIGNALS, cleanSignals, signalKinds, type RegistrySignal } from '#shared/registry'
 import type { Queryable } from '../utils/db'
 import { decideComponent, loadPolicy } from '../licenses/policy'
 import { ForgeError } from './http'
@@ -115,15 +114,12 @@ async function aiVerdict(db: Queryable, scanId: string, locale: ForgeLocale): Pr
 
 /**
  * H6 : dépendances ajoutées entre la base de la PR et la PR (SBOM des deux
- * analyses), avec leur licence (F8), leur âge (H5), pour npm un script
- * d'installation déclaré dans package-lock.json, et les signaux de leur
- * registre (W9 : retirée, dépréciée, éditeur changé…).
+ * analyses), avec leur licence (F8), leur âge (H5) et, pour npm, un script
+ * d'installation déclaré dans package-lock.json.
  */
 export async function dependencyDiff(db: Queryable, scan: ScanRow, ctx: ProjectForge | null, baseScanId: string | null) {
-  const head = await db.query<{ purl: string, name: string, version: string | null, licenses: string[], published_at: Date | null, ecosystem: string, signals: unknown }>(
-    `SELECT c.purl, c.name, c.version, c.licenses, c.published_at, c.ecosystem,
-            (SELECT ps.signals FROM package_signals ps WHERE ps.purl = c.purl AND ps.signals <> '{}') AS signals
-       FROM sbom_components c WHERE c.scan_id = $1`, [scan.id])
+  const head = await db.query<{ purl: string, name: string, version: string | null, licenses: string[], published_at: Date | null, ecosystem: string }>(
+    'SELECT purl, name, version, licenses, published_at, ecosystem FROM sbom_components WHERE scan_id = $1', [scan.id])
   if (!head.rows.length) return null
   const base = baseScanId
     ? new Set((await db.query<{ purl: string }>('SELECT purl FROM sbom_components WHERE scan_id = $1', [baseScanId])).rows.map(r => r.purl))
@@ -142,20 +138,12 @@ export async function dependencyDiff(db: Queryable, scan: ScanRow, ctx: ProjectF
     decision: decideComponent(policy, c.licenses).decision,
     age_days: c.published_at ? Math.max(0, Math.floor((now - new Date(c.published_at).getTime()) / 86_400_000)) : null,
     install_script: c.ecosystem === 'npm' && scripts.has(`${c.name}@${c.version ?? ''}`),
-    signals: signalKinds(cleanSignals(c.signals)),
   }))
-  // Les plus risquées d'abord : licence interdite, signal bloquant du registre,
-  // script d'installation, version récente.
+  // Les plus risquées d'abord : licence interdite, script d'installation, version récente.
   changes.sort((a, b) => Number(b.decision === 'denied') - Number(a.decision === 'denied')
-    || blocking(b.signals) - blocking(a.signals)
     || Number(b.install_script) - Number(a.install_script)
     || (a.age_days ?? 1e9) - (b.age_days ?? 1e9) || a.name.localeCompare(b.name))
   return { added: changes, removed, baseKnown: base !== null }
-}
-
-/** Nombre de signaux bloquants (W9) d'une dépendance, pour le tri. */
-function blocking(kinds: RegistrySignal[] | undefined): number {
-  return (kinds ?? []).filter(k => BLOCKING_SIGNALS.includes(k)).length
 }
 
 /** Paquets npm (nom@version) qui déclarent un script d'installation dans le package-lock.json de la PR. */
@@ -242,6 +230,7 @@ export async function publishScan(db: Queryable, scanId: string, opts: PublishOp
         dependencies: phase === 'final' ? await dependencyDiff(db, scan, ctx, base?.baseScanId ?? null) : null,
         quarantineDays: scan.quarantine_days ?? 7,
         aiVerdict: phase === 'final' ? await aiVerdict(db, scan.id, locale) : null,
+        criticalChanges: phase === 'final' ? await criticalChanges(db, scan.id, pr.changed_files).catch(() => []) : [],
       })
       const existing = (await publication(db, scan.id, 'pr-comment'))?.external_id ?? await previousComment(db, scan)
       const id = await ctx.publisher.upsertComment(ctx.repo, pr.number, body, existing)
@@ -267,4 +256,16 @@ export async function publishScan(db: Queryable, scanId: string, opts: PublishOp
     }
   }
   return failed ? 'error' : 'published'
+}
+
+/** 1.2.2 (P3) : fichiers modifiés par la PR en zone Z2, Z6 ou Z7 du calcul de l'analyse. */
+async function criticalChanges(db: Queryable, scanId: string, changed: unknown): Promise<{ zone: string, path: string }[]> {
+  if (!Array.isArray(changed)) return []
+  const files = changed.filter((p): p is string => typeof p === 'string' && p.length > 0 && p.length <= 1024).slice(0, 3000)
+  if (!files.length) return []
+  const r = await db.query<{ zone: string, path: string }>(
+    `SELECT DISTINCT ON (path) zone, path FROM critical_zones
+      WHERE scan_id = $1 AND zone IN ('Z2', 'Z6', 'Z7') AND path = ANY ($2::text[])
+      ORDER BY path, zone LIMIT 200`, [scanId, files])
+  return r.rows
 }

@@ -171,7 +171,7 @@ def publish(reg):
     st = {"version": 1, "updated_at": common.iso(common.now()),
           "modules": [public_entry(k, reg["modules"][k]) for k in sorted(reg["modules"])],
           "operations": reg["operations"][-MAX_OPERATIONS:],
-          "feeds": [feeds.public_status(k, reg["modules"][k]["manifest"]) for k in sorted(reg["modules"])
+          "feeds": [feeds.public_status(k) for k in sorted(reg["modules"])
                     if feeds.is_declarative(reg["modules"][k]["manifest"])]}
     # 1.1 : politique de mise à jour automatique et dernier passage.
     from . import autoupdate

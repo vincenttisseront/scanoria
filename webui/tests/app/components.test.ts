@@ -199,7 +199,6 @@ describe('mise en page principale', () => {
       'Projets',
       'Analyses',
       'Résultats',
-      'Veille',
       { Suivi: ['Exceptions à approuver', 'Composants', 'Rapports', 'Santé des analyses'] },
       { Politiques: ['Quality gates', 'Profils', 'Jeux de règles', 'Licences'] },
       '# Modules',
@@ -228,7 +227,8 @@ describe('mise en page principale', () => {
   it('groupe de la page affichée ouvert d’office, ouverture mémorisée, badge reporté sur le groupe fermé', async () => {
     setUser('admin')
     route('GET', '/api/exceptions/pending-count', () => ({ count: 2 }))
-    const w = await mountSuspended(DefaultLayout, { route: '/system/tls' })
+    // /system/tls est servie par la console React : une autre page du groupe.
+    const w = await mountSuspended(DefaultLayout, { route: '/system/offline' })
     await settle()
     const { nav } = navOf(w)
     expect(nav.props('modelValue')).toEqual(['platform'])
@@ -276,8 +276,7 @@ describe('mise en page principale', () => {
     expect(await active('/')).toEqual(['Tableau de bord'])
     expect(await active('/scans/42')).toEqual(['Analyses'])
     expect(await active('/scans/health')).toEqual(['Santé des analyses'])
-    expect(await active('/system/severities')).toEqual(['Système'])
-    expect(await active('/system/tls')).toEqual(['Certificats TLS'])
+    expect(await active('/system/offline')).toEqual(['Hors ligne'])
     expect(await active('/catalog/trivy')).toEqual(['Catalogue'])
     const w = await mountSuspended(DefaultLayout, { route: '/gates/3' })
     const { nav } = navOf(w)
@@ -334,12 +333,15 @@ describe('garde de navigation', () => {
     expect(navigateToMock).toHaveBeenLastCalledWith({ path: '/login', query: {} })
   })
 
-  it('pages publiques : libres, sauf la connexion déjà authentifié', async () => {
-    expect(await guard(to('/system/about', { public: true }), to('/'))).toBeUndefined()
+  it('pages publiques libres ; pages React (connexion comprise) laissées à leur propre garde', async () => {
+    expect(await guard(to('/modules/unavailable', { public: true }), to('/'))).toBeUndefined()
     expect(navigateToMock).not.toHaveBeenCalled()
+    // Sans session, /login ne renvoie pas vers /login?next=/login : le plugin ui-switch recharge la page.
+    setUser(null)
+    expect(await guard(to('/login'), to('/'))).toBeUndefined()
     setUser('viewer')
-    await guard(to('/login', { public: true }), to('/'))
-    expect(navigateToMock).toHaveBeenLastCalledWith('/')
+    expect(await guard(to('/login'), to('/'))).toBeUndefined()
+    expect(navigateToMock).not.toHaveBeenCalled()
   })
 
   it('mot de passe à changer, puis rôle insuffisant', async () => {
@@ -349,10 +351,10 @@ describe('garde de navigation', () => {
     navigateToMock.mockClear()
     expect(await guard(to('/account'), to('/'))).toBeUndefined()
     setUser('operator')
-    await guard(to('/system/users', { role: 'admin' }), to('/'))
+    await guard(to('/system/identity', { role: 'admin' }), to('/'))
     expect(navigateToMock).toHaveBeenLastCalledWith('/')
     navigateToMock.mockClear()
-    expect(await guard(to('/system/audit', { role: 'operator' }), to('/'))).toBeUndefined()
+    expect(await guard(to('/scans', { role: 'operator' }), to('/'))).toBeUndefined()
     expect(navigateToMock).not.toHaveBeenCalled()
   })
 })

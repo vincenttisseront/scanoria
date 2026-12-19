@@ -146,6 +146,24 @@ describe.skipIf(!DATABASE_URL || !existsSync(SERVER))('console de bout en bout',
     expect(Object.keys(openapi.data.paths as object)).toContain('/api/system/updates/apply')
   })
 
+  it('sert les pages migrées vers React, leurs fichiers et la même politique de sécurité', async () => {
+    const page = await fetch(`${base}/system/about`)
+    expect(page.status).toBe(200)
+    expect(page.headers.get('x-frame-options')).toBe('DENY')
+    const csp = page.headers.get('content-security-policy') ?? ''
+    expect(csp).toContain('frame-ancestors \'none\'')
+    expect(csp).not.toMatch(/script-src[^;]*unsafe-(inline|eval)/)
+    const html = await page.text()
+    const script = html.match(/src="(\/_ui\/assets\/[^"]+\.js)"/)?.[1]
+    expect(script).toBeTruthy()
+    const asset = await fetch(`${base}${script}`)
+    expect(asset.status).toBe(200)
+    expect(asset.headers.get('cache-control')).toContain('max-age=31536000')
+    // La connexion est servie par React ; une page encore en Vue reste servie par Nuxt.
+    expect(await (await fetch(`${base}/login`)).text()).toContain('/_ui/assets/')
+    expect(await (await fetch(`${base}/modules/unavailable`)).text()).not.toContain('/_ui/assets/')
+  })
+
   it('exige une session pour le reste de l’API', async () => {
     const res = await call('/api/state')
     expect(res.status).toBe(401)

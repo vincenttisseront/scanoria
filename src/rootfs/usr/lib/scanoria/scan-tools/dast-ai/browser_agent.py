@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 Vincent Tisseront
 """Module browser-agent (1.1, K14 réaffecté, contrat 60) : agent de test
-d'intrusion par navigateur, écrit par Scanoria, contre la recette éphémère
-déployée par la CD (J14) seulement.
+d'intrusion par navigateur, écrit par Scanoria, contre une cible DAST déclarée
+(recette J14, cible éphémère ou permanente depuis la 1.2.4), en mode actif.
 
 Usage (sous le pont du relais IA, réseau browser+ai-relay) :
   python3 -I /scanoria/browser_agent.py /out/browser-agent.sarif <max_minutes>
@@ -29,8 +29,8 @@ Déroulé, dans le délai du module :
 Tous les constats sont « IA » : hors verdict tant qu'une personne ne les a
 pas confirmés (contrat 32).
 
-Garde-fous de l'enveloppe, en plus de ceux du runner (cible éphémère de
-recette, mode actif, contrat 49) : refus de toute autre cible ou du mode
+Garde-fous de l'enveloppe, en plus de ceux du runner (cible déclarée, mode
+actif confirmé, contrat 49) : refus de toute autre cible ou du mode
 passif ; budgets de pages, d'actions et d'appels au modèle ; textes masqués
 (Masker) et bornés avant tout envoi au modèle et dans le SARIF.
 
@@ -38,6 +38,7 @@ Codes de sortie : 0 (SARIF écrit), 2 (usage), 3 (cible refusée, courtier
 ou relais indisponible : module « skipped », jamais une erreur au sens de G13).
 """
 
+import hashlib
 import json
 import os
 import re
@@ -67,6 +68,12 @@ MAX_ELEMENT = 200
 MAX_LAST = 1500
 MAX_FOUND = 2000
 MAX_PAGES_TEXT = 1500
+# 1.2.7 : mémoire des actions et garde contre les répétitions de la phase guidée.
+MAX_HISTORY = 12            # dernières actions rappelées au modèle
+MAX_HISTORY_LINE = 220
+MAX_SAME_STATE = 2          # même action, même élément, même page dans le même état : refusée au-delà
+MAX_SAME_PAGE = 4           # même action, même élément, même page quel que soit son état : refusée au-delà
+MAX_LOCAL_REFUSALS = 3      # refus de répétition consécutifs avant que l'agent change lui-même de page
 MARGIN_S = 30
 TEXT_TYPES = ("", "text", "search", "email", "url", "tel")
 BENIGN = "scanoria"
@@ -120,7 +127,11 @@ SYSTEM = (
     "Answer with exactly one JSON object that follows this JSON schema, and nothing else. "
     "Actions: goto {url}, click {ref}, fill {ref, text}, select {ref, value}, press {key}, back, "
     "http {method, url, body} (raw request to the same application), report {title, cwe, severity, evidence} "
-    "for a suspected vulnerability you could not prove, done when you have nothing left to test.\nJSON schema: "
+    "for a suspected vulnerability you could not prove, done when you have nothing left to test. "
+    "Your recent actions are listed with their results: never repeat an action that changed nothing, and "
+    "move on to another element, form or page instead. After filling the fields of a form, submit it (press "
+    "Enter or click its submit button) and look at the result before filling it again. Element references "
+    "change at every turn: use only those of the current list.\nJSON schema: "
     + json.dumps(ACTION_SCHEMA, separators=(",", ":")))
 RULES = {
     "browser-agent/cwe-79": ("Cross-site scripting (script executed in the browser)", "CWE-79"),
@@ -147,11 +158,11 @@ def parse_args(argv):
 
 
 def check_target(env=None):
-    """Cible du runner, revalidée : recette éphémère (J14) en mode actif seulement (défense en profondeur)."""
+    """Cible du runner, revalidée : genre connu et mode actif seulement (défense en profondeur)."""
     env = os.environ if env is None else env
     target = dastai.Target(env)
-    if env.get("SCANORIA_DAST_KIND") != "ephemeral" or env.get("SCANORIA_DAST_CREATED_VIA") != "recette":
-        raise dastai.Failure(3, "browser-agent only tests the ephemeral acceptance environment (J14)")
+    if env.get("SCANORIA_DAST_KIND") not in ("ephemeral", "permanent"):
+        raise dastai.Failure(3, "browser-agent only tests a declared DAST target")
     if not target.active:
         raise dastai.Failure(3, "browser-agent only runs in confirmed active mode")
     return target
@@ -308,6 +319,10 @@ class Agent:
         self.canaries = {}      # canari → (règle, clé, chemin, champ)
         self.injected = {}      # marqueur passé à alert() par le modèle → texte envoyé (fill, goto, http)
         self.elements = []      # éléments de la dernière lecture en phase guidée
+        self.history = []       # 1.2.7 : dernières actions guidées (texte court, masqué) rappelées au modèle
+        self.seen_actions = {}  # 1.2.7 : signature d'action → nombre d'exécutions
+        self.repeats = 0        # 1.2.7 : actions du modèle refusées comme répétitions
+        self.guided_pages = set()
         self.steps = 0
         self.stopped = "complete"
         self.phase = "explore"  # origine déclarée au courtier pour son journal (explore, probe, model)
@@ -376,7 +391,8 @@ class Agent:
             if k in seen:
                 continue
             seen.add(k)
-            if self.call("goto", url=url) is None:
+            # 1.2.7 : la première page est rechargée une fois (démarrage à froid de la cible ou du navigateur).
+            if self.call("goto", url=url) is None and (url != self.target.url or self.call("goto", url=url) is None):
                 continue
             page = self.call("read")
             if page is None or not same_origin(self.target, page.get("url") or ""):
@@ -487,7 +503,7 @@ class Agent:
         return SQL_ERROR_RE.search((self.call("read") or {}).get("snapshot") or "")
 
     def check_headers(self):
-        r = self.call("http", method="GET", url=self.target.url)
+        r = self.call("http", method="GET", url=self.target.url) or self.call("http", method="GET", url=self.target.url)
         h = ((r or {}).get("http") or {}).get("headers") or {}
         if not h:
             return
@@ -532,6 +548,7 @@ class Agent:
             "<untrusted>",
             "Already found: %s" % neutral(m("; ".join(found[:20]) or "nothing", MAX_FOUND)),
             "Pages explored: %s" % neutral(m(", ".join(sorted(self.pages)[:40]), MAX_PAGES_TEXT)),
+            "Your recent actions (oldest first):\n%s" % neutral(self.recent()),
             "Result of the previous action: %s" % neutral(m(last, MAX_LAST)),
             "Current page: %s — %s" % (neutral(path_of(page.get("url") or "/")),
                                        neutral(m(page.get("title") or "", 200))),
@@ -540,6 +557,72 @@ class Agent:
             "</untrusted>",
             "Answer with one JSON action.",
         ])
+
+    @staticmethod
+    def describe(e):
+        """Élément lu, en clair et court : balise[type] « libellé »."""
+        if not e:
+            return "unknown element"
+        what = e.get("label") or e.get("name") or e.get("placeholder") or e.get("text") or e.get("id") or ""
+        return "%s%s%s" % (e.get("tag") or "?", "[%s]" % e["type"] if e.get("type") else "",
+                           " \u00ab %s \u00bb" % str(what)[:60] if what else "")
+
+    def what(self, a):
+        """Action du modèle en clair (sans le texte envoyé, rappelé à part et masqué)."""
+        name = a["action"]
+        if a.get("ref"):
+            e = next((x for x in self.elements if x.get("ref") == a["ref"]), None)
+            return "%s %s" % (name, self.describe(e))
+        if name in ("goto", "http"):
+            return "%s %s %s" % (name, a.get("method") or ("GET" if name == "http" else ""), path_of(a.get("url") or "/"))
+        if name == "press":
+            return "press %s" % a.get("key")
+        if name == "report":
+            return "report %s" % a.get("title", "")[:80]
+        return name
+
+    def signatures(self, a, page):
+        """Signatures d'une action : l'élément est reconnu par sa description, pas par sa référence, qui change
+        à chaque lecture ; l'une tient compte de l'état de la page (instantané et éléments), l'autre non."""
+        e = next((x for x in self.elements if x.get("ref") == a.get("ref")), {}) if a.get("ref") else {}
+        el = tuple(str(e.get(k) or "") for k in ("tag", "type", "name", "id", "label", "placeholder", "text", "href"))
+        args = tuple(str(a.get(k) or "") for k in ("url", "method", "body", "text", "value", "key"))
+        loose = json.dumps([a["action"], el, args, path_of(page.get("url") or "/")])
+        state = hashlib.sha256(json.dumps([page.get("snapshot") or "", [
+            [x.get(k) for k in ("tag", "type", "name", "id", "label", "text", "href")] for x in self.elements]],
+            sort_keys=True).encode("utf-8", "replace")).hexdigest()[:16]
+        return loose, loose + state
+
+    def recent(self):
+        """Dernières actions, masquées, dans la limite MAX_LAST : les plus récentes sont gardées (une coupe par la
+        fin ferait disparaître justement celles que le modèle répète)."""
+        lines, size = [], 0
+        for line in reversed(self.history):
+            line = self.mask(line, MAX_HISTORY_LINE)
+            if size + len(line) + 1 > MAX_LAST:
+                break
+            lines.append(line)
+            size += len(line) + 1
+        return "\n".join(reversed(lines)) or "none"
+
+    def remember(self, page, a, result):
+        line = "step %d on %s: %s" % (self.steps, path_of(page.get("url") or "/"), self.what(a))
+        if a.get("text") is not None:
+            line += " with %s" % json.dumps(a["text"][:60], ensure_ascii=False)
+        line += " -> %s" % result.replace("\n", " ")
+        self.history.append(self.mask(line, MAX_HISTORY_LINE))
+        del self.history[:-MAX_HISTORY]
+
+    def escape(self):
+        """Répétitions en série : l'agent quitte la page pour une page explorée pas encore visitée en phase
+        guidée ; aucune : arrêt (stop « loop »)."""
+        for url in self.pages.values():
+            if page_key(url) not in self.guided_pages and self.call("goto", url=url) is not None:
+                self.history.append(self.mask("the agent left the page because the same actions kept repeating; "
+                                              "now on %s" % path_of(url), MAX_HISTORY_LINE))
+                del self.history[:-MAX_HISTORY]
+                return "moved to %s after repeated actions; try something new here" % path_of(url)
+        return None
 
     def run_action(self, a):
         """Exécute l'action du modèle par le courtier ; texte court du résultat pour le tour suivant."""
@@ -561,6 +644,8 @@ class Agent:
             note = self.mask(a.get("thought") or "", 200)
             r = self.b.call(name, origin="model", kind="model", **(dict(args, note=note) if note else args))
         except bc.BrowserError as e:
+            if "not attached" in str(e) or "no longer on the page" in str(e) or "ambiguous" in str(e):
+                return "refused: the page changed and this element is gone; use the new element list"
             return "refused: %s" % str(e)[:200]
         for k in ("text", "url", "body"):
             for mk in markers(a.get(k) or ""):
@@ -570,6 +655,9 @@ class Agent:
         if name == "http":
             h = r.get("http") or {}
             return "HTTP %s, body: %s" % (h.get("status"), h.get("body") or "")
+        if name == "fill":
+            return ("ok, field filled on %s; the form is not submitted yet: fill its other fields, then press Enter "
+                    "or click its submit button" % path_of(r.get("url") or "/"))
         return "ok, now on %s" % path_of(r.get("url") or "/")
 
     def model_dialogs(self, r):
@@ -587,7 +675,8 @@ class Agent:
         if self.model is None:
             return
         last = "none (start)"
-        if self.call("goto", url=self.target.url) is None:
+        local = 0
+        if self.call("goto", url=self.target.url) is None and self.call("goto", url=self.target.url) is None:
             return
         while self.steps < self.max_steps and self.left() > 60:
             page = self.call("read")
@@ -597,6 +686,7 @@ class Agent:
             self.check_dialogs(page.get("dialogs"))
             self.model_dialogs(page)
             self.elements = (page.get("elements") or [])[:MAX_ELEMENTS]
+            self.guided_pages.add(page_key(page.get("url") or self.target.url))
             action = self.model.next_action(self.prompt(page, last))
             if action is None:
                 self.stopped = "model"
@@ -604,7 +694,29 @@ class Agent:
             self.steps += 1
             if action["action"] == "done":
                 return
+            # 1.2.7 : même action sur le même élément de la même page, sans changement : refusée sans appeler le
+            # courtier ; après plusieurs refus de suite, l'agent change lui-même de page, ou s'arrête.
+            loose, state = self.signatures(action, page)
+            if action["action"] != "report" and (self.seen_actions.get(state, 0) >= MAX_SAME_STATE
+                                                 or self.seen_actions.get(loose, 0) >= MAX_SAME_PAGE):
+                self.repeats += 1
+                local += 1
+                last = ("refused: you already did exactly this here and nothing changed; choose a different "
+                        "action (submit the form, use another element, go to another page) or done")
+                self.remember(page, action, "refused as a repeat")
+                if local >= MAX_LOCAL_REFUSALS:
+                    local = 0
+                    moved = self.escape()
+                    if moved is None:
+                        self.stopped = "loop"
+                        return
+                    last = moved
+                continue
+            local = 0
+            self.seen_actions[loose] = self.seen_actions.get(loose, 0) + 1
+            self.seen_actions[state] = self.seen_actions.get(state, 0) + 1
             last = self.run_action(action)
+            self.remember(page, action, last[:120])
         if self.steps >= self.max_steps:
             self.stopped = "steps"
 
@@ -666,7 +778,7 @@ def summary(agent, mask):
     model = agent.model
     parts = ["%d page(s) visited%s" % (len(paths), " (%s)" % shown if paths else ""),
              "%d form(s)" % len(agent.forms),
-             "%d guided step(s)" % agent.steps,
+             "%d guided step(s)%s" % (agent.steps, " (%d repeat(s) refused)" % agent.repeats if agent.repeats else ""),
              "%d model call(s), %d error(s)" % (model.calls if model else 0, model.errors if model else 0),
              "%d refused browser action(s)%s" % (agent.refused, " (last: %s)" % agent.last_refusal if agent.last_refusal else ""),
              "stop: %s" % agent.stopped,

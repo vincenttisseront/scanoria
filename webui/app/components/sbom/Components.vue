@@ -8,16 +8,12 @@ filtrés, triés et paginés côté serveur ; export CycloneDX ; lien vers le
 projet Dependency-Track quand le SBOM y a été envoyé. La couverture (G15)
 dit combien de composants sans purl ont été ignorés. Rien n'est affiché
 comme HTML : noms et licences viennent de l'outil.
-1.3.5 (W9) : signaux des registres (version retirée, dépréciée, éditeur changé,
-provenance perdue, dépôt archivé, quarantaine), détail en info-bulle (texte du
-registre, jamais du HTML), et filtre « signalés seulement ».
 -->
 
 <script setup lang="ts">
 import type { TableColumn } from '@nuxt/ui'
 import { h } from 'vue'
 import SbomLicenseDecision from './LicenseDecision.vue'
-import { signalKinds, type RegistrySignal, type RegistrySignals } from '#shared/registry'
 
 const props = defineProps<{ scanId: string }>()
 const { t } = useI18n()
@@ -31,7 +27,6 @@ interface Component {
   licenses: string[]
   direct: boolean | null
   paths: string[]
-  signals?: RegistrySignals | null
 }
 interface SbomPage {
   total: number
@@ -39,7 +34,6 @@ interface SbomPage {
   page: number
   per_page: number
   components: Component[]
-  flagged?: number
   ecosystems: { ecosystem: string, count: number }[]
   licenses: { license: string, count: number }[]
   coverage: { components?: number, ignored_no_purl?: number, ignored_invalid_purl?: number, direct_known?: boolean, module?: string | null } | null
@@ -52,7 +46,7 @@ const data = ref<SbomPage | null>(null)
 const loading = ref(false)
 const error = ref('')
 const page = ref(1)
-const filters = reactive({ q: '', ecosystem: 'all', license: 'all', direct: 'all', signals: false, sort: 'name' as (typeof SORTS)[number], order: 'asc' as 'asc' | 'desc' })
+const filters = reactive({ q: '', ecosystem: 'all', license: 'all', direct: 'all', sort: 'name' as (typeof SORTS)[number], order: 'asc' as 'asc' | 'desc' })
 
 // Seule la réponse de la dernière requête est affichée (filtres changés en cours de route).
 let seq = 0
@@ -64,7 +58,6 @@ async function load() {
   if (filters.ecosystem !== 'all') query.ecosystem = filters.ecosystem
   if (filters.license !== 'all') query.license = filters.license
   if (filters.direct !== 'all') query.direct = filters.direct
-  if (filters.signals) query.signals = 'true'
   try {
     const res = await api<SbomPage>(`/api/scans/${encodeURIComponent(props.scanId)}/sbom`, { query })
     if (mine !== seq) return
@@ -127,35 +120,6 @@ const directItems = computed(() => [
 ])
 const sortItems = computed(() => SORTS.map(s => ({ label: t(`sbom.sort.${s}`), value: s })))
 
-/** Couleur d'un signal : compromission ou retrait en rouge, abandon en orange. */
-const SIGNAL_COLOR: Record<RegistrySignal, string> = {
-  yanked: 'bg-error/10 text-error', quarantined: 'bg-error/10 text-error', publisher_changed: 'bg-error/10 text-error',
-  provenance_lost: 'bg-warning/10 text-warning', deprecated: 'bg-warning/10 text-warning', archived: 'bg-warning/10 text-warning',
-}
-
-/** Détail d'un signal en texte simple (info-bulle). */
-function signalDetail(k: RegistrySignal, s: RegistrySignals): string {
-  const d = s[k] ?? {}
-  switch (k) {
-    case 'yanked': return d.reason ? t('sbom.signalDetail.yanked', { reason: d.reason }) : t('sbom.signalHelp.yanked')
-    case 'deprecated': return [d.message, d.replacement ? t('sbom.signalDetail.replacement', { name: d.replacement }) : ''].filter(Boolean).join(' · ') || t('sbom.signalHelp.deprecated')
-    case 'publisher_changed': return d.from && d.to ? t('sbom.signalDetail.publisher', { from: d.from, to: d.to }) : t('sbom.signalHelp.publisher_changed')
-    case 'provenance_lost': return d.previous ? t('sbom.signalDetail.provenance', { version: d.previous }) : t('sbom.signalHelp.provenance_lost')
-    case 'archived': return d.source === 'pypi' ? t('sbom.signalDetail.archivedPypi') : t('sbom.signalHelp.archived')
-    case 'quarantined': return t('sbom.signalHelp.quarantined')
-  }
-}
-
-function signalCell(s: RegistrySignals | null | undefined) {
-  const kinds = signalKinds(s)
-  if (!kinds.length) return h('span', { class: 'text-xs text-muted' }, '—')
-  return h('div', { class: 'flex flex-wrap gap-1' }, kinds.map(k => h('span', {
-    'class': `rounded px-1.5 py-0.5 text-xs ${SIGNAL_COLOR[k]}`,
-    'title': signalDetail(k, s!),
-    'data-slot': 'registry-signal',
-  }, t(`sbom.signals.${k}`))))
-}
-
 function directText(d: boolean | null): string {
   return d === null ? t('sbom.directUnknown') : d ? t('sbom.directYes') : t('sbom.directNo')
 }
@@ -183,7 +147,6 @@ const columns = computed<TableColumn<Component>[]>(() => [
     },
   },
   { id: 'direct', header: t('sbom.columns.direct'), cell: ({ row }) => h('span', { class: 'text-xs' }, directText(row.original.direct)) },
-  { id: 'signals', header: t('sbom.columns.signals'), cell: ({ row }) => signalCell(row.original.signals) },
   { id: 'paths', header: t('sbom.columns.paths'), cell: ({ row }) => h('span', { class: 'font-mono text-xs break-all text-muted' }, row.original.paths.join(', ')) },
 ])
 
@@ -274,10 +237,6 @@ const exportUrl = computed(() => `/api/scans/${encodeURIComponent(props.scanId)}
         <template v-if="data.dtrack && !data.dtrack.url">
           {{ t('sbom.dtrackNoRoute') }}
         </template>
-        <span
-          v-if="data.flagged"
-          data-slot="sbom-flagged"
-        >{{ t('sbom.flagged', { count: data.flagged }) }}</span>
       </p>
       <div class="mb-3 flex flex-wrap items-center gap-2">
         <UInput
@@ -301,11 +260,6 @@ const exportUrl = computed(() => `/api/scans/${encodeURIComponent(props.scanId)}
           v-model="filters.direct"
           :items="directItems"
           class="w-40"
-        />
-        <UCheckbox
-          v-model="filters.signals"
-          :label="t('sbom.filters.signals')"
-          data-testid="sbom-signals"
         />
         <USelect
           v-model="filters.sort"

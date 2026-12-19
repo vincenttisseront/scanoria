@@ -898,17 +898,20 @@ export class ScanWorker {
     catch (e) {
       this.log(`scan ${scanId}: finalize failed: ${(e as Error).message}`)
     }
-    // 1.3.2 (W20) : couverture de veille du SBOM, avant le verdict (raison informative
-    // « trou de couverture » seulement, jamais bloquante).
-    try {
-      await this.integrations.recordWatchCoverage?.(this.pool, { scanId })
-    }
-    catch (e) {
-      this.log(`scan ${scanId}: watch coverage: ${(e as Error).message}`)
-    }
     // 0.7 (D, contrat 33) : « nouveau » d'une PR = absent de la base de la PR (G18).
     await this.integrations.applyPullRequestBaseline?.(this.pool, scanId)
       .catch((e: unknown) => this.log(`scan ${scanId}: PR baseline: ${(e as Error).message}`))
+    // P1 (1.2) : chemin critique, avant le verdict (1.2.2, P3 : lu par les règles critical_*
+    // du gate, inactives par défaut), les tâches IA et la publication ; ne bloque jamais la fin.
+    if (this.integrations.recordCriticality) {
+      try {
+        const p = await this.pool.query<{ project_id: string }>(`SELECT project_id FROM scans WHERE id = $1 AND status = 'ingesting'`, [scanId])
+        if (p.rows[0]) await this.integrations.recordCriticality(this.pool, { scanId, projectId: p.rows[0].project_id, scansDir: this.cfg.scansDir })
+      }
+      catch (e) {
+        this.log(`scan ${scanId}: critical path: ${(e as Error).message}`)
+      }
+    }
     let details: VerdictDetails
     try {
       details = VerdictDetails.parse(await this.integrations.evaluateGate(this.pool, scanId))
@@ -923,13 +926,6 @@ export class ScanWorker {
       [scanId, outcome.status, details.verdict, JSON.stringify(details), outcome.error ? JSON.stringify(outcome.error) : null])
     if (!r.rows[0]) return
     this.log(`scan ${scanId}: ${outcome.status}, verdict ${details.verdict}`)
-    // P1 (1.2) : chemin critique, avant les tâches IA et la publication ; sans effet sur le verdict.
-    try {
-      await this.integrations.recordCriticality?.(this.pool, { scanId, projectId: r.rows[0].project_id, scansDir: this.cfg.scansDir })
-    }
-    catch (e) {
-      this.log(`scan ${scanId}: critical path: ${(e as Error).message}`)
-    }
     try {
       await this.integrations.enqueueAiTask(this.pool, {
         kind: 'explain-verdict', subjectType: 'scan', subjectId: scanId, projectId: r.rows[0].project_id, priority: 10,

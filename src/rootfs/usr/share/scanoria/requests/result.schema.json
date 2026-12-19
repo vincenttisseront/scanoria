@@ -81,8 +81,7 @@
             "restore-backup",
             "test-backup-destination",
             "configure-service-sso",
-            "manage-dtrack",
-            "upstream-releases"
+            "manage-dtrack"
           ]
         }
       ]

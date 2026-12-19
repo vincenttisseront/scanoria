@@ -78,15 +78,11 @@ export const GateRules = z.object({
   // 1.1.11 : résultats SAST, IaC et qualité des chemins de tests comptés dans le verdict
   // (faux par défaut : déclassés, visibles et comptés à part ; shared/test-paths.ts).
   count_test_paths: z.boolean().default(false),
-  // 1.3.1 (W7, W14, décision D4) : vides par défaut, simulées (F9), suggérées (I19) et
-  // validées par un administrateur. Maturité d'exploitation 1 à 3 (1 preuve de
-  // concept, 2 exploit outillé, 3 exploitée) et indice de menace 1 à 100.
-  exploit_maturity_block_from: z.number().int().min(1).max(3).nullable().default(null),
-  threat_block_from: z.number().int().min(1).max(100).nullable().default(null),
-  // 1.3.5 (W9) : faux par défaut, simulé (F9), suggéré (I19) et validé par un administrateur.
-  // Vrai : une version retirée, en quarantaine, publiée par un nouvel éditeur ou qui a perdu sa
-  // provenance bloque (shared/registry.ts, BLOCKING_SIGNALS) ; dépréciée ou archivée, jamais.
-  registry_signals_block: z.boolean().default(false),
+  // 1.2.2 (P3, docs/CHEMIN-CRITIQUE.md) : règles du chemin critique, toutes inactives par
+  // défaut ; une valeur n'entre que par un administrateur, après simulation (F9) ou suggestion (I19).
+  critical_block_from: severity.nullable().default(null), // résultat de criticité ≥ 2 bloquant à partir de cette gravité
+  critical_chains_block: z.boolean().default(false), // résultat pris dans une chaîne toxique C1–C6 bloquant
+  critical_coverage_required: z.boolean().default(false), // chemin critique non calculé ou incomplet = non concluant
 }).strict()
 export type GateRules = z.infer<typeof GateRules>
 
@@ -115,14 +111,9 @@ export const VerdictReason = z.object({
     'malicious-package', 'secret', 'vuln', 'sast', 'iac', 'other',
     'module-error', 'module-missing', 'output-invalid', 'coverage-gap', 'feed-stale',
     'license-denied', 'license-review', 'kev', 'epss', 'quarantine', 'test-paths',
+    'critical-chain', 'critical-score', 'critical-coverage',
     // 1.3.0 (W15) : résultats sur un avis retiré de la base OSV, plus comptés (information).
     'advisory-withdrawn',
-    // 1.3.1 (W7, W14) : maturité d'exploitation ou indice de menace au-dessus du seuil du gate.
-    'exploit-maturity', 'threat',
-    // 1.3.3 (W3, W16) : correspondances CPE du NVD non confirmées, plus comptées (information).
-    'cpe-match',
-    // 1.3.5 (W9) : composants signalés par leur registre (retirés, dépréciés, éditeur changé…).
-    'registry-signal',
   ]),
   blocking: z.boolean(),
   count: z.number().int().min(0),
@@ -166,11 +157,7 @@ export const AI_SUBJECT_TYPES = ['finding', 'scan', 'testbed', 'rule', 'module',
   // 0.9 (migration 020) : I4 et I13 (remédiation), I20 (rapport), I21 (conversation), I26 (ticket).
   'remediation', 'report', 'conversation', 'ticket',
   // 0.10 (migration 022) : I22 (surface d'attaque).
-  'surface',
-  // 1.3.5 (migration 042) : W10 (notes de version amont).
-  'upstream',
-  // 1.3.6 (migration 043) : W18 (résumé de veille hebdomadaire).
-  'digest'] as const
+  'surface'] as const
 export type AiSubjectType = (typeof AI_SUBJECT_TYPES)[number]
 
 /**

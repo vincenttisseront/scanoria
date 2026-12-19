@@ -16,10 +16,6 @@
 # symbolique, membre non déclaré ou en double, membre manquant, archive
 # tronquée, manifeste trop gros, ordre des membres. Après chaque refus :
 # rien n'a changé et le téléversement est supprimé.
-# 1.3.6 (W19) : option watch (bases de veille installées, base jamais
-# téléchargée notée absente sans bloquer, raison « dependency » gardée),
-# export sans module ni veille refusé, export périodique des seules bases
-# de veille, détail des bases importées, âge maximal et origine publiés.
 # Dépendances : bash, python3, jq, openssl, zstd, tar.
 
 # shellcheck disable=SC2016
@@ -134,13 +130,10 @@ GL=$(base_module gitleaks 8.0.0 scanner | jq -c --arg img "$IMAGE" --arg tb "$TB
 	| .testbed = {path: "testbed/", expect: [{rule: "fake-token", category: "secrets", min: 1}]}
 	| .testbed_archive = $tb | .testbed_sha256 = $sha')
 OSV=$(base_module osv-db 1 feed | jq -c '.feed = {format: "osv-zip", mount: "/feeds/osv-db",
-	source: {kind: "https", ref: "https://feeds.exemple.test/{ecosystem}/all.zip"}, schedule: "daily", max_age_days: 9}
+	source: {kind: "https", ref: "https://feeds.exemple.test/{ecosystem}/all.zip"}, schedule: "daily"}
 	| .options.properties.ecosystems = {type: "array", default: ["npm"], items: {type: "string"}}')
-# 1.3.6 (W19) : base de veille installée mais jamais téléchargée (le faux curl ne la sert pas).
-KEV=$(base_module kev 1 feed | jq -c '.feed = {format: "kev-json", mount: "/feeds/kev", max_age_days: 7,
-	source: {kind: "https", ref: "https://feeds.exemple.test/kev.json"}, schedule: "daily", export: {format: "jsonl.gz"}}')
-jq -n --argjson gl "$GL" --argjson osv "$OSV" --argjson kev "$KEV" \
-	'{schema: 1, version: 12, generated_at: "2026-11-24T00:00:00Z", modules: [$gl, $osv, $kev], packs: []}' > "$FIX/catalog/catalog-index.json"
+jq -n --argjson gl "$GL" --argjson osv "$OSV" \
+	'{schema: 1, version: 12, generated_at: "2026-11-24T00:00:00Z", modules: [$gl, $osv], packs: []}' > "$FIX/catalog/catalog-index.json"
 printf '%s  catalog-index.json\n%s  %s\n' "$(sha256sum "$FIX/catalog/catalog-index.json" | cut -d' ' -f1)" "$TB_SHA" "$TB" > "$FIX/catalog/SHA256SUMS"
 openssl pkeyutl -sign -inkey "$TMP/catalog.key" -rawin -in "$FIX/catalog/SHA256SUMS" -out "$FIX/catalog/SHA256SUMS.sig"
 
@@ -319,51 +312,6 @@ hx "$A" export-bundle '{"scheduled": true}'
 expect "export périodique dû : lot produit" "$(code)/$(jq -r .scheduled "$A/var/lib/scanoria/bundles/$(out .name | sed 's/\.tar$/.json/')")" OK/true
 hx "$A" export-bundle '{"scheduled": true}'
 expect "export périodique pas encore dû : rien" "$(code)/$(out .skipped)" OK/not-due
-
-# === 8. Bases de veille (1.3.6, W19) =============================================
-hx "$A" export-bundle '{"modules": []}'
-expect "veille : export sans module ni bases de veille refusé" "$(code)" E_SCHEMA
-hx "$A" export-bundle '{"modules": [], "watch": false}'
-expect "veille : export sans module, watch faux, refusé" "$(code)" E_SCHEMA
-hx "$A" export-bundle '{"modules": [], "watch": "oui"}'
-expect "veille : option watch non booléenne refusée par le schéma" "$(code)" E_SCHEMA
-# osv-db (téléchargée) et kev (jamais téléchargée) installées ; gitleaks n'est pas une base de veille.
-py "$A" 'import json, os; from scanoria import modules
-idx = {m["id"]: m for m in modules.catalog()}
-reg = modules.load_registry()
-reg["modules"].update({k: {"manifest": idx[k], "status": "healthy", "enabled": True, "options": {}} for k in ("gitleaks", "osv-db", "kev")})
-os.makedirs(os.path.dirname(modules.REGISTRY), exist_ok=True)
-open(modules.REGISTRY, "w").write(json.dumps(reg))'
-expect "veille : bases installées de format veille seulement" "$(py "$A" 'from scanoria import bundle, modules; print(",".join(bundle.watch_feed_ids(modules.catalog(), {"gitleaks": "8.0.0", "osv-db": "1", "kev": "1"})))')" kev,osv-db
-hx "$A" export-bundle '{"modules": [], "watch": true, "dry_run": true}'
-expect "veille : estimation, raison « watch », base absente signalée" "$(code)/$(out ' | [.feeds[] | "\(.id):\(.reason):\(.present)"] | join(",")')" OK/kev:watch:false,osv-db:watch:true
-hx "$A" export-bundle '{"modules": ["gitleaks"], "watch": true, "dry_run": true}'
-expect "veille : base requise par un module comptée une fois, raison « dependency » gardée" "$(out ' | [.feeds[] | "\(.id):\(.reason)"] | join(",")')/$(out '.modules | join(",")')" osv-db:dependency,kev:watch/gitleaks,osv-db,kev
-expect "veille : lot de veille sans aucune base téléchargée refusé (il ne contiendrait que le catalogue)" \
-	"$(py "$A" 'from scanoria import bundle, feeds, common
-feeds.has_data = lambda i: False
-try:
-    bundle.build_bundle([], None, watch=True)
-except common.Fail as e:
-    print(e.code)')" E_INVALID_PARAM
-hx "$A" export-bundle '{"modules": [], "watch": true, "keep": 5}'
-WATCHB="$A/var/lib/scanoria/bundles/$(out .name)"
-expect "veille : lot sans module, base OSV, KEV jamais téléchargée notée absente, aucune image" \
-	"$(code)/$(out '.feeds | join(",")')/$(out '.watch_missing | join(",")')/$(out '.images | length')" OK/osv-db/kev/0
-expect "veille : date d'origine de la base dans le manifeste" "$(tar -xOf "$WATCHB" manifest.json | jq -r '.feeds[0].updated_at')" \
-	"$(jq -r .updated_at "$A/var/lib/scanoria/feeds/.store/osv-db/status.json")"
-expect "veille : âge maximal du manifeste et origine publiés (A : téléchargement)" \
-	"$(py "$A" 'from scanoria import feeds, modules; m = [x for x in modules.catalog() if x["id"] == "osv-db"][0]; s = feeds.public_status("osv-db", m); print(s["max_age_days"], s["origin"], "max_age_days" in feeds.public_status("osv-db"))')" "9 download False"
-hx "$B" trust-key '{"action": "add", "public_key": "'"$A_PUB"'", "fingerprint": "'"$A_FP"'"}'
-hx "$B" import-bundle '{"upload_id": "'"$(upload "$B" "$WATCHB")"'"}'
-expect "veille : import, détail de chaque base publié (date, appliquée ou non)" \
-	"$(code)/$(jq -r '.last_import.feeds_detail | map("\(.id):\(.applied):\(.reason)") | join(",")' "$B/var/lib/scanoria/offline/status.json")" \
-	OK/osv-db:false:not-newer
-expect "veille : origine « bundle » publiée sur B" \
-	"$(py "$B" 'from scanoria import feeds, modules; m = [x for x in modules.catalog() if x["id"] == "osv-db"][0]; print(feeds.public_status("osv-db", m)["origin"])')" bundle
-hx "$A" export-bundle '{"schedule": {"enabled": true, "every_days": 7, "keep": 2, "modules": [], "watch": true}}'
-expect "veille : export périodique des seules bases de veille accepté" "$(code)/$(out .schedule.watch)/$(py "$A" 'from scanoria import offline; print(offline.load_schedule()["watch"])')" OK/true/True
-hx "$A" export-bundle '{"schedule": {"enabled": false, "every_days": 7, "keep": 2, "modules": []}}'
 
 # --- Miroir des bases servi à Dependency-Track : HTTPS, réseau de DT seul ---------------
 DTR=$(py "$A" '

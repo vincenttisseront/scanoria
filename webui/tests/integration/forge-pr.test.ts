@@ -232,6 +232,9 @@ describe.skipIf(!DATABASE_URL)('forges, PR et webhooks (chantier D, PostgreSQL)'
         reasons: [{ code: 'secret', blocking: true, count: 1, severity: 'high', module: 'gitleaks', finding_ids: [fid], actions: ['fix', 'request-exception'] }],
         exceptions_applied: [],
       })])
+      // 1.2.2 (P3) : un fichier modifié par la PR est en zone critique Z2.
+      await db.pool.query(`INSERT INTO critical_runs (scan_id, project_id, counts, coverage) VALUES ($1, $2, '{}', '{}')`, [scanId, projectId])
+      await db.pool.query(`INSERT INTO critical_zones (scan_id, zone, path, signal, source) VALUES ($1, 'Z2', 'src/a.ts', 'auth', 'auto'), ($1, 'Z1', 'package.json', 'x', 'auto')`, [scanId])
     })
 
     it('statut, commentaire unique (mis à jour en place) et annotations publiées une fois', async () => {
@@ -244,6 +247,8 @@ describe.skipIf(!DATABASE_URL)('forges, PR et webhooks (chantier D, PostgreSQL)'
       const bot = () => (app.comments.get(1) ?? []).filter(c => c.user.login === fake.login)
       expect(bot()).toHaveLength(1)
       expect(bot()[0]!.body).toContain(shortId(fid))
+      expect(bot()[0]!.body).toMatch(/#### (Chemin critique modifié|Critical path changed) \(1\)/)
+      expect(bot()[0]!.body).toContain('`src/a.ts`')
       expect(app.reviews).toHaveLength(1)
       expect(app.reviews[0]!.comments[0]).toMatchObject({ path: 'src/a.ts', new_position: 3 })
       await publishScan(db.pool, scanId, { phase: 'final' })

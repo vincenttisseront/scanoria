@@ -11,7 +11,6 @@ recharger la page. Toutes les confirmations sont des modales de la console.
 
 <script setup lang="ts">
 import { KEY_FINGERPRINT_RE, MIRROR_URL_RE, PUBLIC_KEY_B64_RE } from '#shared/schemas'
-import { WATCH_FEEDS, feedAgeDays } from '#shared/veille'
 
 const { t, te } = useI18n()
 const { api, errorMessage, errorToast } = useApi()
@@ -56,15 +55,14 @@ interface HistoryRow {
   created_at: string
   finished_at: string | null
 }
-interface Schedule { enabled: boolean, every_days: number, keep: number, modules: string[], watch?: boolean, last_run_at: string | null }
-interface ImportedFeed { id: string, updated_at: string | null, applied: boolean, reason?: string | null }
+interface Schedule { enabled: boolean, every_days: number, keep: number, modules: string[], last_run_at: string | null }
 interface OfflineView {
   available: boolean
   appliance_key: { public_key: string, fingerprint: string } | null
   trusted_keys: TrustedKey[]
   exports: ExportedBundle[]
   history: HistoryRow[]
-  last_import: { at: string, signer_fingerprint: string, created_at: string, catalog_version: number, feeds: string[], feeds_detail?: ImportedFeed[], images: string[], partial?: boolean } | null
+  last_import: { at: string, signer_fingerprint: string, created_at: string, catalog_version: number, feeds: string[], images: string[], partial?: boolean } | null
   mirror: {
     url: string
     addresses: string[]
@@ -104,17 +102,13 @@ onMounted(load)
 
 /** Modules installés (hors feeds : ils suivent les modules qui les demandent, G1). */
 const installed = ref<{ label: string, value: string }[]>([])
-/** 1.3.6 (W19) : bases de veille installées, ajoutées au lot par la case « bases de veille ». */
-const watchInstalled = ref<{ id: string, name: string }[]>([])
 onMounted(async () => {
   try {
     const cat = await api<{ modules: { id: string, name: string, type: string, installed: unknown }[] }>('/api/catalog')
     installed.value = cat.modules.filter(m => m.installed && m.type !== 'feed').map(m => ({ label: m.name, value: m.id }))
-    watchInstalled.value = cat.modules.filter(m => m.installed && m.type === 'feed' && (WATCH_FEEDS as readonly string[]).includes(m.id)).map(m => ({ id: m.id, name: m.name }))
   }
   catch {
     installed.value = []
-    watchInstalled.value = []
   }
 })
 
@@ -189,32 +183,20 @@ const activeKeys = computed(() => view.value.trusted_keys.filter(k => !k.revoked
 
 // --- Export ---
 const exportModules = ref<string[]>([])
-// 1.3.6 (W19) : bases de veille ajoutées par défaut, pour qu'une appliance hors ligne ait la même veille.
-const exportWatch = ref(true)
-const withWatch = computed(() => exportWatch.value && watchInstalled.value.length > 0)
-const canExport = computed(() => exportModules.value.length > 0 || withWatch.value)
 const estimateReq = useHelperRequest()
 const exportReq = useHelperRequest()
-const estimate = ref<{ estimated_bytes: number, modules: string[], feeds: { id: string, reason?: string }[], images: { module: string }[] } | null>(null)
-watch([exportModules, exportWatch], () => {
+const estimate = ref<{ estimated_bytes: number, modules: string[], feeds: string[], images: string[] } | null>(null)
+watch(exportModules, () => {
   estimate.value = null
 })
-function exportBody(): { modules: string[], watch?: true } {
-  return withWatch.value ? { modules: exportModules.value, watch: true } : { modules: exportModules.value }
-}
 async function runEstimate() {
-  const r = await estimateReq.run('/api/system/offline/export', { ...exportBody(), dry_run: true }, { timeoutMs: 10 * 60_000 })
+  const r = await estimateReq.run('/api/system/offline/export', { modules: exportModules.value, dry_run: true }, { timeoutMs: 10 * 60_000 })
   estimate.value = r?.status === 'ok' ? r.output as typeof estimate.value : null
 }
 const exportOpen = ref(false)
-/** W19 : bases de veille sautées par le dernier export, faute de données. */
-const exportMissing = ref<string[]>([])
 async function runExport() {
   exportOpen.value = false
-  exportMissing.value = []
-  const r = await exportReq.run('/api/system/offline/export', exportBody(), { timeoutMs: 60 * 60_000 })
-  const missing = r?.status === 'ok' ? (r.output as { watch_missing?: unknown } | null)?.watch_missing : null
-  exportMissing.value = Array.isArray(missing) ? missing.filter((x): x is string => typeof x === 'string') : []
+  const r = await exportReq.run('/api/system/offline/export', { modules: exportModules.value }, { timeoutMs: 60 * 60_000 })
   if (r) await load()
 }
 
@@ -222,16 +204,16 @@ async function runExport() {
 const schedule = ref<Schedule>({ enabled: false, every_days: 7, keep: 2, modules: [], last_run_at: null })
 const scheduleTouched = ref(false)
 watch(view, (v) => {
-  if (loaded.value && !scheduleTouched.value) schedule.value = { ...v.schedule, modules: [...v.schedule.modules], watch: v.schedule.watch === true }
+  if (loaded.value && !scheduleTouched.value) schedule.value = { ...v.schedule, modules: [...v.schedule.modules] }
 })
 watch(schedule, () => {
   scheduleTouched.value = true
 }, { deep: true, flush: 'sync' })
 const scheduleReq = useHelperRequest()
-const scheduleValid = computed(() => !schedule.value.enabled || schedule.value.modules.length > 0 || schedule.value.watch === true)
+const scheduleValid = computed(() => !schedule.value.enabled || schedule.value.modules.length > 0)
 async function saveSchedule() {
-  const { enabled, every_days, keep, modules, watch } = schedule.value
-  const r = await scheduleReq.run('/api/system/offline/schedule', { schedule: { enabled, every_days, keep, modules, watch: watch === true } })
+  const { enabled, every_days, keep, modules } = schedule.value
+  const r = await scheduleReq.run('/api/system/offline/schedule', { schedule: { enabled, every_days, keep, modules } })
   scheduleTouched.value = false
   if (r) await load()
 }
@@ -512,19 +494,12 @@ const runningLabel = computed(() => {
               data-testid="export-modules"
             />
           </UFormField>
-          <UCheckbox
-            v-model="exportWatch"
-            :disabled="!watchInstalled.length"
-            :label="t('offline.export.watch', { n: watchInstalled.length })"
-            :description="watchInstalled.length ? t('offline.export.watchList', { list: watchInstalled.map(w => w.name).join(', ') }) : t('offline.export.watchNone')"
-            data-testid="export-watch"
-          />
           <p
             v-if="estimate"
             class="text-sm"
             data-testid="export-estimate"
           >
-            {{ t('offline.export.estimate', { size: size(estimate.estimated_bytes), feeds: estimate.feeds.map(f => f.id).join(', ') || t('common.none') }) }}
+            {{ t('offline.export.estimate', { size: size(estimate.estimated_bytes), feeds: estimate.feeds.join(', ') || t('common.none') }) }}
           </p>
           <div class="flex flex-wrap gap-2">
             <UButton
@@ -532,28 +507,19 @@ const runningLabel = computed(() => {
               icon="i-lucide-calculator"
               :label="t('offline.export.estimateButton')"
               :loading="estimateReq.running.value"
-              :disabled="!canExport || anyRunning"
+              :disabled="!exportModules.length || anyRunning"
               @click="runEstimate"
             />
             <UButton
               icon="i-lucide-package"
               :label="t('offline.export.run')"
               :loading="exportReq.running.value"
-              :disabled="!canExport || anyRunning"
+              :disabled="!exportModules.length || anyRunning"
               data-testid="export-run"
               @click="exportOpen = true"
             />
           </div>
         </div>
-        <UAlert
-          v-if="exportMissing.length"
-          class="mt-3"
-          color="warning"
-          variant="subtle"
-          icon="i-lucide-triangle-alert"
-          :title="t('offline.export.watchMissing', { list: exportMissing.join(', ') })"
-          data-testid="export-watch-missing"
-        />
         <div class="mt-4">
           <h3 class="text-sm font-semibold">
             {{ t('offline.export.list') }}
@@ -631,17 +597,6 @@ const runningLabel = computed(() => {
               multiple
               class="w-full"
               :placeholder="t('offline.export.choose')"
-            />
-          </UFormField>
-          <UFormField
-            :label="t('offline.export.watchShort')"
-            :description="t('offline.schedule.watchHelp')"
-          >
-            <UCheckbox
-              :model-value="schedule.watch === true"
-              :label="t('offline.export.watch', { n: watchInstalled.length })"
-              data-testid="schedule-watch"
-              @update:model-value="(v: boolean | 'indeterminate') => { schedule.watch = v === true }"
             />
           </UFormField>
           <UFormField :label="t('offline.schedule.everyDays')">
@@ -739,23 +694,6 @@ const runningLabel = computed(() => {
             images: view.last_import.images.join(', ') || t('common.none'),
           }) }}
         </p>
-        <ul
-          v-if="view.last_import?.feeds_detail?.length"
-          class="mt-2 space-y-0.5 text-xs text-muted"
-          data-testid="last-import-feeds"
-        >
-          <li
-            v-for="f in view.last_import.feeds_detail"
-            :key="f.id"
-          >
-            {{ t('offline.import.feedLine', {
-              id: f.id,
-              date: f.updated_at ? fmt.date(f.updated_at) : '—',
-              days: feedAgeDays(f.updated_at) ?? '—',
-              state: f.applied ? t('offline.import.applied') : t('offline.import.notNewer'),
-            }) }}
-          </li>
-        </ul>
         <UAlert
           v-if="view.last_import?.partial"
           class="mt-3"

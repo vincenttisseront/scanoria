@@ -167,33 +167,9 @@ describe('Mes notifications', () => {
     const vm = w.vm as unknown as { form: { project_id: string, events: string[] }, subscribe: () => Promise<void>, remove: (s: unknown) => Promise<void> }
     Object.assign(vm.form, { project_id: 'p1', events: ['secret.new'] })
     await vm.subscribe()
-    expect(callsTo('POST', '/api/notifications/me')[0]!.body).toEqual({ events: ['secret.new'], project_id: 'p1', scope: 'all' })
+    expect(callsTo('POST', '/api/notifications/me')[0]!.body).toEqual({ events: ['secret.new'], project_id: 'p1' })
     await vm.remove({ id: 's9' })
     expect(callsTo('DELETE', '/api/notifications/subscriptions/s9')).toHaveLength(1)
-  })
-
-  it('W17 : portée « ce qui me touche », événements limités, abonnement marqué', async () => {
-    setUser('viewer')
-    route('GET', '/api/notifications/me', () => me({
-      events: ['scan.failed', 'veille.alert'], mine_events: ['veille.alert'],
-      subscriptions: [{ id: 's7', event: 'veille.alert', project_id: null, project_name: null, scope: 'mine' }],
-    }))
-    route('GET', '/api/projects', () => ({ items: [] }))
-    route('POST', '/api/notifications/me', () => ({ created: 1 }))
-    const w = await mountIn(MyNotifications)
-    await settle()
-    expect(document.body.querySelector('[data-testid="notify-me-scope"]')).not.toBeNull()
-    expect(bodyText()).toMatch(/Alerte de veille [^·]*· [^·]+ · ce qui me touche/)
-    const vm = w.vm as unknown as { form: { scope: string, events: string[] }, eventItems: { value: string }[], subscribe: () => Promise<void> }
-    vm.form.events = ['scan.failed']
-    vm.form.scope = 'mine'
-    await settle()
-    // Un événement sans public quitte la sélection quand la portée devient « mine ».
-    expect(vm.form.events).toEqual([])
-    expect(vm.eventItems.map(e => e.value)).toEqual(['veille.alert'])
-    vm.form.events = ['veille.alert']
-    await vm.subscribe()
-    expect(callsTo('POST', '/api/notifications/me')[0]!.body).toEqual({ events: ['veille.alert'], project_id: null, scope: 'mine' })
   })
 
   it('sans canal ou sans adresse : expliqué, aucun formulaire', async () => {

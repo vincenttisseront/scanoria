@@ -563,6 +563,14 @@ function requestText(x: DastTarget): string | null {
       >
         {{ scanTarget.url }}
       </p>
+      <UAlert
+        v-if="scanTarget && scanMode === 'active' && scanTarget.kind === 'permanent'"
+        color="error"
+        variant="subtle"
+        icon="i-lucide-triangle-alert"
+        :title="t('dast.scanModal.permanentWarning', { url: scanTarget.url })"
+        data-dast-scan-permanent-warning
+      />
       <UFormField
         v-if="scanTarget && !scanTarget.project_id"
         :label="t('dast.form.project')"

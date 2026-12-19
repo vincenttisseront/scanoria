@@ -222,7 +222,6 @@ describe.skipIf(!DATABASE_URL)('simulateur de quality gate (F9, PostgreSQL réel
     expect(effectOf('failed', 'inconclusive')).toBe('unchanged')
     const d = (codes: string[], newCode = true) => ({ rules: { ...defaults(), new_code_only: newCode }, reasons: codes.map(code => ({ code, blocking: true })) }) as never
     expect(responsibleRules(d(['secret']), d(['kev', 'vuln'], false))).toEqual(['kev_blocks', 'max_secrets', 'new_code_only', 'vuln_block_from'])
-    expect(responsibleRules(d([]), d(['exploit-maturity', 'threat']))).toEqual(['exploit_maturity_block_from', 'threat_block_from'])
     expect(changedRules(null, defaults())).toEqual([])
     expect(changedRules(defaults(), { ...defaults(), quarantine_days: 0 })).toEqual(['quarantine_days'])
   })

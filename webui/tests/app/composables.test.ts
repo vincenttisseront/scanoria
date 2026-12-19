@@ -124,13 +124,7 @@ describe('useFormat', () => {
     expect(f.gb(undefined)).toBe('?')
     expect(f.fingerprint('aabbcc')).toBe('AA:BB:CC')
     expect(f.fingerprint(null)).toBe('—')
-    // 1.3.3 : jour seul, une date sans heure n’est jamais décalée par le fuseau.
-    expect(f.day('2026-12-01')).toBe('1 déc. 2026')
-    expect(f.day('2026-12-01T08:00:00Z')).toMatch(/^\d{1,2} déc\. 2026$/)
-    expect(f.day(null)).toBe('jamais')
-    expect(f.day('pas-une-date')).toBe('pas-une-date')
     await setLocale('en')
-    expect(f.day('2026-12-01')).toBe('1 Dec 2026')
     expect(f.gb(1536)).toBe('1.5')
     expect(f.date(undefined)).toBe('never')
   })
