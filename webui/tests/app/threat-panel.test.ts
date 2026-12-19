@@ -4,7 +4,8 @@
 // 1.3.1 (W2, W4, W7, W14) : panneau « menace réelle » de la fiche résultat
 // (indice et facteurs, maturité, données de chaque source, sources consultées,
 // maturité inconnue sans source d'exploits) et badges de la liste (exploitée
-// hors KEV, exploit outillé, preuve de concept, indice de menace).
+// hors KEV, exploit outillé, preuve de concept, indice de menace). 1.3.3 (W3,
+// W5) : publications du CERT-FR et note du NVD.
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { enableAutoUnmount } from '@vue/test-utils'
@@ -113,6 +114,42 @@ describe('menace réelle (fiche)', () => {
     await mountIn(ThreatPanel, { props: { findingId: ID } })
     await settle()
     expect(bodyText()).toContain('La menace réelle n’a pas pu être chargée.')
+  })
+
+  it('1.3.3 (W3, W5) : publications CERT-FR avec liens, note du NVD, CVE connue du seul NVD', async () => {
+    route('GET', `/api/findings/${ID}/threat`, () => ({
+      maturity: 3, exploited: true, criticality: null, threat: { score: 45, factors: [{ code: 'exploited', points: 45 }] },
+      vulns: [
+        vuln('CVE-2026-3001', {
+          certfr: { refs: ['CERTFR-2026-ALE-001', 'CERTFR-2026-AVI-0101', 'pas-une-ref'], count: 3, alert: 'CERTFR-2026-ALE-001', alert_open: true },
+          nvd: { status: 'analyzed', cvss: 9.8, cvss_version: '3.1' },
+        }),
+        vuln('CVE-2026-3002', { kev: false, nvd: { status: 'awaiting', cvss: null, cvss_version: null } }),
+        vuln('CVE-2026-3003', { certfr: { refs: ['CERTFR-2026-AVI-0102'], count: 1, alert: 'CERTFR-2025-ALE-009', alert_open: false } }),
+        vuln('CVE-2026-3004', { nvd: { status: 'inconnu', cvss: 5, cvss_version: '3.1' } }),
+      ],
+      sources: [...SOURCES(['epss']), { id: 'cert-fr', imported_at: '2026-12-12T07:00:00Z' }, { id: 'nvd-cpe', imported_at: null }],
+    }))
+    await mountIn(ThreatPanel, { props: { findingId: ID } })
+    await settle()
+    // État NVD inconnu de la console : rien n’est affiché pour cet identifiant.
+    expect(qa('[data-slot="threat-vuln"]').map(v => v.querySelector('.font-mono')!.textContent)).toEqual(['CVE-2026-3001', 'CVE-2026-3002', 'CVE-2026-3003'])
+    const first = qa('[data-slot="threat-vuln"]')[0]!
+    expect([...first.querySelectorAll<HTMLElement>('[data-line]')].map(l => l.dataset.line)).toEqual(['certfr', 'nvd'])
+    const certfr = first.querySelector<HTMLElement>('[data-line="certfr"]')!
+    expect(certfr.textContent!.replace(/\s+/g, ' ')).toContain('CERT-FR : 3 publication(s) · alerte CERTFR-2026-ALE-001 en cours')
+    // Seules les références valides deviennent des liens, ouverts hors de la console.
+    const links = [...certfr.querySelectorAll<HTMLAnchorElement>('a')]
+    expect(links.map(a => a.getAttribute('href'))).toEqual(['https://cert.cyber.gouv.fr/alerte/CERTFR-2026-ALE-001/', 'https://cert.cyber.gouv.fr/avis/CERTFR-2026-AVI-0101/'])
+    expect(links.every(a => a.target === '_blank' && a.rel.includes('noopener'))).toBe(true)
+    expect(first.querySelector('[data-line="nvd"]')!.textContent).toContain('NVD : CVSS 3.1 9.8 · analysée')
+    const text = bodyText()
+    expect(text).toContain('NVD : en attente d’analyse')
+    expect(text).toContain('CERT-FR : 1 publication(s) · alerte CERTFR-2025-ALE-009')
+    expect(text).not.toContain('CERTFR-2025-ALE-009 en cours')
+    const sources = q('[data-slot="threat-sources"]')!.textContent!.replace(/\s+/g, ' ')
+    expect(sources).toContain('CERT-FR : importée le')
+    expect(sources).toContain('NVD (CPE) : jamais importée')
   })
 })
 

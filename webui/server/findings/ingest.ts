@@ -26,6 +26,7 @@ import { assignOwners, readCodeowners } from './owners'
 import { applyTriageRulesOnIngest } from './triage-rules'
 import { closeStaleFindings } from './stale-findings'
 import { recordEolFindings } from './eol'
+import { recordNvdFindings } from './nvd'
 import { INVENTORY_MODULE, inventoryFromSarif, storeAgentInventory } from '../ai/agent-inventory'
 
 export const MAX_OUTPUT_BYTES = 64 * 1024 * 1024
@@ -405,6 +406,8 @@ export async function finalizeScanFindings(db: Db, scanId: string, opts: { compl
     const scan = await loadScan(q, scanId)
     // 1.3.0 (W8) : fins de vie des composants du SBOM, avant le calcul de « nouveau ».
     await recordEolFindings(q, scan.id, ingestSyntheticFindings)
+    // 1.3.3 (W3, W16) : correspondances CPE du NVD (composants « generic » et produits déclarés).
+    await recordNvdFindings(q, scan.id, ingestSyntheticFindings)
     // J6 (0.6) : une analyse externe se compare seulement à la précédente du même
     // outil externe, et une analyse de l'appliance jamais à une analyse externe ;
     // sinon un téléversement rendrait « nouveaux » tous les résultats suivants.

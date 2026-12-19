@@ -19,6 +19,7 @@
 // après 24 h) : sbomDocument en régénère un CycloneDX 1.6 pour l'export et la
 // re-corrélation (F3).
 
+import { componentCpes, MAX_CPES } from './cpe'
 import type pg from 'pg'
 import type { Queryable } from '../utils/db'
 import { withTransaction } from '../utils/db'
@@ -49,12 +50,16 @@ export interface SbomComponent {
   licenses: string[]
   direct: boolean | null
   paths: string[]
+  /** 1.3.3 (W3) : CPE 2.3 déclarés par le composant (au plus MAX_CPES). */
+  cpes: string[]
 }
 
 export interface SbomCoverage {
   components: number
   ignored_no_purl: number
   ignored_invalid_purl: number
+  /** 1.3.3 (W3) : composants sans purl gardés grâce à leur CPE (purl pkg:generic synthétisé). */
+  from_cpe?: number
   direct_known: boolean
   spec_version: string
   /** Liens du graphe de dépendances gardés (dependencies[] du document). */
@@ -153,6 +158,17 @@ export function displayName(p: ParsedPurl): string {
 
 const str = (v: unknown, max: number): string | null => (typeof v === 'string' && v.trim() && v.length <= max ? v.trim() : null)
 
+/**
+ * 1.3.3 (W3) : purl `pkg:generic/<nom>@<version>` d'un composant sans purl qui
+ * porte un CPE valide (binaire, produit embarqué) ; sans nom ni CPE : null.
+ */
+function cpePurl(c: Record<string, unknown>, cpes: string[]): string | null {
+  const name = str(c.name, 256)
+  if (!cpes.length || !name) return null
+  const version = str(c.version, 256)
+  return `pkg:generic/${encodeURIComponent(name)}${version ? `@${encodeURIComponent(version)}` : ''}`
+}
+
 function licensesOf(c: Record<string, unknown>): string[] {
   const out = new Set<string>()
   const list = Array.isArray(c.licenses) ? c.licenses : []
@@ -240,6 +256,7 @@ export function parseSbom(doc: unknown): { components: SbomComponent[], edges: S
   let seen = 0
   let noPurl = 0
   let badPurl = 0
+  let fromCpe = 0
   const visit = (items: unknown, depth: number) => {
     if (items === undefined) return
     if (!Array.isArray(items)) throw new SbomError('malformed', 'nested components is not an array')
@@ -249,9 +266,16 @@ export function parseSbom(doc: unknown): { components: SbomComponent[], edges: S
       seen++
       if (seen > MAX_COMPONENTS) throw new SbomError('too-many-components', `more than ${MAX_COMPONENTS} components`)
       const c = item as Record<string, unknown>
-      if (typeof c.purl !== 'string' || !c.purl) noPurl++
+      const own = typeof c.purl === 'string' && c.purl ? c.purl : null
+      // CPE gardés pour les seuls composants « generic » (ou sans purl) : les autres
+      // écosystèmes sont couverts par leur purl (OSV, Trivy, Grype), et les CPE que
+      // Syft devine pour eux ne feraient que du bruit.
+      const cpes = own === null || /^pkg:generic\//i.test(own) ? componentCpes(c) : []
+      const purl = own ?? cpePurl(c, cpes)
+      if (!purl) noPurl++
       else {
-        const p = normalizePurl(c.purl)
+        if (own === null) fromCpe++
+        const p = normalizePurl(purl)
         if (!p) badPurl++
         else {
           const ref = typeof c['bom-ref'] === 'string' ? c['bom-ref'] : null
@@ -262,11 +286,12 @@ export function parseSbom(doc: unknown): { components: SbomComponent[], edges: S
           if (prev) {
             prev.licenses = [...new Set([...prev.licenses, ...licensesOf(c)])].slice(0, MAX_LICENSES)
             prev.paths = [...new Set([...prev.paths, ...pathsOf(c)])].slice(0, MAX_PATHS)
+            prev.cpes = [...new Set([...prev.cpes, ...cpes])].slice(0, MAX_CPES)
             if (isDirect !== null) prev.direct = (prev.direct ?? false) || isDirect
           }
           else {
             byPurl.set(p.purl, { purl: p.purl, ecosystem: p.type, name, version: p.version?.slice(0, 256) ?? null,
-              licenses: licensesOf(c), direct: isDirect, paths: pathsOf(c) })
+              licenses: licensesOf(c), direct: isDirect, paths: pathsOf(c), cpes })
           }
         }
       }
@@ -277,6 +302,7 @@ export function parseSbom(doc: unknown): { components: SbomComponent[], edges: S
   const components = [...byPurl.values()].sort((a, b) => (a.purl < b.purl ? -1 : a.purl > b.purl ? 1 : 0))
   const graph = edgesOf(d, refToPurl)
   return { components, edges: graph.edges, coverage: { components: components.length, ignored_no_purl: noPurl, ignored_invalid_purl: badPurl,
+    ...(fromCpe ? { from_cpe: fromCpe } : {}),
     direct_known: direct !== null, spec_version: d.specVersion, edges: graph.edges.length, ...(graph.truncated ? { edges_truncated: true } : {}) } }
 }
 
@@ -311,10 +337,11 @@ export async function ingestSbom(db: pg.Pool, args: { scanId: string, projectId:
     for (let i = 0; i < components.length; i += BATCH) {
       const part = components.slice(i, i + BATCH)
       await c.query(
-        `INSERT INTO sbom_components (scan_id, project_id, purl, ecosystem, name, version, licenses, direct, paths)
+        `INSERT INTO sbom_components (scan_id, project_id, purl, ecosystem, name, version, licenses, direct, paths, cpes)
          SELECT $1, $2, x.purl, x.ecosystem, x.name, x.version,
-                ARRAY(SELECT jsonb_array_elements_text(x.licenses)), x.direct, ARRAY(SELECT jsonb_array_elements_text(x.paths))
-           FROM jsonb_to_recordset($3::jsonb) AS x(purl text, ecosystem text, name text, version text, licenses jsonb, direct boolean, paths jsonb)`,
+                ARRAY(SELECT jsonb_array_elements_text(x.licenses)), x.direct, ARRAY(SELECT jsonb_array_elements_text(x.paths)),
+                ARRAY(SELECT jsonb_array_elements_text(COALESCE(x.cpes, '[]'::jsonb)))
+           FROM jsonb_to_recordset($3::jsonb) AS x(purl text, ecosystem text, name text, version text, licenses jsonb, direct boolean, paths jsonb, cpes jsonb)`,
         [args.scanId, args.projectId, JSON.stringify(part)])
     }
     await c.query(
@@ -334,7 +361,7 @@ export async function recordDtrackProject(db: Queryable, scanId: string, uuid: s
     [scanId, uuid])
 }
 
-export interface SbomRow extends SbomComponent { published_at: string | null }
+export interface SbomRow extends Omit<SbomComponent, 'cpes'> { published_at: string | null }
 
 /**
  * Sortie CycloneDX d'un module, lue par le worker (contrat 14) : un SBOM est
@@ -391,7 +418,7 @@ export async function scanSbom(db: Queryable, scanId: string): Promise<SbomRow[]
 const SPDX_LIKE_RE = /^[A-Za-z0-9.+:()-]+(?: (?:AND|OR|WITH) [A-Za-z0-9.+:()-]+)*$/
 
 /** CycloneDX 1.6 régénéré depuis sbom_components (export, re-corrélation F3). */
-export function sbomDocument(rows: SbomComponent[], meta: { scanId: string, project: string, createdAt?: string | null }): Record<string, unknown> {
+export function sbomDocument(rows: Omit<SbomComponent, 'cpes'>[], meta: { scanId: string, project: string, createdAt?: string | null }): Record<string, unknown> {
   return {
     bomFormat: 'CycloneDX',
     specVersion: '1.6',

@@ -2,13 +2,15 @@
 SPDX-License-Identifier: AGPL-3.0-or-later
 Copyright (C) 2026 Vincent Tisseront
 
-Veille (W12, W17, W20) : fil des avis qui touchent nos projets, regroupés par
-alias (CVE, GHSA, EUVD, CERT-FR, OSV), couverture des sources par écosystème,
+Veille (W12, W16, W17, W20) : fil des avis qui touchent nos projets, regroupés par
+alias (CVE, GHSA, EUVD, OSV ; références CERT-FR affichées), couverture des sources par écosystème,
 et composants ou éditeurs suivis par la personne connectée. Lecture seule hors
 de ses propres suivis ; indicateur d'attente pendant chaque chargement.
 -->
 
 <script setup lang="ts">
+import { certfrUrl } from '#shared/certfr'
+
 type Reason = 'malicious' | 'exploited' | 'weaponized'
 interface Advisory {
   key: string
@@ -22,6 +24,7 @@ interface Advisory {
   threat: number | null
   withdrawn: boolean
   attack_path: boolean
+  certfr?: string[]
   mine: boolean
   findings: number
   first_seen_at: string
@@ -31,7 +34,7 @@ interface Advisory {
   projects: { id: string, slug: string, name: string, findings: number, attack_path: boolean, owners: string[] }[]
 }
 interface Feed { generated_at: string, days: number, total: number, truncated: boolean, items: Advisory[] }
-interface SourceView { id: string, scanner: string, feed: string, scanner_active: boolean, feed_status: string | null, updated_at: string | null, active: boolean, types: string[] }
+interface SourceView { id: string, scanner: string | null, feed: string, scanner_active: boolean, feed_status: string | null, updated_at: string | null, active: boolean, types: string[] }
 interface Coverage {
   generated_at: string
   sources: SourceView[]
@@ -50,7 +53,7 @@ const route = useRoute()
 const router = useRouter()
 const toast = useToast()
 
-const TABS = ['feed', 'coverage', 'watches'] as const
+const TABS = ['feed', 'coverage', 'products', 'watches'] as const
 type Tab = typeof TABS[number]
 const ANY = 'any'
 const WATCH_ECOSYSTEMS = ['npm', 'pypi', 'maven', 'golang', 'cargo', 'gem', 'nuget', 'composer', 'github', 'deb', 'rpm', 'apk']
@@ -169,14 +172,20 @@ async function removeWatch(w: Watch) {
   }
 }
 
+// L'onglet « Produits » (W16) charge lui-même ses données.
 function load(which: Tab) {
   if (which === 'feed') return loadFeed()
   if (which === 'coverage') return loadCoverage()
-  return loadWatches()
+  if (which === 'watches') return loadWatches()
+}
+function loaded(which: Tab): boolean {
+  if (which === 'feed') return !!feed.value
+  if (which === 'coverage') return !!coverage.value
+  return which === 'products' || !!watches.value
 }
 watch(tab, (v) => {
   void router.replace({ query: { ...route.query, tab: v === 'feed' ? undefined : v } })
-  if (v === 'feed' ? !feed.value : v === 'coverage' ? !coverage.value : !watches.value) void load(v)
+  if (!loaded(v)) void load(v)
 })
 onMounted(() => {
   void load(tab.value)
@@ -398,6 +407,25 @@ function sourceLabel(id: string) {
           >
             {{ t('veille.aliases', { ids: a.ids.filter(i => i !== a.key).join(', ') }) }}
           </p>
+          <p
+            v-if="a.certfr?.length"
+            class="mt-1 text-xs text-muted"
+            data-testid="veille-certfr"
+          >
+            {{ t('veille.certfr') }}
+            <template
+              v-for="(r, i) in a.certfr"
+              :key="r"
+            >
+              {{ i ? ', ' : '' }}<a
+                v-if="certfrUrl(r)"
+                :href="certfrUrl(r)!"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="font-mono hover:underline"
+              >{{ r }}</a>
+            </template>
+          </p>
           <div class="mt-3 grid gap-3 md:grid-cols-2">
             <div>
               <h3 class="text-xs font-semibold text-muted uppercase">
@@ -504,8 +532,10 @@ function sourceLabel(id: string) {
               </UBadge>
               <span class="font-medium">{{ sourceLabel(s.id) }}</span>
               <span class="text-xs text-muted">
-                {{ s.scanner_active ? t('veille.coverage.scannerOk', { scanner: s.scanner }) : t('veille.coverage.scannerMissing', { scanner: s.scanner }) }}
-                · {{ s.feed_status ? t('veille.coverage.feed', { feed: s.feed, status: t(`veille.coverage.feedStatus.${s.feed_status}`) }) : t('veille.coverage.feedMissing', { feed: s.feed }) }}
+                <template v-if="s.scanner">
+                  {{ s.scanner_active ? t('veille.coverage.scannerOk', { scanner: s.scanner }) : t('veille.coverage.scannerMissing', { scanner: s.scanner }) }} ·
+                </template>
+                {{ s.feed_status ? t('veille.coverage.feed', { feed: s.feed, status: t(`veille.coverage.feedStatus.${s.feed_status}`) }) : t('veille.coverage.feedMissing', { feed: s.feed }) }}
                 <template v-if="s.updated_at"> · {{ fmt.date(s.updated_at) }}</template>
               </span>
             </li>
@@ -589,6 +619,12 @@ function sourceLabel(id: string) {
         </UCard>
       </template>
     </template>
+
+    <!-- Produits utilisés hors SBOM (W16). -->
+    <VeilleProducts
+      v-else-if="tab === 'products'"
+      :project-id="projectId"
+    />
 
     <!-- Composants et éditeurs suivis (W17). -->
     <template v-else>
