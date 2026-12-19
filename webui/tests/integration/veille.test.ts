@@ -35,10 +35,12 @@ describe.skipIf(!DATABASE_URL)('veille vulnérabilités 1.3.0 (PostgreSQL réel)
   let number = 0
 
   async function state(feeds: string[], modules: string[] = []) {
+    // Base fraîche par rapport à l'horloge réelle : le gate applique G16 (âge des bases).
+    const fresh = new Date(Date.now() - 3_600_000).toISOString()
     await writeFile(stateFile, JSON.stringify({
       modules: modules.map(id => ({ id, version: '1.0.0', type: 'scanner', status: 'healthy', enabled: true, installed_at: null, options: {}, testbed: null, route: null, last_error: null })),
       operations: [],
-      feeds: feeds.map(id => ({ id, updated_at: '2026-12-12T06:00:00Z', checked_at: '2026-12-12T06:00:00Z', size_mb: 1, status: 'ok', error: null })),
+      feeds: feeds.map(id => ({ id, updated_at: fresh, checked_at: fresh, size_mb: 1, status: 'ok', error: null })),
     }))
   }
   async function exportFile(feed: string, rows: unknown[]) {
