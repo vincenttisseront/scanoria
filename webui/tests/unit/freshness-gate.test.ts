@@ -187,3 +187,66 @@ describe('feedAgeDays (§ 9, console)', () => {
     expect(feedAgeDays('n/a', now)).toBeNull()
   })
 })
+
+// 1.3.6 (W19) : les bases de veille ne comptent que si une règle de veille
+// (vide par défaut, D4) les lit ; module = identifiant de la base.
+describe('G16 : bases de veille lues par une règle de veille', () => {
+  const watch = (feeds: Record<string, unknown>[]) => feeds.map(f => ({ max_age_days: 7, ...f }))
+  const stale = watch([
+    { id: 'exploitdb', updated_at: daysBefore(20), max_age_days: 14 },
+    { id: 'epss', updated_at: daysBefore(9) },
+    { id: 'osv-db', updated_at: daysBefore(30) },
+    { id: 'csaf', updated_at: null },
+  ])
+
+  it('règles de veille vides (défaut) : aucune raison, même avec des bases anciennes', () => {
+    expect(GateRules.parse({}).exploit_maturity_block_from ?? null).toBeNull()
+    expect(GateRules.parse({}).threat_block_from ?? null).toBeNull()
+    const v = run({ watchFeeds: stale })
+    expect(v.verdict).toBe('passed')
+    expect(v.reasons).toEqual([])
+  })
+
+  it('maturité active : bases qu’elle lit seulement (Exploit-DB oui, EPSS non) ; seuil du manifeste respecté', () => {
+    const v = run({ watchFeeds: stale }, { exploit_maturity_block_from: 2 })
+    expect(v.verdict).toBe('inconclusive')
+    expect(v.reasons).toEqual([{
+      code: 'feed-stale', blocking: true, count: 20, severity: null, module: 'exploitdb', finding_ids: [],
+      actions: ['refresh-feed', 'request-exception'],
+    }])
+    // 13 jours : sous l'âge maximal de 14 jours du manifeste, encore permis malgré le seuil de 7 jours.
+    expect(run({ watchFeeds: watch([{ id: 'exploitdb', updated_at: daysBefore(13), max_age_days: 14 }]) }, { exploit_maturity_block_from: 2 }).verdict).toBe('passed')
+  })
+
+  it('indice de menace actif : EPSS compte aussi ; base sans date = trop ancienne', () => {
+    const v = run({ watchFeeds: watch([{ id: 'epss', updated_at: daysBefore(9) }, { id: 'kev', updated_at: null }]) }, { threat_block_from: 70 })
+    expect(v.reasons.map(r => [r.module, r.count, r.blocking])).toEqual([['epss', 9, true], ['kev', 0, true]])
+  })
+
+  it('exception « module » au nom de la base : levée ; feed_max_age_days null : signalée sans bloquer', () => {
+    const feeds = watch([{ id: 'cert-fr', updated_at: daysBefore(10) }])
+    const lifted = run({ watchFeeds: feeds, exceptions: [exc({ module_id: 'cert-fr' })] }, { threat_block_from: 70 })
+    expect(lifted.verdict).toBe('passed')
+    expect(lifted.exceptions_applied).toHaveLength(1)
+    const info = run({ watchFeeds: feeds }, { threat_block_from: 70, feed_max_age_days: null })
+    expect(info.verdict).toBe('passed')
+    expect(info.reasons).toEqual([expect.objectContaining({ code: 'feed-stale', blocking: false, module: 'cert-fr', count: 10 })])
+  })
+
+  it('analyse d’avant la 1.3.6 (aucun instantané) ou instantané illisible : rien d’appliqué (G11)', () => {
+    expect(run({ watchFeeds: null }, { exploit_maturity_block_from: 1 }).reasons).toEqual([])
+    expect(run({ watchFeeds: { exploitdb: 'x' } }, { exploit_maturity_block_from: 1 }).reasons).toEqual([])
+    expect(run({ watchFeeds: [null, 3, { id: 7 }] }, { exploit_maturity_block_from: 1 }).reasons).toEqual([])
+  })
+})
+
+describe('G16 : instantané des bases de veille illisible', () => {
+  it('état des bases illisible à la fin de l’analyse : bases lues par la règle active comptées sans date (G13)', () => {
+    const unknown = [{ id: '*', updated_at: null, max_age_days: null }]
+    expect(run({ watchFeeds: unknown }).reasons).toEqual([])
+    const v = run({ watchFeeds: unknown }, { exploit_maturity_block_from: 3 })
+    expect(v.verdict).toBe('inconclusive')
+    expect(v.reasons.map(r => r.module)).toEqual(['cert-fr', 'cvelist', 'euvd', 'exploitdb', 'kev', 'metasploit-meta', 'nuclei-cves'])
+    expect(v.reasons.every(r => r.code === 'feed-stale' && r.blocking)).toBe(true)
+  })
+})

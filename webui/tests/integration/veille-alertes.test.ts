@@ -18,6 +18,7 @@ import { DATABASE_URL } from '../helpers/db'
 import { startHarness, type Client, type Harness } from '../helpers/console-harness'
 import { veilleAlertPass, ALERTS_STARTED_KEY } from '../../server/veille/alerts'
 import { recordWatchCoverage } from '../../server/veille/coverage'
+import { loadGateInput } from '../../server/gates/evaluate'
 
 describe.skipIf(!DATABASE_URL)('veille 1.3.2 : page, alerte immédiate, abonnements, couverture (PostgreSQL réel)', () => {
   let h: Harness
@@ -286,6 +287,8 @@ describe.skipIf(!DATABASE_URL)('veille 1.3.2 : page, alerte immédiate, abonneme
     await comp('portail', 'deb', 'openssl', '3.0.2')
     await comp('api', 'npm', 'lodash', '4.17.0')
     await comp('api', 'hackage', 'aeson', '2.1.0')
+    // 1.3.6 (W19) : dates récentes, une base plus vieille que son seuil ne couvre plus rien.
+    const recent = new Date(Date.now() - 3_600_000).toISOString()
     await h.setModules({
       modules: [
         { id: 'osv-scanner', version: '1.0.0', type: 'scanner', status: 'healthy', enabled: true, installed_at: null },
@@ -294,8 +297,8 @@ describe.skipIf(!DATABASE_URL)('veille 1.3.2 : page, alerte immédiate, abonneme
       ],
       operations: [],
       feeds: [
-        { id: 'osv-db', updated_at: '2026-12-12T06:00:00Z', size_mb: 1, status: 'stale' },
-        { id: 'trivy-db', updated_at: '2026-12-12T06:00:00Z', size_mb: 1, status: 'ok' },
+        { id: 'osv-db', updated_at: recent, size_mb: 1, status: 'stale' },
+        { id: 'trivy-db', updated_at: recent, size_mb: 1, status: 'ok' },
       ],
     }, { version: 1, modules: [] })
     expect((await h.call('/api/veille/coverage')).status).toBe(401)
@@ -312,7 +315,7 @@ describe.skipIf(!DATABASE_URL)('veille 1.3.2 : page, alerte immédiate, abonneme
         { id: 'osv-db', version: '1.0.0', type: 'feed', status: 'healthy', enabled: true, installed_at: null, options: { ecosystems: ['npm', 'Debian:12'] } },
       ],
       operations: [],
-      feeds: [{ id: 'osv-db', updated_at: '2026-12-12T06:00:00Z', size_mb: 1, status: 'ok' }],
+      feeds: [{ id: 'osv-db', updated_at: recent, size_mb: 1, status: 'ok' }],
     }, { version: 1, modules: [] })
     const c2 = (await h.call('/api/veille/coverage', { client: dev })).data
     expect(c2.totals).toEqual({ components: 3, covered: 2, uncovered: 1 })
@@ -324,10 +327,36 @@ describe.skipIf(!DATABASE_URL)('veille 1.3.2 : page, alerte immédiate, abonneme
     expect(await recordWatchCoverage(h.db.pool, { scanId: scans.api })).toBe(1)
     const gaps = async (scan: string) => (await q<{ coverage: { gaps?: { kind: string }[] } | null }>(`SELECT coverage FROM scans WHERE id = $1`, [scan]))[0]!.coverage?.gaps ?? []
     expect(await gaps(scans.api)).toEqual([{ kind: 'watch-uncovered', count: 1, types: { hackage: 1 }, sample: ['hackage/aeson'] }])
+    // 1.3.6 (W19, G16) : bases de veille figées une fois pour l'analyse, lues par le gate.
+    const snap = [{ id: 'osv-db', updated_at: recent, max_age_days: null }]
+    const watchFeeds = async (scan: string) => (await q<{ watch_feeds: unknown }>(`SELECT watch_feeds FROM scans WHERE id = $1`, [scan]))[0]!.watch_feeds
+    expect(await watchFeeds(scans.api)).toEqual(snap)
+    expect((await loadGateInput(h.db.pool, scans.api)).input.watchFeeds).toEqual(snap)
     expect(await recordWatchCoverage(h.db.pool, { scanId: scans.portail })).toBe(0)
     expect((await gaps(scans.portail)).filter(g => g.kind === 'watch-uncovered')).toEqual([])
     await h.db.pool.query(`DELETE FROM sbom_components WHERE ecosystem = 'hackage'`)
     expect(await recordWatchCoverage(h.db.pool, { scanId: scans.api })).toBe(0)
     expect((await gaps(scans.api)).filter(g => g.kind === 'watch-uncovered')).toEqual([])
+    // 1.3.6 (W19) : base trop ancienne pour son seuil, plus rien de couvert, vue « Sources » qui le signale.
+    await h.setModules({
+      modules: [
+        { id: 'osv-scanner', version: '1.0.0', type: 'scanner', status: 'healthy', enabled: true, installed_at: null },
+        { id: 'osv-db', version: '1.0.0', type: 'feed', status: 'healthy', enabled: true, installed_at: null, options: { ecosystems: ['npm', 'Debian:12'] } },
+      ],
+      operations: [],
+      feeds: [{ id: 'osv-db', updated_at: new Date(Date.now() - 10 * 86_400_000).toISOString(), size_mb: 1, status: 'ok', max_age_days: 7, origin: 'bundle' }],
+    }, { version: 1, modules: [] })
+    const c3 = (await h.call('/api/veille/coverage', { client: dev })).data
+    expect(c3.sources.find((s: { id: string }) => s.id === 'osv')).toMatchObject({ active: false, fresh: false, age_days: 10, max_age_days: 7 })
+    expect(c3.totals).toEqual({ components: 2, covered: 0, uncovered: 2 })
+    // L'instantané n'est jamais réécrit (G11) : la base vieillie ne change pas l'analyse déjà faite.
+    await recordWatchCoverage(h.db.pool, { scanId: scans.api })
+    expect(await watchFeeds(scans.api)).toEqual(snap)
+    expect((await h.call('/api/veille/sources')).status).toBe(401)
+    const src = await h.call('/api/veille/sources', { client: dev })
+    expect(src.status).toBe(200)
+    expect(src.data.sources.find((s: { id: string }) => s.id === 'osv-db')).toMatchObject({ installed: true, status: 'ok', age_days: 10, max_age_days: 7, fresh: false, origin: 'bundle' })
+    expect(src.data.stale).toEqual(['osv-db'])
+    expect(src.data.offline).toBe(true)
   })
 })

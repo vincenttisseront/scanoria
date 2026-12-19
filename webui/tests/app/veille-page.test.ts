@@ -8,6 +8,9 @@
 // composants suivis (ajout, retrait) ; libellés en anglais. 1.3.3 (W3, W5,
 // W16) : références CERT-FR, source NVD sans scanner, onglet Produits. 1.3.4
 // (W6) : avis CSAF d'un avis et d'un produit, résultats déclarés non affectés.
+// 1.3.6 (W19) : bases trop anciennes signalées en tête, onglet Sources (état,
+// âge et seuil, origine), source de couverture trop ancienne. 1.3.6 (W18) :
+// résumé de la semaine en tête du fil, avec le résumé proposé par IA.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount } from '@vue/test-utils'
@@ -273,6 +276,95 @@ describe('page Veille', () => {
     await click(q('[data-testid="veille-suggestion-python"]')!)
     await click(button('Déclarer'))
     expect(callsTo('POST', '/api/veille/products')[0]!.body).toEqual({ project_id: PID, vendor: 'python', product: 'python', version: '3.12', label: 'Python', suggested_from: 'language:python' })
+  })
+
+  it('sources : bases trop anciennes signalées en tête, onglet Sources', async () => {
+    const db = (id: string, p: Record<string, unknown> = {}) => ({
+      id, name: `Base ${id}`, watch: true, installed: true, status: 'ok', updated_at: '2026-12-12T06:00:00Z', age_days: 1, max_age_days: 7,
+      fresh: true, origin: 'download', license: 'CC0-1.0', ...p,
+    })
+    route('GET', '/api/veille', () => feed([]))
+    route('GET', '/api/veille/sources', () => ({
+      generated_at: '2026-12-13T09:00:00Z',
+      sources: [
+        db('osv-db', { origin: 'bundle' }),
+        db('kev', { age_days: 9, fresh: false, status: 'stale' }),
+        db('eol', { status: 'missing', updated_at: null, age_days: null, fresh: false, origin: null }),
+        db('csaf', { installed: false, status: null, updated_at: null, age_days: null, fresh: false, origin: null, name: 'CSAF' }),
+      ],
+      stale: ['kev', 'eol'],
+      offline: true,
+    }))
+    await mountIn(VeillePage, { route: '/veille' })
+    await settle()
+    const banner = q('[data-testid="veille-sources-stale"]')!
+    expect(banner.textContent).toContain('Bases de veille trop anciennes : Base kev, Base eol')
+    await click(button('Voir les sources'))
+    await settle()
+    expect(q('[data-testid="veille-sources"]')).not.toBeNull()
+    expect(q('[data-testid="veille-db-osv-db"]')!.textContent).toContain('À jour')
+    expect(q('[data-testid="veille-db-osv-db"]')!.textContent).toContain('Lot hors ligne ou miroir')
+    expect(q('[data-testid="veille-db-kev"]')!.textContent).toContain('Trop ancienne')
+    expect(q('[data-testid="veille-db-kev"]')!.textContent).toContain('9 j (seuil 7 j)')
+    expect(q('[data-testid="veille-db-eol"]')!.textContent).toContain('Sans données')
+    expect(q('[data-testid="veille-db-csaf"]')).toBeNull()
+    expect(q('[data-testid="veille-sources-others"]')!.textContent).toContain('CSAF')
+  })
+
+  it('couverture : source dont la base est plus vieille que son seuil', async () => {
+    route('GET', '/api/veille/sources', () => ({ generated_at: '2026-12-13T09:00:00Z', sources: [], stale: [], offline: false }))
+    route('GET', '/api/veille/coverage', () => ({
+      generated_at: '2026-12-13T09:00:00Z',
+      sources: [{ id: 'osv', scanner: 'osv-scanner', feed: 'osv-db', scanner_active: true, feed_status: 'ok', updated_at: '2026-12-01T06:00:00Z', age_days: 12, max_age_days: 7, fresh: false, active: false, types: [] }],
+      totals: { components: 1, covered: 0, uncovered: 1 },
+      ecosystems: [{ type: 'npm', components: 1, projects: 1, sources: [] }],
+      uncovered: { total: 1, items: [] },
+      projects: [],
+    }))
+    await mountIn(VeillePage, { route: '/veille?tab=coverage' })
+    await settle()
+    expect(q('[data-testid="veille-sources-stale"]')).toBeNull()
+    expect(q('[data-testid="veille-source-osv"]')!.textContent).toContain('trop ancienne')
+  })
+
+  it('1.3.6 (W18) : résumé de la semaine en tête du fil, faits sans IA et résumé proposé par IA', async () => {
+    const id = '00000000-0000-4000-8000-000000000031'
+    route('GET', '/api/veille', () => feed([]))
+    route('GET', '/api/veille/digest', () => ({
+      digest: {
+        id, week: '2026-W50', period_start: '2026-12-07T06:00:00Z', period_end: '2026-12-14T06:00:00Z', status: 'sent', created_at: '2026-12-14T06:01:00Z',
+        summary: null, summary_pending: false,
+        data: {
+          schema: 'scanoria-veille-digest/1', week: '2026-W50', period_start: '2026-12-07T06:00:00Z', period_end: '2026-12-14T06:00:00Z', truncated: false,
+          facts: { advisories_new: 2, advisories_new_high_risk: 1, projects_touched: 1, alerts: 1, alerts_by_reason: { malicious: 0, exploited: 1, weaponized: 0 }, fixed: 3, fixed_advisories: 2, open_advisories: 5, open_high_risk: 1, withdrawn: 0, stale_sources: ['KEV'] },
+          top: [{ key: 'CVE-2026-3001', title: 'Pollution de prototype', severity: 'high', risk: ['exploited'], kev: true, maturity: 3, threat: 90, project_count: 1, projects: [{ slug: 'portail', name: 'Portail' }], components: ['npm/fusion@2.4.0'] }],
+        },
+      },
+    }))
+    route('GET', '/api/ai/output', () => ({
+      enabled: true, opt_out: false,
+      task: { id: 't-1', status: 'done', locale: 'fr', error: null, model: 'modele:7b', model_digest: 'a'.repeat(64), generated_at: '2026-12-14T06:05:00Z', feedback: null,
+        output: { headline: 'Une faille exploitée touche Portail.', week_summary: 'CVE-2026-3001 est exploitée.', actions: ['Mettre à jour fusion.'] } },
+    }))
+    await mountIn(VeillePage, { route: '/veille' })
+    await settle()
+    const card = q('[data-testid="veille-digest"]')!
+    expect(card.textContent).toContain('Résumé de la semaine 2026-W50')
+    expect(q('[data-testid="veille-digest-advisories_new"]')!.textContent).toContain('2')
+    expect(q('[data-testid="veille-digest-stale"]')!.textContent).toContain('KEV')
+    expect(q('[data-testid="veille-digest-advisory-CVE-2026-3001"]')!.textContent).toContain('Exploitée')
+    expect(q('[data-testid="veille-digest-advisory-CVE-2026-3001"]')!.textContent).toContain('1 projet(s) : Portail')
+    expect(q('[data-testid="veille-digest-ai"]')!.textContent).toContain('Une faille exploitée touche Portail.')
+    expect(card.textContent).toContain('modele:7b')
+    expect(callsTo('GET', '/api/ai/output')[0]!.query).toMatchObject({ kind: 'summarize-veille', subject_id: id })
+  })
+
+  it('1.3.6 (W18) : aucun résumé avant la première semaine', async () => {
+    route('GET', '/api/veille', () => feed([]))
+    route('GET', '/api/veille/digest', () => ({ digest: null }))
+    await mountIn(VeillePage, { route: '/veille' })
+    await settle()
+    expect(q('[data-testid="veille-digest"]')).toBeNull()
   })
 
   it('en anglais', async () => {

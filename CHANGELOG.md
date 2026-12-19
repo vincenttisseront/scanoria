@@ -10,6 +10,16 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.3.6 — non publiée
+
+### Ajouté
+
+- **Lot hors ligne de veille (W19)** : l’export d’un lot hors ligne a une nouvelle case « Bases de veille », cochée par défaut, qui ajoute toutes les bases de la veille installées (OSV, EPSS, KEV, fins de vie, CVE V5, EUVD, Exploit-DB, Metasploit, Nuclei, CERT-FR, NVD, CSAF), même sans aucun module choisi. L’export planifié a la même case. À l’import, la console détaille base par base ce qui a été appliqué ou ignoré parce que plus ancien, et garde la date d’origine de chaque base.
+- **Onglet « Sources » de la page Veille** : état, date, âge, seuil et origine (téléchargée, ou reçue par un lot hors ligne) de chaque base de la veille. Un bandeau prévient quand une base est trop ancienne ou sans données ; au-delà de son seuil, elle ne couvre plus rien dans la couverture de veille, et ses composants sont signalés sans couverture.
+- **Fraîcheur des bases de veille dans le quality gate** : quand un administrateur active la règle de maturité d’exploitation ou d’indice de menace (désactivées par défaut), une base qu’elle lit (KEV, CVE V5, EUVD, CERT-FR, Exploit-DB, Metasploit, Nuclei, et EPSS pour l’indice) et plus ancienne que l’âge permis rend le verdict non concluant, comme une base de scanner. Une exception datée au nom de la base le lève. Sans ces règles, rien ne change.
+- **Résumé de veille hebdomadaire (W18)** : chaque lundi matin, les faits de la semaine écoulée sont calculés sans IA (avis apparus dans vos projets et ceux à haut risque, projets touchés, alertes immédiates, corrigés, haut risque encore ouvert, avis retirés, bases trop anciennes, avis les plus risqués). Avec le connecteur IA, un résumé et au plus cinq actions sont rédigés, marqués « proposé par IA » ; les projets « aucun envoi à l’IA » n’y sont jamais envoyés. Le résumé est envoyé aux administrateurs (nouvel événement « Résumé de veille de la semaine », auquel chacun peut s’abonner), montré en tête de la page Veille et repris dans le rapport mensuel.
+- API : `GET /api/veille/sources`, `GET /api/veille/digest` ; option `watch` de l’export de lot hors ligne et de son planning ; événement de notification `veille.weekly`.
+
 ## 1.3.5 — non publiée
 
 ### Ajouté

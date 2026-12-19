@@ -30,6 +30,7 @@ const T = {
     failed: 'Modules en échec le plus souvent', feeds: 'Bases de vulnérabilités', feedLine: '{id} : {status}, mise à jour {at}',
     projects: 'Projets les plus exposés', projLine: '{name} : {open} ouverts ({c} critiques, {h} élevés), {n} nouveaux, {f} corrigés',
     ai: 'Analyse proposée par IA', aiNote: 'Texte proposé par IA ({model}), à vérifier : il ne décide rien.', attention: 'Points d\'attention',
+    veille: 'Veille vulnérabilités (W18)', veilleLine: 'Semaine {w} : {n} avis nouveaux ({h} à haut risque), {a} alertes, {f} corrigés, {o} à haut risque encore ouverts{top}', veilleTop: ' ; avis : {list}', veilleStale: 'bases trop anciennes : {list}', veilleAi: 'Résumé proposé par IA ({model}) : {s}',
     none: 'aucune', never: 'jamais', page: 'Page', footer: 'Scanoria · rapport produit par l\'appliance, agrégats seulement (aucun code ni chemin).',
   },
   en: {
@@ -43,6 +44,7 @@ const T = {
     failed: 'Most frequently failing modules', feeds: 'Vulnerability feeds', feedLine: '{id}: {status}, updated {at}',
     projects: 'Most exposed projects', projLine: '{name}: {open} open ({c} critical, {h} high), {n} new, {f} fixed',
     ai: 'Analysis proposed by AI', aiNote: 'Text proposed by AI ({model}), to be checked: it decides nothing.', attention: 'Points of attention',
+    veille: 'Vulnerability watch (W18)', veilleLine: 'Week {w}: {n} new advisories ({h} high risk), {a} alerts, {f} fixed, {o} high risk still open{top}', veilleTop: '; advisories: {list}', veilleStale: 'databases too old: {list}', veilleAi: 'Summary proposed by AI ({model}): {s}',
     none: 'none', never: 'never', page: 'Page', footer: 'Scanoria · report produced by the appliance, aggregates only (no code or path).',
   },
 }
@@ -230,6 +232,16 @@ export async function renderMonthlyPdf(d: MonthlyData, comment: MonthlyComment |
   w.heading(t.feeds)
   if (!d.feeds.length) w.text(t.none)
   for (const f of d.feeds) w.text(`• ${fill(t.feedLine, { id: f.id, status: f.status, at: f.updated_at ? f.updated_at.slice(0, 10) : t.never })}`, { indent: 10 })
+
+  if (d.veille?.length) {
+    w.heading(t.veille)
+    for (const v of d.veille) {
+      const top = v.top.length ? fill(t.veilleTop, { list: v.top.join(', ') }) : ''
+      w.text(`• ${fill(t.veilleLine, { w: v.week, n: v.advisories_new, h: v.advisories_new_high_risk, a: v.alerts, f: v.fixed, o: v.open_high_risk, top })}`, { indent: 10 })
+      if (v.stale_sources.length) w.text(fill(t.veilleStale, { list: v.stale_sources.join(', ') }), { indent: 20, size: 8 })
+      if (v.summary) w.text(fill(t.veilleAi, { model: v.summary.model, s: v.summary.headline }), { indent: 20, size: 8 })
+    }
+  }
 
   if (d.projects.length) {
     w.heading(t.projects)

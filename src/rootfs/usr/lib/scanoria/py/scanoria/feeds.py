@@ -944,8 +944,10 @@ def write_status(mid, st):
     common.write_json(status_file(mid), st, 0o600, group_scanoria=False)
 
 
-def public_status(mid):
-    """{id, updated_at, size_mb, status, error, checked_at} publié dans l'état des modules."""
+def public_status(mid, m=None):
+    """{id, updated_at, size_mb, status, error, checked_at} publié dans l'état des modules ;
+    avec le manifeste m (1.3.6, W19) : âge maximal déclaré et origine de la base
+    (lot hors ligne ou miroir, sinon téléchargement)."""
     st = read_status(mid) or {}
     ready = has_data(mid)
     status = st.get("status") if st.get("status") in ("ok", "stale", "failed") else None
@@ -953,9 +955,15 @@ def public_status(mid):
         status = "missing"
     elif status is None:
         status = "ok"
-    return {"id": mid, "updated_at": st.get("updated_at") if ready else None,
-            "size_mb": st.get("size_mb") if ready else None, "status": status,
-            "error": st.get("error"), "checked_at": st.get("checked_at")}
+    out = {"id": mid, "updated_at": st.get("updated_at") if ready else None,
+           "size_mb": st.get("size_mb") if ready else None, "status": status,
+           "error": st.get("error"), "checked_at": st.get("checked_at")}
+    if isinstance(m, dict):
+        age = (m.get("feed") or {}).get("max_age_days")
+        if isinstance(age, int) and not isinstance(age, bool) and 1 <= age <= 365:
+            out["max_age_days"] = age
+        out["origin"] = "bundle" if ready and st.get("source") == "bundle" else "download"
+    return out
 
 
 SHRINK_RATIO = 0.5

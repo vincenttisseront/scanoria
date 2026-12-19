@@ -589,7 +589,7 @@ Retenues le 2026-12-12 (décision de Vincent). Détail : `docs/VEILLE.md`. But :
 | W15 | Avis modifiés ou retirés | Retrait, gravité révisée, version corrigée publiée : réévaluation du verdict sans réanalyse et historique sur la fiche résultat |
 | W16 | Produits hors SBOM | Produits utilisés sans être embarqués (base, serveur web, CI, Ollama…), proposés depuis F1, K7 et les Dockerfile, déclarables par projet et pour l'appliance ; surveillés par W3–W6 |
 | W17 | Abonnements par défaut | Chaque équipe reçoit ce qui touche ses fichiers (`CODEOWNERS`, F6) ; abonnement facultatif par composant, éditeur ou produit |
-| W18 | Résumé de veille hebdomadaire | Synthèse rédigée par l'IA à partir de données calculées sans IA, marquée IA, reprise dans le rapport mensuel I20 |
+| W18 | Résumé de veille hebdomadaire | Faits de la semaine calculés sans IA chaque lundi, synthèse rédigée par l'IA (sans les projets « aucun envoi à l'IA »), marquée IA ; envoyée aux administrateurs par défaut (`veille.weekly`), montrée sur la page Veille, reprise dans le rapport mensuel I20 |
 | W19 | Lot hors ligne de veille | Toutes les bases W dans le lot signé F17, âge de chaque source affiché et soumis à G16 |
 | W20 | Couverture de veille | Sources qui ont couvert chaque composant ; composant qu'aucune source ne couvre signalé, jamais compté comme sain (G15) |
 

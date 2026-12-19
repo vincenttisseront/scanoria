@@ -35,6 +35,8 @@ export const DEFAULT_GENERATIONS: { setting: string, events: NotifyEvent[] }[] =
   { setting: 'notify.default_subscribed_v2', events: ['scan.failed'] },
   { setting: 'notify.default_subscribed_v3', events: ['module.update-failed'] },
   { setting: 'notify.default_subscribed_v4', events: ['veille.alert'] },
+  // 1.3.6 (W18) : résumé de veille de la semaine.
+  { setting: 'notify.default_subscribed_v5', events: ['veille.weekly'] },
 ]
 export const DEFAULT_ADMIN_EVENTS: NotifyEvent[] = DEFAULT_GENERATIONS.flatMap(g => g.events)
 
