@@ -39,6 +39,14 @@ signaux de la version, rendus dans {"signals": {purl: {...} | null}} :
 Les signaux sont gardés 7 jours en cache (une version peut être retirée ou
 dépréciée après coup), l'état d'un dépôt aussi. Aucune autre requête que celles
 des registres et du dépôt déclaré par le registre n'est faite.
+
+1.3.8 (paquets obsolètes) : avec « latest » = N, pour les N premiers purl de
+la liste (la console y met les dépendances directes), rend aussi la dernière version stable publiée de leur
+paquet, {"latest": {purl: {"version": v, "published": date | null} | null}} :
+lue dans la réponse déjà reçue (npm, RubyGems, Packagist), sinon par une
+requête de plus au même registre et par paquet (PyPI, crates.io, proxy Go,
+Maven Central, NuGet). Gardée un jour en cache. Une version de préversion
+(alpha, bêta, rc…) n'est jamais retenue comme dernière version.
 """
 
 import concurrent.futures
@@ -81,6 +89,10 @@ GITHUB_URL_RES = (
 )
 NPM_SHORT_RE = re.compile(r"([A-Za-z0-9][A-Za-z0-9-]{0,38})/([A-Za-z0-9._-]{1,100})\Z")
 PYPI_STATUSES = ("active", "archived", "quarantined", "deprecated")
+LATEST_TTL = 86400                   # dernière version d'un paquet : relue chaque jour
+MAX_LATEST_DOC = 32 << 20            # document complet d'un projet PyPI ou d'un crate
+LATEST_IN_DOC = ("npm", "gem", "composer")
+PRERELEASE_RE = re.compile(r"(?i)(?:^|[0-9.+_~-])(?:alpha|beta|rc|cr|pre|preview|snapshot|dev|nightly|canary|insiders|ea|milestone|m(?=[0-9])|a(?=[0-9])|b(?=[0-9]))")
 
 PURL_RE = re.compile(r"pkg:([a-z][a-z0-9.+-]{0,31})/([^?#@]{1,512})@([^?#@]{1,256})(?:\?[^#]{0,512})?(?:#.{0,256})?\Z")
 NAME_PART_RE = re.compile(r"[A-Za-z0-9._~!$*+,;=:@ -]{1,214}\Z")
@@ -413,6 +425,188 @@ def github_archived(repo, work):
     return a if isinstance(a, bool) else None
 
 
+# --------------------------------------------------------------------------
+# Dernière version stable d'un paquet (1.3.8, paquets obsolètes)
+# --------------------------------------------------------------------------
+
+def stable(version):
+    """Version publiable comme « dernière » : bien formée et sans marque de préversion."""
+    return isinstance(version, str) and bool(VERSION_RE.match(version)) and not PRERELEASE_RE.search(version)
+
+
+def latest_url(kind, parts):
+    """URL de la dernière version d'un paquet quand la réponse de la version ne la donne pas."""
+    b = _base(kind)
+    if kind == "pypi":
+        return "%s/pypi/%s/json" % (b, _q(parts[0]))
+    if kind == "cargo":
+        return "%s/api/v1/crates/%s" % (b, _q(parts[0]))
+    if kind == "golang":
+        mod = "/".join(_q(_go_escape(p)) for p in parts)
+        return "%s/%s/@latest" % (b, mod)
+    if kind == "maven":
+        q = 'g:"%s" AND a:"%s"' % (parts[0], parts[1])
+        return "%s/solrsearch/select?q=%s&rows=1&wt=json" % (b, _q(q))
+    if kind == "nuget":
+        return "%s/v3-flatcontainer/%s/index.json" % (b, _q(parts[0].lower()))
+    if kind in LATEST_IN_DOC:
+        return lookup_url(kind, parts, "0")
+    return None
+
+
+def _latest(version, published=None):
+    if not stable(version):
+        return None
+    return {"version": version, "published": norm_date(published)}
+
+
+def latest_of(kind, parts, doc):
+    """{"version", "published"} de la dernière version stable tirée d'une réponse, ou None.
+
+    Une réponse de forme inattendue ne donne rien, jamais une erreur."""
+    if not isinstance(doc, (dict, list)):
+        return None
+    try:
+        if kind == "npm" and isinstance(doc, dict):
+            tags = doc.get("dist-tags") if isinstance(doc.get("dist-tags"), dict) else {}
+            v = tags.get("latest")
+            t = doc.get("time") if isinstance(doc.get("time"), dict) else {}
+            return _latest(v, t.get(v) if isinstance(v, str) else None)
+        if kind == "gem" and isinstance(doc, list):
+            best = None
+            for v in doc[:20000]:
+                if not isinstance(v, dict) or v.get("prerelease") is True or v.get("platform") not in (None, "ruby"):
+                    continue
+                d = norm_date(v.get("created_at"))
+                if stable(v.get("number")) and d and (best is None or d > best[1]):
+                    best = (v.get("number"), d)
+            return _latest(best[0], best[1]) if best else None
+        if kind == "composer" and isinstance(doc, dict):
+            pk = (doc.get("packages") or {}).get("/".join(parts).lower()) if isinstance(doc.get("packages"), dict) else None
+            best = None
+            for v in pk if isinstance(pk, list) else []:
+                if not isinstance(v, dict):
+                    continue
+                ver = v.get("version")
+                ver = ver[1:] if isinstance(ver, str) and ver[:1] == "v" and ver[1:2].isdigit() else ver
+                d = norm_date(v.get("time"))
+                if stable(ver) and d and (best is None or d > best[1]):
+                    best = (ver, d)
+            return _latest(best[0], best[1]) if best else None
+        if kind == "pypi" and isinstance(doc, dict):
+            info = doc.get("info") if isinstance(doc.get("info"), dict) else {}
+            urls = doc.get("urls") if isinstance(doc.get("urls"), list) else []
+            dates = [norm_date(u.get("upload_time_iso_8601")) for u in urls if isinstance(u, dict)]
+            dates = [d for d in dates if d]
+            return _latest(info.get("version"), min(dates) if dates else None)
+        if kind == "cargo" and isinstance(doc, dict):
+            crate = doc.get("crate") if isinstance(doc.get("crate"), dict) else {}
+            v = crate.get("max_stable_version")
+            when = None
+            for x in doc.get("versions") or [] if isinstance(doc.get("versions"), list) else []:
+                if isinstance(x, dict) and x.get("num") == v:
+                    when = x.get("created_at")
+                    break
+            return _latest(v, when)
+        if kind == "golang" and isinstance(doc, dict):
+            v = doc.get("Version")
+            # Pseudo-version (aucune version étiquetée) : pas de « dernière version ».
+            if isinstance(v, str) and re.search(r"-[0-9]{14}-[0-9a-f]{12}\Z", v):
+                return None
+            return _latest(v, doc.get("Time"))
+        if kind == "maven" and isinstance(doc, dict):
+            docs = (doc.get("response") or {}).get("docs") if isinstance(doc.get("response"), dict) else None
+            if isinstance(docs, list) and docs and isinstance(docs[0], dict):
+                return _latest(docs[0].get("latestVersion"), docs[0].get("timestamp"))
+            return None
+        if kind == "nuget" and isinstance(doc, dict):
+            vs = doc.get("versions") if isinstance(doc.get("versions"), list) else []
+            for v in reversed(vs[-20000:]):
+                if stable(v) and "-" not in v:
+                    return _latest(v)
+            return None
+    except (TypeError, ValueError, AttributeError, KeyError, RecursionError):
+        return None
+    return None
+
+
+def valid_latest(v):
+    if not isinstance(v, dict) or not stable(v.get("version")):
+        return None
+    pub = v.get("published")
+    return {"version": v["version"], "published": pub if isinstance(pub, str) and DATE_RE.match(pub) else None}
+
+
+def _latest_key(kind, parts):
+    return "latest:%s:%s" % (kind, "/".join(parts).lower())
+
+
+def latest_get(key, now):
+    """(trouvé, valeur) de la dernière version d'un paquet en cache (un jour)."""
+    obj = _cache_read(_aux_path(key), "key", key)
+    at = obj.get("checked_at") if obj else None
+    if not isinstance(at, (int, float)) or isinstance(at, bool) or not 0 <= now - at < LATEST_TTL:
+        return False, None
+    value = obj.get("latest")
+    if value is None:
+        return True, None
+    value = valid_latest(value)
+    return (True, value) if value else (False, None)
+
+
+def latest_put(key, value, now):
+    try:
+        common.atomic_write(_aux_path(key), json.dumps({"key": key, "latest": value, "checked_at": int(now)}),
+                            mode=0o600, group_scanoria=False)
+    except OSError as e:
+        common.log("package-dates: cache not written: %s" % e)
+
+
+def _apply_latest(wanted, from_docs, stats, state, end, now, use_cache, work):
+    """{purl: dernière version | None} pour les purl de wanted (déjà analysés), un paquet cherché une fois."""
+    out, packages = {}, {}
+    for purl, (kind, parts, _) in wanted:
+        packages.setdefault(_latest_key(kind, parts), (kind, parts, []))[2].append(purl)
+    todo = []
+    for key, (kind, parts, purls) in packages.items():
+        hit, value = latest_get(key, now) if use_cache else (False, None)
+        if not hit and key in from_docs:
+            hit, value = True, from_docs[key]
+            if use_cache:
+                latest_put(key, value, now)
+        if hit:
+            for p in purls:
+                out[p] = value
+        else:
+            todo.append((key, kind, parts, purls))
+
+    def one(item):
+        key, kind, parts, purls = item
+        if state["network_errors"] >= OFFLINE_AFTER or time.monotonic() > end:
+            return item, None, "skipped"
+        try:
+            doc = fetch_json(latest_url(kind, parts), kind, work, max_size=MAX_LATEST_DOC)
+        except (Network, common.Fail):
+            state["network_errors"] += 1
+            return item, None, "network"
+        except Transient:
+            return item, None, "skipped"
+        state["network_errors"] = 0
+        return item, latest_of(kind, parts, doc), "done"
+
+    if todo:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=WORKERS) as pool:
+            for (key, _, _, purls), value, how in pool.map(one, todo):
+                if how != "done":
+                    continue
+                stats["latest_looked_up"] += 1
+                if use_cache:
+                    latest_put(key, value, now)
+                for p in purls:
+                    out[p] = value
+    return out
+
+
 class Network(Exception):
     pass
 
@@ -596,8 +790,11 @@ def _merge_status(sig, status):
     return sig
 
 
-def lookup_all(purls, deadline_s=BUDGET_S, want_signals=True):
-    """(dates, signaux, statistiques) ; signaux vide si want_signals est faux."""
+def lookup_all(purls, deadline_s=BUDGET_S, want_signals=True, want_latest=()):
+    """(dates, signaux, statistiques) ; signaux vide si want_signals est faux.
+
+    want_latest (1.3.8) : purl dont la dernière version stable du paquet est
+    aussi cherchée, rendue dans stats["_latest"] (retiré par act_package_dates)."""
     now = time.time()
     end = time.monotonic() + deadline_s
     use_cache = _cache_ready()
@@ -605,6 +802,10 @@ def lookup_all(purls, deadline_s=BUDGET_S, want_signals=True):
     stats = {"cached": 0, "looked_up": 0, "unsupported": 0, "offline": False, "unfinished": 0}
     if want_signals:
         stats.update({"signals": 0, "repos_checked": 0, "repos_limited": False})
+    want_latest = set(want_latest or ()) & set(purls)
+    if want_latest:
+        stats["latest_looked_up"] = 0
+    from_docs = {}
     for purl in purls:
         dates[purl] = None
         if want_signals:
@@ -663,6 +864,9 @@ def lookup_all(purls, deadline_s=BUDGET_S, want_signals=True):
             state["network_errors"] = 0
             return purl, None, False, None, "skipped"
         state["network_errors"] = 0
+        if purl in want_latest and kind in LATEST_IN_DOC and doc is not None:
+            with lock:
+                from_docs[_latest_key(kind, parts)] = latest_of(kind, parts, doc)
         return purl, extract(kind, parts, version, doc), sig, repo, "done"
 
     try:
@@ -680,6 +884,12 @@ def lookup_all(purls, deadline_s=BUDGET_S, want_signals=True):
                         stats["unfinished"] += 1
         if want_signals:
             _apply_repos(signals, repos, stats, state, end, now, use_cache, work)
+        if want_latest:
+            wanted = [(p, parse_purl(p)) for p in purls if p in want_latest]
+            wanted = [(p, x) for p, x in wanted if x is not None]
+            found = _apply_latest(wanted, from_docs, stats, state, end, now, use_cache, work)
+            stats["_latest"] = {p: (valid_latest(found[p]) if p in found else None) for p in purls if p in want_latest}
+            stats["latest_unfinished"] = sum(1 for p, _ in wanted if p not in found)
     finally:
         shutil.rmtree(work, ignore_errors=True)
     stats["offline"] = state["network_errors"] >= OFFLINE_AFTER
@@ -736,7 +946,12 @@ def act_package_dates(c):
     purls = c.params["purls"][:MAX_PURLS]
     budget = max(10, min(BUDGET_S, int(c.left()) - 30))
     if c.params.get("signals") is True:
-        dates, signals, stats = lookup_all(purls, budget, True)
-        return {"dates": dates, "signals": signals, "stats": stats}
+        n = c.params.get("latest")
+        want = purls[:n] if isinstance(n, int) and not isinstance(n, bool) and n > 0 else []
+        dates, signals, stats = lookup_all(purls, budget, True, want)
+        out = {"dates": dates, "signals": signals, "stats": stats}
+        if want:
+            out["latest"] = stats.pop("_latest", {})
+        return out
     dates, stats = lookup(purls, budget)
     return {"dates": dates, "stats": stats}

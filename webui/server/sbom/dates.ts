@@ -23,6 +23,12 @@
 // toutes les 6 heures au plus). Un purl pour lequel le registre n'a rien
 // rendu garde une ligne sans signaux (signals NULL) : il n'est redemandé
 // qu'une semaine plus tard.
+//
+// 1.3.8 (paquets obsolètes) : pour les dépendances directes (toutes, quand le
+// SBOM ne dit pas lesquelles le sont), la demande porte aussi « latest » = N :
+// le helper rend la dernière version stable du paquet des N premiers purl,
+// placés en tête du lot. Gardée par purl dans package_latest, relue tous les
+// 7 jours comme les signaux ; sert aux résultats scanoria-outdated (outdated.ts).
 
 import type pg from 'pg'
 import type { Queryable } from '../utils/db'
@@ -43,8 +49,19 @@ export const DATES_GAP_KIND = 'package-dates-unknown'
 /** W9 : âge au-delà duquel les signaux d'un purl sont redemandés. */
 export const SIGNALS_TTL = `interval '7 days'`
 /** Composant à demander : date inconnue, ou signaux absents ou de plus de SIGNALS_TTL. */
-const WANTED_SQL = `(c.published_at IS NULL OR NOT EXISTS (SELECT 1 FROM package_signals ps
+/** 1.3.8 : composant dont la dernière version est cherchée (dépendance directe, ou SBOM qui ne les distingue pas). */
+export const LATEST_CANDIDATE_SQL = `(c.direct IS TRUE OR NOT EXISTS (SELECT 1 FROM sbom_components d
+                      WHERE d.scan_id = c.scan_id AND d.direct IS NOT NULL))`
+/** 1.3.8 : dernière version absente ou de plus de SIGNALS_TTL. */
+const LATEST_STALE_SQL = `NOT EXISTS (SELECT 1 FROM package_latest pl WHERE pl.purl = c.purl AND pl.checked_at > now() - ${SIGNALS_TTL})`
+/** 1.3.8 : dernières versions cherchées au plus par lot (une requête de plus par paquet pour certains registres). */
+export const MAX_LATEST = 500
+/** Date ou signaux manquants (H5, W9) : seuls ces purl sont redemandés après une demande inachevée. */
+const DATED_WANTED_SQL = `(c.published_at IS NULL OR NOT EXISTS (SELECT 1 FROM package_signals ps
                       WHERE ps.purl = c.purl AND ps.checked_at > now() - ${SIGNALS_TTL}))`
+const WANTED_SQL = `(${DATED_WANTED_SQL} OR (${LATEST_CANDIDATE_SQL} AND ${LATEST_STALE_SQL}))`
+/** Ordre d'un lot : dernières versions à chercher d'abord, puis dépendances directes. */
+const WANT_LATEST_SQL = `(${LATEST_CANDIDATE_SQL} AND ${LATEST_STALE_SQL})`
 
 /** Recopie les dates déjà connues ailleurs (même purl) ; renvoie le nombre de composants complétés. */
 export async function fillKnownDates(db: Queryable, scanId: string): Promise<number> {
@@ -55,6 +72,16 @@ export async function fillKnownDates(db: Queryable, scanId: string): Promise<num
                 AND k.purl IN (SELECT x.purl FROM sbom_components x WHERE x.scan_id = $1 AND x.published_at IS NULL)) o
       WHERE c.scan_id = $1 AND c.published_at IS NULL AND c.purl = o.purl`, [scanId])
   return r.rowCount ?? 0
+}
+
+/**
+ * 1.3.8 : paramètres d'une demande pour un lot : « latest » = nombre de purl en
+ * tête du lot dont la dernière version est voulue (au plus MAX_LATEST).
+ */
+export function requestParams(purls: string[], wantLatest: Set<string>): { purls: string[], signals: true, latest?: number } {
+  let n = 0
+  while (n < purls.length && n < MAX_LATEST && wantLatest.has(purls[n]!)) n++
+  return n ? { purls, signals: true, latest: n } : { purls, signals: true }
 }
 
 /** Découpe une liste de purl en lots de MAX_BATCH au plus et de taille bornée. */
@@ -91,13 +118,14 @@ async function scansNeedingDates(db: Queryable, limit: number): Promise<string[]
 /** Dépose les demandes d'une analyse ; renvoie le nombre de purl demandés. */
 export async function requestScanDates(db: Queryable, requestsDir: string, scanId: string, now = new Date()): Promise<number> {
   await fillKnownDates(db, scanId)
-  const r = await db.query<{ purl: string }>(
-    `SELECT c.purl FROM sbom_components c WHERE c.scan_id = $1 AND ${WANTED_SQL} AND ${DATED_SQL}
-      ORDER BY c.direct IS NOT TRUE, c.purl LIMIT 50000`,
+  const r = await db.query<{ purl: string, latest: boolean }>(
+    `SELECT c.purl, ${WANT_LATEST_SQL} AS latest FROM sbom_components c WHERE c.scan_id = $1 AND ${WANTED_SQL} AND ${DATED_SQL}
+      ORDER BY ${WANT_LATEST_SQL} DESC, c.direct IS NOT TRUE, c.purl LIMIT 50000`,
     [scanId])
+  const want = new Set(r.rows.filter(x => x.latest).map(x => x.purl))
   const list = batches(r.rows.map(x => x.purl))
   for (const [i, purls] of list.entries()) {
-    await submitRequest(db, requestsDir, 'package-dates', { purls, signals: true }, SYSTEM_REQUESTER, now, { scan_id: scanId, batch: i, batches: list.length })
+    await submitRequest(db, requestsDir, 'package-dates', requestParams(purls, want), SYSTEM_REQUESTER, now, { scan_id: scanId, batch: i, batches: list.length })
   }
   if (!list.length) await recordDatesGap(db, scanId)
   return r.rows.length
@@ -135,6 +163,46 @@ export function signalsFromOutput(output: unknown): Map<string, { signals: Regis
     if (signals) out.set(purl, { signals, repo: cleanRepo((v as { repo?: unknown }).repo) })
   }
   return out
+}
+
+const LATEST_VERSION_RE = /^[A-Za-z0-9.+_~:!-]{1,128}$/
+
+/**
+ * 1.3.8 : dernières versions valides d'une sortie de demande (purl → version
+ * et date, ou null si le registre n'a rien rendu).
+ */
+export function latestFromOutput(output: unknown): Map<string, { version: string, published: string | null } | null> {
+  const out = new Map<string, { version: string, published: string | null } | null>()
+  const all = (output as { latest?: unknown } | null)?.latest
+  if (!all || typeof all !== 'object' || Array.isArray(all)) return out
+  for (const [purl, v] of Object.entries(all as Record<string, unknown>).slice(0, MAX_BATCH)) {
+    if (!purl.startsWith('pkg:') || purl.length > 1024) continue
+    if (v === null) {
+      out.set(purl, null)
+      continue
+    }
+    const version = (v as { version?: unknown } | null)?.version
+    const published = (v as { published?: unknown }).published
+    if (typeof version !== 'string' || !LATEST_VERSION_RE.test(version)) continue
+    out.set(purl, { version, published: typeof published === 'string' && realDate(published) ? published : null })
+  }
+  return out
+}
+
+/**
+ * 1.3.8 : enregistre les dernières versions d'une demande. Une réponse vide
+ * (null) n'est gardée que si la demande est allée au bout (keepUnknown) : sans
+ * réseau, la dernière version connue reste.
+ */
+export async function storeLatest(db: Queryable, found: Map<string, { version: string, published: string | null } | null>, keepUnknown: boolean): Promise<number> {
+  const rows = [...found].filter(e => e[1] !== null || keepUnknown)
+  if (!rows.length) return 0
+  const r = await db.query(
+    `INSERT INTO package_latest (purl, latest_version, latest_at, checked_at)
+       SELECT d.purl, d.v, d.at::timestamptz, now() FROM unnest($1::text[], $2::text[], $3::text[]) AS d(purl, v, at)
+     ON CONFLICT (purl) DO UPDATE SET latest_version = EXCLUDED.latest_version, latest_at = EXCLUDED.latest_at, checked_at = EXCLUDED.checked_at`,
+    [rows.map(x => x[0]), rows.map(x => x[1]?.version ?? null), rows.map(x => x[1]?.published ?? null)])
+  return r.rowCount ?? 0
 }
 
 /** W9 : enregistre les signaux d'une demande (purl par purl, remplacés en entier). */
@@ -197,11 +265,12 @@ async function applyDateResult(db: Queryable, req: DateRequest, requestsDir?: st
         WHERE c.purl = d.purl AND c.published_at IS NULL`,
       [known.map(k => k[0]), known.map(k => k[1])])
   }
-  const stats = (req.output as { stats?: { offline?: unknown, unfinished?: unknown } } | null)?.stats
+  const stats = (req.output as { stats?: { offline?: unknown, unfinished?: unknown, latest_unfinished?: unknown } } | null)?.stats
   const unfinished = typeof stats?.unfinished === 'number' ? stats.unfinished : 0
   if (req.status === 'ok') {
     const found = signalsFromOutput(req.output)
     await storeSignals(db, found)
+    await storeLatest(db, latestFromOutput(req.output), stats?.offline !== true && stats?.latest_unfinished === 0)
     if (unfinished === 0 && stats?.offline !== true && Array.isArray(req.purls)) {
       await storeUnanswered(db, req.purls.filter((p): p is string => typeof p === 'string' && !found.has(p)).slice(0, MAX_BATCH))
     }
@@ -254,26 +323,30 @@ export async function refreshStaleSignals(db: Queryable, requestsDir: string, no
   if (busy.rows.length) return 0
   const scans = (await latestSbomScans(db)).map(s => s.scan_id)
   if (!scans.length) return 0
-  const r = await db.query<{ purl: string }>(
-    `SELECT c.purl FROM sbom_components c
+  const r = await db.query<{ purl: string, latest: boolean }>(
+    `SELECT c.purl, bool_or(${LATEST_CANDIDATE_SQL}) AS latest FROM sbom_components c
       WHERE c.scan_id = ANY ($1::uuid[]) AND ${DATED_SQL}
-        AND NOT EXISTS (SELECT 1 FROM package_signals ps WHERE ps.purl = c.purl AND ps.checked_at > $2::timestamptz - ${SIGNALS_TTL})
-      GROUP BY c.purl ORDER BY bool_or(c.direct IS TRUE) DESC, c.purl LIMIT ${MAX_BATCH}`, [scans, now])
+        AND (NOT EXISTS (SELECT 1 FROM package_signals ps WHERE ps.purl = c.purl AND ps.checked_at > $2::timestamptz - ${SIGNALS_TTL})
+             OR (${LATEST_CANDIDATE_SQL}
+                 AND NOT EXISTS (SELECT 1 FROM package_latest pl WHERE pl.purl = c.purl AND pl.checked_at > $2::timestamptz - ${SIGNALS_TTL})))
+      GROUP BY c.purl ORDER BY bool_or(${LATEST_CANDIDATE_SQL}) DESC, bool_or(c.direct IS TRUE) DESC, c.purl LIMIT ${MAX_BATCH}`, [scans, now])
   const purls = batches(r.rows.map(x => x.purl))[0]
   if (!purls?.length) return 0
-  await submitRequest(db, requestsDir, 'package-dates', { purls, signals: true }, SYSTEM_REQUESTER, now, { refresh: true })
+  const want = new Set(r.rows.filter(x => x.latest).map(x => x.purl))
+  await submitRequest(db, requestsDir, 'package-dates', requestParams(purls, want), SYSTEM_REQUESTER, now, { refresh: true })
   return purls.length
 }
 
 /** Redépose une demande pour les purl de la demande précédente encore sans date. */
 async function retryUnanswered(db: Queryable, requestsDir: string, scanId: string, purls: unknown, attempt: number): Promise<void> {
   if (!Array.isArray(purls)) return
-  const left = await db.query<{ purl: string }>(
-    `SELECT c.purl FROM sbom_components c WHERE c.scan_id = $1 AND ${WANTED_SQL} AND c.purl = ANY ($2::text[])
-      ORDER BY c.direct IS NOT TRUE, c.purl`,
+  const left = await db.query<{ purl: string, latest: boolean }>(
+    `SELECT c.purl, ${WANT_LATEST_SQL} AS latest FROM sbom_components c WHERE c.scan_id = $1 AND ${DATED_WANTED_SQL} AND c.purl = ANY ($2::text[])
+      ORDER BY ${WANT_LATEST_SQL} DESC, c.direct IS NOT TRUE, c.purl`,
     [scanId, purls.filter((p): p is string => typeof p === 'string').slice(0, MAX_BATCH)])
   if (!left.rows.length) return
-  await submitRequest(db, requestsDir, 'package-dates', { purls: [...new Set(left.rows.map(x => x.purl))], signals: true }, SYSTEM_REQUESTER, new Date(), { scan_id: scanId, attempt })
+  const want = new Set(left.rows.filter(x => x.latest).map(x => x.purl))
+  await submitRequest(db, requestsDir, 'package-dates', requestParams([...new Set(left.rows.map(x => x.purl))], want), SYSTEM_REQUESTER, new Date(), { scan_id: scanId, attempt })
 }
 
 /** W9 : la recherche des signaux à relire ne tourne qu'une fois toutes les 10 minutes. */

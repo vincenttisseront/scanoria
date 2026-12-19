@@ -363,7 +363,8 @@ describe.skipIf(!DATABASE_URL)('composants, licences, dates et re-corrélation (
       expect((await requestFiles()).length).toBe(before + (all.rowCount ?? 0))
       const file = JSON.parse(await readFile(join(root, 'requests', 'incoming', reqs.rows[0]!.file_name), 'utf8'))
       expect(file).toMatchObject({ type: 'package-dates', requested_by: { user_id: 0, username: 'system' } })
-      expect(file.params).toEqual({ purls: ['pkg:npm/ancien@1.0.0', 'pkg:npm/introuvable@1.0.0', 'pkg:npm/recent@2.0.0'], signals: true })
+      // 1.3.8 : SBOM sans dépendances directes connues : dernière version voulue pour tous (latest = 3).
+      expect(file.params).toEqual({ purls: ['pkg:npm/ancien@1.0.0', 'pkg:npm/introuvable@1.0.0', 'pkg:npm/recent@2.0.0'], signals: true, latest: 3 })
       const copied = await db.pool.query(`SELECT published_at FROM sbom_components WHERE scan_id = $1 AND purl = 'pkg:npm/ancien@1.0.0'`, [sc])
       expect(copied.rows[0]!.published_at).not.toBeNull()
 
@@ -408,6 +409,10 @@ describe.skipIf(!DATABASE_URL)('composants, licences, dates et re-corrélation (
            ('pkg:npm/sain@1.0.0', '{}', now()),
            ('pkg:npm/vieux@1.0.0', '{}', now() - interval '8 days')
          ON CONFLICT (purl) DO UPDATE SET signals = EXCLUDED.signals, checked_at = EXCLUDED.checked_at`)
+      // 1.3.8 : dernières versions fraîches aussi, sinon ces purl seraient redemandés pour elles.
+      await db.pool.query(
+        `INSERT INTO package_latest (purl, latest_version, checked_at) VALUES
+           ('pkg:npm/retire@1.0.0', '1.0.0', now()), ('pkg:npm/sain@1.0.0', '1.0.0', now()), ('pkg:npm/vieux@1.0.0', '1.0.0', now())`)
       await packageDatesTick(db.pool, join(root, 'requests'))
       const reqs = await db.pool.query<{ params: Json }>(
         `SELECT params FROM helper_requests WHERE type = 'package-dates' AND params ->> 'scan_id' = $1`, [sc])
