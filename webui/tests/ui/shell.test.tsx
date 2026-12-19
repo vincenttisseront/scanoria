@@ -89,13 +89,18 @@ describe('coque', () => {
   it('déconnecte et renvoie vers la connexion', async () => {
     route('GET', '/api/catalog', () => ({ modules: [] }))
     route('POST', '/api/auth/logout', () => ({ ok: true }))
+    route('GET', '/api/about', () => ({ version: '0.1.0', license: 'AGPL-3.0-or-later', source_url: null }))
+    route('GET', '/api/auth/providers', () => ({ ldap: false, oidc: [] }))
     const { assign } = await renderApp('/help/glossary', { user: user('viewer') })
     fireEvent.click(screen.getByRole('button', { name: /alice/ }))
     await settle()
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Se déconnecter' }))
     await settle()
     expect(callsTo('POST', '/api/auth/logout')[0]?.method).toBe('POST')
-    expect(assign).toHaveBeenCalledWith('/login')
+    // La connexion est servie par React (1.2.11) : navigation sans rechargement.
+    expect(await screen.findByRole('heading', { level: 1, name: 'Connexion' })).toBeTruthy()
+    expect(screen.queryByRole('navigation')).toBeNull()
+    expect(assign).not.toHaveBeenCalled()
   })
 
   it('change la langue et l’enregistre dans le compte', async () => {

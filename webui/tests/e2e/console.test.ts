@@ -159,8 +159,9 @@ describe.skipIf(!DATABASE_URL || !existsSync(SERVER))('console de bout en bout',
     const asset = await fetch(`${base}${script}`)
     expect(asset.status).toBe(200)
     expect(asset.headers.get('cache-control')).toContain('max-age=31536000')
-    // Une page encore en Vue reste servie par Nuxt.
-    expect(await (await fetch(`${base}/login`)).text()).not.toContain('/_ui/assets/')
+    // La connexion est servie par React ; une page encore en Vue reste servie par Nuxt.
+    expect(await (await fetch(`${base}/login`)).text()).toContain('/_ui/assets/')
+    expect(await (await fetch(`${base}/modules/unavailable`)).text()).not.toContain('/_ui/assets/')
   })
 
   it('exige une session pour le reste de l’API', async () => {

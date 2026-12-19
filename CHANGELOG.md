@@ -19,6 +19,26 @@ jamais reconstruits : une version rejetée est remplacée par la suivante.
 - **Avis modifiés ou retirés (W15)** : la console suit les avis OSV publiés, modifiés, retirés ou disparus des 7 derniers jours. Un résultat dont la règle est un avis **retiré par sa source** ne compte plus dans le quality gate (raison informative `advisory-withdrawn`) ; un avis `MAL-` n’est jamais écarté. La fiche d’un résultat de dépendance montre l’**historique de l’avis**.
 - **Fins de vie (W8)** : nouvelle base `eol` (endoflife.date, MIT). Un runtime, un framework, une base de données ou un système présent dans un SBOM et **hors support**, ou à moins de 90 jours de sa fin, devient un résultat `scanoria/eol/<produit>` (gravité `medium` hors support, `low` bientôt), qui ne bloque jamais le gate. Catalogue 57.
 
+## 1.2.11 — non publiée
+
+### Modifié
+
+- **Nouvelle page de connexion, servie par la console React.** Carte en deux volets sur un écran large : à gauche le formulaire (identifiant, mot de passe, connexion unique par chaque fournisseur OIDC actif, rappel de l'annuaire LDAP), à droite ce que fait l'appliance en trois points. Sur un téléphone, le formulaire seul, en pleine largeur. Thème clair, sombre ou système et langue choisis depuis la page même ; version, licence et lien vers le code source de la version installée en pied de page. Une erreur s'affiche au-dessus du bouton et reçoit le focus ; le mot de passe est effacé après un échec ; des champs vides sont signalés sans appel à l'API. Mêmes règles qu'avant : « next » limité à un chemin interne, retour du fournisseur d'identité (`?sso=ok`, `denied`, `error`) expliqué, renvoi immédiat quand la session est déjà ouverte. La page Vue est retirée ; la garde de navigation Vue laisse désormais les pages React à leur propre garde (aucune boucle vers `/login`).
+
+## 1.2.10 — non publiée
+
+### Modifié
+
+- **Console React, étape 3 : Journal d'audit, Gravités et Utilisateurs.** Ces trois pages sont servies par la console React (thème neutral d'Astryx) et retirées de la console Vue. Journal d'audit : filtres appliqués après une courte pause de saisie, pagination, détail d'une entrée dans un panneau latéral (adresse, identifiant de requête, détails bruts), rôle opérateur au minimum. Gravités (G5) : correspondance par module, valeur d'origine affichée, modification et retour à l'origine réservés aux administrateurs. Utilisateurs : création, modification (rôle, langue, compte actif, type humain, agent ou robot), réinitialisation du mot de passe et suppression confirmée, qui reste impossible sur son propre compte ; le mot de passe saisi est effacé après chaque tentative.
+- **Briques communes** : modale de formulaire réutilisable, badge de gravité.
+
+## 1.2.9 — non publiée
+
+### Modifié
+
+- **Console React, étape 2 : pages Système et Certificats TLS.** Le nom de l'appliance, les réseaux d'administration, le certificat actif, le téléchargement de l'AC interne, le renouvellement et l'import d'un certificat sont servis par la console React (thème neutral d'Astryx). Mêmes règles qu'avant : actions réservées aux administrateurs, confirmation dans une modale de la console (case « J'ai compris » pour le changement de nom, avertissement rouge quand la perte de son propre accès est autorisée), indicateur d'attente et étape en cours pendant chaque demande au service root, notification du résultat, clé privée effacée du formulaire après l'import, même en cas d'échec. Les pages Vue correspondantes sont retirées.
+- **Briques communes de la console React** : modale de confirmation, suivi des demandes au service root (y compris pendant un redémarrage de la console), état publié par le service root, messages d'erreur actionnables (cause, action, commande de diagnostic à copier, liens vers l'aide). Les références d'aide des codes d'erreur sont désormais partagées entre les deux consoles (`shared/error-help.ts`).
+
 ## 1.2.8 — non publiée
 
 ### Modifié

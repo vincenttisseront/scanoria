@@ -10,8 +10,14 @@
 // Motif : chemin exact, ou segments « :param » pour un segment quelconque.
 
 export const REACT_ROUTES = [
+  '/login',
   '/system/about',
   '/help/glossary',
+  '/system',
+  '/system/tls',
+  '/system/audit',
+  '/system/severities',
+  '/system/users',
 ] as const
 
 function segments(path: string): string[] {

@@ -18,17 +18,31 @@ import { useSession } from './lib/session'
 import { Shell } from './shell/Shell'
 import AboutPage from './pages/About'
 import GlossaryPage from './pages/Glossary'
+import SystemPage from './pages/System'
+import TlsPage from './pages/Tls'
+import AuditPage from './pages/Audit'
+import SeveritiesPage from './pages/Severities'
+import UsersPage from './pages/Users'
+import LoginPage from './pages/Login'
 
 export interface PageDef {
   path: string
   Component: ComponentType
   public?: boolean
+  /** Page plein écran, sans la coque (menu, barre de titre). */
+  bare?: boolean
   role?: Role
 }
 
 export const PAGES: PageDef[] = [
+  { path: '/login', Component: LoginPage, public: true, bare: true },
   { path: '/system/about', Component: AboutPage, public: true },
   { path: '/help/glossary', Component: GlossaryPage },
+  { path: '/system', Component: SystemPage },
+  { path: '/system/tls', Component: TlsPage },
+  { path: '/system/audit', Component: AuditPage, role: 'operator' },
+  { path: '/system/severities', Component: SeveritiesPage },
+  { path: '/system/users', Component: UsersPage, role: 'admin' },
 ]
 
 /** Où envoyer l'utilisateur avant d'afficher la page ; null = la page s'affiche. */
@@ -52,6 +66,7 @@ function Guarded({ page }: { page: PageDef }) {
   if (!session.state.loaded || target) {
     return <Center height="100dvh"><Spinner size="lg" label={t('app.loading')} /></Center>
   }
+  if (page.bare) return <page.Component />
   return <Shell><page.Component /></Shell>
 }
 

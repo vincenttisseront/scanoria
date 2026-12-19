@@ -12,7 +12,6 @@ import { mockNuxtImport } from '@nuxt/test-utils/runtime'
 import { apiFail, bodyText, button, buttons, callsTo, clearBody, click, mountIn, resetApi, route, setLocale, settle, setUser } from './helpers'
 import FindingsPage from '~/pages/findings/index.vue'
 import ExceptionsPage from '~/pages/findings/exceptions.vue'
-import SeveritiesPage from '~/pages/system/severities.vue'
 
 const { toastAdd } = vi.hoisted(() => ({ toastAdd: vi.fn() }))
 mockNuxtImport('useToast', () => () => ({ add: toastAdd }))
@@ -318,46 +317,5 @@ describe('page Exceptions', () => {
     await click(button('Envoyer la demande'))
     expect(callsTo('POST', '/api/exceptions')[0]!.body).toMatchObject({ kind: 'path', target: { glob: 'tests/**' } })
     expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ color: 'error' }))
-  })
-})
-
-const MAPS = [
-  { module_id: 'trivy', native: 'critical', severity: 'critical', origin: 'critical', builtin: true, updated_by: null, updated_at: '2026-11-24T08:00:00Z' },
-  { module_id: 'trivy', native: 'low', severity: 'medium', origin: 'low', builtin: false, updated_by: 'admin', updated_at: '2026-11-24T08:00:00Z' },
-]
-
-describe('page Gravités (G5)', () => {
-  it('administrateur : valeur d\'origine affichée, retour à l\'origine', async () => {
-    setUser('admin')
-    route('GET', '/api/severity-maps', () => ({ items: MAPS }))
-    route('PATCH', '/api/severity-maps', () => ({ module_id: 'trivy', native: 'low', severity: 'low', builtin: true }))
-    await mountIn(SeveritiesPage)
-    await settle()
-    const text = bodyText()
-    expect(text).toContain('trivy')
-    expect(text).toContain('modifiée par admin')
-    expect(document.body.querySelector('[data-testid="map-trivy:low"]')).not.toBeNull()
-    await click(button('Revenir à l’origine'))
-    expect(callsTo('PATCH', '/api/severity-maps')[0]!.body).toEqual({ module_id: 'trivy', native: 'low', severity: null })
-    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ title: 'Gravité enregistrée. Elle s’applique dès la prochaine analyse.' }))
-  })
-
-  it('lecteur : lecture seule ; table vide', async () => {
-    setUser('viewer')
-    route('GET', '/api/severity-maps', () => ({ items: [] }))
-    await mountIn(SeveritiesPage)
-    await settle()
-    expect(bodyText()).toContain('Seul un administrateur peut modifier cette table.')
-    expect(bodyText()).toContain('Aucune gravité native rencontrée')
-  })
-
-  it('erreur d\'enregistrement signalée', async () => {
-    setUser('admin')
-    route('GET', '/api/severity-maps', () => ({ items: MAPS }))
-    route('PATCH', '/api/severity-maps', () => apiFail(404, 'E_NOT_FOUND'))
-    await mountIn(SeveritiesPage)
-    await settle()
-    await click(button('Revenir à l’origine'))
-    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ title: 'Élément introuvable.', color: 'error' }))
   })
 })
