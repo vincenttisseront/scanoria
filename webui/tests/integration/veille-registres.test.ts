@@ -95,7 +95,7 @@ describe.skipIf(!DATABASE_URL)('veille 1.3.5 : notes de version amont (PostgreSQ
       '../piege': { status: 'ok', entries: [] },
     })
     const fresh = await applyUpstreamResults(h.db.pool)
-    expect(fresh.sort()).toEqual(['github.com/exemple/fusion@v2.4.1', 'github.com/exemple/secret@v3.0.1'])
+    expect(fresh.sort((a, b) => a.localeCompare(b))).toEqual(['github.com/exemple/fusion@v2.4.1', 'github.com/exemple/secret@v3.0.1'])
     expect(await applyUpstreamResults(h.db.pool)).toEqual([])
     expect(await q(`SELECT repo, tag, keywords, advisory_ids FROM upstream_releases ORDER BY repo, tag`)).toEqual([
       { repo: 'github.com/exemple/fusion', tag: 'v2.4.1', keywords: ['advisory-id', 'prototype-pollution'], advisory_ids: ['CVE-2026-10001'] },

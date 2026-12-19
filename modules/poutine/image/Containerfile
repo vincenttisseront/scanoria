@@ -1,0 +1,48 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Vincent Tisseront
+#
+# Image du module poutine (1.2.12, P5) : poutine de BoostSecurity (Apache-2.0),
+# étiquette v1.1.6 du 2026-05-22 (commit
+# 8918c66db19ecfd12b2f8379e445c3da4589e599 ; la v1.1.7 du 2026-12-14 n'a pas
+# encore passé la quarantaine de sept jours, H5). L'amont publie une image
+# étiquetée « latest » seulement : image construite ici.
+#
+# 1. build : sources récupérées par git au commit épinglé, commit comparé à
+#    l'empreinte attendue (son SHA-1 couvre tout l'arbre) ; modules Go vérifiés
+#    par go.sum. Binaire statique, sans cgo, chemins de construction retirés.
+#    Aucune modification des sources : les avis OSV des composants de CI sont
+#    embarqués dans le binaire (opa/rego/external), aucun réseau n'est requis.
+# 2. image finale : python 3.13-slim (même empreinte que les modules augustus
+#    et supply-check) pour l'enveloppe sast_run.py ; le binaire poutine seul.
+#    Ni go, ni git : poutine lit l'historique sans lancer git.
+ARG SOURCE_DATE_EPOCH=0
+FROM docker.io/library/golang@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34 AS build
+ARG POUTINE_COMMIT=8918c66db19ecfd12b2f8379e445c3da4589e599
+ARG POUTINE_VERSION=1.1.6
+RUN git init -q /src/poutine \
+ && cd /src/poutine \
+ && git fetch -q --depth 1 https://github.com/boostsecurityio/poutine.git "$POUTINE_COMMIT" \
+ && git checkout -q FETCH_HEAD \
+ && test "$(git rev-parse HEAD)" = "$POUTINE_COMMIT" \
+ && CGO_ENABLED=0 GOFLAGS="-trimpath -mod=readonly" GOTOOLCHAIN=local \
+      go build -ldflags="-s -w -buildid= -X main.version=$POUTINE_VERSION -X main.commit=$POUTINE_COMMIT" -o /out/poutine . \
+ && /out/poutine version --disable-version-check | grep -qx "Version: $POUTINE_VERSION"
+
+FROM docker.io/library/python@sha256:7249d5587b78209a006dc4a3b5340678f84ea729239193aa559962cd8c1fce50
+ARG SOURCE_DATE_EPOCH
+COPY --from=build /out/poutine /usr/local/bin/poutine
+COPY --from=build /src/poutine/LICENSE /usr/share/doc/poutine/LICENSE
+ENV PATH=/usr/local/bin:/usr/bin:/bin \
+    HOME=/tmp \
+    PYTHONDONTWRITEBYTECODE=1 \
+    POUTINE_DISABLE_VERSION_CHECK=1 \
+    SCANORIA_POUTINE_VERSION=1.1.6
+RUN /usr/local/bin/poutine version --disable-version-check | grep -qx 'Version: 1.1.6' \
+ && ! command -v git
+LABEL org.opencontainers.image.source="https://github.com/boostsecurityio/poutine" \
+      org.opencontainers.image.revision="8918c66db19ecfd12b2f8379e445c3da4589e599" \
+      org.opencontainers.image.version="1.1.6" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.description="poutine for Scanoria (offline CI/CD pipeline audit)" \
+      io.scanoria.module="poutine"
+USER 65534:65534

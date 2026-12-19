@@ -263,12 +263,14 @@ check "banc d'essai : lien symbolique refusé" python3 -c '
 import sys; sys.path.insert(0, sys.argv[1]); import modcheck
 errs = modcheck.testbed_errors(sys.argv[2], {"testbed": {"path": "testbed/"}})
 sys.exit(0 if any("lien symbolique" in e for e in errs) else 1)' "$ROOT/tests/lib" "$TMP/mod/x"
-check "gitleaks : une seule exception, limitée aux bancs d'essai" python3 -c '
+check "gitleaks : exception par chemin limitée aux bancs d'essai, plus le seul commit 06363d5" python3 -c '
 import re, sys, tomllib
 c = tomllib.load(open(sys.argv[1], "rb"))
 al = c.get("allowlists", [])
 assert "allowlist" not in c, "ancienne syntaxe [allowlist]"
-assert len(al) == 1 and set(al[0]) <= {"description", "paths"}, al
+assert 1 <= len(al) <= 2 and set(al[0]) <= {"description", "paths"}, al
+# Décision de Vincent du 2026-12-19 : faux positif GHSA dans un commit non réécrivable, lui seul.
+assert al[1:] in ([], [al[-1]]) and all(set(a) <= {"description", "commits"} and a["commits"] == ["06363d5b5f50b16e6dd57ffc32cb43f532228f5e"] for a in al[1:]), al
 assert al[0]["paths"] == ["^modules/[^/]+/testbed/"], al[0]["paths"]
 for p, expected in [("modules/gitleaks/testbed/.env", True), ("modules/gitleaks/module.yaml", False),
                     ("src/modules/x/testbed/a", False), ("webui/testbed/a", False)]:

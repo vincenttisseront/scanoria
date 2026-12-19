@@ -1,0 +1,101 @@
+# Scanoria comme serveur MCP pour Claude (série 1.4, M1–M8)
+
+> Étude du 2026-12-19, retenue le même jour par Vincent (CLAUDE.md, sections 13 à 15). Préfixe **M** (« MCP »).
+> Série **1.4.x** : la série 1.3 (veille, 1.3.0 à 1.3.8) a déjà tous ses numéros. Rien n'est fusionné dans `main` avant la dernière 1.3.x.
+> Les trois choix de la section 8 ont été tranchés par Vincent le 2026-12-19, tous selon la recommandation.
+
+## 1. Le besoin
+
+Claude (Claude Code dans un terminal, Claude Desktop, claude.ai) doit pouvoir parler à Scanoria comme à un outil. Il lance une analyse sur sa branche, lit le verdict et les résultats, comprend un résultat et son chemin critique, corrige, relance, et demande une exception quand un risque doit être accepté. C'est la boucle de J16, avec Claude dans le rôle de l'agent. **L'acceptation d'un risque reste humaine** (J15).
+
+## 2. Ce qui existe déjà (dépôt, `main` 1.2.11)
+
+| Élément | Où | Ce qu'on en garde |
+|---|---|---|
+| API REST complète, zod, rôles `viewer`/`operator`/`admin` | `webui/server/api/**`, `utils/http.ts` (`requireRole`) | le serveur MCP appelle les **mêmes fonctions** que les routes, avec les mêmes contrôles |
+| OpenAPI généré à l'exécution | `api/openapi.json.get.ts` | source des descriptions d'outils |
+| Jetons de projet `scn_` (portées `scan:create`, `scan:read`, empreinte SHA-256, expiration, révocation, 300 req/min) | `gates/tokens.ts`, `middleware/api-token.ts` | modèle à reprendre. **Mais** un jeton de projet n'ouvre que 7 routes CI : il ne lit ni les résultats, ni les projets |
+| OIDC de CI (J4) | `ci/auth.ts`, `ci/oidc.ts` | identité non humaine `oidc:<dépôt>@<ref>`. Ce n'est pas un serveur d'autorisation : la console est seulement **cliente** de l'OIDC de l'entreprise |
+| Identité non humaine | `users.kind` (`human`/`agent`/`bot`), `findings/exceptions.ts` (`deciderRefusal`), `exception-requests.post.ts` (`requester_is_human`) | un appel MCP est **toujours non humain** |
+| « Aucun envoi à l'IA » | `projects.ai_opt_out`, `ai/hooks.ts` | appliqué tel quel au MCP |
+| Kit développeur (F20) | `devkit/kit.ts`, `GET /api/projects/:id/devkit` | y ajouter la configuration MCP prête à coller |
+| Audit | `utils/audit.ts` | acteur = l'utilisateur, avec `via: mcp` et le préfixe du jeton |
+
+Il n'y a aucun code MCP aujourd'hui (seuls K5, K7 et la zone Z8 *analysent* des serveurs MCP).
+
+## 3. Ce que ça change : les 8 nouveautés
+
+| # | Nouveauté | Ce qu'elle doit faire | Version |
+|---|---|---|---|
+| M1 | **Point MCP de l'appliance** | Transport *Streamable HTTP* (spécification MCP 2026-07-28) servi par Nitro sur `https://<appliance>/mcp`, derrière nginx et nftables comme le reste de la console. Pas de nouveau nom DNS, pas de nouveau certificat. SDK officiel `@modelcontextprotocol/sdk` (MIT, licence à revérifier) | 1.4.0 |
+| M2 | **Jetons MCP personnels** | Préfixe distinct (`scp_`), rattachés à un utilisateur, stockés par empreinte, **expiration obligatoire** (30 jours par défaut, 90 au plus), portées, restriction facultative à des projets, révocables, dernier usage affiché. Créés depuis « Mon compte » en un clic, avec la ligne `claude mcp add …` prête à coller | 1.4.0 |
+| M3 | **Outils en lecture** | Voir section 4. Résultats paginés et bornés, réponses structurées (`structuredContent` + schéma de sortie) | 1.4.0 |
+| M4 | **Outils d'action** | `start_scan`, `wait_for_verdict`, `request_exception`. Annotations MCP `readOnlyHint` / `destructiveHint` posées pour que le client demande confirmation | 1.4.1 |
+| M5 | **Garde-fous MCP** | Section 5 : rôle plafonné à `operator`, non humain, données hostiles délimitées, projets `ai_opt_out` invisibles, quotas | 1.4.0 et 1.4.1 |
+| M6 | **Connexion OAuth 2.1** (D1) | Petit serveur d'autorisation intégré : code + PKCE, *Client ID Metadata Documents* (dont le client de Claude), jeton à audience = `https://<appliance>/mcp` (RFC 8707), métadonnées RFC 9728 et RFC 8414. La connexion passe par l'authentification existante (locale, LDAP, OIDC), donc rien de neuf à configurer | 1.4.2 |
+| M7 | **Kit et documentation** | Configuration Claude Code et Claude Desktop dans le kit F20 (avec l'AC interne à faire confiance), petit pont stdio facultatif `scanoria-mcp` pour les clients qui ne savent pas faire de HTTP, page `docs/MCP.md` (dont le tunnel MCP de Claude Enterprise) | 1.4.0, complété en 1.4.2 |
+| M8 | **Page « Accès MCP »** dans Système | Interrupteur global (activé par défaut, inutile sans jeton), jetons de tous les utilisateurs (admin), journal des appels MCP (outil, projet, durée, taille, sans contenu), modale d'information au premier jeton : ce que Claude pourra lire, ce qui ne sort jamais | 1.4.0 |
+
+## 4. Outils exposés
+
+Les noms sont en anglais (convention MCP). Les descriptions sont dans la langue de l'utilisateur.
+
+| Outil | Portée | Rôle | Appuyé sur |
+|---|---|---|---|
+| `list_projects` | `read` | viewer | `GET /api/projects` (sans les projets `ai_opt_out`) |
+| `get_project` : profil, gate, dernière analyse, verdict | `read` | viewer | `GET /api/projects/:id` |
+| `list_scans`, `get_scan` : état, progression, couverture G15 | `read` | viewer | `GET /api/scans`, `/api/scans/:id` |
+| `get_verdict` : verdict, raisons, explication I9 si déjà calculée | `read` | viewer | `GET /api/scans/:id/verdict` |
+| `list_findings` : filtres projet, analyse, gravité, statut, outil, nouveaux seulement, zone critique ; 50 par page | `read` | viewer | `GET /api/findings` |
+| `get_finding` : détail, explication I2 en cache, groupe F16, chemins de dépendance, chemins d'attaque P2, menace W14 (après la 1.3) | `read` | viewer | `GET /api/findings/:id`, `/group`, `/paths`, `/attack-paths` |
+| `get_critical_path` : zones Z1–Z8, chaînes toxiques C1–C6 | `read` | viewer | `GET /api/projects/:id/critical` |
+| `search_components` : « qui utilise tel composant ou tel CVE ? » (F3) | `read` | viewer | `GET /api/components` |
+| `get_release_report` : rapport de release signé | `read` | viewer | `GET /api/releases/:id/report.json` |
+| `get_watch_feed` : page Veille W12 (après la 1.3) | `read` | viewer | `GET /api/veille` |
+| `start_scan` `{project, ref, profile}` | `scan` | operator | `POST /api/projects/:id/scans`. **Jamais de DAST actif** par MCP (admin et modale de la console seulement) |
+| `wait_for_verdict` `{scan, timeout ≤ 10 min}` : notifications de progression MCP, puis le verdict | `scan` | operator | lecture de la file |
+| `request_exception` `{finding, reason, until}` | `exception:request` | operator | `POST /api/projects/:id/exception-requests`, `requested_via: mcp`, `requester_is_human: false` |
+
+**Volontairement absents** : approuver ou refuser une exception, changer un statut de tri, confirmer un résultat IA, toucher un réglage, un profil, un gate, un module, une cible DAST, déclencher un déploiement (J11–J13), lire un secret ou un jeton. Ces décisions restent des clics humains dans la console (section 3.5 de CLAUDE.md).
+
+L'assistant I21 n'est pas exposé : Claude fait déjà ce travail lui-même, et ce serait un double appel à l'IA.
+
+## 5. Garde-fous
+
+1. **Un agent peut demander, jamais approuver (J15).** Tout appel MCP est une identité non humaine, même avec le jeton d'un administrateur. La route de décision le refuse déjà (`E_DECIDER_NOT_ALLOWED`) : on ajoute un test qui le prouve. L'utilisateur propriétaire du jeton ne peut pas non plus approuver ensuite une demande faite par *son* jeton (règle demandeur ≠ approbateur).
+2. **Rôle plafonné à `operator`.** Le rôle effectif est le plus petit entre celui de l'utilisateur et les portées du jeton. Aucun outil admin.
+3. **Aucun identifiant de production.** Le MCP n'ajoute aucun accès sortant ni aucun secret. Il ne renvoie jamais un jeton de forge, une clé ou la valeur d'un secret (déjà jamais stockée, section 6.3).
+4. **Code analysé = données hostiles.** Messages des outils, extraits de code et noms de fichiers viennent de dépôts parfois hostiles. Ils sont renvoyés dans des champs structurés marqués « donnée analysée », jamais dans le texte des descriptions d'outils, avec les mêmes neutralisations que pour une forge (liens limités, mentions et images retirées). Une batterie de tests d'injection d'invite le vérifie.
+5. **« Aucun envoi à l'IA » respecté.** Un projet `ai_opt_out` est **invisible** par MCP : ni listé, ni lisible, ni analysable. Claude est une IA, et ses réponses partent chez Anthropic.
+6. **Rien ne sort sans qu'on le sache.** La modale du premier jeton dit clairement que ce que Claude lit quitte le réseau vers Anthropic, depuis le poste de l'utilisateur. Chaque appel est journalisé (outil, projet, taille, durée), sans le contenu.
+7. **Quotas.** 300 requêtes par minute par jeton (comme `scn_`) ; 20 analyses par heure par jeton ; priorité G17 « manuel », jamais au-dessus d'une release.
+8. **Hors ligne.** Le serveur est dans l'appliance et ne joint rien. Avec Claude Code sur le réseau local, l'appliance n'a besoin d'aucun accès à Internet (seul le poste de l'utilisateur parle à Claude).
+
+## 6. Comment Claude joint l'appliance
+
+Les connecteurs de claude.ai, de Claude Desktop et de Cowork **partent des serveurs d'Anthropic**, pas du poste : le serveur MCP doit alors être joignable depuis Internet sur le port 443, ou par un **tunnel MCP** (Claude Enterprise seulement, connexion sortante, pile de conteneurs fournie par Anthropic). Claude Code, lui, se connecte **depuis le poste** et joint l'appliance sur le réseau local. Sources : [connecteurs personnalisés](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp), [tunnels MCP](https://platform.claude.com/docs/en/agents-and-tools/mcp-tunnels/claude-enterprise/overview), [autorisation MCP 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization).
+
+| Client | Chemin | Exposition de l'appliance |
+|---|---|---|
+| **Claude Code** (poste, CI interne) | HTTPS direct vers `https://<appliance>/mcp`, jeton dans l'en-tête ou OAuth | aucune |
+| **Claude Desktop**, configuration locale | pont stdio `scanoria-mcp` du kit F20, qui appelle l'appliance | aucune |
+| **claude.ai / Desktop / Cowork**, connecteur | tunnel MCP Claude Enterprise, posé **hors de l'appliance** (pile Anthropic sur un hôte de l'entreprise) | aucune entrée ; sortie du tunnel seulement |
+| idem, sans tunnel | exposition publique filtrée sur les adresses d'Anthropic | **écartée** (D3) : contraire à l'esprit de la section 7.2 |
+
+## 7. Découpage en versions
+
+| Version | Contenu | Tests |
+|---|---|---|
+| 1.4.0 | M1, M2, M3, M5 (lecture), M7 (Claude Code), M8 | batterie `b6x-mcp` : client MCP officiel contre la console, portées, `ai_opt_out` invisible, données hostiles, quotas ; **K5 (Cisco MCP Scanner) passé sur notre propre serveur** en CI |
+| 1.4.1 | M4 (`start_scan`, `wait_for_verdict`, `request_exception`), M5 (actions) | « non humain jamais approbateur », DAST actif refusé, quota d'analyses |
+| 1.4.2 | M6 (OAuth 2.1 intégré, D1), M7 complété (pont stdio, tunnel) | flux complet code + PKCE, audience, CIMD, jeton refusé sur une autre ressource, aucun jeton transmis à une API tierce |
+
+Chaque version : une PR, une section du `CHANGELOG.md`, CI verte, fusion seulement après la dernière 1.3.x.
+
+## 8. Décisions
+
+- **D1. Connexion de Claude** : **décidé le 2026-12-19 (Vincent) : jetons personnels en 1.4.0, puis OAuth 2.1 intégré en 1.4.2.**
+- **D2. Ce que Claude peut faire** : **décidé le 2026-12-19 (Vincent) : lire, lancer une analyse et demander une exception.**
+- **D3. Accès depuis claude.ai** : **décidé le 2026-12-19 (Vincent) : réseau local seulement, tunnel MCP de Claude Enterprise documenté.** Aucune option d'exposition publique.
+
+Décidé d'office, car cela découle des principes : projets `ai_opt_out` invisibles ; aucun outil d'approbation, de tri ni de déploiement ; serveur dans l'appliance, sur le nom existant.

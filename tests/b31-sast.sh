@@ -41,7 +41,7 @@ ko() { FAIL=$((FAIL + 1)); printf 'FAIL %s\n' "$1"; }
 expect() {
 	if [[ "$2" == "$3" ]]; then ok "$1"; else ko "$1 (obtenu « $2 », attendu « $3 »)"; fi
 }
-MODS=(opengrep semgrep checkov kics bandit zizmor scorecard shellcheck hadolint actionlint)
+MODS=(opengrep semgrep checkov kics bandit zizmor poutine scorecard shellcheck hadolint actionlint)
 
 # --- 1. Manifestes et images ------------------------------------------------------------------
 for id in "${MODS[@]}" gitleaks; do
@@ -65,7 +65,7 @@ while read -r id net img kind cf tb; do
 	expect "$id : réseau none, image épinglée, banc d'essai" "$net $img $tb" "none img-ok testbed"
 	if [[ "$kind" == built ]]; then expect "$id : image construite depuis image/Containerfile" "$cf" cf; fi
 done < "$TMP/man.txt"
-for cf in "$ROOT"/modules/{opengrep,zizmor,scorecard,shellcheck,hadolint,actionlint}/image/Containerfile; do
+for cf in "$ROOT"/modules/{opengrep,zizmor,poutine,scorecard,shellcheck,hadolint,actionlint}/image/Containerfile; do
 	id=$(basename "$(dirname "$(dirname "$cf")")")
 	froms=$(grep -cE '^FROM ' "$cf"); pinned=$(grep -cE '^FROM [^ ]+@sha256:[0-9a-f]{64}( AS [a-z]+)?$' "$cf")
 	expect "$id : chaque FROM épinglé par empreinte" "$pinned" "$froms"
