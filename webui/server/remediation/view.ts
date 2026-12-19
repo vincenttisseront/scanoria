@@ -10,7 +10,7 @@ import type { Queryable } from '../utils/db'
 export interface RemediationView {
   id: string
   project_id: string
-  source: 'renovate' | 'ai-fix'
+  source: 'renovate' | 'ai-fix' | 'dependabot'
   state: string
   finding_id: string | null
   finding_title: string | null

@@ -10,6 +10,14 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.3.7 — non publiée
+
+### Modifié
+
+- **Remédiation Renovate (H8) : aucune PR en double d'une PR Dependabot.** Pour un dépôt GitHub (Dependabot n'existe pas sur Forgejo ni GitLab), l'appliance lit les PR ouvertes avant de lancer Renovate (lecture seule). Une PR de Dependabot qui monte une dépendance vulnérable au moins jusqu'à la version corrigée est rattachée au projet comme remédiation « Dependabot (PR déjà ouverte) » ; Renovate n'ouvre pas de seconde PR pour cette dépendance tant qu'elle reste ouverte. Fusionnée ou fermée, la dépendance redevient candidate si elle est encore vulnérable. Cette PR reste analysée comme toute PR, mais l'appliance ne la commente pas au titre de la remédiation (pas d'évaluation I13) et ne notifie pas son ouverture. Reconnaissance stricte : auteur `dependabot[bot]` (identifiant d'application GitHub, qu'aucun compte ne peut porter), branche `dependabot/<écosystème>/…`, titre « Bump <paquet> from <a> to <b> » sur le manifeste racine. Une PR groupée ou limitée à un sous-répertoire n'est pas reconnue, et Renovate garde la dépendance : au pire une PR en double, jamais une dépendance oubliée. Une forge injoignable ne bloque rien.
+- **Remédiation Renovate : quarantaine des nouvelles versions (H5).** Renovate ne propose plus une version publiée depuis moins de la durée de quarantaine du quality gate du projet (7 jours par défaut, `minimumReleaseAge`), pour ne jamais ouvrir une PR que le gate de release bloquerait. Un paquet malveillant ou exploité activement (KEV) est corrigé sans attendre. Un registre qui ne donne pas la date de publication n'empêche pas la PR, comme pour le gate.
+- Migration `046_remediation_dependabot.sql` (source de remédiation `dependabot`) ; contrat de tâche : champ `remediation.min_release_age_days`.
+
 ## 1.3.6 — non publiée
 
 ### Ajouté
