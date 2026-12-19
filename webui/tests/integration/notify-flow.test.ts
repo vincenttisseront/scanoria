@@ -123,7 +123,10 @@ describe.skipIf(!DATABASE_URL)('notifications (F10, PostgreSQL réel)', () => {
     expect(ok.data.created).toBe(2)
     const again = await h.call('/api/notifications/me', { method: 'POST', client: viewer, json: { events: ['scan.failed'], project_id: projectId } })
     expect(again.data.created).toBe(0)
-    const mine = (await h.call('/api/notifications/me', { client: viewer })).data.subscriptions as { id: string, project_name: string }[]
+    const all = (await h.call('/api/notifications/me', { client: viewer })).data.subscriptions as { id: string, event: string, scope: string, project_name: string | null }[]
+    // W17 : alerte de veille par défaut, limitée à ce qui touche la personne.
+    expect(all.filter(s => s.event === 'veille.alert').map(s => [s.scope, s.project_name])).toEqual([['mine', null]])
+    const mine = all.filter(s => s.event !== 'veille.alert')
     expect(mine).toHaveLength(2)
     expect(mine[0]!.project_name).toBe('Portail')
     // Un autre utilisateur ne retire pas l'abonnement d'un tiers.

@@ -1,0 +1,136 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Vincent Tisseront
+//
+// 1.3.2 (W20) : couverture de veille. Pour chaque composant des derniers SBOM,
+// les sources qui savent le rapprocher d'un avis (OSV, Trivy, Grype : scanner
+// installé et actif, base utilisable) ; un composant qu'aucune source ne
+// couvre (écosystème absent, type inconnu, binaire sans paquet) est signalé,
+// jamais compté comme sain (G15). La même mesure est ajoutée à la couverture
+// de chaque analyse qui produit un SBOM (trou « watch-uncovered »).
+
+import type { Queryable } from '../utils/db'
+import { getConfig } from '../utils/config'
+import { latestModules, readCatalogIndex, readModulesState, type CatalogIndex, type FeedStatus, type InstalledModule } from '../utils/catalog'
+import { mergeCoverageGaps } from '../findings/coverage'
+import { latestSbomScans } from '../scans/recorrelate'
+import { SOURCE_MODULES, WATCH_SOURCES, coveringSources, sourceTypes, type WatchSource } from '#shared/veille'
+
+/** Défauts d'osv-db des versions précédentes (même règle que le helper, feeds.py : ecosystems_of). */
+const OLD_DEFAULT_ECOSYSTEMS = [['npm', 'PyPI', 'Go', 'Maven', 'crates.io', 'NuGet', 'RubyGems', 'Packagist']]
+const MAX_UNCOVERED = 200
+const MAX_PROJECTS = 50
+
+export interface WatchSourceView {
+  id: WatchSource
+  scanner: string
+  feed: string
+  scanner_active: boolean
+  feed_status: FeedStatus['status'] | null
+  updated_at: string | null
+  /** Scanner actif et base utilisable (à jour ou trop ancienne, signalée). */
+  active: boolean
+  types: string[]
+}
+
+export interface VeilleCoverage {
+  generated_at: string
+  sources: WatchSourceView[]
+  totals: { components: number, covered: number, uncovered: number }
+  ecosystems: { type: string, components: number, projects: number, sources: WatchSource[] }[]
+  uncovered: { total: number, items: { purl: string, ecosystem: string, name: string, version: string | null, projects: { id: string, name: string }[] }[] }
+  projects: { id: string, slug: string, name: string, components: number, uncovered: number }[]
+}
+
+export interface CoverageContext { installed: InstalledModule[], feeds: FeedStatus[], index: CatalogIndex | null }
+
+/** Écosystèmes OSV téléchargés : options du module osv-db, sinon le défaut de son manifeste. */
+export function osvEcosystems(ctx: CoverageContext): string[] {
+  const installed = ctx.installed.find(m => m.id === 'osv-db')
+  const entry = latestModules(ctx.index).get('osv-db')
+  const props = (entry?.options as { properties?: { ecosystems?: { default?: unknown } } } | null | undefined)?.properties
+  const def = Array.isArray(props?.ecosystems?.default) ? (props!.ecosystems!.default as unknown[]).filter((x): x is string => typeof x === 'string') : []
+  const given = installed?.options?.ecosystems
+  const list = Array.isArray(given) ? given.filter((x): x is string => typeof x === 'string') : null
+  if (!list || OLD_DEFAULT_ECOSYSTEMS.some(o => o.length === list.length && o.every((e, i) => e === list[i]))) return def
+  return list
+}
+
+/** Sources de veille et types de purl couverts par chacune. */
+export function watchSources(ctx: CoverageContext): { views: WatchSourceView[], types: Map<WatchSource, Set<string>> } {
+  const views: WatchSourceView[] = WATCH_SOURCES.map((id) => {
+    const { scanner, feed } = SOURCE_MODULES[id]
+    const s = ctx.installed.find(m => m.id === scanner)
+    const f = ctx.feeds.find(x => x.id === feed) ?? null
+    const scannerActive = !!s && s.enabled && s.status === 'healthy'
+    const active = scannerActive && (f?.status === 'ok' || f?.status === 'stale')
+    return { id, scanner, feed, scanner_active: scannerActive, feed_status: f?.status ?? null, updated_at: f?.updated_at ?? null, active, types: [] }
+  })
+  const types = sourceTypes(views.filter(v => v.active).map(v => v.id), osvEcosystems(ctx))
+  for (const v of views) v.types = [...(types.get(v.id) ?? [])].sort((a, b) => a.localeCompare(b, 'en'))
+  return { views, types }
+}
+
+/** Types de purl couverts par au moins une source. */
+function coveredTypes(types: Map<WatchSource, Set<string>>): string[] {
+  return [...new Set([...types.values()].flatMap(s => [...s]))].sort((a, b) => a.localeCompare(b, 'en'))
+}
+
+export async function veilleCoverage(db: Queryable, ctx: CoverageContext): Promise<VeilleCoverage> {
+  const { views, types } = watchSources(ctx)
+  const covered = coveredTypes(types)
+  const scanIds = (await latestSbomScans(db)).map(s => s.scan_id)
+  const eco = await db.query<{ type: string, components: number, projects: number }>(
+    `SELECT lower(c.ecosystem) AS type, count(DISTINCT (c.name, c.version))::int AS components, count(DISTINCT c.project_id)::int AS projects
+       FROM sbom_components c WHERE c.scan_id = ANY ($1::uuid[]) GROUP BY 1 ORDER BY 2 DESC, 1`, [scanIds])
+  const ecosystems = eco.rows.map(e => ({ ...e, sources: coveringSources(e.type, types) }))
+  const components = ecosystems.reduce((n, e) => n + e.components, 0)
+  const uncoveredCount = ecosystems.filter(e => !e.sources.length).reduce((n, e) => n + e.components, 0)
+  const un = await db.query<{ purl: string, ecosystem: string, name: string, version: string | null, projects: { id: string, name: string }[] }>(
+    `SELECT min(c.purl) AS purl, lower(c.ecosystem) AS ecosystem, c.name, c.version,
+            json_agg(DISTINCT jsonb_build_object('id', p.id::text, 'name', p.name)) AS projects
+       FROM sbom_components c JOIN projects p ON p.id = c.project_id
+      WHERE c.scan_id = ANY ($1::uuid[]) AND lower(c.ecosystem) <> ALL ($2::text[])
+      GROUP BY lower(c.ecosystem), c.name, c.version
+      ORDER BY count(DISTINCT c.project_id) DESC, 2, 3, 4 LIMIT ${MAX_UNCOVERED}`, [scanIds, covered])
+  const proj = await db.query<VeilleCoverage['projects'][number]>(
+    `SELECT p.id::text, p.slug, p.name, count(DISTINCT (c.ecosystem, c.name, c.version))::int AS components,
+            count(DISTINCT (c.ecosystem, c.name, c.version)) FILTER (WHERE lower(c.ecosystem) <> ALL ($2::text[]))::int AS uncovered
+       FROM sbom_components c JOIN projects p ON p.id = c.project_id
+      WHERE c.scan_id = ANY ($1::uuid[])
+      GROUP BY p.id ORDER BY 5 DESC, p.name LIMIT ${MAX_PROJECTS}`, [scanIds, covered])
+  return {
+    generated_at: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
+    sources: views,
+    totals: { components, covered: components - uncoveredCount, uncovered: uncoveredCount },
+    ecosystems,
+    uncovered: { total: uncoveredCount, items: un.rows.map(x => ({ ...x, projects: x.projects.slice(0, 10) })) },
+    projects: proj.rows,
+  }
+}
+
+/**
+ * G15 : trou « watch-uncovered » d'une analyse : composants de son SBOM
+ * qu'aucune source de veille ne couvre, par type, avec un échantillon. Rien
+ * si l'analyse n'a pas de SBOM ou si tout est couvert. Ne lève pas.
+ */
+export async function recordWatchCoverage(db: Queryable, args: { scanId: string }, ctx?: CoverageContext): Promise<number> {
+  const c = ctx ?? await loadCoverageContext()
+  const covered = coveredTypes(watchSources(c).types)
+  const r = await db.query<{ type: string, n: number, sample: string[] }>(
+    `SELECT lower(ecosystem) AS type, count(DISTINCT (name, version))::int AS n,
+            (array_agg(DISTINCT name ORDER BY name))[1:5] AS sample
+       FROM sbom_components WHERE scan_id = $1 AND lower(ecosystem) <> ALL ($2::text[])
+      GROUP BY 1 ORDER BY 2 DESC, 1`, [args.scanId, covered])
+  const count = r.rows.reduce((n, x) => n + x.n, 0)
+  const gaps = count
+    ? [{ kind: 'watch-uncovered' as const, count, types: Object.fromEntries(r.rows.map(x => [x.type, x.n])), sample: r.rows.flatMap(x => x.sample.map(s => `${x.type}/${s}`)).slice(0, 5) }]
+    : []
+  await mergeCoverageGaps(db, args.scanId, gaps, ['watch-uncovered'])
+  return count
+}
+
+async function loadCoverageContext(): Promise<CoverageContext> {
+  const cfg = getConfig()
+  const [index, modules] = await Promise.all([readCatalogIndex(cfg.catalogIndexFile), readModulesState(cfg.modulesStateFile)])
+  return { installed: modules.modules, feeds: modules.feeds, index }
+}

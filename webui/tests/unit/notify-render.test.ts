@@ -124,6 +124,16 @@ describe('rendu des messages', () => {
     expect(m.subject).toContain('(3 ')
   })
 
+  it('rafale de veille sur plusieurs projets : le sujet ne nomme aucun projet', () => {
+    const p1: NotifyData = { title: 'CVE-2026-0001', project: { id: '00000000-0000-4000-8000-000000000011', slug: 'portail', name: 'Portail' } }
+    const p2: NotifyData = { title: 'CVE-2026-0001', project: { id: '00000000-0000-4000-8000-000000000012', slug: 'facturation', name: 'Facturation' } }
+    const both = renderEmail('veille.alert', [p1, p2], { locale: 'fr', consoleUrl: CONSOLE })
+    expect(both.subject).not.toContain('Portail')
+    expect(both.subject).not.toContain('Facturation')
+    const same = renderEmail('veille.alert', [p1, p1], { locale: 'fr', consoleUrl: CONSOLE })
+    expect(same.subject).toContain('Portail')
+  })
+
   it('webhook : schéma versionné, données nettoyées', () => {
     const p = webhookPayload('gate.blocked', [hostile], { locale: 'fr', consoleUrl: CONSOLE, deliveryId: 'd-9', timestamp: 1_800_000_000 })
     expect(p).toMatchObject({ schema: 'scanoria-notification/1', event: 'gate.blocked', delivery: 'd-9', locale: 'fr' })

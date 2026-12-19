@@ -8,7 +8,7 @@ import { defineEventHandler } from 'h3'
 import { getPool } from '../../../utils/db'
 import { requireAuth } from '../../../utils/http'
 import { listSubscriptions, personalChannel } from '../../../notify/channels'
-import { NOTIFY_EVENTS, roleAllows } from '../../../notify/render'
+import { AUDIENCE_EVENTS, NOTIFY_EVENTS, roleAllows } from '../../../notify/render'
 
 export default defineEventHandler(async (event) => {
   const auth = requireAuth(event)
@@ -18,6 +18,8 @@ export default defineEventHandler(async (event) => {
     channel: await personalChannel(pool),
     email: me?.email ?? null,
     events: NOTIFY_EVENTS.filter(e => roleAllows(auth.user.role, e)),
+    // 1.3.2 (W17) : événements qui acceptent la portée « ce qui me touche ».
+    mine_events: NOTIFY_EVENTS.filter(e => AUDIENCE_EVENTS.has(e) && roleAllows(auth.user.role, e)),
     subscriptions: await listSubscriptions(pool, { userId: auth.user.id }),
   }
 })
