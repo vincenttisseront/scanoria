@@ -4996,6 +4996,7 @@ export default {
       empty: 'No remediation pull request for this project.',
       renovate: 'Renovate',
       aiFix: 'AI fix',
+      dependabot: 'Dependabot (PR already open)',
       upgrade: '{name} {from} → {to}',
       pr: 'Pull request {number}',
     },

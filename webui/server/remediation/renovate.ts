@@ -22,12 +22,16 @@ import type { Queryable } from '../utils/db'
 import { compareVersions, type InstalledModule } from '../utils/catalog'
 import { readOutput } from '../findings/ingest'
 import { resolveOptions } from '#shared/module-options'
+import { GateRules } from '#shared/analysis'
 import { REMEDIATION_DATASOURCES, remediationJob, type RemediationJob } from '../scans/contract'
 import { planTimeout, type PlanCatalogEntry, type ScanPlan } from '../scans/plan'
 import { githubApiBase } from '../forges/github'
 import { gitlabApiBase } from '../forges/gitlab'
 import type { ForgeAccess } from '../forges/types'
 import { forgeAccess, getForge } from '../forges/index'
+import { projectForge } from '../forges/context'
+import type { PullRequestRef } from '../forges/pr-types'
+import { MAX_OPEN_PRS, recordDependabotPrs, withoutDependabotPrs } from './forge-bots'
 
 export const REMEDIATION_TRIGGER = 'remediation'
 export const RENOVATE_MODULE = 'renovate'
@@ -35,6 +39,8 @@ export const RENOVATE_MODULE = 'renovate'
 export const REMEDIATION_PRIORITY = 8
 export const REMEDIATION_REF_PREFIX = 'remediation:'
 export const MAX_PACKAGES = 50
+/** H5 : au-dessus de cette priorité (paquet malveillant, KEV), la correction n'attend pas la quarantaine. */
+export const URGENT_PRIORITY = 90
 
 type Datasource = (typeof REMEDIATION_DATASOURCES)[number]
 
@@ -179,6 +185,8 @@ export function buildRemediationJob(input: {
   baseBranch: string
   packages: VulnerablePackage[]
   options: Record<string, unknown>
+  /** H5 : âge minimal d'une version proposée (jours, 0 = aucun), hors dépendances urgentes. */
+  minReleaseAgeDays?: number
 }): RemediationJob | null {
   if (!input.packages.length) return null
   const { endpoint, cloneHost } = platformEndpoint(input.access)
@@ -204,6 +212,7 @@ export function buildRemediationJob(input: {
     ...(registries.length ? { registries } : {}),
     packages: input.packages.map(p => ({ datasource: p.datasource, name: p.name, fixed: p.fixed, priority: p.priority })),
     ...(maxPrs ? { max_prs: maxPrs } : {}),
+    ...(input.minReleaseAgeDays ? { min_release_age_days: input.minReleaseAgeDays } : {}),
   }
   const parsed = remediationJob.safeParse(job)
   return parsed.success ? parsed.data : null
@@ -365,14 +374,25 @@ export async function projectRemediationAccess(db: Queryable, projectId: string)
  * demande). Null : module absent ou malade, aucune forge, rien de vulnérable,
  * ou une exécution déjà en file ou en cours.
  */
-export async function enqueueRemediation(db: Queryable, input: { projectId: string, installed: InstalledModule[], catalog: Map<string, PlanCatalogEntry> }): Promise<string | null> {
+export async function enqueueRemediation(db: Queryable, input: {
+  projectId: string
+  installed: InstalledModule[]
+  catalog: Map<string, PlanCatalogEntry>
+  /** Tests : PR ouvertes du dépôt (par défaut, lues dans la forge du projet). */
+  openPullRequests?: (db: Queryable, projectId: string) => Promise<{ kind: ForgeAccess['kind'], prs: PullRequestRef[] }>
+}): Promise<string | null> {
   const mod = renovateModule(input.installed, input.catalog)
   if (!mod) return null
   const busy = await db.query(
     `SELECT 1 FROM scans WHERE project_id = $1 AND trigger = 'remediation' AND status IN ('queued', 'dispatched', 'running', 'ingesting') LIMIT 1`, [input.projectId])
   if (busy.rowCount) return null
   if (!(await projectRemediationAccess(db, input.projectId))) return null
-  if (!(await vulnerablePackages(db, input.projectId)).length) return null
+  const pkgs = await vulnerablePackages(db, input.projectId)
+  if (!pkgs.length) return null
+  // Aucune PR en double : les PR Dependabot ouvertes qui corrigent déjà une dépendance sont rattachées.
+  const open = await (input.openPullRequests ?? projectOpenPullRequests)(db, input.projectId).catch(() => null)
+  if (open) await recordDependabotPrs(db, input.projectId, pkgs, open, m => console.error(`[remediation] ${m}`))
+  if (!(await withoutDependabotPrs(db, input.projectId, pkgs)).length) return null
   const p = await db.query<{ default_branch: string, profile_id: string, gate_id: string, pslug: string, gslug: string, rules: unknown }>(
     `SELECT p.default_branch, p.profile_id::text, p.gate_id::text, pf.slug AS pslug, g.slug AS gslug, g.rules
        FROM projects p JOIN profiles pf ON pf.id = p.profile_id JOIN gates g ON g.id = p.gate_id WHERE p.id = $1`, [input.projectId])
@@ -395,6 +415,23 @@ export async function enqueueRemediation(db: Queryable, input: { projectId: stri
 export async function remediationJobFor(db: Queryable, scan: { id: string, project_id: string }, options: Record<string, unknown>): Promise<RemediationJob | null> {
   const acc = await projectRemediationAccess(db, scan.project_id)
   if (!acc) return null
-  const packages = await vulnerablePackages(db, scan.project_id)
-  return buildRemediationJob({ access: acc.access, repository: acc.repository, baseBranch: acc.baseBranch, packages, options })
+  const packages = await withoutDependabotPrs(db, scan.project_id, await vulnerablePackages(db, scan.project_id))
+  return buildRemediationJob({ access: acc.access, repository: acc.repository, baseBranch: acc.baseBranch, packages, options, minReleaseAgeDays: await quarantineDays(db, scan.project_id) })
+}
+
+/** PR ouvertes du dépôt du projet (lecture seule) ; GitHub seulement, seule forge où Dependabot existe. */
+export async function projectOpenPullRequests(db: Queryable, projectId: string): Promise<{ kind: ForgeAccess['kind'], prs: PullRequestRef[] } | null> {
+  const ctx = await projectForge(db, projectId)
+  if (!ctx || ctx.forge.kind !== 'github') return null
+  return { kind: ctx.forge.kind, prs: await ctx.publisher.openPullRequests(ctx.repo, MAX_OPEN_PRS) }
+}
+
+/** H5 : durée de quarantaine du quality gate du projet (jours, 0 à 365 ; 0 = aucune). */
+export async function quarantineDays(db: Queryable, projectId: string): Promise<number> {
+  const r = await db.query<{ rules: unknown }>(
+    `SELECT g.rules FROM projects p JOIN gates g ON g.id = p.gate_id WHERE p.id = $1`, [projectId])
+  if (!r.rows[0]) return 0
+  // Règle absente (gate antérieur à H5) ou gate illisible : le défaut du schéma (7 jours), jamais moins sûr.
+  const rules = GateRules.safeParse(r.rows[0].rules ?? {})
+  return (rules.success ? rules.data : GateRules.parse({})).quarantine_days
 }

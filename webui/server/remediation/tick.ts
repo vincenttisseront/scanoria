@@ -171,7 +171,8 @@ async function syncPrs(db: pg.Pool, log: Log): Promise<void> {
         return
       }
       // Chaque PR de remédiation passe par le profil des PR du projet (G9) ; une seule analyse par commit de tête.
-      await enqueuePullRequestScan(db, ctx, pr)
+      // Une PR Dependabot n'est pas la nôtre : seulement suivie, analysée comme toute PR par l'interrogation ou le webhook.
+      if (x.source !== 'dependabot') await enqueuePullRequestScan(db, ctx, pr)
     })
   }
 }

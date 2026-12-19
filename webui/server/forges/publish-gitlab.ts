@@ -18,7 +18,7 @@ const PAGE = 100
 const SHA_RE = /^[0-9a-f]{40,64}$/
 
 function toMergeRequest(raw: unknown): PullRequestRef | null {
-  const r = raw as { iid?: unknown, sha?: unknown, source_branch?: unknown, target_branch?: unknown, diff_refs?: { base_sha?: unknown }, author?: { username?: unknown }, draft?: unknown } | null
+  const r = raw as { iid?: unknown, sha?: unknown, source_branch?: unknown, target_branch?: unknown, diff_refs?: { base_sha?: unknown }, author?: { username?: unknown }, draft?: unknown, title?: unknown } | null
   const head = typeof r?.sha === 'string' ? r.sha : null
   const base = typeof r?.diff_refs?.base_sha === 'string' ? r.diff_refs.base_sha : null
   if (!r || typeof r.iid !== 'number' || !head || !SHA_RE.test(head) || !base || !SHA_RE.test(base)
@@ -31,6 +31,7 @@ function toMergeRequest(raw: unknown): PullRequestRef | null {
     base_ref: r.target_branch.slice(0, 255),
     author: loginOf(r.author?.username),
     draft: r.draft === true,
+    title: typeof r.title === 'string' ? r.title.slice(0, 300) : null,
   }
 }
 
