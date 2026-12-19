@@ -3,7 +3,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 Copyright (C) 2026 Vincent Tisseront
 
 Veille (W12, W16, W17, W20) : fil des avis qui touchent nos projets, regroupés par
-alias (CVE, GHSA, EUVD, OSV ; références CERT-FR affichées), couverture des sources par écosystème,
+alias (CVE, GHSA, EUVD, OSV ; références CERT-FR et avis CSAF des éditeurs affichés), couverture des sources par écosystème,
 et composants ou éditeurs suivis par la personne connectée. Lecture seule hors
 de ses propres suivis ; indicateur d'attente pendant chaque chargement.
 -->
@@ -25,6 +25,8 @@ interface Advisory {
   withdrawn: boolean
   attack_path: boolean
   certfr?: string[]
+  csaf?: { publisher: string, id: string, url: string }[]
+  vendor_not_affected?: number
   mine: boolean
   findings: number
   first_seen_at: string
@@ -52,6 +54,8 @@ const fmt = useFormat()
 const route = useRoute()
 const router = useRouter()
 const toast = useToast()
+/** Adresse d'un avis CSAF : https seulement (déjà contrôlée à l'import). */
+const httpsUrl = (u: string) => (/^https:\/\/\S+$/.test(u) ? u : null)
 
 const TABS = ['feed', 'coverage', 'products', 'watches'] as const
 type Tab = typeof TABS[number]
@@ -425,6 +429,32 @@ function sourceLabel(id: string) {
                 class="font-mono hover:underline"
               >{{ r }}</a>
             </template>
+          </p>
+          <p
+            v-if="a.csaf?.length"
+            class="mt-1 text-xs text-muted"
+            data-testid="veille-csaf"
+          >
+            {{ t('veille.csaf') }}
+            <template
+              v-for="(c, i) in a.csaf"
+              :key="c.url"
+            >
+              {{ i ? ', ' : '' }}<a
+                v-if="httpsUrl(c.url)"
+                :href="httpsUrl(c.url)!"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="hover:underline"
+              >{{ c.publisher }} {{ c.id }}</a><span v-else>{{ c.publisher }} {{ c.id }}</span>
+            </template>
+          </p>
+          <p
+            v-if="a.vendor_not_affected"
+            class="mt-1 text-xs text-muted"
+            data-testid="veille-vendor-na"
+          >
+            {{ t('veille.vendorNotAffected', { n: a.vendor_not_affected, total: a.findings }) }}
           </p>
           <div class="mt-3 grid gap-3 md:grid-cols-2">
             <div>

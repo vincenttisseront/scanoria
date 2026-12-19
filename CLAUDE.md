@@ -581,7 +581,7 @@ Retenues le 2026-12-12 (décision de Vincent). Détail : `docs/VEILLE.md`. But :
 | W3 | NVD et CPE | Feed `nvd-cpe` : base NVD complète, mise à jour incrémentale sans clé ; CVE par CPE pour les composants sans purl (CPE de Syft) |
 | W4 | EUVD | Feed `euvd` (ENISA) : identifiants EUVD, drapeau « exploitée », alias reliés aux CVE |
 | W5 | CERT-FR | Feed `cert-fr` : avis et alertes rattachés par CVE et par produit ; une alerte CERT-FR qui touche un projet compte comme KEV pour la priorité |
-| W6 | CSAF et VEX des éditeurs | Feed `csaf` : avis CSAF 2.0 des éditeurs présents dans les SBOM, VEX éditeur importé (H7) pour écarter les faux positifs des images |
+| W6 | CSAF et VEX des éditeurs | Feed `csaf` : avis CSAF 2.0 de tous les éditeurs de confiance de la liste du BSI (jamais choisis d'après nos SBOM, qui ne sortent pas de l'appliance), rapprochés localement des SBOM ; déclarations « non affecté » (VEX éditeur) montrées sur le résultat et proposées comme demande d'exception (H7, F5), jamais appliquées seules |
 | W7 | Maturité d'exploitation | Feeds `exploitdb`, `metasploit-meta` et `nuclei-cves` : PoC public (Exploit-DB), module Metasploit, modèle Nuclei, plus KEV, EUVD et SSVC, en un niveau à 4 crans ; métadonnées seulement |
 | W8 | Fins de vie | Feed `eol` (endoflife.date) : résultat `scanoria/eol/*` pour un runtime, framework, base ou OS hors support ou à moins de 90 jours de la fin |
 | W9 | Signaux des registres | Extension de H5 : version retirée, paquet déprécié, mainteneur changé, dépôt archivé, provenance absente |

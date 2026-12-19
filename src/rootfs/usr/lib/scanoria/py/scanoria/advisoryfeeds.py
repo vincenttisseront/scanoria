@@ -109,11 +109,29 @@ def _cve(v):
     return v if CVE_RE.match(v) else None
 
 
+CONTROL_RE = re.compile(r"[\x00-\x1f\x7f\ufeff]")
+
+
+def utf16_len(s):
+    """Longueur comptée comme en JavaScript (unités UTF-16), celle que la console vérifie."""
+    return len(s) + sum(1 for c in s if ord(c) > 0xFFFF)
+
+
 def _text(v, limit):
+    """Texte d'une ligne d'export : blancs repliés, caractères de contrôle retirés, au plus
+    limit unités UTF-16 (la console refuse sinon la ligne entière)."""
     if not isinstance(v, str):
         return None
-    v = " ".join(v.split())
-    return v[:limit] if v else None
+    v = " ".join(CONTROL_RE.sub(" ", v).split())
+    if utf16_len(v) > limit:
+        out, n = [], 0
+        for c in v:
+            n += 2 if ord(c) > 0xFFFF else 1
+            if n > limit:
+                break
+            out.append(c)
+        v = "".join(out).rstrip()
+    return v or None
 
 
 def _line(row):

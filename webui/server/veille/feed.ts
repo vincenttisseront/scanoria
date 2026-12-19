@@ -47,6 +47,10 @@ export interface VeilleAdvisory {
   attack_path: boolean
   /** 1.3.3 (W5) : références CERT-FR (avis AVI, alertes ALE) ; affichage seulement, jamais un alias de regroupement. */
   certfr: string[]
+  /** 1.3.4 (W6) : avis CSAF des éditeurs (les plus récents, 5 au plus) ; affichage seulement. */
+  csaf: { publisher: string, id: string, url: string }[]
+  /** Résultats dont le paquet est déclaré « non affecté » par son éditeur (information, jamais un tri). */
+  vendor_not_affected: number
   /** Touche les fichiers de la personne (CODEOWNERS) ou un composant qu'elle suit (W17). */
   mine: boolean
   findings: number
@@ -87,7 +91,8 @@ export async function veilleFeed(db: Queryable, user: { id: number }, q: VeilleQ
   if (q.q) {
     params.push(`%${q.q.replace(/[\\%_]/g, m => `\\${m}`)}%`)
     const n = `$${params.length}`
-    search = ` AND (array_to_string(x.vuln_ids || x.aliases || x.certfr, ' ') ILIKE ${n} OR x.package->>'name' ILIKE ${n} OR x.title ILIKE ${n})`
+    search = ` AND (array_to_string(x.vuln_ids || x.aliases || x.certfr, ' ') ILIKE ${n} OR x.package->>'name' ILIKE ${n} OR x.title ILIKE ${n}
+      OR EXISTS (SELECT 1 FROM jsonb_array_elements(x.csaf) AS c WHERE c->>'id' ILIKE ${n} OR c->>'publisher' ILIKE ${n}))`
   }
   // « Ce qui me touche » avant la limite : responsable (CODEOWNERS) ou nom suivi ; l'écosystème d'un suivi est vérifié ensuite.
   let mine = ''
@@ -133,6 +138,14 @@ function latestCertfr(rows: VeilleFindingRow[]): string[] {
   return [...at].sort((a, b) => b[1].localeCompare(a[1], 'en') || b[0].localeCompare(a[0], 'en')).slice(0, 5).map(([ref]) => ref)
 }
 
+/** Avis CSAF de toutes les lignes, les plus récents d'abord, sans doublon (5 au plus). */
+function latestCsaf(rows: VeilleFindingRow[]): VeilleAdvisory['csaf'] {
+  const at = new Map<string, { publisher: string, id: string, url: string, released: string }>()
+  for (const f of rows) for (const c of f.csaf ?? []) if (!at.has(c.url)) at.set(c.url, c)
+  return [...at.values()].sort((a, b) => b.released.localeCompare(a.released, 'en') || a.url.localeCompare(b.url, 'en'))
+    .slice(0, 5).map(({ publisher, id, url }) => ({ publisher, id, url }))
+}
+
 function advisoryOf(key: string, ids: string[], rows: VeilleFindingRow[], mineOf: (f: VeilleFindingRow) => boolean, alerts: Map<string, Date>): VeilleAdvisory {
   const top = [...rows].sort((a, b) => (SEV_RANK[b.severity] ?? 0) - (SEV_RANK[a.severity] ?? 0) || a.id.localeCompare(b.id))[0]!
   const risk = new Set<AlertReason>()
@@ -168,6 +181,8 @@ function advisoryOf(key: string, ids: string[], rows: VeilleFindingRow[], mineOf
     withdrawn: rows.every(f => f.withdrawn),
     attack_path: rows.some(f => f.attack_path),
     certfr: latestCertfr(rows),
+    csaf: latestCsaf(rows),
+    vendor_not_affected: rows.filter(f => f.vendor_not_affected).length,
     mine: rows.some(mineOf),
     findings: rows.length,
     first_seen_at: iso(new Date(Math.min(...rows.map(f => f.first_seen_at.getTime())))),

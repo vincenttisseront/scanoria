@@ -1,0 +1,77 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Vincent Tisseront
+#
+# Avis CSAF et VEX des éditeurs (module feed, 1.3.4, W6, docs/VEILLE.md). Le
+# helper lit chaque jour la liste des fournisseurs CSAF de confiance tenue par
+# le BSI (agrégateur CSAF), puis, pour chaque fournisseur, son
+# provider-metadata.json et ses distributions publiques (répertoire avec
+# changes.csv, ou flux ROLIE TLP:CLEAR) ; seuls les documents des 365 derniers
+# jours nouveaux ou révisés sont relus. Tous les fournisseurs listés sont lus,
+# sans sélection d'après nos SBOM, qui révélerait nos éditeurs : aucune requête
+# ne cite un composant ni une CVE de nos projets. Il publie pour la console,
+# par document : éditeur, identifiant, titre, date, CVE, paires
+# éditeur:produit des CPE et déclarations « non affecté » (VEX éditeur) des
+# produits identifiés par un purl. La console rattache les avis aux CVE et aux
+# produits déclarés (W16) et montre les déclarations « non affecté » d'un
+# éditeur sur la fiche d'un résultat, à titre d'information : une exception
+# reste une décision humaine (F5, J15). Conditions relevées le 2026-12-12 :
+# documents publics publiés pour une distribution automatique (TLP:CLEAR),
+# chacun sous les conditions de son fournisseur (Red Hat : CC BY 4.0, mention
+# affichée dans la page À propos).
+id: csaf
+name: CSAF et VEX des éditeurs
+description:
+  fr: Avis de sécurité CSAF et déclarations VEX des éditeurs, rattachés aux CVE, aux produits et aux composants, mis à jour chaque jour.
+  en: Vendor CSAF security advisories and VEX statements, linked to CVEs, products and components, updated daily.
+type: feed
+categories: [sca]
+license:
+  spdx: LicenseRef-CSAF-provider-terms
+  url: https://docs.oasis-open.org/csaf/csaf/v2.0/os/csaf-v2.0-os.html
+  restrictions: none
+  verified_at: "2026-12-12"
+  notes: Avis publics (TLP:CLEAR) publiés pour être distribués automatiquement ; chaque fournisseur garde ses propres conditions (Red Hat CC BY 4.0, avec attribution et lien, affichés dans la page À propos). L'appliance n'en garde que les métadonnées.
+upstream:
+  homepage: https://www.csaf.io
+  source: https://wid.cert-bund.de/.well-known/csaf-aggregator/aggregator.json
+version: "1"
+resources: { min_ram_mb: 256, min_cpu: 0.2, disk_mb: 300 }
+hostname: null
+requires: { modules: [], feeds: [], appliance: ">=1.3.4" }
+conflicts: []
+options:
+  type: object
+  additionalProperties: false
+  properties:
+    extra_providers:
+      type: array
+      default: []
+      maxItems: 20
+      uniqueItems: true
+      items: { type: string, maxLength: 2000, pattern: "^https://[A-Za-z0-9.-]+/[A-Za-z0-9._~%!$&'()*+,;=:@/-]*provider-metadata\\.json$" }
+      title: Fournisseurs ajoutés
+      description: Adresses provider-metadata.json de fournisseurs CSAF absents de la liste de confiance.
+    skip:
+      type: array
+      default: ["https://security.access.redhat.com/data/csaf/v2/vex/"]
+      maxItems: 50
+      uniqueItems: true
+      items: { type: string, maxLength: 2000, pattern: "^https://[A-Za-z0-9.-]+/[A-Za-z0-9._~%!$&'()*+,;=:@/-]*$" }
+      title: Distributions écartées
+      description: Débuts d'adresses des distributions à ne pas lire (par défaut les VEX de Red Hat, déjà lus par Trivy et Grype).
+options_i18n:
+  extra_providers:
+    fr: { title: Fournisseurs ajoutés, description: Adresses provider-metadata.json de fournisseurs CSAF absents de la liste de confiance. }
+    en: { title: Added providers, description: provider-metadata.json addresses of CSAF providers missing from the trusted list. }
+  skip:
+    fr: { title: Distributions écartées, description: "Débuts d'adresses des distributions à ne pas lire (par défaut les VEX de Red Hat, déjà lus par Trivy et Grype)." }
+    en: { title: Skipped distributions, description: "Address prefixes of distributions not to read (by default Red Hat VEX, already read by Trivy and Grype)." }
+feed:
+  format: csaf-providers
+  mount: /feeds/csaf
+  max_age_days: 7
+  source:
+    kind: https
+    ref: "https://wid.cert-bund.de/.well-known/csaf-aggregator/aggregator.json"
+  schedule: daily
+  export: { format: jsonl.gz }

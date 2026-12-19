@@ -6,7 +6,8 @@
 // filtres transmis à l'API et lien d'une alerte (?q=), liste vide ; onglet
 // Couverture (sources, écosystèmes sans source, composants non couverts) ;
 // composants suivis (ajout, retrait) ; libellés en anglais. 1.3.3 (W3, W5,
-// W16) : références CERT-FR, source NVD sans scanner, onglet Produits.
+// W16) : références CERT-FR, source NVD sans scanner, onglet Produits. 1.3.4
+// (W6) : avis CSAF d'un avis et d'un produit, résultats déclarés non affectés.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount } from '@vue/test-utils'
@@ -161,6 +162,36 @@ describe('page Veille', () => {
     expect(nvd).toContain('NVD (CPE)')
     expect(nvd).not.toContain('module')
     expect(q('[data-testid="veille-eco-generic-cpe"]')!.textContent).toContain('NVD (CPE)')
+  })
+
+  it('1.3.4 (W6) : avis CSAF (liens https seulement), résultats déclarés non affectés par l’éditeur', async () => {
+    route('GET', '/api/veille', () => feed([advisory({
+      csaf: [{ publisher: 'Éditeur A', id: 'EA-1', url: 'https://a.exemple.test/ea-1.json' }, { publisher: 'Éditeur B', id: 'EB-1', url: 'javascript:alert(1)' }],
+      vendor_not_affected: 2,
+    }), advisory({ key: 'CVE-2026-1002', ids: ['CVE-2026-1002'], csaf: [], vendor_not_affected: 0 })]))
+    await mountIn(VeillePage, { route: '/veille' })
+    await settle()
+    const refs = document.body.querySelectorAll<HTMLElement>('[data-testid="veille-csaf"]')
+    expect(refs).toHaveLength(1)
+    expect(refs[0]!.textContent!.replace(/\s+/g, ' ')).toContain('Avis des éditeurs (CSAF) : Éditeur A EA-1, Éditeur B EB-1')
+    expect([...refs[0]!.querySelectorAll('a')].map(a => a.getAttribute('href'))).toEqual(['https://a.exemple.test/ea-1.json'])
+    const na = document.body.querySelectorAll<HTMLElement>('[data-testid="veille-vendor-na"]')
+    expect(na).toHaveLength(1)
+    expect(na[0]!.textContent).toContain('Déclaré non affecté par l’éditeur pour 2 résultat(s) sur 3')
+    resetApi()
+    clearBody()
+    route('GET', '/api/veille/products', () => ({ items: [{
+      id: 'd1', project_id: null, vendor: 'editeur_a', product: 'serveur_web', version: '2.4.1', label: 'Serveur web', suggested_from: null,
+      created_at: '2026-12-12T09:00:00Z', nvd: { matched: 0, items: [] }, nvd_known: 0, certfr: [],
+      csaf: [{ url: 'https://a.exemple.test/ea-1.json', publisher: 'Éditeur A', doc_id: 'EA-1', title: 'Avis EA-1', released_on: '2026-12-09' }],
+    }] }))
+    route('GET', '/api/veille/products/suggestions', () => ({ items: [] }))
+    await mountIn(VeillePage, { route: '/veille?tab=products' })
+    await settle()
+    const block = q('[data-testid="veille-product-serveur_web"] [data-slot="csaf"]')!
+    expect(block.textContent).toContain('Avis CSAF des éditeurs qui citent ce produit (CPE) :')
+    expect(block.querySelector('a')!.getAttribute('href')).toBe('https://a.exemple.test/ea-1.json')
+    expect(block.querySelector('li')!.textContent!.replace(/\s+/g, ' ')).toContain('Éditeur A · EA-1')
   })
 
   it('1.3.3 (W16) : produits de l’appliance, propositions, déclaration et retrait (administrateur)', async () => {

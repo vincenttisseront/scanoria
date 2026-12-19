@@ -4,7 +4,8 @@
  * 1.3.1 (W2, W4, W7, W14) : menace réelle d'un résultat de vulnérabilité, lue
  * dans vuln_intel pour chacun de ses identifiants : enregistrement CVE (CVSS,
  * CWE, SSVC de la CISA), EUVD, exploits publics (métadonnées seulement), EPSS
- * et KEV, CERT-FR et NVD (1.3.3) ; maturité d'exploitation et indice de menace expliqué, avec le
+ * et KEV, CERT-FR et NVD (1.3.3), avis CSAF des éditeurs et leurs déclarations
+ * « non affecté » (1.3.4, W6) ; maturité d'exploitation et indice de menace expliqué, avec le
  * chemin critique (P1) de la dernière analyse. Lecture seule ; les sources
  * consultées sont listées, pour qu'une maturité 0 sans source ne passe jamais
  * pour « aucun exploit » (G15).
@@ -15,6 +16,7 @@ import { intelJoin } from '../intel/lookup'
 import { intelStatus } from '../intel/import'
 import { watchStatus } from '../intel/watch'
 import { advisoryStatus } from '../intel/advisories'
+import { MAX_VENDOR_STATEMENTS, vendorStatements, type VendorStatement } from '../veille/csaf'
 
 export const MAX_THREAT_IDS = 20
 
@@ -32,6 +34,8 @@ export interface ThreatVuln {
   certfr: Record<string, unknown> | null
   /** 1.3.3 (W3) : enregistrement du NVD (note CVSS et état d'analyse), s'il est importé. */
   nvd: { status: string, cvss: number | null, cvss_version: string | null } | null
+  /** 1.3.4 (W6) : avis CSAF des éditeurs qui citent la CVE ({refs: [{publisher, id, url}], count, publishers}). */
+  csaf: Record<string, unknown> | null
 }
 
 export interface FindingThreat {
@@ -44,6 +48,10 @@ export interface FindingThreat {
   truncated: boolean
   /** Sources de veille importées (date) ; absentes : jamais importées. */
   sources: { id: string, imported_at: string | null }[]
+  /** 1.3.4 (W6) : déclarations « non affecté » des éditeurs pour le paquet et la version du résultat (information). */
+  vendor_statements: VendorStatement[]
+  /** Plus de MAX_VENDOR_STATEMENTS déclarations : seules les plus récentes sont listées. */
+  vendor_truncated: boolean
 }
 
 /** null si le résultat n'existe pas. */
@@ -64,7 +72,7 @@ export async function findingThreat(db: Queryable, findingId: string): Promise<F
     ? (await db.query<ThreatVuln>(
         `SELECT id AS vuln_id, round(vi.epss::numeric, 6)::float8 AS epss, COALESCE(vi.kev, false) AS kev,
                 to_char(vi.kev_added, 'YYYY-MM-DD') AS kev_added,
-                vi.cvelist, vi.euvd, vi.exploitdb, vi.metasploit, vi.nuclei, vi.certfr,
+                vi.cvelist, vi.euvd, vi.exploitdb, vi.metasploit, vi.nuclei, vi.certfr, vi.csaf,
                 CASE WHEN n.vuln_id IS NULL THEN NULL
                      ELSE jsonb_build_object('status', n.status, 'cvss', round(n.cvss::numeric, 1)::float8, 'cvss_version', n.cvss_version) END AS nvd
            FROM unnest($1::text[]) AS id
@@ -74,6 +82,7 @@ export async function findingThreat(db: Queryable, findingId: string): Promise<F
         [row.ids],
       )).rows
     : []
+  const vendor = row.ids.length ? await vendorStatements(db, findingId, undefined, MAX_VENDOR_STATEMENTS + 1) : []
   const sources = [
     ...(await intelStatus(db)).map(s => ({ id: s.id as string, imported_at: s.imported_at })),
     ...(await watchStatus(db)).map(s => ({ id: s.id as string, imported_at: s.imported_at })),
@@ -89,5 +98,7 @@ export async function findingThreat(db: Queryable, findingId: string): Promise<F
     vulns,
     truncated: row.total > row.ids.length,
     sources,
+    vendor_statements: vendor.slice(0, MAX_VENDOR_STATEMENTS),
+    vendor_truncated: vendor.length > MAX_VENDOR_STATEMENTS,
   }
 }
