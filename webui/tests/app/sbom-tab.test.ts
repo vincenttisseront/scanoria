@@ -134,4 +134,33 @@ describe('onglet SBOM', () => {
     expect(document.body.querySelector('[data-testid="sbom-empty"]')).toBeNull()
     expect(document.body.querySelector('[role="alert"], .text-error, [data-slot="title"]')).not.toBeNull()
   })
+  it('1.3.5 (W9) : signaux des registres, détail en info-bulle, filtre « signalés seulement »', async () => {
+    const c = (name: string, signals: unknown) => ({ purl: `pkg:npm/${name}@1.0.0`, ecosystem: 'npm', name, version: '1.0.0', licenses: [], direct: true, paths: ['package-lock.json'], published_at: null, signals })
+    route('GET', PATH, () => page({
+      flagged: 3,
+      components: [
+        c('retire', { yanked: { reason: 'faille' }, deprecated: { message: 'abandonné', replacement: 'nouveau' }, publisher_changed: { from: 'ancien', to: 'autre' } }),
+        c('vide', { yanked: {}, deprecated: {}, publisher_changed: {}, provenance_lost: {}, archived: {}, quarantined: {} }),
+        c('detail', { provenance_lost: { previous: '0.9.0' }, archived: { source: 'pypi' } }),
+        c('sain', {}),
+      ],
+    }))
+    await mountIn(SbomComponents, { props: { scanId: ID } })
+    await settle()
+    expect(bodyText()).toContain('3 composant(s) signalé(s) par leur registre.')
+    const titles = [...document.body.querySelectorAll<HTMLElement>('[data-slot="registry-signal"]')].map(e => e.getAttribute('title') ?? '')
+    expect(titles).toHaveLength(11)
+    expect(titles.some(x => x.includes('faille'))).toBe(true)
+    expect(titles.some(x => x.includes('abandonné') && x.includes('nouveau'))).toBe(true)
+    expect(titles.some(x => x.includes('ancien') && x.includes('autre'))).toBe(true)
+    expect(titles.some(x => x.includes('0.9.0'))).toBe(true)
+    expect(titles.every(x => x.length > 0)).toBe(true)
+    const box = document.body.querySelector<HTMLElement>('[data-testid="sbom-signals"] button, button[data-testid="sbom-signals"], [data-testid="sbom-signals"]')
+    expect(box).not.toBeNull()
+    await click(box!)
+    await settle()
+    await new Promise(r => setTimeout(r, 350))
+    await settle()
+    expect(callsTo('GET', PATH).at(-1)!.query).toMatchObject({ signals: 'true' })
+  })
 })
