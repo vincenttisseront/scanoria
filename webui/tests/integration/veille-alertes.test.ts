@@ -302,7 +302,7 @@ describe.skipIf(!DATABASE_URL)('veille 1.3.2 : page, alerte immédiate, abonneme
     const c = await h.call('/api/veille/coverage', { client: dev })
     expect(c.status).toBe(200)
     expect(c.data.sources.map((s: { id: string, active: boolean, scanner_active: boolean }) => [s.id, s.active, s.scanner_active]))
-      .toEqual([['osv', true, true], ['trivy', false, false], ['grype', false, false]])
+      .toEqual([['osv', true, true], ['trivy', false, false], ['grype', false, false], ['nvd', false, true]])
     // Sans index du catalogue : écosystèmes OSV inconnus, donc rien de couvert — jamais compté sain.
     expect(c.data.totals).toEqual({ components: 3, covered: 0, uncovered: 3 })
     // Écosystèmes choisis dans les options du module osv-db.

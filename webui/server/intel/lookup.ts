@@ -9,8 +9,11 @@
 /**
  * 1.3.1 (W7) : exploitation avérée d'une ligne vuln_intel « vi » : catalogue KEV
  * de la CISA, KEV consolidé de l'ENISA (EUVD) ou décision SSVC « active ».
+ * 1.3.3 (W5) : une alerte CERT-FR, ouverte ou close, compte aussi (elle n'est
+ * émise que pour une exploitation constatée) : priorité, maturité 3, alerte W13.
  */
-export const EXPLOITED_SQL = `(vi.kev OR COALESCE((vi.euvd->>'euvd_exploited')::boolean, false) OR vi.cvelist->>'ssvc_exploitation' = 'active')`
+export const EXPLOITED_SQL = `(vi.kev OR COALESCE((vi.euvd->>'euvd_exploited')::boolean, false) OR vi.cvelist->>'ssvc_exploitation' = 'active'
+      OR vi.certfr->>'alert' IS NOT NULL)`
 
 /**
  * Clés d'import des sources d'exploits (W7) : sans aucune importée, l'absence

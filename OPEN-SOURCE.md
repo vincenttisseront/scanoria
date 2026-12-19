@@ -137,8 +137,8 @@ et ne sert que dans le conteneur du module.
 ### Données de vulnérabilités
 
 Les bases `epss`, `kev`, `eol`, `cvelist`, `euvd`, `exploitdb`,
-`metasploit-meta` et `nuclei-cves` ne sont pas dans l'ISO : l'appliance les
-télécharge après installation du module correspondant.
+`metasploit-meta`, `nuclei-cves`, `cert-fr` et `nvd-cpe` ne sont pas dans
+l'ISO : l'appliance les télécharge après installation du module correspondant.
 
 | Données | Fournisseur | Conditions |
 |---|---|---|
@@ -151,3 +151,5 @@ télécharge après installation du module correspondant.
 | Exploits publics, métadonnées seulement (1.3.1, W7) | Exploit-DB (OffSec) | GPL-2.0-only |
 | Modules Metasploit, métadonnées seulement (1.3.1, W7) | Rapid7 | BSD-3-Clause |
 | Modèles Nuclei par CVE (1.3.1, W7) | ProjectDiscovery | MIT |
+| Avis et alertes du CERT-FR (1.3.3, W5) | CERT-FR (ANSSI) | Licence Ouverte 2.0 (Etalab), réutilisation avec mention de la source ; attribution affichée dans la page À propos |
+| Vulnérabilités et correspondances CPE du NVD (1.3.3, W3) | NIST (NVD) | données sans droit d'auteur ; mention « This product uses data from the NVD API but is not endorsed or certified by the NVD » affichée dans la page À propos |

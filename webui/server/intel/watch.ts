@@ -89,7 +89,7 @@ const LINES = {
 
 export const watchSettingKey = (feed: WatchFeed) => `intel.import_${feed.replace(/-/g, '_')}`
 
-type Db = pg.Pool | Queryable
+export type Db = pg.Pool | Queryable
 
 export class WatchImportError extends Error {
   constructor(public code: 'mostly-invalid') {
@@ -97,7 +97,7 @@ export class WatchImportError extends Error {
   }
 }
 
-async function sha256File(file: string): Promise<string> {
+export async function sha256File(file: string): Promise<string> {
   const hash = createHash('sha256')
   for await (const chunk of createReadStream(file)) hash.update(chunk as Buffer)
   return hash.digest('hex')
@@ -162,8 +162,19 @@ export async function clearWatch(db: Db, feed: WatchFeed): Promise<number> {
   }, 'watch_import')
 }
 
-export interface WatchOutcome {
-  feed: WatchFeed
+const EMPTY_STATE: ImportState = { size: 0, mtime_ms: 0, sha256: '', rows: 0, skipped: 0, imported_at: '', source_updated_at: null }
+
+/** Import d'un export publié par le helper, commun aux sources de veille (1.3.1, 1.3.3). */
+export interface ExportSource<F extends string> {
+  feed: F
+  key: string
+  file: string
+  apply: (file: string) => Promise<{ rows: number, skipped: number, changed: number, cleared: number }>
+  clear: () => Promise<number>
+}
+
+export interface ExportOutcome<F extends string> {
+  feed: F
   action: 'imported' | 'unchanged' | 'cleared' | 'absent' | 'error'
   rows?: number
   changed?: number
@@ -172,7 +183,55 @@ export interface WatchOutcome {
   error?: string
 }
 
-const EMPTY_STATE: ImportState = { size: 0, mtime_ms: 0, sha256: '', rows: 0, skipped: 0, imported_at: '', source_updated_at: null }
+/**
+ * Importe un export nouveau (taille, date puis empreinte), efface la source
+ * d'un feed désinstallé, mémorise un export refusé pour ne pas le relire.
+ */
+export async function syncExport<F extends string>(db: Db, src: ExportSource<F>, ctx: { available: boolean, published: { updated_at?: string | null } | undefined, now?: Date }): Promise<ExportOutcome<F>> {
+  const { feed, key, file } = src
+  const prev = await readImportState(db as Queryable, key)
+  const st = await lstat(file).catch(() => null)
+  if (!st) {
+    if (prev && ctx.available && !ctx.published) {
+      const cleared = await src.clear()
+      await writeImportState(db as Queryable, key, null)
+      return { feed, action: 'cleared', cleared }
+    }
+    return { feed, action: 'absent' }
+  }
+  const mtime = Math.trunc(st.mtimeMs)
+  const failedSame = prev?.failed?.size === st.size && prev.failed.mtime_ms === mtime
+  if (prev && ((prev.size === st.size && prev.mtime_ms === mtime) || failedSame)) {
+    return failedSame ? { feed, action: 'error', error: prev.failed!.error } : { feed, action: 'unchanged' }
+  }
+  try {
+    if (!st.isFile()) throw new IntelImportError('not-regular')
+    if (st.size > MAX_EXPORT_BYTES) throw new IntelImportError('too-large')
+    const sha256 = await sha256File(file)
+    if (prev && prev.sha256 === sha256) {
+      await writeImportState(db as Queryable, key, { ...prev, failed: null, size: st.size, mtime_ms: mtime })
+      return { feed, action: 'unchanged' }
+    }
+    const r = await src.apply(file)
+    await writeImportState(db as Queryable, key, {
+      failed: null, size: st.size, mtime_ms: mtime, sha256, rows: r.rows, skipped: r.skipped,
+      imported_at: (ctx.now ?? new Date()).toISOString(), source_updated_at: ctx.published?.updated_at ?? null,
+    })
+    return { feed, action: 'imported', ...r }
+  }
+  catch (err) {
+    // Fichier refusé : mémorisé, le même fichier n'est pas relu chaque minute ; les
+    // valeurs précédentes restent. Autre erreur (base indisponible…) : passagère,
+    // le fichier est relu au passage suivant.
+    if (err instanceof IntelImportError || err instanceof WatchImportError) {
+      await writeImportState(db as Queryable, key, { ...(prev ?? EMPTY_STATE), failed: { size: st.size, mtime_ms: mtime, error: err.code } })
+      return { feed, action: 'error', error: err.code }
+    }
+    return { feed, action: 'error', error: String((err as Error)?.message ?? err).slice(0, 200) }
+  }
+}
+
+export type WatchOutcome = ExportOutcome<WatchFeed>
 
 /** Importe chaque export de veille nouveau ; appelé avec syncIntel (environ chaque minute). */
 export async function syncWatch(db: Db, opts: { modulesStateFile: string, exportDir?: string, now?: Date }): Promise<WatchOutcome[]> {
@@ -180,56 +239,10 @@ export async function syncWatch(db: Db, opts: { modulesStateFile: string, export
   const state = await readModulesState(opts.modulesStateFile)
   const out: WatchOutcome[] = []
   for (const feed of WATCH_FEEDS) {
-    const key = watchSettingKey(feed)
-    const file = join(dir, `${feed}.jsonl.gz`)
-    const prev = await readImportState(db as Queryable, key)
-    const published = state.feeds.find(f => f.id === feed)
-    const st = await lstat(file).catch(() => null)
-    if (!st) {
-      if (prev && state.available && !published) {
-        const cleared = await clearWatch(db, feed)
-        await writeImportState(db as Queryable, key, null)
-        out.push({ feed, action: 'cleared', cleared })
-      }
-      else {
-        out.push({ feed, action: 'absent' })
-      }
-      continue
-    }
-    const mtime = Math.trunc(st.mtimeMs)
-    const failedSame = prev?.failed?.size === st.size && prev.failed.mtime_ms === mtime
-    if (prev && ((prev.size === st.size && prev.mtime_ms === mtime) || failedSame)) {
-      out.push(failedSame ? { feed, action: 'error', error: prev.failed!.error } : { feed, action: 'unchanged' })
-      continue
-    }
-    try {
-      if (!st.isFile()) throw new IntelImportError('not-regular')
-      if (st.size > MAX_EXPORT_BYTES) throw new IntelImportError('too-large')
-      const sha256 = await sha256File(file)
-      if (prev && prev.sha256 === sha256) {
-        await writeImportState(db as Queryable, key, { ...prev, failed: null, size: st.size, mtime_ms: mtime })
-        out.push({ feed, action: 'unchanged' })
-        continue
-      }
-      const r = await applyWatchExport(db, feed, file)
-      await writeImportState(db as Queryable, key, {
-        failed: null, size: st.size, mtime_ms: mtime, sha256, rows: r.rows, skipped: r.skipped,
-        imported_at: (opts.now ?? new Date()).toISOString(), source_updated_at: published?.updated_at ?? null,
-      })
-      out.push({ feed, action: 'imported', ...r })
-    }
-    catch (err) {
-      // Fichier refusé : mémorisé, le même fichier n'est pas relu chaque minute ; les
-      // valeurs précédentes restent. Autre erreur (base indisponible…) : passagère,
-      // le fichier est relu au passage suivant.
-      if (err instanceof IntelImportError || err instanceof WatchImportError) {
-        await writeImportState(db as Queryable, key, { ...(prev ?? EMPTY_STATE), failed: { size: st.size, mtime_ms: mtime, error: err.code } })
-        out.push({ feed, action: 'error', error: err.code })
-      }
-      else {
-        out.push({ feed, action: 'error', error: String((err as Error)?.message ?? err).slice(0, 200) })
-      }
-    }
+    out.push(await syncExport(db, {
+      feed, key: watchSettingKey(feed), file: join(dir, `${feed}.jsonl.gz`),
+      apply: file => applyWatchExport(db, feed, file), clear: () => clearWatch(db, feed),
+    }, { available: state.available, published: state.feeds.find(f => f.id === feed), now: opts.now }))
   }
   return out
 }
