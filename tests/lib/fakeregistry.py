@@ -19,6 +19,9 @@ dépréciées, éditeur npm changé, provenance perdue, projet PyPI archivé ou 
 quarantaine (/pypi-simple, 503 pour « instable »), dépôts GitHub archivés (/github, 403 = débit
 épuisé) ; flux Atom des releases (/relnotes, W10) : flux normal, DOCTYPE,
 XML cassé, UTF-16 (déclaration cachée), redirection, absent.
+Dernière version stable (1.3.8, tests/b67-paquets-obsoletes.sh) : « bon » dans
+chaque écosystème a une version plus récente ; npm « avance » n'a qu'une
+préversion comme « latest », Go « pseudo » une pseudo-version.
 Chaque chemin demandé est ajouté à LOGFILE.
 """
 
@@ -135,7 +138,14 @@ class H(http.server.BaseHTTPRequestHandler):
             if name == "datebizarre":
                 return self.send(200, {"time": {"1.0.0": "hier soir"}})
             if name in ("bon", "@exemple/outil"):
-                return self.send(200, {"name": name, "time": {"1.0.0": DATE, "2.0.0": "2026-11-23T10:00:00Z"}})
+                return self.send(200, {"name": name, "dist-tags": {"latest": "2.0.0", "next": "3.0.0-rc.1"},
+                                       "time": {"1.0.0": DATE, "2.0.0": "2026-11-23T10:00:00Z"}})
+            if name == "avance":
+                return self.send(200, {"name": name, "dist-tags": {"latest": "3.0.0-beta.1"}, "time": {"1.0.0": DATE}})
+            if name == "repli":
+                return self.send(200, {"name": name, "dist-tags": {"latest": "3.0.0-rc.1"},
+                                       "time": {"1.0.0": DATE, "2.10.0": "2026-11-30T00:00:00Z", "2.9.0": "2026-12-01T00:00:00Z"},
+                                       "versions": {"1.0.0": {}, "2.9.0": {}, "2.10.0": {}, "3.0.0-rc.1": {}}})
             return self.send(404, {"error": "not found"})
         if path == "/pypi/pypi/bon/1.0.0/json":
             return self.send(200, {"urls": [{"upload_time_iso_8601": "2026-11-21T09:00:00.123456Z"},
@@ -145,13 +155,33 @@ class H(http.server.BaseHTTPRequestHandler):
         if path == "/golang/github.com/!exemple/bon/@v/v1.0.0.info":
             return self.send(200, {"Version": "v1.0.0", "Time": "2026-11-18T06:00:00Z"})
         if path.startswith("/maven/solrsearch/select"):
-            return self.send(200, {"response": {"docs": [{"g": "org.exemple", "a": "bon", "v": "1.0.0", "timestamp": 1763625600000}]}})
+            if "v%3A" in self.path or 'v:"' in path:
+                return self.send(200, {"response": {"docs": [{"g": "org.exemple", "a": "bon", "v": "1.0.0", "timestamp": 1763625600000}]}})
+            return self.send(200, {"response": {"docs": [{"g": "org.exemple", "a": "bon", "latestVersion": "3.1.0", "timestamp": 1764835200000}]}})
         if path == "/gem/api/v1/versions/bon.json":
-            return self.send(200, [{"number": "1.0.0", "platform": "ruby", "created_at": "2026-11-17T05:00:00.000Z"}])
+            return self.send(200, [{"number": "2.0.0.rc1", "platform": "ruby", "prerelease": True, "created_at": "2026-12-01T05:00:00Z"},
+                                   {"number": "1.1.0", "platform": "java", "created_at": "2026-11-30T05:00:00Z"},
+                                   {"number": "1.0.1", "platform": "ruby", "created_at": "2026-11-28T05:00:00Z"},
+                                   {"number": "1.0.0", "platform": "ruby", "created_at": "2026-11-17T05:00:00.000Z"}])
         if path == "/nuget/v3/registration5-semver1/bon/1.0.0.json":
             return self.send(200, {"published": "2026-11-16T04:00:00+00:00"})
         if path == "/composer/p2/exemple/bon.json":
-            return self.send(200, {"packages": {"exemple/bon": [{"version": "v1.0.0", "time": "2026-11-15T03:00:00+00:00"}]}})
+            return self.send(200, {"packages": {"exemple/bon": [{"version": "v2.0.0-RC1", "time": "2026-12-02T03:00:00+00:00"},
+                                                                {"version": "v1.2.0", "time": "2026-12-01T03:00:00+00:00"},
+                                                                {"version": "v1.0.0", "time": "2026-11-15T03:00:00+00:00"}]}})
+        # --- 1.3.8 : dernière version stable ---
+        if path == "/pypi/pypi/bon/json":
+            return self.send(200, {"info": {"version": "1.4.0"}, "urls": [{"upload_time_iso_8601": "2026-12-03T09:00:00Z"}]})
+        if path == "/cargo/api/v1/crates/bon":
+            return self.send(200, {"crate": {"max_stable_version": "1.2.0", "newest_version": "2.0.0-alpha.1"},
+                                   "versions": [{"num": "2.0.0-alpha.1", "created_at": "2026-12-05T00:00:00Z"},
+                                                {"num": "1.2.0", "created_at": "2026-12-04T00:00:00Z"}]})
+        if path == "/golang/github.com/!exemple/bon/@latest":
+            return self.send(200, {"Version": "v1.3.0", "Time": "2026-12-02T06:00:00Z"})
+        if path == "/golang/github.com/!exemple/pseudo/@latest":
+            return self.send(200, {"Version": "v0.0.0-20261201000000-abcdef012345", "Time": "2026-12-01T00:00:00Z"})
+        if path == "/nuget/v3-flatcontainer/bon/index.json":
+            return self.send(200, {"versions": ["1.0.0", "1.5.0", "2.0.0-preview1"]})
         # --- W9 : signaux des registres ---
         if path == "/pypi/pypi/retire/1.0.0/json":
             return self.send(200, {"info": {"yanked": True, "yanked_reason": "faille corrigée en 1.0.1",

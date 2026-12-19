@@ -10,6 +10,21 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.3.8 — non publiée
+
+### Ajouté
+
+- **Paquets obsolètes signalés à chaque analyse** (demande de Vincent, en plus des PR Renovate) : chaque analyse, planifiée, manuelle ou de PR, et chaque re-corrélation quotidienne, ajoute dans **Résultats** les dépendances à surveiller, comme résultats de l’outil `scanoria-outdated`, sans aucun réglage :
+  - **retard de version** d’une dépendance directe sur la dernière version stable publiée : `low` pour une version majeure de retard ou plus (en 0.x, une version mineure compte comme majeure), `info` pour une version mineure ; un simple correctif de retard n’est pas signalé. Quand le SBOM ne dit pas quelles dépendances sont directes, seul le retard majeur est signalé, pour toutes ;
+  - **version retirée** par son éditeur (`medium`), **paquet déprécié ou abandonné** et **dépôt amont archivé** (`low`), à partir des signaux des registres de la 1.3.5 (W9), pour toutes les dépendances.
+  Un résultat par paquet : son empreinte ne change pas d’une version à l’autre, donc son tri reste quand on monte de version sans rattraper tout le retard, et il passe « corrigé » quand le paquet est à jour. Catégorie gestion des vulnérabilités : **jamais bloquant** pour le quality gate. Les fins de vie des runtimes et frameworks restent signalées par `scanoria-eol` (1.3.0).
+- **Dernière version stable de chaque paquet** : la demande `package-dates` reçoit le paramètre `latest` = N (les N premiers purl du lot, au plus 500 par analyse, la console y place les dépendances directes). Le helper lit la dernière version dans la réponse déjà reçue pour la date (npm `dist-tags.latest`, RubyGems, Packagist), ou par une requête de plus au même registre et par paquet (PyPI, crates.io `max_stable_version`, proxy Go `@latest`, Maven Central `latestVersion`, NuGet). Une préversion (alpha, bêta, rc, snapshot…) ou une pseudo-version Go n’est jamais retenue. Aucun autre service n’est appelé, et aucune requête ne part pendant l’analyse. La console garde la réponse par purl (table `package_latest`, migration 047) et la relit tous les 7 jours, comme les signaux. Sans Internet, rien n’est signalé et rien n’est déclaré corrigé ; une appliance hors ligne n’a pas ces résultats. Un paquet pas encore regardé (nouvelle version dont le registre n’a pas encore répondu, demande inachevée) garde ses résultats ouverts : ils ne passent jamais « corrigé » sans avoir été revus.
+- Batterie `tests/b67-paquets-obsoletes.sh` (registres simulés, préversions, cache d’un jour, schéma, hors ligne), tests unitaires et d’intégration.
+
+### Limites connues
+
+- Une première analyse d’un projet n’a pas encore les dernières versions de ses paquets (elles arrivent quelques minutes après) : les résultats apparaissent à la re-corrélation ou à l’analyse suivante.
+
 ## 1.3.7 — non publiée
 
 ### Modifié

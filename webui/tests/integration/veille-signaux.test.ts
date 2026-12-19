@@ -56,6 +56,8 @@ describe.skipIf(!DATABASE_URL)('veille 1.3.5 : signaux des registres relus (Post
     await q(`INSERT INTO package_signals (purl, signals, repo, checked_at) VALUES
       ('pkg:npm/frais@1.0.0', '{}', NULL, now() - interval '1 day'),
       ('pkg:npm/ancien@1.0.0', '{"yanked": {}}', NULL, now() - interval '10 days')`)
+    // 1.3.8 : dernière version connue d'une dépendance directe (relue tous les 7 jours, comme les signaux).
+    await q(`INSERT INTO package_latest (purl, latest_version, latest_at, checked_at) VALUES ('pkg:npm/frais@1.0.0', '1.0.0', NULL, now() - interval '1 day')`)
   })
 
   afterAll(async () => {
@@ -66,7 +68,8 @@ describe.skipIf(!DATABASE_URL)('veille 1.3.5 : signaux des registres relus (Post
     expect(await refreshStaleSignals(h.db.pool, dir())).toBe(3)
     const [req, ...rest] = await refreshes()
     expect(rest).toEqual([])
-    expect(req!.params).toMatchObject({ purls: ['pkg:npm/direct@1.0.0', 'pkg:npm/ancien@1.0.0', 'pkg:npm/muet@1.0.0'], signals: true, refresh: true })
+    // 1.3.8 : dernière version voulue pour la dépendance directe sans ligne package_latest, placée en tête (latest = 1).
+    expect(req!.params).toMatchObject({ purls: ['pkg:npm/direct@1.0.0', 'pkg:npm/ancien@1.0.0', 'pkg:npm/muet@1.0.0'], signals: true, latest: 1, refresh: true })
     // Demande encore ouverte : rien de plus.
     expect(await refreshStaleSignals(h.db.pool, dir(), new Date(Date.now() + 7 * 3600_000))).toBe(0)
   })
@@ -76,7 +79,8 @@ describe.skipIf(!DATABASE_URL)('veille 1.3.5 : signaux des registres relus (Post
     await q(`UPDATE helper_requests SET status = 'ok', code = 'OK', finished_at = now(), output = $2 WHERE id = $1`, [req!.id, JSON.stringify({
       dates: { 'pkg:npm/direct@1.0.0': '2026-11-01T10:00:00Z', 'pkg:npm/ancien@1.0.0': null, 'pkg:npm/muet@1.0.0': null },
       signals: { 'pkg:npm/direct@1.0.0': { deprecated: { message: 'remplacé' } }, 'pkg:npm/ancien@1.0.0': null, 'pkg:npm/muet@1.0.0': null },
-      stats: { unfinished: 0, offline: false },
+      latest: { 'pkg:npm/direct@1.0.0': { version: '3.2.0', published: '2026-12-01T00:00:00Z' } },
+      stats: { unfinished: 0, offline: false, latest_unfinished: 0 },
     })])
     expect(await applyDateResults(h.db.pool, dir())).toBe(1)
     const rows = await q<{ purl: string, signals: unknown, fresh: boolean }>(
@@ -86,6 +90,10 @@ describe.skipIf(!DATABASE_URL)('veille 1.3.5 : signaux des registres relus (Post
       { purl: 'pkg:npm/direct@1.0.0', signals: { deprecated: { message: 'remplacé' } }, fresh: true },
       { purl: 'pkg:npm/frais@1.0.0', signals: {}, fresh: false },
       { purl: 'pkg:npm/muet@1.0.0', signals: null, fresh: true },
+    ])
+    expect(await q(`SELECT purl, latest_version, latest_at IS NOT NULL AS dated FROM package_latest ORDER BY purl`)).toEqual([
+      { purl: 'pkg:npm/direct@1.0.0', latest_version: '3.2.0', dated: true },
+      { purl: 'pkg:npm/frais@1.0.0', latest_version: '1.0.0', dated: false },
     ])
     // Tout est frais : rien à relire, même après 6 heures.
     expect(await refreshStaleSignals(h.db.pool, dir(), new Date(Date.now() + 7 * 3600_000))).toBe(0)
