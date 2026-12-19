@@ -10,6 +10,15 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.3.4 — non publiée
+
+### Ajouté
+
+- **CSAF et VEX des éditeurs (W6)** : nouvelle base `csaf`, active par défaut. L’appliance lit chaque jour les avis de sécurité au format CSAF 2.0 de **tous les éditeurs de confiance** de la liste publique du BSI, sans jamais choisir d’après vos SBOM (aucune requête ne trahit les composants de vos projets). Seuls les documents publics (TLP WHITE ou CLEAR) des 12 derniers mois sont lus, et seulement ceux qui sont nouveaux ou révisés. Option pour ajouter un éditeur ou en écarter un ; le VEX de Red Hat est écarté par défaut, car Trivy et Grype le lisent déjà.
+- Les avis des éditeurs apparaissent dans la fiche « Menace réelle » et sur la page Veille, avec un lien vers chaque avis. L’onglet Produits montre aussi ceux qui citent un produit déclaré.
+- **Déclarations « non affecté » des éditeurs** : quand un éditeur déclare un paquet, dans la version exacte d’un résultat, non affecté par la CVE (VEX), la fiche du résultat le montre avec la justification. C’est une **information seulement** : rien ne change tant qu’une personne n’agit pas. Un opérateur peut en faire, après confirmation, une **demande d’exception** de 90 jours motivée par la déclaration ; un administrateur l’approuve ou la refuse comme toute autre. Jamais pour un paquet malveillant.
+- API : `POST /api/findings/:id/vendor-vex` ; champs `vendor_statements` de la fiche « Menace réelle », `csaf` et `vendor_not_affected` de la page Veille, `csaf` des produits déclarés. Catalogue 60.
+
 ## 1.3.3 — non publiée
 
 ### Ajouté

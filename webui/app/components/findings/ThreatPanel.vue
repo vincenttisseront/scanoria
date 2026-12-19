@@ -6,20 +6,25 @@ Menace réelle d'un résultat de vulnérabilité (1.3.1, W2, W4, W7, W14), dans 
 fiche : indice de menace et ses facteurs, maturité d'exploitation, puis pour
 chaque identifiant l'enregistrement CVE (CVSS, SSVC de la CISA), l'EUVD, les
 exploits publics connus (métadonnées seulement), le CERT-FR et le NVD (1.3.3),
-et les sources consultées
+les avis CSAF des éditeurs (1.3.4, W6), et les sources consultées
 (GET /api/findings/:id/threat). Une maturité sans source d'exploits importée
-est dite inconnue, jamais nulle (G15). Lecture seule.
+est dite inconnue, jamais nulle (G15). Les déclarations « non affecté » d'un
+éditeur sont une information : un opérateur peut en faire une demande
+d'exception (modale de confirmation), approuvée ensuite par un administrateur.
 -->
 
 <script setup lang="ts">
+import { errorCode } from '~/composables/useApi'
 import type { ThreatFactor } from '#shared/threat'
 import { certfrUrl } from '#shared/certfr'
 
 const props = defineProps<{ findingId: string }>()
 
-const { t } = useI18n()
-const { api } = useApi()
+const { t, te } = useI18n()
+const { api, errorMessage } = useApi()
 const fmt = useFormat()
+const toast = useToast()
+const session = useSession()
 
 interface ThreatVuln {
   vuln_id: string
@@ -33,6 +38,18 @@ interface ThreatVuln {
   nuclei: { nuclei?: number } | null
   certfr?: { refs?: string[], count?: number, alert?: string | null, alert_open?: boolean } | null
   nvd?: { status: string, cvss: number | null, cvss_version: string | null } | null
+  csaf?: { refs?: { publisher: string, id: string, url: string }[], count?: number, publishers?: string[] } | null
+}
+interface VendorStatement {
+  vuln_id: string
+  publisher: string
+  doc_id: string
+  title: string
+  url: string
+  released_on: string
+  purl: string
+  justification: string | null
+  requested: boolean
 }
 interface ThreatOut {
   maturity: number | null
@@ -42,6 +59,8 @@ interface ThreatOut {
   vulns: ThreatVuln[]
   truncated?: boolean
   sources: { id: string, imported_at: string | null }[]
+  vendor_statements?: VendorStatement[]
+  vendor_truncated?: boolean
 }
 
 const data = ref<ThreatOut | null>(null)
@@ -49,7 +68,7 @@ const loading = ref(false)
 const failed = ref(false)
 
 let seq = 0
-watch(() => props.findingId, async (id) => {
+async function load(id: string) {
   const mine = ++seq
   data.value = null
   failed.value = false
@@ -64,7 +83,59 @@ watch(() => props.findingId, async (id) => {
   finally {
     if (mine === seq) loading.value = false
   }
-}, { immediate: true })
+}
+watch(() => props.findingId, load, { immediate: true })
+
+// 1.3.4 (W6) : demande d'exception d'après une déclaration d'éditeur (operator).
+const canRequest = computed(() => session.can('operator'))
+const vendor = computed(() => data.value?.vendor_statements ?? [])
+const toRequest = ref<VendorStatement | null>(null)
+const requestOpen = ref(false)
+const requesting = ref(false)
+const packageName = computed(() => {
+  const raw = toRequest.value?.purl.replace(/^pkg:[^/]+\//, '').replace(/@[^@]*$/, '') ?? ''
+  try {
+    return decodeURIComponent(raw)
+  }
+  catch {
+    return raw
+  }
+})
+function askRequest(s: VendorStatement) {
+  toRequest.value = s
+  requestOpen.value = true
+}
+async function sendRequest() {
+  const s = toRequest.value
+  if (!s) return
+  requesting.value = true
+  try {
+    await api(`/api/findings/${encodeURIComponent(props.findingId)}/vendor-vex`, { method: 'POST', body: { vuln_id: s.vuln_id, url: s.url } })
+    requestOpen.value = false
+    toast.add({ title: t('findings.vendor.sent'), color: 'success', icon: 'i-lucide-check' })
+    // La demande couvre la CVE pour le paquet du résultat, quelle que soit la déclaration.
+    for (const x of vendor.value) if (x.vuln_id === s.vuln_id) x.requested = true
+  }
+  catch (err) {
+    if (errorCode(err) === 'E_EXISTS') {
+      // Demandée entre-temps (autre personne, autre onglet) : rien à refaire.
+      requestOpen.value = false
+      toast.add({ title: t('findings.vendor.requested'), color: 'info', icon: 'i-lucide-info' })
+      for (const x of vendor.value) if (x.vuln_id === s.vuln_id) x.requested = true
+    }
+    else {
+      toast.add({ title: errorMessage(err), color: 'error', icon: 'i-lucide-circle-x' })
+    }
+  }
+  finally {
+    requesting.value = false
+  }
+}
+function justificationText(j: string | null): string | null {
+  return j && te(`findings.vendor.justification.${j}`) ? t(`findings.vendor.justification.${j}`) : null
+}
+/** Adresse d'un avis CSAF : https seulement (déjà contrôlée à l'import). */
+const httpsUrl = (u: string) => (/^https:\/\/\S+$/.test(u) ? u : null)
 
 const EXPLOIT_SOURCES = new Set(['exploitdb', 'metasploit-meta', 'nuclei-cves'])
 /** Aucune source d'exploits importée : la maturité 0 ne veut rien dire. */
@@ -117,6 +188,15 @@ function lines(v: ThreatVuln): Line[] {
   if (cf && (cf.count ?? 0) > 0) {
     const alert = cf.alert ? t(cf.alert_open ? 'findings.threat.certfrAlertOpen' : 'findings.threat.certfrAlert', { ref: cf.alert }) : null
     out.push({ key: 'certfr', text: [t('findings.threat.certfr', { n: cf.count ?? 0 }), alert].filter(Boolean).join(' · '), strong: !!cf.alert, links: refLinks(cf.refs ?? []) })
+  }
+  // 1.3.4 (W6) : avis CSAF des éditeurs (les plus récents).
+  const cs = v.csaf
+  if (cs && (cs.count ?? 0) > 0) {
+    const links = (cs.refs ?? []).flatMap((r) => {
+      const href = httpsUrl(r.url)
+      return href ? [{ label: `${r.publisher} ${r.id}`, href }] : []
+    })
+    out.push({ key: 'csaf', text: t('findings.threat.csaf', { n: cs.count ?? 0 }), links })
   }
   // 1.3.3 (W3) : note et état d'analyse du NVD.
   const n = v.nvd
@@ -248,6 +328,61 @@ const known = computed(() => (data.value?.vulns ?? []).map(v => ({ id: v.vuln_id
           </ul>
         </li>
       </ul>
+      <div
+        v-if="vendor.length"
+        class="space-y-1 text-xs"
+        data-slot="vendor-statements"
+      >
+        <p class="font-medium">
+          {{ t('findings.vendor.title') }}
+        </p>
+        <p class="text-muted">
+          {{ t('findings.vendor.help') }}
+        </p>
+        <ul class="ms-3 space-y-1">
+          <li
+            v-for="s in vendor"
+            :key="`${s.url}|${s.vuln_id}|${s.purl}`"
+            class="text-toned"
+            data-slot="vendor-statement"
+          >
+            <span>{{ t('findings.vendor.line', { publisher: s.publisher, cve: s.vuln_id, purl: s.purl }) }}</span>
+            <span v-if="justificationText(s.justification)"> · {{ justificationText(s.justification) }}</span>
+            ·
+            <a
+              v-if="httpsUrl(s.url)"
+              :href="httpsUrl(s.url)!"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="hover:underline"
+            >{{ t('findings.vendor.document', { id: s.doc_id, date: fmt.day(s.released_on) }) }}</a>
+            <span v-else>{{ t('findings.vendor.document', { id: s.doc_id, date: fmt.day(s.released_on) }) }}</span>
+            <span
+              v-if="s.requested"
+              class="ms-1 text-muted"
+              data-slot="vendor-requested"
+            >· {{ t('findings.vendor.requested') }}</span>
+            <UButton
+              v-else-if="canRequest"
+              size="xs"
+              variant="link"
+              icon="i-lucide-file-check"
+              :label="t('findings.vendor.request')"
+              :title="t('findings.vendor.requestHelp')"
+              data-slot="vendor-request"
+              @click="askRequest(s)"
+            />
+          </li>
+        </ul>
+        <p
+          v-if="data.vendor_truncated"
+          class="text-muted"
+          data-slot="vendor-truncated"
+        >
+          {{ t('findings.vendor.truncated') }}
+        </p>
+      </div>
+
       <p
         v-if="data.truncated"
         class="text-xs text-muted"
@@ -276,5 +411,14 @@ const known = computed(() => (data.value?.vulns ?? []).map(v => ({ id: v.vuln_id
         </p>
       </details>
     </template>
+
+    <ConfirmModal
+      v-model:open="requestOpen"
+      :title="t('findings.vendor.confirmTitle')"
+      :body="toRequest ? t('findings.vendor.confirmBody', { cve: toRequest.vuln_id, name: packageName, publisher: toRequest.publisher }) : ''"
+      :confirm-label="t('findings.vendor.request')"
+      :loading="requesting"
+      @confirm="sendRequest"
+    />
   </section>
 </template>

@@ -100,8 +100,8 @@ describe.skipIf(!DATABASE_URL)('veille 1.3.3 : CERT-FR, NVD par CPE, produits ho
 
   it('sans export : rien à importer, sources jamais importées', async () => {
     await state([])
-    expect(await sync()).toEqual([{ feed: 'cert-fr', action: 'absent' }, { feed: 'nvd-cpe', action: 'absent' }])
-    expect((await advisoryStatus(h.db.pool)).map(s => [s.id, s.imported_at])).toEqual([['cert-fr', null], ['nvd-cpe', null]])
+    expect(await sync()).toEqual([{ feed: 'cert-fr', action: 'absent' }, { feed: 'nvd-cpe', action: 'absent' }, { feed: 'csaf', action: 'absent' }])
+    expect((await advisoryStatus(h.db.pool)).map(s => [s.id, s.imported_at])).toEqual([['cert-fr', null], ['nvd-cpe', null], ['csaf', null]])
   })
 
   it('export CERT-FR : publications, résumé par CVE, alerte comptée comme exploitation', async () => {
@@ -191,7 +191,7 @@ describe.skipIf(!DATABASE_URL)('veille 1.3.3 : CERT-FR, NVD par CPE, produits ho
     expect(t!.vulns[0]).toMatchObject({ vuln_id: 'CVE-2026-3001', certfr: { alert: 'CERTFR-2026-ALE-001' }, nvd: { status: 'analyzed', cvss: 9.8, cvss_version: '3.1' } })
     const t4 = await findingThreat(h.db.pool, f[2]!.id)
     expect(t4!.vulns).toEqual([expect.objectContaining({ vuln_id: 'CVE-2026-3004', kev: false, certfr: null, nvd: { status: 'awaiting', cvss: null, cvss_version: null } })])
-    expect(t!.sources.map(s => s.id).slice(-2)).toEqual(['cert-fr', 'nvd-cpe'])
+    expect(t!.sources.map(s => s.id).slice(-3)).toEqual(['cert-fr', 'nvd-cpe', 'csaf'])
     await q(`UPDATE scans SET status = 'done', finished_at = now() WHERE id = $1`, [s1])
   })
 
@@ -288,7 +288,7 @@ describe.skipIf(!DATABASE_URL)('veille 1.3.3 : CERT-FR, NVD par CPE, produits ho
     await rm(join(dir, 'cert-fr.jsonl.gz'))
     await rm(join(dir, 'nvd-cpe.jsonl.gz'))
     await state([])
-    expect(await sync()).toEqual([{ feed: 'cert-fr', action: 'cleared', cleared: 3 }, { feed: 'nvd-cpe', action: 'cleared', cleared: 5 }])
+    expect(await sync()).toEqual([{ feed: 'cert-fr', action: 'cleared', cleared: 3 }, { feed: 'nvd-cpe', action: 'cleared', cleared: 5 }, { feed: 'csaf', action: 'absent' }])
     expect(await q(`SELECT count(*)::int AS n FROM vuln_intel WHERE certfr IS NOT NULL`)).toEqual([{ n: 0 }])
     expect(await q(`SELECT count(*)::int AS n FROM nvd_cpe_matches`)).toEqual([{ n: 0 }])
   })

@@ -128,7 +128,7 @@ export function groupByAliases<T>(items: readonly T[], idsOf: (item: T) => Itera
  * Écosystème d'un résultat ou d'un composant → type de purl. Les scanners
  * écrivent tantôt le nom OSV (« PyPI », « crates.io »), tantôt le type de purl.
  */
-const ECOSYSTEM_TO_PURL: Record<string, string> = {
+export const ECOSYSTEM_TO_PURL: Readonly<Record<string, string>> = {
   'npm': 'npm', 'pypi': 'pypi', 'go': 'golang', 'golang': 'golang', 'maven': 'maven',
   'crates.io': 'cargo', 'cargo': 'cargo', 'nuget': 'nuget', 'rubygems': 'gem', 'gem': 'gem',
   'packagist': 'composer', 'composer': 'composer', 'github actions': 'github', 'github': 'github',
@@ -141,9 +141,19 @@ export function purlType(ecosystem: unknown): string | null {
   if (typeof ecosystem !== 'string') return null
   const v = ecosystem.trim().toLowerCase()
   if (!v) return null
-  const known = ECOSYSTEM_TO_PURL[v]
+  const known = Object.hasOwn(ECOSYSTEM_TO_PURL, v) ? ECOSYSTEM_TO_PURL[v] : undefined
   if (known) return known
   return /^[a-z0-9][a-z0-9.+-]{0,31}$/.test(v) ? v : null
+}
+
+/** W6 : types de purl des paquets de système, comparés par leur nom seul (l'espace de noms y est la distribution). */
+export const OS_PURL_TYPES: readonly string[] = ['rpm', 'deb', 'apk', 'alpm']
+
+/** W6 : version comparée à une déclaration d'éditeur : sans époque (« 1: »), sans « v » initial devant un chiffre. */
+export function vexVersion(v: unknown): string | null {
+  if (typeof v !== 'string') return null
+  const s = v.trim().replace(/^[0-9]+:/, '').replace(/^v(?=[0-9])/, '')
+  return /^\S{1,128}$/.test(s) ? s : null
 }
 
 /** Nom d'un composant comparé entre outils : minuscules, « : » (groupe Maven) remplacé par « / ». */

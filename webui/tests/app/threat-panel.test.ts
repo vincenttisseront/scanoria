@@ -5,18 +5,25 @@
 // (indice et facteurs, maturité, données de chaque source, sources consultées,
 // maturité inconnue sans source d'exploits) et badges de la liste (exploitée
 // hors KEV, exploit outillé, preuve de concept, indice de menace). 1.3.3 (W3,
-// W5) : publications du CERT-FR et note du NVD.
+// W5) : publications du CERT-FR et note du NVD. 1.3.4 (W6) : avis CSAF des
+// éditeurs, déclarations « non affecté » et demande d'exception (operator,
+// modale de la console ; rien pour un viewer).
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount } from '@vue/test-utils'
-import { apiFail, bodyText, clearBody, mountIn, resetApi, route, setLocale, settle, setUser } from './helpers'
+import { mockNuxtImport } from '@nuxt/test-utils/runtime'
+import { apiFail, bodyText, button, buttons, callsTo, clearBody, click, mountIn, resetApi, route, setLocale, settle, setUser } from './helpers'
 import ThreatPanel from '~/components/findings/ThreatPanel.vue'
 import IntelBadges from '~/components/findings/IntelBadges.vue'
+
+const { toastAdd } = vi.hoisted(() => ({ toastAdd: vi.fn() }))
+mockNuxtImport('useToast', () => () => ({ add: toastAdd }))
 
 enableAutoUnmount(afterEach)
 beforeEach(async () => {
   await setLocale('fr')
   setUser('viewer')
+  toastAdd.mockReset()
 })
 afterEach(() => {
   resetApi()
@@ -150,6 +157,91 @@ describe('menace réelle (fiche)', () => {
     const sources = q('[data-slot="threat-sources"]')!.textContent!.replace(/\s+/g, ' ')
     expect(sources).toContain('CERT-FR : importée le')
     expect(sources).toContain('NVD (CPE) : jamais importée')
+  })
+})
+
+describe('avis CSAF et déclarations des éditeurs (W6)', () => {
+  const A = 'https://a.exemple.test/csaf/2026/ea-1.json'
+  const statement = (p: Record<string, unknown> = {}) => ({
+    vuln_id: 'CVE-2026-1001', publisher: 'Éditeur A', doc_id: 'EA-1', title: 'Avis EA-1', url: A, released_on: '2026-12-09',
+    purl: 'pkg:npm/@exemple/lib@1.2.3', justification: 'component_not_present', requested: false, ...p,
+  })
+  const threat = (statements: unknown[]) => ({
+    maturity: null, exploited: false, criticality: null, threat: null,
+    vulns: [vuln('CVE-2026-1001', { csaf: { refs: [{ publisher: 'Éditeur A', id: 'EA-1', url: A }, { publisher: 'Éditeur B', id: 'EB-1', url: 'javascript:alert(1)' }], count: 2, publishers: ['Éditeur A', 'Éditeur B'] } })],
+    sources: [...SOURCES([]), { id: 'csaf', imported_at: '2026-12-12T07:00:00Z' }],
+    vendor_statements: statements,
+  })
+
+  it('ligne CSAF (liens https seulement), déclaration de l’éditeur ; un viewer ne demande rien', async () => {
+    route('GET', `/api/findings/${ID}/threat`, () => threat([statement(), statement({ doc_id: 'EA-0', url: 'http://a.exemple.test/x', justification: null, released_on: '2026-11-01' })]))
+    await mountIn(ThreatPanel, { props: { findingId: ID } })
+    await settle()
+    const line = q('[data-line="csaf"]')!
+    expect(line.textContent!.replace(/\s+/g, ' ')).toContain('Avis CSAF des éditeurs : 2')
+    expect([...line.querySelectorAll<HTMLAnchorElement>('a')].map(a => [a.textContent!.trim(), a.getAttribute('href')])).toEqual([['Éditeur A EA-1', A]])
+    const block = q('[data-slot="vendor-statements"]')!
+    expect(block.textContent).toContain('Déclarations des éditeurs')
+    const rows = qa('[data-slot="vendor-statement"]')
+    expect(rows).toHaveLength(2)
+    expect(rows[0]!.textContent!.replace(/\s+/g, ' ')).toContain('Éditeur A : CVE-2026-1001 non affecté · pkg:npm/@exemple/lib@1.2.3')
+    expect(rows[0]!.textContent).toContain('composant absent')
+    expect(rows[0]!.querySelector('a')!.getAttribute('href')).toBe(A)
+    expect(rows[1]!.querySelector('a')).toBeNull()
+    expect(q('[data-slot="vendor-request"]')).toBeNull()
+    expect(q('[data-slot="threat-sources"]')!.textContent).toContain('Avis CSAF des éditeurs : importée le')
+  })
+
+  it('operator : demande d’exception confirmée par la modale, puis marquée en cours', async () => {
+    setUser('operator')
+    route('GET', `/api/findings/${ID}/threat`, () => threat([statement({ purl: 'pkg:npm/%40exemple/lib@1.2.3' }), statement({ doc_id: 'EA-2', url: 'https://a.exemple.test/csaf/2026/ea-2.json' })]))
+    route('POST', `/api/findings/${ID}/vendor-vex`, () => ({ id: 'e1', status: 'requested' }))
+    await mountIn(ThreatPanel, { props: { findingId: ID } })
+    await settle()
+    expect(qa('[data-slot="vendor-request"]')).toHaveLength(2)
+    await click(qa('[data-slot="vendor-request"]')[0]!)
+    expect(bodyText()).toContain('Une demande d’exception de 90 jours sera créée pour CVE-2026-1001 et le paquet @exemple/lib, avec la déclaration de Éditeur A pour motif.')
+    expect(callsTo('POST', `/api/findings/${ID}/vendor-vex`)).toHaveLength(0)
+    // Le bouton de la modale vient en dernier (téléporté à la fin du document).
+    expect(buttons('Demander une exception')).toHaveLength(3)
+    await click(button('Demander une exception'))
+    expect(callsTo('POST', `/api/findings/${ID}/vendor-vex`)[0]!.body).toEqual({ vuln_id: 'CVE-2026-1001', url: A })
+    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ title: 'Demande d’exception envoyée' }))
+    // La demande couvre la CVE pour le paquet : les deux déclarations sont marquées.
+    expect(qa('[data-slot="vendor-request"]')).toHaveLength(0)
+    expect(qa('[data-slot="vendor-requested"]')).toHaveLength(2)
+  })
+
+  it('demande refusée par le serveur : message, déclaration toujours proposée ; demandée entre-temps : marquée ; anglais', async () => {
+    setUser('operator')
+    route('GET', `/api/findings/${ID}/threat`, () => threat([statement()]))
+    let answer = 'E_LOCKED'
+    route('POST', `/api/findings/${ID}/vendor-vex`, () => apiFail(409, answer))
+    await mountIn(ThreatPanel, { props: { findingId: ID } })
+    await settle()
+    await click(q('[data-slot="vendor-request"]')!)
+    await click(button('Demander une exception'))
+    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ color: 'error' }))
+    expect(q('[data-slot="vendor-request"]')).not.toBeNull()
+    answer = 'E_EXISTS'
+    toastAdd.mockReset()
+    await click(q('[data-slot="vendor-request"]')!)
+    await click(button('Demander une exception'))
+    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ title: 'Demande déjà en cours ou exception en place', color: 'info' }))
+    expect(q('[data-slot="vendor-request"]')).toBeNull()
+    expect(q('[data-slot="vendor-requested"]')).not.toBeNull()
+    expect(q('[data-slot="vendor-truncated"]')).toBeNull()
+    resetApi()
+    clearBody()
+    await setLocale('en')
+    route('GET', `/api/findings/${ID}/threat`, () => ({ ...threat([statement({ requested: true })]), vendor_truncated: true }))
+    await mountIn(ThreatPanel, { props: { findingId: ID } })
+    await settle()
+    expect(q('[data-slot="vendor-request"]')).toBeNull()
+    expect(q('[data-slot="vendor-requested"]')).not.toBeNull()
+    expect(q('[data-slot="vendor-truncated"]')!.textContent).toContain('Only the 20 most recent statements are listed.')
+    expect(q('[data-slot="vendor-statements"]')!.textContent).toContain('Vendor statements')
+    expect(q('[data-line="csaf"]')!.textContent).toContain('Vendor CSAF advisories: 2')
   })
 })
 
