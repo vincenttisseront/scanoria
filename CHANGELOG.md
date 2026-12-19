@@ -18,7 +18,7 @@ jamais reconstruits : une version rejetée est remplacée par la suivante.
 - **NVD et CPE (W3)** : nouvelle base `nvd-cpe`, téléchargée en entier puis mise à jour chaque jour, **sans clé** et sans jamais demander un produit précis au NVD. Les composants que l’on ne connaît que par leur CPE (sans purl, par exemple des bibliothèques C ou des binaires vus par Syft) sont désormais comparés aux CVE du NVD. Une correspondance par CPE reste une estimation : elle s’affiche, mais **ne compte dans le quality gate qu’une fois confirmée** par une personne. La fiche « Menace réelle » donne aussi la note et l’état d’analyse du NVD.
 - **Produits hors SBOM (W16)** : onglet « Produits » de la page Veille. Les produits qu’un projet utilise sans les embarquer (base de données, serveur web, CI, runtime, Ollama…) se déclarent avec leur version, pour un projet (opérateur) ou pour l’appliance elle-même (administrateur). La console propose ceux qu’elle a détectés : runtimes des langages, CI et IaC du dépôt, n8n, et pour l’appliance PostgreSQL, Node.js, nginx, Podman et Ollama. Chaque produit montre ses CVE du NVD et les publications récentes du CERT-FR qui le nomment ; ceux d’un projet sont aussi comparés au NVD à chaque analyse.
 - **Couverture de veille** : le NVD compte comme source des composants à CPE.
-- API : `GET`, `POST /api/veille/products`, `GET /api/veille/products/suggestions`, `DELETE /api/veille/products/:id`. Catalogue 59.
+- API : `GET`, `POST /api/veille/products`, `GET /api/veille/products/suggestions`, `DELETE /api/veille/products/:id`. Catalogue 60.
 
 ## 1.3.2 — non publiée
 
