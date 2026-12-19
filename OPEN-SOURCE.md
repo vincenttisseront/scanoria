@@ -136,10 +136,11 @@ et ne sert que dans le conteneur du module.
 
 ### Données de vulnérabilités
 
-Les bases `epss` et `kev` ne sont pas dans l'ISO : l'appliance les télécharge
-après installation du module correspondant.
+Les bases `epss`, `kev` et `eol` ne sont pas dans l'ISO : l'appliance les
+télécharge après installation du module correspondant.
 
 | Données | Fournisseur | Conditions |
 |---|---|---|
 | EPSS (probabilité d'exploitation) | FIRST.org | Diffusion gratuite, sans inscription ; attribution demandée dans les produits : « EPSS, FIRST.org », affichée dans les Résultats et la page À propos |
 | Known Exploited Vulnerabilities | CISA | CC0-1.0 |
+| Fins de vie des produits (1.3.0, W8) | endoflife.date | MIT ; attribution affichée dans la page À propos |

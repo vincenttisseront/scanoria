@@ -135,6 +135,16 @@ export function normalizePurl(raw: unknown): ParsedPurl | null {
   return { type, namespace, name, version, purl }
 }
 
+/**
+ * 1.3.0 (W8) : purl sans version, qualificatifs ni sous-chemin, en minuscules,
+ * pour rapprocher un composant d'un produit d'endoflife.date ; null s'il est illisible.
+ */
+export function basePurl(raw: unknown): string | null {
+  const p = normalizePurl(raw)
+  if (!p) return null
+  return `pkg:${p.type}/${[...p.namespace, p.name].map(enc).join('/')}`.toLowerCase()
+}
+
 /** Nom affiché et recherché (F3) : espace de noms compris (« @scope/nom », « github.com/x/y », « groupe:artefact »). */
 export function displayName(p: ParsedPurl): string {
   if (!p.namespace.length) return p.name
