@@ -511,6 +511,11 @@ def poutine_tidy(doc):
         for res in run_.get("results") or []:
             if isinstance(res, dict) and isinstance(res.get("ruleId"), str) and not res["ruleId"].startswith("poutine/"):
                 res["ruleId"] = "poutine/" + res["ruleId"]
+        # Gravité prise du seul « level » (table severity_map du manifeste, ≤ medium) : une
+        # security-severity amont passerait avant elle et pourrait bloquer le gate par défaut.
+        for obj in list(driver.get("rules") or []) + list(run_.get("results") or []):
+            if isinstance(obj, dict) and isinstance(obj.get("properties"), dict):
+                obj["properties"].pop("security-severity", None)
         if not driver.get("version"):
             version = os.environ.get("SCANORIA_POUTINE_VERSION") or ""
             if re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
@@ -525,7 +530,8 @@ def run_poutine(args):
         config = os.path.join(work, "poutine.yml")
         with open(config, "w", encoding="utf-8") as f:
             f.write(POUTINE_CONFIG)
-        native = os.path.join(OUT, "poutine.native.sarif")
+        # Sortie native dans le dossier de travail, jamais dans /out : seule la version assainie y arrive.
+        native = os.path.join(work, "poutine.native.sarif")
         env = dict(os.environ, POUTINE_DISABLE_VERSION_CHECK="1")
         with open(native, "wb") as f:
             try:
@@ -540,7 +546,6 @@ def run_poutine(args):
         if rc != 0:
             raise ToolError(RC_TOOL, "poutine exited with code %d" % rc)
         doc = tidy_sarif(poutine_tidy(read_json(native)), "poutine")
-        os.unlink(native)
         write_json(os.path.join(OUT, "poutine.sarif"), doc)
     finally:
         shutil.rmtree(work, ignore_errors=True)

@@ -74,11 +74,12 @@ RULES = [
 ]
 SCORES = {r[0]: r[2] for r in RULES}
 
-CTRL_RE = re.compile(r"[\x00-\x1f\x7f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]")
+CTRL_RE = re.compile("[\x00-\x1f\x7f\u200b-\u200f\u202a-\u202e\u2060-\u2069\u180e\ufeff\ufff9-\ufffb"
+                     "\U000e0000-\U000e007f\U000e0100-\U000e01ef]")
 
 
 def clean(text, limit):
-    """Texte d'un message : caractères de contrôle et bidirectionnels retirés, longueur bornée."""
+    """Texte d'un message : caractères de contrôle, bidirectionnels et invisibles retirés, longueur bornée."""
     t = CTRL_RE.sub("", str(text))
     return t if len(t) <= limit else t[: limit - 1] + "…"
 
@@ -129,14 +130,15 @@ class Report:
 
 BIDI_RE = re.compile("[\u202a-\u202e\u2066-\u2069]")
 # Invisibles sans usage légitime dans du code ou des instructions : espace sans chasse, joints de mot,
-# opérateurs invisibles, séparateur mongol, BOM hors début de fichier, remplissages hangul (identifiants
-# invisibles), annotations interlinéaires, étiquettes Unicode (« ASCII smuggling ») et sélecteurs de
+# opérateurs invisibles, séparateur mongol, BOM hors début de fichier, annotations interlinéaires, étiquettes Unicode (« ASCII smuggling ») et sélecteurs de
 # variante supplémentaires (données cachées). ZWJ et ZWNJ (U+200C, U+200D), utiles aux émojis et à
 # plusieurs écritures, ne sont pas retenus.
-INVISIBLE_RE = re.compile("[\u200b\u2060-\u2064\u180e\ufeff\u115f\u1160\u3164\uffa0\ufff9-\ufffb"
+INVISIBLE_RE = re.compile("[\u200b\u2060-\u2064\u180e\ufeff\ufff9-\ufffb"
                           "\U000e0000-\U000e007f\U000e0100-\U000e01ef]")
-# Drapeau de subdivision (🏴 suivi d'étiquettes puis U+E007F) : seul usage légitime des étiquettes.
-FLAG_TAG_RE = re.compile("\U0001f3f4[\U000e0020-\U000e007e]{1,16}\U000e007f")
+# Drapeaux de subdivision Unicode recommandés (Angleterre, Écosse, Pays de Galles) : seuls usages
+# légitimes des étiquettes ; toute autre suite d'étiquettes peut cacher du texte.
+FLAG_TAG_RE = re.compile("\U0001f3f4(?:" + "|".join(
+    "".join(chr(0xE0000 + ord(c)) for c in code) for code in ("gbeng", "gbsct", "gbwls")) + ")\U000e007f")
 
 # Fichiers d'instructions d'agents et configurations MCP (zone Z8).
 AGENT_NAMES = {"agents.md", "claude.md", "gemini.md", ".cursorrules", ".windsurfrules", ".clinerules",
@@ -191,15 +193,17 @@ def scan_unicode(rel, text, rep):
 
 # Émetteurs OIDC des forges et des CI : GitHub Actions (et GHES), GitLab (et ses instances), Forgejo,
 # Gitea, Codeberg, Terraform Cloud, CircleCI, Bitbucket Pipelines, Azure DevOps.
-CI_ISSUER = (r"(?:token\.actions\.githubusercontent\.com(?:/[A-Za-z0-9._-]+)?"
-             r"|(?:[a-z0-9-]+\.)*(?:gitlab|forgejo|gitea|codeberg)\.[a-z0-9.-]*[a-z]"
-             r"|app\.terraform\.io|oidc\.circleci\.com/org/[A-Za-z0-9-]+"
-             r"|api\.bitbucket\.org/2\.0/workspaces/[^\s\"'/]+/pipelines-config/identity/oidc"
-             r"|vstoken\.dev\.azure\.com/[A-Za-z0-9-]+)")
-SUB_KEY_RE = re.compile(r"[\"']?(" + CI_ISSUER + r"):sub[\"']?")
+# Bornes de répétition partout : un fichier hostile (longue suite de lettres sans point) ne doit pas
+# rendre la recherche quadratique.
+CI_ISSUER = (r"(?:token\.actions\.githubusercontent\.com(?:/[A-Za-z0-9._-]{1,100})?"
+             r"|(?:[a-z0-9-]{1,63}\.){0,5}(?:gitlab|forgejo|gitea|codeberg)(?:\.[a-z0-9-]{1,63}){1,4}"
+             r"|app\.terraform\.io|oidc\.circleci\.com/org/[A-Za-z0-9-]{1,64}"
+             r"|api\.bitbucket\.org/2\.0/workspaces/[^\s\"'/]{1,100}/pipelines-config/identity/oidc"
+             r"|vstoken\.dev\.azure\.com/[A-Za-z0-9-]{1,64})")
+# Émetteur collé à la fin d'une fenêtre qui précède « :sub » (premier départ = émetteur le plus long).
+SUB_TAIL_RE = re.compile(r"(?<![A-Za-z0-9.-])(" + CI_ISSUER + r")\Z")
 WEB_IDENTITY_RE = re.compile(r"AssumeRoleWithWebIdentity")
 FEDERATED_RE = re.compile(r"oidc-provider/(" + CI_ISSUER + r")")
-ISSUER_RE = re.compile(CI_ISSUER)
 QUOTED_VALUE_RE = re.compile(r"\"((?:[^\"\\\n]|\\.){0,300})\"|'([^'\n]{0,300})'")
 GCP_PROVIDER_RE = re.compile(r"resource\s+\"google_iam_workload_identity_pool_provider\"\s+\"[^\"\n]{1,100}\"\s*\{")
 GCP_ISSUER_RE = re.compile(r"issuer_uri\s*=\s*\"https://(" + CI_ISSUER + r")")
@@ -213,6 +217,10 @@ def subject_values(text, end):
     m = re.match(r"[ \t]*[\"']?[ \t]*[:=][ \t]*", seg)
     if m:
         rest = seg[m.end():]
+        # JSON ou HCL : valeur à la ligne suivante.
+        ahead = rest.lstrip(" \t\r\n")
+        if ahead[:1] in ("[", "\"") and rest[:1] in ("\n", "\r"):
+            rest = ahead
         if rest.startswith("["):
             close = rest.find("]")
             return [a or b for a, b in QUOTED_VALUE_RE.findall(rest[: close if close >= 0 else len(rest)])]
@@ -259,51 +267,84 @@ def subject_scope(value):
     return "broad"
 
 
+MAX_KEYS = 2000
+
+
+def sub_keys(text):
+    """Clés « <émetteur>:sub » du texte, cherchées seulement devant chaque « :sub » (fenêtre bornée)."""
+    out, pos = [], text.find(":sub")
+    while pos >= 0 and len(out) < MAX_KEYS:
+        lo = max(0, pos - 220)
+        m = SUB_TAIL_RE.search(text, lo, pos)
+        if m:
+            end = pos + 4
+            if text[end:end + 1] in ("\"", "'"):
+                end += 1
+            out.append((m.start(), end, m.group(1)))
+        pos = text.find(":sub", pos + 4)
+    return out
+
+
+def named_providers(text):
+    """Fournisseurs OIDC nommés dans un ARN (…:oidc-provider/<émetteur>) : (position, émetteur)."""
+    out, pos = [], text.find("oidc-provider/")
+    while pos >= 0 and len(out) < MAX_KEYS:
+        m = FEDERATED_RE.match(text, pos)
+        if m:
+            out.append((pos, m.group(1)))
+        pos = text.find("oidc-provider/", pos + 14)
+    return out
+
+
 def scan_oidc(rel, text, rep):
     lines = None
-    hosts_with_sub = set()
-    for m in SUB_KEY_RE.finditer(text):
-        host = m.group(1)
-        hosts_with_sub.add(host)
-        for value in subject_values(text, m.end()):
+    keys = sub_keys(text)
+    for start, end, host in keys:
+        for value in subject_values(text, end):
             scope = subject_scope(value)
             if not scope:
                 continue
             lines = lines or Lines(text)
             if scope == "broad":
-                rep.add("oidc-trust-broad-subject", rel, lines.line(m.start()),
+                rep.add("oidc-trust-broad-subject", rel, lines.line(start),
                         "OIDC subject \"%s\" for %s matches any repository or project: any workflow "
                         "of the forge can obtain these cloud credentials." % (clean(value, 120), host),
                         {"issuer": host, "subject": value})
             else:
-                rep.add("oidc-trust-any-ref", rel, lines.line(m.start()),
+                rep.add("oidc-trust-any-ref", rel, lines.line(start),
                         "OIDC subject \"%s\" for %s accepts any branch, tag or pull request of the "
                         "repository." % (clean(value, 120), host), {"issuer": host, "subject": value})
     web = WEB_IDENTITY_RE.search(text)
     if web:
-        # Fournisseur nommé (…:oidc-provider/<émetteur>) : sans clé « <émetteur>:sub » dans le fichier,
-        # aucun sujet n'est exigé.
-        named = {}
-        for m in FEDERATED_RE.finditer(text):
-            named.setdefault(m.group(1), m.start())
-        missing = [(pos, h) for h, pos in named.items() if h not in hosts_with_sub]
-        if not named and not hosts_with_sub and not re.search(r":sub[\"'\s]", text):
+        # Fournisseur nommé (…:oidc-provider/<émetteur>) : chaque déclaration est jugée dans sa part du
+        # fichier (à mi-chemin des fournisseurs nommés voisins) ; sans clé « <émetteur>:sub » dans cette
+        # part, aucun sujet n'est exigé.
+        named = named_providers(text)
+        missing = []
+        for i, (pos, host) in enumerate(named):
+            lo = (named[i - 1][0] + pos) // 2 if i else 0
+            hi = (pos + named[i + 1][0]) // 2 if i + 1 < len(named) else len(text)
+            if not any(h == host and lo <= k < hi for k, _e, h in keys):
+                missing.append((pos, host))
+        if not named and not keys and not re.search(r":sub[\"'\s]", text):
             # Fournisseur désigné indirectement (aws_iam_openid_connect_provider.x.arn) : l'émetteur cité
             # ailleurs dans le fichier, et aucune clé « :sub » du tout.
-            for m in ISSUER_RE.finditer(text):
-                h = m.group(0)
-                if h.startswith(("token.actions.githubusercontent.com", "app.terraform.io")) or "gitlab" in h:
-                    missing.append((web.start(), h))
+            for host in ("token.actions.githubusercontent.com", "app.terraform.io", "gitlab.com"):
+                if host in text:
+                    missing.append((web.start(), host))
                     break
-        for pos, host in sorted(missing)[:5]:
+        for pos, host in missing[:5]:
             lines = lines or Lines(text)
             rep.add("oidc-trust-missing-subject", rel, lines.line(pos),
                     "Role assumable with an OIDC token from %s without any subject condition: any "
                     "repository of that forge can assume it." % host, {"issuer": host})
-    for m in GCP_PROVIDER_RE.finditer(text):
-        block = brace_block(text, m.end() - 1)
+    found = list(GCP_PROVIDER_RE.finditer(text))[:MAX_KEYS]
+    for i, m in enumerate(found):
+        # Bloc borné au fournisseur suivant : un fichier de blocs non fermés reste linéaire.
+        stop = found[i + 1].start() if i + 1 < len(found) else len(text)
+        block = brace_block(text, m.end() - 1, stop)
         iss = GCP_ISSUER_RE.search(block)
-        if iss and not re.search(r"(^|\n)\s*attribute_condition\s*=", block):
+        if iss and not re.search(r"(^|\n)[ \t]*attribute_condition[ \t]*=", block):
             lines = lines or Lines(text)
             rep.add("oidc-trust-missing-subject", rel, lines.line(m.start()),
                     "Workload identity provider for %s without attribute_condition: any repository of "
@@ -311,9 +352,9 @@ def scan_oidc(rel, text, rep):
                     {"issuer": iss.group(1)})
 
 
-def brace_block(text, start, limit=20000):
+def brace_block(text, start, stop, limit=20000):
     """Bloc HCL qui commence à l'accolade text[start] (chaînes entre guillemets sautées), borné."""
-    depth, i, end = 0, start, min(len(text), start + limit)
+    depth, i, end = 0, start, min(len(text), start + limit, stop)
     while i < end:
         c = text[i]
         if c == '"':
@@ -343,8 +384,12 @@ def read_text(path):
         st = os.fstat(fd)
         if not stat.S_ISREG(st.st_mode) or st.st_size > MAX_FILE_BYTES:
             return None
-        chunks, size = [], 0
-        while size <= MAX_FILE_BYTES:
+        head = os.read(fd, 8192)
+        # Binaire reconnu sur les 8 premiers Kio, sans lire la suite.
+        if b"\x00" in head:
+            return None
+        chunks, size = [head], len(head)
+        while head and size <= MAX_FILE_BYTES:
             data = os.read(fd, 1 << 20)
             if not data:
                 break
@@ -355,7 +400,7 @@ def read_text(path):
     finally:
         os.close(fd)
     raw = b"".join(chunks)
-    if size > MAX_FILE_BYTES or b"\x00" in raw[:8192]:
+    if size > MAX_FILE_BYTES:
         return None
     return raw.decode("utf-8", errors="replace")
 
@@ -386,8 +431,11 @@ def walk(root, rep):
 
 def build(root):
     rep = Report()
+    seen = 0
     for rel, full in walk(root, rep):
-        if rep.files >= MAX_FILES or rep.bytes >= MAX_TOTAL_BYTES:
+        # Budget compté sur tous les fichiers rencontrés, lisibles ou non.
+        seen += 1
+        if seen > MAX_FILES or rep.bytes >= MAX_TOTAL_BYTES:
             rep.truncated = True
             break
         text = read_text(full)

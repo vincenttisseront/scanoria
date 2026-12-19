@@ -120,8 +120,8 @@ branche (`oidc-trust-any-ref`, low) ; caractères de contrôle bidirectionnels
 (`bidi-control`, hors fichiers de traduction) ; caractères invisibles
 (`invisible-unicode-agent` dans un fichier d'instructions d'agent ou une
 configuration MCP, `invisible-unicode`, low, ailleurs). Les caractères sont
-nommés par leur code, jamais recopiés. ZWJ et ZWNJ, le BOM initial et les
-drapeaux de subdivision ne sont pas signalés. Gravités **medium** au plus.
+nommés par leur code, jamais recopiés. ZWJ et ZWNJ, le BOM initial et les trois
+drapeaux de subdivision recommandés ne sont pas signalés. Gravités **medium** au plus.
 
 `git-fetch` est un **module système** (catégorie `system`) : il n'analyse rien,
 n'entre dans aucun profil, et `scanoria-runner` l'utilise pour cloner les dépôts

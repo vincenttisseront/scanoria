@@ -179,6 +179,7 @@ describe('détection F1', () => {
     const poutine = { id: 'poutine', name: 'poutine', type: 'scanner', categories: ['ci'] }
     expect(moduleRelevance(poutine, await detectRepository(input({ '.gitlab-ci.yml': '' }).value))).toBe('workflows')
     expect(moduleRelevance(poutine, await detectRepository(input({ '.github/workflows/ci.yml': '' }).value))).toBe('workflows')
+    expect(moduleRelevance(poutine, await detectRepository(input({ 'azure-pipelines.yml': '' }).value))).toBe('workflows')
     expect(moduleRelevance(poutine, await detectRepository(input({ Jenkinsfile: '' }).value))).toBeNull()
 
     const bare = suggestModules(await detectRepository(input({ 'README.md': '' }).value), CATALOG, [])
