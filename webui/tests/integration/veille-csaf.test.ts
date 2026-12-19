@@ -231,7 +231,7 @@ describe.skipIf(!DATABASE_URL)('veille 1.3.4 : avis CSAF et VEX des éditeurs (P
     const s = await h.call('/api/veille?q=EA-2026-002', { client: viewer })
     expect(s.data.items.map((x: { key: string }) => x.key)).toEqual(['CVE-2026-1001'])
     const p = await h.call(`/api/veille?q=${encodeURIComponent('Éditeur A')}`, { client: viewer })
-    expect(p.data.items.map((x: { key: string }) => x.key).sort()).toEqual(['CVE-2026-1001', 'CVE-2026-1002'])
+    expect(p.data.items.map((x: { key: string }) => x.key).sort((a: string, b: string) => a.localeCompare(b))).toEqual(['CVE-2026-1001', 'CVE-2026-1002'])
   })
 
   it('produits déclarés : avis CSAF qui citent le CPE éditeur:produit', async () => {
