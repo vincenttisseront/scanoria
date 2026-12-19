@@ -5,7 +5,8 @@ Copyright (C) 2026 Vincent Tisseront
 Produits utilisés hors SBOM (1.3.3, W16), dans la page Veille : pour
 l'appliance ou un projet, les produits déclarés (base, serveur web, CI,
 runtime, Ollama…), les CVE du NVD qui couvrent leur version et les
-publications du CERT-FR qui les nomment ; propositions tirées de la détection
+publications du CERT-FR qui les nomment, les avis CSAF des éditeurs qui les
+citent par leur CPE (1.3.4, W6) ; propositions tirées de la détection
 (F1), de l'inventaire d'agents (K7) et de l'appliance. Déclarer : opérateur
 pour un projet, administrateur pour l'appliance ; retirer passe par une
 modale de la console. Indicateur d'attente pendant chaque chargement.
@@ -18,6 +19,7 @@ const props = defineProps<{ projectId?: string }>()
 
 interface Advisory { vuln_id: string, cvss: number | null, severity: string }
 interface Publication { ref: string, kind: 'avis' | 'alerte', title: string, revised_on: string, closed_on: string | null }
+interface CsafDoc { url: string, publisher: string, doc_id: string, title: string, released_on: string }
 interface Product {
   id: string
   project_id: string | null
@@ -30,6 +32,7 @@ interface Product {
   nvd: { matched: number, items: Advisory[] } | null
   nvd_known: number
   certfr: Publication[]
+  csaf?: CsafDoc[]
 }
 interface Suggestion { vendor: string, product: string, version: string | null, label: string, suggested_from: string }
 
@@ -40,6 +43,8 @@ const toast = useToast()
 const session = useSession()
 
 const APPLIANCE = 'appliance'
+/** Adresse d'un avis CSAF : https seulement (déjà contrôlée à l'import). */
+const httpsUrl = (u: string) => (/^https:\/\/\S+$/.test(u) ? u : null)
 const scope = ref<string>(props.projectId ?? APPLIANCE)
 const projects = ref<{ id: string, name: string }[]>([])
 const scopeItems = computed(() => [
@@ -390,6 +395,36 @@ onMounted(async () => {
                   class="font-mono hover:underline"
                 >{{ c.ref }}</a>
                 · {{ c.title }} · {{ fmt.day(c.revised_on) }}
+              </li>
+            </ul>
+          </div>
+          <div
+            v-if="p.csaf?.length"
+            class="text-xs"
+            data-slot="csaf"
+          >
+            <p class="text-muted">
+              {{ t('veille.products.csaf') }}
+            </p>
+            <ul class="ms-3 mt-0.5 space-y-0.5">
+              <li
+                v-for="c in p.csaf"
+                :key="c.url"
+                class="text-toned"
+              >
+                {{ c.publisher }} ·
+                <a
+                  v-if="httpsUrl(c.url)"
+                  :href="httpsUrl(c.url)!"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="font-mono hover:underline"
+                >{{ c.doc_id }}</a>
+                <span
+                  v-else
+                  class="font-mono"
+                >{{ c.doc_id }}</span>
+                · {{ c.title }} · {{ fmt.day(c.released_on) }}
               </li>
             </ul>
           </div>

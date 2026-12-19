@@ -365,4 +365,6 @@ export const RECOMMENDED_IDS = ['gitleaks', 'osv-scanner', 'trivy', 'syft', 'gry
   // 1.3.1 (W2, W4, W7) : veille de la menace réelle ; EUVD actif par défaut (décision D3).
   'cvelist', 'euvd', 'exploitdb', 'metasploit-meta', 'nuclei-cves',
   // 1.3.3 (W5, W3) : CERT-FR actif par défaut (décision D3), NVD complet incrémental sans clé (D2).
-  'cert-fr', 'nvd-cpe'] as const
+  'cert-fr', 'nvd-cpe',
+  // 1.3.4 (W6) : avis CSAF et VEX des éditeurs, liste de confiance du BSI.
+  'csaf'] as const

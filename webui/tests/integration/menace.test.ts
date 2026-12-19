@@ -209,7 +209,7 @@ describe.skipIf(!DATABASE_URL)('maturité d’exploitation et indice de menace (
     const t = (await findingThreat(db.pool, ids.exploited))!
     expect(t.vulns.map(v => v.vuln_id)).toEqual(['CVE-2026-0101'])
     expect(t.vulns[0]).toMatchObject({ euvd: { euvd_id: 'EUVD-2026-1001', euvd_exploited: true }, cvelist: { cvss: 9.8, cwe: ['CWE-502'] } })
-    expect(t.sources.map(s => s.id)).toEqual(['epss', 'kev', ...FEEDS, 'cert-fr', 'nvd-cpe'])
+    expect(t.sources.map(s => s.id)).toEqual(['epss', 'kev', ...FEEDS, 'cert-fr', 'nvd-cpe', 'csaf'])
     expect(await findingThreat(db.pool, '00000000-0000-4000-8000-000000000999')).toBeNull()
     const sast = (await findingThreat(db.pool, ids.sast))!
     expect(sast).toMatchObject({ maturity: null, threat: null, vulns: [] })
