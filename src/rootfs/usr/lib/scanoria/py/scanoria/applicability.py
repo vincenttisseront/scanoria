@@ -49,7 +49,8 @@ _EXT = {
 }
 _CONTAINER_RE = re.compile(r"(Dockerfile|Containerfile)(\..+)?\Z")
 _ANSIBLE_RE = re.compile(r"(^|/)(roles/[^/]+/tasks/main\.ya?ml|(playbooks?/.+|site|playbook)\.ya?ml)\Z")
-_CI_RE = re.compile(r"(\.(github|forgejo|gitea)/workflows/[^/]+\.ya?ml|\.gitlab-ci\.yml)\Z")
+# 1.2.12 (P5) : Azure Pipelines aussi (poutine).
+_CI_RE = re.compile(r"(\.(github|forgejo|gitea)/workflows/[^/]+\.ya?ml|\.gitlab-ci\.yml|azure-pipelines[^/]*\.ya?ml)\Z")
 
 DETECT_KEYS = ("containers", "terraform", "helm", "ansible", "ci", "shell", "python", "javascript", "go", "java",
                "lockfiles", "manifests", "llm")

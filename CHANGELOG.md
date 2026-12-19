@@ -10,6 +10,15 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.2.12 — non publiée
+
+### Ajouté
+
+- **Chemin critique P5 : CI/CD multi-forges.** Nouveau module **poutine** (BoostSecurity, v1.1.6, Apache-2.0), lancé dès qu'un pipeline est vu, hors réseau : injections dans les scripts de GitHub Actions, GitLab CI, Azure Pipelines et Tekton, code de PR exécuté par un déclencheur privilégié, runner auto-hébergé sur un déclencheur de PR, droits par défaut sur un événement à risque, composants de CI vulnérables. La configuration `.poutine.yml` du dépôt analysé est ignorée. Ses règles alimentent aussi les chaînes toxiques C1 et C6. Image construite par la CI : l'empreinte sera épinglée par la version suivante.
+- **Module `cicd-check`** (outil de l'appliance, sans réseau ni exécution), lancé sur tout dépôt : politiques de confiance OIDC des clouds (AWS en JSON, Terraform ou CloudFormation, fournisseur d'identité GCP) qui admettent tout dépôt de la forge, aucun sujet ou toute branche ; caractères de contrôle bidirectionnels (« Trojan Source ») ; caractères invisibles, dont les étiquettes Unicode qui cachent du texte, plus graves dans un fichier d'instructions d'agent (`AGENTS.md`, `CLAUDE.md`, `.cursor/rules`, skills…) ou une configuration MCP. Les caractères sont nommés par leur code, jamais recopiés. Ajouté au pack IaC.
+- Gravités **medium** au plus pour les deux modules : le verdict par défaut ne change pas (règles du chemin critique inactives par défaut).
+- Les fichiers `azure-pipelines*.yml` comptent comme pipeline pour l'applicabilité des modules de CI.
+
 ## 1.2.11 — non publiée
 
 ### Modifié

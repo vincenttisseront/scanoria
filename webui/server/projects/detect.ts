@@ -346,6 +346,8 @@ export function moduleRelevance(m: CatalogModuleLite, d: Raw): ModuleReason | nu
     case 'shellcheck': return d.shell_scripts ? 'shell' : null
     case 'actionlint':
     case 'zizmor': return hasWorkflows ? 'workflows' : null
+    // P5 : poutine lit aussi GitLab CI (et Azure Pipelines, Tekton, vus à l'analyse).
+    case 'poutine': return d.ci.some(c => c.kind !== 'jenkins') ? 'workflows' : null
     case 'hadolint': return d.containers.length ? 'containers' : null
     case 'bandit': return d.languages.includes('python') ? 'python' : null
     case 'osv-scanner': return d.package_managers.length ? 'lockfiles' : null

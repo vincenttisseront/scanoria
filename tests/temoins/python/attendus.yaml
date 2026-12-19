@@ -58,3 +58,6 @@ modules:
   supply-check:
     empty: true
     reason: requirements.txt sans index supplémentaire ni nom proche d'un paquet populaire, aucun lockfile ni Dockerfile
+  cicd-check:
+    empty: true
+    reason: aucune politique de confiance OIDC ni caractère invisible ou bidirectionnel

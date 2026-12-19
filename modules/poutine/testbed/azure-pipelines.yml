@@ -1,0 +1,5 @@
+# Banc d'essai Scanoria (poutine) : pipeline piégé volontairement, jamais lancé.
+trigger:
+  - main
+steps:
+  - script: echo "$(Build.SourceBranchName)"
