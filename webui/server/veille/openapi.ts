@@ -1,0 +1,24 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Vincent Tisseront
+//
+// Chemins OpenAPI de la page Veille (1.3.2, W12, W17, W20), repris par
+// server/api/openapi.json.get.ts.
+
+type Role = 'public' | 'viewer' | 'operator' | 'admin'
+interface Op { summary: string, role: Role, body?: string, status?: number, token?: boolean }
+
+export const VEILLE_OPS: Record<string, Record<string, Op>> = {
+  '/api/veille': {
+    get: { summary: 'Vulnerability watch feed (1.3.2, W12), computed without AI from open dependency findings: one item per advisory, deduplicated by alias (CVE, GHSA, EUVD, OSV), with its identifiers, components and versions (fixed versions), projects, owners (CODEOWNERS), attack path (P2), high-risk reasons (W13: malicious, exploited, weaponized), KEV, exploit maturity, EPSS, threat index, withdrawn flag and alert date. Query days=7|30|90|365 (latest activity: finding first seen, OSV change, KEV entry), risk=all|high, mine=true (files owned by the caller or components they follow), project_id, q (identifier, component or title), sort=recent|risk, limit ≤ 500; truncated when more than 5,000 open findings match', role: 'viewer' },
+  },
+  '/api/veille/coverage': {
+    get: { summary: 'Vulnerability watch coverage (1.3.2, W20): per watch source (OSV, Trivy, Grype: scanner enabled and healthy, feed usable) the component types (purl) it covers; per component type of the latest SBOM of each project the covering sources; components no source covers (up to 200, never counted as safe); per project the component and uncovered counts', role: 'viewer' },
+  },
+  '/api/veille/watches': {
+    get: { summary: 'Components and vendors followed by the caller (1.3.2, W17)', role: 'viewer' },
+    post: { summary: 'Follow a component {kind: component, ecosystem?, name} or a vendor {kind: vendor, ecosystem?, name: name prefix such as a Maven group or an npm scope} → 201; already followed: returned as is; at most 200 per account (409 E_TOO_MANY_WATCHES). Watch alerts touching it then reach the caller through a personal subscription with scope "mine"', role: 'viewer', status: 201 },
+  },
+  '/api/veille/watches/{id}': {
+    delete: { summary: 'Stop following one of the caller\'s own components or vendors', role: 'viewer' },
+  },
+}

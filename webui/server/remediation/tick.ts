@@ -107,6 +107,24 @@ async function runRenovate(db: Queryable, cfg: RemediationTickConfig): Promise<v
   const state = await readModulesState(cfg.modulesStateFile)
   if (!state.available || !state.modules.some(m => m.id === 'renovate')) return
   const catalog = await readPlanCatalog(cfg.catalogIndexFile)
+  // 1.3.2 (W13) : une alerte de veille sur une dépendance qui a une version corrigée
+  // passe devant, sans attendre l'intervalle : une remédiation après chaque alerte ;
+  // un projet qui ne peut pas partir (forge, file occupée) laisse passer les suivants.
+  const urgent = await db.query<{ id: string }>(
+    `SELECT p.id::text FROM projects p
+      WHERE p.forge_id IS NOT NULL AND p.archived_at IS NULL AND p.suspended_at IS NULL AND p.source_kind = 'git'
+        AND EXISTS (SELECT 1 FROM veille_alerts va JOIN findings f ON f.id = va.finding_id
+                     WHERE va.project_id = p.id AND NOT va.baseline AND va.alerted_at > now() - interval '7 days'
+                       AND f.package IS NOT NULL AND jsonb_typeof(f.package->'fixed') = 'array' AND jsonb_array_length(f.package->'fixed') > 0
+                       AND f.status NOT IN ('fixed', 'false-positive')
+                       AND NOT EXISTS (SELECT 1 FROM scans s WHERE s.project_id = p.id AND s.trigger = 'remediation' AND s.queued_at >= va.alerted_at))
+      ORDER BY (SELECT max(s.queued_at) FROM scans s WHERE s.project_id = p.id AND s.trigger = 'remediation') ASC NULLS FIRST, p.id
+      LIMIT $1`, [MAX_RENOVATE_CANDIDATES])
+  let queued = 0
+  for (const p of urgent.rows) {
+    if (queued >= MAX_RENOVATE) break
+    if (await enqueueRemediation(db, { projectId: p.id, installed: state.modules, catalog })) queued++
+  }
   // Candidats les moins récemment servis d'abord ; un projet sans rien à proposer
   // (aucune version corrigée, forge absente) n'empêche pas les suivants.
   const r = await db.query<{ id: string }>(
@@ -118,7 +136,6 @@ async function runRenovate(db: Queryable, cfg: RemediationTickConfig): Promise<v
                      AND f.status NOT IN ('fixed', 'false-positive'))
       ORDER BY (SELECT max(s.queued_at) FROM scans s WHERE s.project_id = p.id AND s.trigger = 'remediation') ASC NULLS FIRST, p.id
       LIMIT $1`, [MAX_RENOVATE_CANDIDATES])
-  let queued = 0
   for (const p of r.rows) {
     if (queued >= MAX_RENOVATE) break
     if (await enqueueRemediation(db, { projectId: p.id, installed: state.modules, catalog })) queued++

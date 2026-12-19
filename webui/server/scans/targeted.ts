@@ -12,16 +12,13 @@
 
 import type pg from 'pg'
 import { comparableName } from '../sbom/paths'
+import { OSV_TO_PURL } from '#shared/veille'
 import { readModulesState } from '../utils/catalog'
 import { readPlanCatalog } from './plan'
 import { enqueueRecorrelation, latestSbomScans, recorrelationPlan } from './recorrelate'
 
-/** Écosystème OSV → type de purl (sbom_components.ecosystem). */
-export const OSV_TO_PURL: Record<string, string> = {
-  'npm': 'npm', 'PyPI': 'pypi', 'Go': 'golang', 'Maven': 'maven', 'crates.io': 'cargo', 'NuGet': 'nuget',
-  'RubyGems': 'gem', 'Packagist': 'composer', 'GitHub Actions': 'github', 'Hex': 'hex', 'Pub': 'pub',
-  'SwiftURL': 'swift', 'Hackage': 'hackage', 'CRAN': 'cran',
-}
+// Écosystème OSV → type de purl : table partagée avec la couverture de veille (W20).
+export { OSV_TO_PURL }
 const MAX_EVENTS = 5000
 /** Un événement qui n'a pas pu être rapproché (aucun module SCA) est abandonné après ce délai. */
 const GIVE_UP_MS = 7 * 86_400_000

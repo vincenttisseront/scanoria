@@ -19,7 +19,7 @@ export default defineEventHandler(async (event) => {
   const ch = await personalChannel(pool)
   if (!ch || (b.channel_id && b.channel_id !== ch.id)) throw apiError(409, 'E_PRECONDITION', { reason: 'E_NO_SMTP_CHANNEL' })
   try {
-    return { created: await addSubscriptions(pool, { channelId: ch.id, events: b.events, projectId: b.project_id, userId: auth.user.id }, actorOf(event, auth)) }
+    return { created: await addSubscriptions(pool, { channelId: ch.id, events: b.events, projectId: b.project_id, userId: auth.user.id, scope: b.scope }, actorOf(event, auth)) }
   }
   catch (err) {
     mapNotifyError(err)

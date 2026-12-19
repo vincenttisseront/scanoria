@@ -14,7 +14,7 @@ import type { Queryable } from '../utils/db'
 import { decryptSecret } from '../utils/secrets'
 import { consoleUrl as defaultConsoleUrl } from '../forges/context'
 import { connectorEnabled } from '../ai/enqueue'
-import { AI_NOTE_TASK, BURST_EVENTS, NOTIFY_EVENTS, renderEmail, roleAllows, webhookPayload, type AiNote, type AiNoteTask, type NotifyData, type NotifyEvent, type RenderContext, type RenderedEmail } from './render'
+import { AI_NOTE_TASK, BURST_EVENTS, CROSS_PROJECT_BURST, NOTIFY_EVENTS, renderEmail, roleAllows, webhookPayload, type AiNote, type AiNoteTask, type NotifyData, type NotifyEvent, type RenderContext, type RenderedEmail } from './render'
 import { weeklyCsv, weeklyFileName } from '../reports/weekly'
 import { canonicalJson, webhookHeaders } from './signature'
 import { SmtpConfig, WebhookConfig } from './config'
@@ -152,7 +152,7 @@ async function summaryPending(db: Queryable, rows: DueRow[], deps: SenderDeps): 
 }
 
 function groupKey(r: DueRow): string {
-  return BURST_EVENTS.has(r.event) ? `${r.channel_id}|${r.event}|${r.project_id ?? ''}|${r.user_id ?? ''}` : r.id
+  return BURST_EVENTS.has(r.event) ? `${r.channel_id}|${r.event}|${CROSS_PROJECT_BURST.has(r.event as NotifyEvent) ? '*' : r.project_id ?? ''}|${r.user_id ?? ''}` : r.id
 }
 
 async function sendGroup(db: Queryable, group: DueRow[], deps: SenderDeps): Promise<keyof PassResult> {
