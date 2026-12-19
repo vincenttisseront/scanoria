@@ -112,6 +112,8 @@ export const VerdictReason = z.object({
     'module-error', 'module-missing', 'output-invalid', 'coverage-gap', 'feed-stale',
     'license-denied', 'license-review', 'kev', 'epss', 'quarantine', 'test-paths',
     'critical-chain', 'critical-score', 'critical-coverage',
+    // 1.3.0 (W15) : résultats sur un avis retiré de la base OSV, plus comptés (information).
+    'advisory-withdrawn',
   ]),
   blocking: z.boolean(),
   count: z.number().int().min(0),

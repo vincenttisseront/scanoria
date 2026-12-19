@@ -101,6 +101,7 @@ const T = {
       'test-paths': 'résultat déclassé car dans les tests',
       'critical-chain': 'chaîne toxique du chemin critique', 'critical-score': 'résultat en zone critique',
       'critical-coverage': 'chemin critique non calculé en entier',
+      'advisory-withdrawn': 'avis retiré par sa source',
     } as Record<string, string>,
   },
   en: {
@@ -131,6 +132,7 @@ const T = {
       'test-paths': 'finding downgraded because in tests',
       'critical-chain': 'critical path toxic chain', 'critical-score': 'finding in a critical zone',
       'critical-coverage': 'critical path not fully computed',
+      'advisory-withdrawn': 'advisory withdrawn by its source',
     } as Record<string, string>,
   },
 }

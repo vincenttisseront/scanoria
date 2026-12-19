@@ -10,6 +10,15 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.3.0 — non publiée
+
+### Ajouté
+
+- **Veille vulnérabilités, première étape (`docs/VEILLE.md`, W1, W15, W8).** Le but de la série 1.3 : savoir, sans rien régler, quel avis publié touche un projet enregistré, pourquoi, et quoi faire.
+- **OSV toutes les heures (W1)** : un nouveau minuteur `scanoria-feeds-delta` applique chaque heure les avis publiés ou modifiés depuis le dernier passage (`modified_id.csv` de chaque écosystème OSV), en plus du vidage complet quotidien. Les seuls projets dont le dernier SBOM contient un paquet touché sont aussitôt re-corrélés, sans réanalyse. Une panne garde la base active, et le vidage quotidien rattrape ; un miroir hors ligne n’est jamais interrogé par ce minuteur.
+- **Avis modifiés ou retirés (W15)** : la console suit les avis OSV publiés, modifiés, retirés ou disparus des 7 derniers jours. Un résultat dont la règle est un avis **retiré par sa source** ne compte plus dans le quality gate (raison informative `advisory-withdrawn`) ; un avis `MAL-` n’est jamais écarté. La fiche d’un résultat de dépendance montre l’**historique de l’avis**.
+- **Fins de vie (W8)** : nouvelle base `eol` (endoflife.date, MIT). Un runtime, un framework, une base de données ou un système présent dans un SBOM et **hors support**, ou à moins de 90 jours de sa fin, devient un résultat `scanoria/eol/<produit>` (gravité `medium` hors support, `low` bientôt), qui ne bloque jamais le gate. Catalogue 58.
+
 ## 1.2.12 — non publiée
 
 ### Ajouté

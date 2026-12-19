@@ -19,3 +19,12 @@ useDefault = true
 [[allowlists]]
 description = "Bancs d'essai des modules : faux secrets volontaires (F12)"
 paths = ['''^modules/[^/]+/testbed/''']
+
+[[allowlists]]
+# Décision de Vincent du 2026-12-19 (série 1.3) : faux positif generic-api-key
+# sur un identifiant d'avis public (GHSA) du banc d'essai IA
+# webui/ai/testbed/summarize-veille.json, dans un commit de l'historique de la
+# branche de la série veille qui ne peut plus être réécrit. Le fichier est
+# corrigé dans la version qui l'introduit. Ce seul commit est exempté.
+description = "Identifiant GHSA pris pour une clé, commit 06363d5 seulement (série 1.3)"
+commits = ["06363d5b5f50b16e6dd57ffc32cb43f532228f5e"]

@@ -1237,6 +1237,10 @@ const setSecret = (state: 'to-revoke' | 'false-positive') => post('secret', { st
             :finding-id="detail.id"
             :project-name="detail.project_name"
           />
+          <FindingsAdvisoryHistory
+            v-if="detail.package && !detail.secret_type"
+            :finding-id="detail.id"
+          />
 
           <div v-if="detail.message">
             <p class="text-muted">

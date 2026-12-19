@@ -142,8 +142,8 @@ const CASES: Record<RequestType, { valid: unknown[], invalid: unknown[] }> = {
     invalid: [{ force: true }],
   },
   'refresh-feeds': {
-    valid: [{}, { ids: ['trivy-db'] }, { ids: ['osv-db', 'trivy-db'] }],
-    invalid: [{ ids: [] }, { ids: ['../x'] }, { ids: ['osv-db', 'osv-db'] }, { force: true }],
+    valid: [{}, { ids: ['trivy-db'] }, { ids: ['osv-db', 'trivy-db'] }, { delta: true }, { ids: ['osv-db'], delta: false }],
+    invalid: [{ ids: [] }, { ids: ['../x'] }, { ids: ['osv-db', 'osv-db'] }, { force: true }, { delta: 'yes' }],
   },
   'package-dates': {
     valid: [{ purls: ['pkg:npm/minimist@1.2.5'] }, { purls: ['pkg:npm/%40scope/nom@1.0.0', 'pkg:pypi/requests@2.31.0'] }],

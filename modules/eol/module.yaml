@@ -1,0 +1,46 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Vincent Tisseront
+#
+# Fins de vie des produits (module feed, 1.3.0, W8, docs/VEILLE.md). Le helper
+# télécharge chaque jour la liste complète d'endoflife.date (API v1), la valide
+# (nom, cycles, dates, purl et CPE de chaque produit) et publie pour la console
+# les seuls produits qui ont un purl ou un CPE (feed.export, contrat 17). La
+# console compare ces purls aux composants des SBOM : un cycle hors support, ou
+# à moins de 90 jours de sa fin, devient un résultat « scanoria/eol/<produit> »
+# qui ne bloque jamais le gate. Aucune requête ne contient un composant de nos
+# projets : la liste entière est téléchargée. Licence relevée le 2026-12-12 sur
+# github.com/endoflife-date/endoflife.date (fichier LICENSE).
+id: eol
+name: endoflife.date
+description:
+  fr: Dates de fin de support des langages, frameworks et produits (endoflife.date), mises à jour chaque jour.
+  en: End-of-support dates of languages, frameworks and products (endoflife.date), updated daily.
+type: feed
+categories: [sca]
+license:
+  spdx: MIT
+  url: https://github.com/endoflife-date/endoflife.date/blob/master/LICENSE
+  restrictions: none
+  verified_at: "2026-12-12"
+  notes: Données et site sous licence MIT ; attribution affichée dans la page À propos.
+upstream:
+  homepage: https://endoflife.date
+  source: https://github.com/endoflife-date/endoflife.date
+version: "1"
+resources: { min_ram_mb: 64, min_cpu: 0.1, disk_mb: 50 }
+hostname: null
+requires: { modules: [], feeds: [], appliance: ">=1.3.0" }
+conflicts: []
+options:
+  type: object
+  additionalProperties: false
+  properties: {}
+feed:
+  format: eol-json
+  mount: /feeds/eol
+  max_age_days: 14
+  source:
+    kind: https
+    ref: "https://endoflife.date/api/v1/products/full"
+  schedule: daily
+  export: { format: jsonl.gz }
