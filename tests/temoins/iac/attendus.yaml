@@ -38,3 +38,6 @@ modules:
   supply-check:
     expect:
       - { rule: supply-check/unpinned-base-image, min: 1 }  # ubuntu:latest
+  cicd-check:
+    empty: true
+    reason: aucune politique de confiance OIDC ni caractère invisible ou bidirectionnel

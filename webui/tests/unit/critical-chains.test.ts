@@ -39,6 +39,18 @@ describe('chaînes toxiques', () => {
     expect(out.chains).toEqual([{ finding_id: 'a', chain: 'C1', evidence: { workflow: wf, related: ['secret', 'template-injection'] } }])
   })
 
+  it('C1 et C6 : règles de poutine ramenées au vocabulaire commun (1.2.12, P5)', () => {
+    const wf = '.gitlab-ci.yml'
+    const out = run({
+      findings: [
+        f({ id: 'a', tool: 'poutine', rule_id: 'poutine/untrusted_checkout_exec', category: 'ci', path: wf }),
+        f({ id: 'b', tool: 'poutine', rule_id: 'poutine/injection', category: 'ci', path: wf }),
+        f({ id: 'c', tool: 'poutine', rule_id: 'poutine/pr_runs_on_self_hosted', category: 'ci', path: wf }),
+      ],
+    })
+    expect(out.chains).toEqual([{ finding_id: 'a', chain: 'C1', evidence: { workflow: wf, related: ['template-injection'] } }])
+  })
+
   it('C1 : une action non épinglée seule ne suffit pas', () => {
     const wf = '.github/workflows/pr.yml'
     const out = run({
