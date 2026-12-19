@@ -20,6 +20,7 @@ import { veilleAlertPass } from '../veille/alerts'
 import { syncVeille } from '../intel/veille'
 import { backfillCorrelationKeys } from '../findings/correlation'
 import { packageDatesTick } from '../sbom/dates'
+import { upstreamTick } from '../veille/upstream'
 import { vigilanceTick } from '../vigilance/tick'
 import { triageTick } from '../findings/tick'
 import { releaseTick } from '../release/tick'
@@ -105,6 +106,8 @@ async function ingestPassBody(): Promise<void> {
     if (ticks % 12 === 7) await remediationTick(pool, cfg)
     // 1.3.2 (W13) : alerte immédiate quand un avis à haut risque touche un projet (après l'import des bases).
     if (ticks % 12 === 4) await veilleAlertTick(pool)
+    // 1.3.5 (W10) : notes de version amont (une demande par heure au plus, chaque dépôt relu une fois par jour).
+    if (ticks % 12 === 10) await upstreamTick(pool, cfg.requestsDir)
     // 0.7 (B) : échéance des exceptions (F5), règles de tri échues (F4), verdicts recalculés.
     if (ticks % 720 === 1) await triageTick(pool).catch((e: unknown) => console.error('[triage] tick error:', (e as Error).message))
     if (ticks % 720 === 1) {

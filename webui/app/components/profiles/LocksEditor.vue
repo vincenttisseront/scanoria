@@ -54,7 +54,8 @@ function looser(key: string): boolean {
     case 'kev_blocks':
     case 'count_test_paths':
     case 'critical_chains_block':
-    case 'critical_coverage_required': return v === false && locked === true
+    case 'critical_coverage_required':
+    case 'registry_signals_block': return v === false && locked === true
     case 'quarantine_days': return (v as number) < (locked as number)
     case 'vuln_block_from':
     case 'sast_block_from':

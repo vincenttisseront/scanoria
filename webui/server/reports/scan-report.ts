@@ -195,6 +195,7 @@ const L = {
     'critical-coverage': ['Chemin critique non calculé en entier', 'Critical path not fully computed'],
     'exploit-maturity': ['Exploitation au-dessus du seuil', 'Exploitation above the threshold'],
     'threat': ['Indice de menace au-dessus du seuil', 'Threat index above the threshold'],
+    'registry-signal': ['Dépendances signalées par leur registre', 'Dependencies flagged by their registry'],
   },
   verdicts: {
     passed: ['favorable', 'passed'],
@@ -288,6 +289,7 @@ export function gapLine(g: unknown, locale: 'fr' | 'en'): string | null {
       if (why) return fr ? `Sortie de ${s('module') ?? '?'} rejetée : ${why}` : `Output of ${s('module') ?? '?'} rejected: ${why}`
       return fr ? `Sortie de ${s('module') ?? '?'} illisible` : `Output of ${s('module') ?? '?'} unreadable`
     }
+    case 'forge-only': return fr ? `${Number(o.count) || 0} alerte(s) de la forge sans résultat de Scanoria` : `${Number(o.count) || 0} forge alert(s) without a Scanoria finding`
     case 'ai-module-failed': return fr ? `Module d'analyse IA ${s('module') ?? '?'} en échec` : `AI analysis module ${s('module') ?? '?'} failed`
     case 'sbom-fallback': return fr ? `${s('module') ?? '?'} a relu le dépôt faute de SBOM` : `${s('module') ?? '?'} read the repository for lack of an SBOM`
     case 'transitive-unresolved': return fr

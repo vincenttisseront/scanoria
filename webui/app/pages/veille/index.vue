@@ -57,7 +57,7 @@ const toast = useToast()
 /** Adresse d'un avis CSAF : https seulement (déjà contrôlée à l'import). */
 const httpsUrl = (u: string) => (/^https:\/\/\S+$/.test(u) ? u : null)
 
-const TABS = ['feed', 'coverage', 'products', 'watches'] as const
+const TABS = ['feed', 'coverage', 'products', 'upstream', 'watches'] as const
 type Tab = typeof TABS[number]
 const ANY = 'any'
 const WATCH_ECOSYSTEMS = ['npm', 'pypi', 'maven', 'golang', 'cargo', 'gem', 'nuget', 'composer', 'github', 'deb', 'rpm', 'apk']
@@ -176,7 +176,7 @@ async function removeWatch(w: Watch) {
   }
 }
 
-// L'onglet « Produits » (W16) charge lui-même ses données.
+// Les onglets « Produits » (W16) et « Notes de version amont » (W10) chargent eux-mêmes leurs données.
 function load(which: Tab) {
   if (which === 'feed') return loadFeed()
   if (which === 'coverage') return loadCoverage()
@@ -185,7 +185,7 @@ function load(which: Tab) {
 function loaded(which: Tab): boolean {
   if (which === 'feed') return !!feed.value
   if (which === 'coverage') return !!coverage.value
-  return which === 'products' || !!watches.value
+  return which === 'products' || which === 'upstream' || !!watches.value
 }
 watch(tab, (v) => {
   void router.replace({ query: { ...route.query, tab: v === 'feed' ? undefined : v } })
@@ -653,6 +653,12 @@ function sourceLabel(id: string) {
     <!-- Produits utilisés hors SBOM (W16). -->
     <VeilleProducts
       v-else-if="tab === 'products'"
+      :project-id="projectId"
+    />
+
+    <!-- Notes de version amont des dépendances directes (W10). -->
+    <VeilleUpstream
+      v-else-if="tab === 'upstream'"
       :project-id="projectId"
     />
 

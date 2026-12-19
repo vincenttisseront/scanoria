@@ -232,7 +232,7 @@ const OPS: Record<string, Record<string, Op>> = {
     patch: { summary: 'Change a normalized severity, or reset it to its origin value (severity null)', role: 'admin', body: 'SeverityMapUpdate' },
   },
   '/api/scans/{id}/agent-inventory': { get: { summary: 'Agent workflow inventory of a scan (K7, Agentic Radar): frameworks, agents, tools, MCP servers; null without one', role: 'viewer' } },
-  '/api/scans/{id}/sbom': { get: { summary: 'SBOM components of a scan (contract 14): filters q, ecosystem, license, direct; sort name, ecosystem, version, license, direct; paginated (page, per_page ≤ 200); facets, coverage and Dependency-Track link', role: 'viewer' } },
+  '/api/scans/{id}/sbom': { get: { summary: 'SBOM components of a scan (contract 14): filters q, ecosystem, license, direct, signals=true (1.3.5, W9: components flagged by their registry only); sort name, ecosystem, version, license, direct; paginated (page, per_page ≤ 200); facets, coverage and Dependency-Track link; each component carries its registry signals (yanked, deprecated, publisher_changed, provenance_lost, archived, quarantined with short text details, or null) and flagged counts the flagged components of the scan', role: 'viewer' } },
   '/api/scans/{id}/sbom/export': { get: { summary: 'SBOM of a scan as a CycloneDX 1.6 JSON file, rebuilt from the stored components; audited', role: 'viewer' } },
   // 0.5 (B) : recherche transverse (F3), politique de licences (F8).
   '/api/components': { get: { summary: 'Cross-project component search (F3) in the latest SBOM of each visible project: purl, name, ecosystem, version, version_from/version_to, vuln (aliases included); grouped by project, cursor pagination', role: 'viewer' } },

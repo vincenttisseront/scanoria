@@ -88,6 +88,10 @@ export const GateRules = z.object({
   // concept, 2 exploit outillé, 3 exploitée) et indice de menace 1 à 100.
   exploit_maturity_block_from: z.number().int().min(1).max(3).nullable().default(null),
   threat_block_from: z.number().int().min(1).max(100).nullable().default(null),
+  // 1.3.5 (W9) : faux par défaut, simulé (F9), suggéré (I19) et validé par un administrateur.
+  // Vrai : une version retirée, en quarantaine, publiée par un nouvel éditeur ou qui a perdu sa
+  // provenance bloque (shared/registry.ts, BLOCKING_SIGNALS) ; dépréciée ou archivée, jamais.
+  registry_signals_block: z.boolean().default(false),
 }).strict()
 export type GateRules = z.infer<typeof GateRules>
 
@@ -123,6 +127,8 @@ export const VerdictReason = z.object({
     'exploit-maturity', 'threat',
     // 1.3.3 (W3, W16) : correspondances CPE du NVD non confirmées, plus comptées (information).
     'cpe-match',
+    // 1.3.5 (W9) : composants signalés par leur registre (retirés, dépréciés, éditeur changé…).
+    'registry-signal',
   ]),
   blocking: z.boolean(),
   count: z.number().int().min(0),
@@ -166,7 +172,9 @@ export const AI_SUBJECT_TYPES = ['finding', 'scan', 'testbed', 'rule', 'module',
   // 0.9 (migration 020) : I4 et I13 (remédiation), I20 (rapport), I21 (conversation), I26 (ticket).
   'remediation', 'report', 'conversation', 'ticket',
   // 0.10 (migration 022) : I22 (surface d'attaque).
-  'surface'] as const
+  'surface',
+  // 1.3.5 (migration 044) : W10 (notes de version amont).
+  'upstream'] as const
 export type AiSubjectType = (typeof AI_SUBJECT_TYPES)[number]
 
 /**

@@ -25,6 +25,7 @@ import { translateRule } from './tasks/translate'
 import { embedFinding } from './tasks/similar'
 import { assessReachability } from './tasks/reach'
 import { explainLicense } from './tasks/license'
+import { readUpstreamRelease } from './tasks/upstream'
 import { diagnoseAppliance } from './tasks/diagnose-appliance'
 import { nlSearch } from './tasks/nl-search'
 import { generateRule } from './tasks/rulegen'
@@ -170,7 +171,9 @@ export const TASKS: Record<string, TaskDefinition> = Object.fromEntries(
     // 0.9 (E) : I21, assistant « Demander à Scanoria ».
     assistantProject, assistantGlobal,
     // 0.10 (E) : I22, cartographie de la surface d'attaque.
-    mapSurface]
+    mapSurface,
+    // 1.3.5 (W10) : lecture des notes de version amont.
+    readUpstreamRelease]
     .map(d => [d.kind, d as unknown as TaskDefinition]),
 )
 export const TASK_KINDS = Object.keys(TASKS)

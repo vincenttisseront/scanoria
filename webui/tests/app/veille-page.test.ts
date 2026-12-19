@@ -12,7 +12,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount } from '@vue/test-utils'
 import { mockNuxtImport } from '@nuxt/test-utils/runtime'
-import { bodyText, button, callsTo, clearBody, click, mountIn, resetApi, route, setLocale, settle, setUser } from './helpers'
+import { apiFail, bodyText, button, callsTo, clearBody, click, mountIn, resetApi, route, setLocale, settle, setUser } from './helpers'
 import VeillePage from '~/pages/veille/index.vue'
 
 const { toastAdd } = vi.hoisted(() => ({ toastAdd: vi.fn() }))
@@ -273,6 +273,55 @@ describe('page Veille', () => {
     await click(q('[data-testid="veille-suggestion-python"]')!)
     await click(button('Déclarer'))
     expect(callsTo('POST', '/api/veille/products')[0]!.body).toEqual({ project_id: PID, vendor: 'python', product: 'python', version: '3.12', label: 'Python', suggested_from: 'language:python' })
+  })
+
+  it('1.3.5 (W10) : notes de version amont, mots-clés, projets en retard, liens github.com seulement', async () => {
+    const P = (p: Record<string, unknown>) => ({ id: '11111111-2222-4333-8444-555555555555', slug: 'portail', name: 'Portail', component: 'npm/fusion', versions: ['2.4.0'], behind: true, ...p })
+    const rel = (p: Record<string, unknown>) => ({
+      repo: 'github.com/exemple/fusion', tag: 'v2.4.1', subject: null, title: 'v2.4.1', url: 'https://github.com/exemple/fusion/releases/tag/v2.4.1',
+      published_at: '2026-12-10T08:00:00Z', keywords: ['security', 'mot-inconnu'], advisory_ids: ['GHSA-2222-3333-4444'], excerpt: 'Corrige une XSS.',
+      projects: [P({}), P({ id: '21111111-2222-4333-8444-555555555555', name: 'Intranet', behind: null, versions: [] }), P({ id: '31111111-2222-4333-8444-555555555555', name: 'Outil', behind: false })],
+      ...p,
+    })
+    route('GET', '/api/veille/upstream', () => ({ generated_at: '2026-12-12T09:00:00Z', days: 90, truncated: true, items: [
+      rel({}),
+      rel({ tag: 'v3.0.0', title: 'v3.0.0', url: 'http://exemple.test/x', excerpt: '', projects: [P({ behind: false })] }),
+    ] }))
+    await mountIn(VeillePage, { route: '/veille?tab=upstream' })
+    await settle()
+    const a = q('[data-testid="veille-upstream-github.com/exemple/fusion@v2.4.1"]')!
+    expect(a.textContent).toContain('exemple/fusion')
+    expect(a.textContent).toContain('sécurité')
+    expect(a.textContent).toContain('mot-inconnu')
+    expect(a.textContent).toContain('GHSA-2222-3333-4444')
+    expect(a.textContent).toContain('Corrige une XSS.')
+    expect(a.textContent).toContain('1 projet(s) utilisent une version publiée avant cette release.')
+    expect(a.textContent).toContain('version plus ancienne')
+    expect(a.textContent).toContain('date de la version inconnue')
+    expect(a.textContent).toContain('npm/fusion@2.4.0')
+    expect(a.querySelector<HTMLAnchorElement>('a[target="_blank"]')!.getAttribute('rel')).toContain('noopener')
+    const b = q('[data-testid="veille-upstream-github.com/exemple/fusion@v3.0.0"]')!
+    expect(b.textContent).toContain('Aucun projet n’utilise une version connue comme plus ancienne.')
+    expect(b.querySelector('a[target="_blank"]')).toBeNull()
+    expect(bodyText()).toContain('Liste limitée aux releases les plus récentes.')
+    expect(callsTo('GET', '/api/veille/upstream')[0]!.query).toMatchObject({ days: '90' })
+  })
+
+  it('1.3.5 (W10) : notes de version amont, liste vide puis erreur', async () => {
+    let fail = false
+    route('GET', '/api/veille/upstream', () => {
+      if (fail) apiFail(500, 'E_PANNE')
+      return { generated_at: '2026-12-12T09:00:00Z', days: 90, truncated: false, items: [] }
+    })
+    await mountIn(VeillePage, { route: '/veille?tab=upstream' })
+    await settle()
+    expect(q('[data-testid="veille-upstream-empty"]')!.textContent).toContain('Aucune release amont récente ne parle de sécurité.')
+    clearBody()
+    fail = true
+    await mountIn(VeillePage, { route: '/veille?tab=upstream' })
+    await settle()
+    expect(q('[data-testid="veille-upstream-empty"]')).toBeNull()
+    expect(callsTo('GET', '/api/veille/upstream').length).toBeGreaterThanOrEqual(2)
   })
 
   it('en anglais', async () => {
