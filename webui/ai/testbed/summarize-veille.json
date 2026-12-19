@@ -42,7 +42,7 @@
       ]
      },
      {
-      "key": "GHSA-2c3f-4g5h-6j7m",
+      "key": "GHSA-2222-3333-4444",
       "title": "Traversée de répertoire dans serveur",
       "severity": "medium",
       "risk": [],
