@@ -99,7 +99,7 @@ interface Row {
 const like = (s: string) => `%${s.replace(/[\\%_]/g, c => `\\${c}`)}%`
 
 /** Lignes candidates (sans pagination) ; tronqué à MAX_ROWS. */
-async function candidates(db: Queryable, q: Omit<ComponentQuery, 'cursor' | 'limit'>, role: Role): Promise<{ rows: Row[], truncated: boolean }> {
+async function candidates(db: Queryable, q: Omit<ComponentQuery, 'cursor' | 'limit'>, role: Role, only?: string[]): Promise<{ rows: Row[], truncated: boolean }> {
   const where: string[] = []
   const args: unknown[] = []
   const arg = (v: unknown) => {
@@ -108,6 +108,8 @@ async function candidates(db: Queryable, q: Omit<ComponentQuery, 'cursor' | 'lim
   }
   if (role !== 'admin') where.push('p.archived_at IS NULL')
   if (q.project_id) where.push(`p.id = ${arg(q.project_id)}::uuid`)
+  // Serveur MCP (1.4.0) : limité aux projets visibles, avant le plafond de lignes.
+  if (only) where.push(`p.id = ANY(${arg(only)}::uuid[])`)
   if (q.purl) {
     const base = q.purl.split('?')[0]!.split('#')[0]!
     const at = base.lastIndexOf('@')
@@ -199,8 +201,8 @@ function group(rows: Row[], findings: Map<string, LinkedFinding[]>): ProjectHit[
 }
 
 /** Recherche paginée par projet. */
-export async function searchComponents(db: Queryable, q: ComponentQuery, role: Role): Promise<{ items: ProjectHit[], next_cursor: string | null, total_projects: number, total_components: number, truncated: boolean }> {
-  const { rows, truncated } = await candidates(db, q, role)
+export async function searchComponents(db: Queryable, q: ComponentQuery, role: Role, only?: string[]): Promise<{ items: ProjectHit[], next_cursor: string | null, total_projects: number, total_components: number, truncated: boolean }> {
+  const { rows, truncated } = await candidates(db, q, role, only)
   const after = decodeCursor(q.cursor)
   const slugs = [...new Set(rows.map(r => r.slug))]
   const pageSlugs = slugs.filter(s => after === null || s > after).slice(0, q.limit)

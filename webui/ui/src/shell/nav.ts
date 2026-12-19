@@ -9,7 +9,7 @@
 
 import type { ComponentType, SVGProps } from 'react'
 import {
-  Activity, AppWindow, BellRing, BookOpen, Boxes, Bug, ClipboardList, Container, FileChartColumn, FileCode2,
+  Activity, AppWindow, BellRing, Bot, BookOpen, Boxes, Bug, ClipboardList, Container, FileChartColumn, FileCode2,
   FileCog, FolderGit2, Gauge, HardDrive, HardDriveDownload, IdCard, Info, KeyRound, Layers, LayoutDashboard,
   LayoutGrid, ListChecks, PackageCheck, PackageOpen, Plug, Radar, RefreshCw, Scale, ScanSearch, ScrollText,
   Server, ShieldCheck, ShieldUser, Sparkles, Stamp, Ticket, Users,
@@ -52,7 +52,7 @@ export interface NavContext {
   serviceApps: { id: string, name: string, url: string }[]
 }
 
-const SYSTEM_PAGES = ['/system/tls', '/system/users', '/system/ai', '/system/audit', '/system/about', '/system/licenses', '/system/offline', '/system/config', '/system/oidc', '/system/notifications', '/system/tickets', '/system/dast', '/system/registries', '/system/defectdojo', '/system/identity', '/system/monitoring']
+const SYSTEM_PAGES = ['/system/tls', '/system/users', '/system/ai', '/system/audit', '/system/about', '/system/licenses', '/system/offline', '/system/config', '/system/oidc', '/system/notifications', '/system/tickets', '/system/dast', '/system/registries', '/system/defectdojo', '/system/identity', '/system/monitoring', '/system/mcp']
 
 export function buildNav(c: NavContext): NavSection[] {
   const under = (p: string) => c.path === p || c.path.startsWith(`${p}/`)
@@ -118,6 +118,7 @@ export function buildNav(c: NavContext): NavSection[] {
           c.can('admin') && link(c.t('nav.users'), Users, '/system/users', under('/system/users')),
           c.can('admin') && link(c.t('identity.nav'), IdCard, '/system/identity', under('/system/identity')),
           c.can('operator') && link(c.t('nav.audit'), ScrollText, '/system/audit', under('/system/audit')),
+          link(c.t('mcp.nav'), Bot, '/system/mcp', under('/system/mcp')),
         ]),
         ...group('operations', c.t('nav.groups.operations'), HardDrive, [
           c.can('admin') && link(c.t('backup.nav'), HardDriveDownload, '/backups', under('/backups')),

@@ -145,7 +145,7 @@ function setOpenGroups(value: string[] | string | undefined) {
 const navItems = computed<NavEntry[]>(() => {
   // Entrée active selon le chemin, sous-pages comprises (/scans/42 → Analyses).
   const under = (p: string) => route.path === p || route.path.startsWith(`${p}/`)
-  const systemPages = ['/system/tls', '/system/users', '/system/ai', '/system/audit', '/system/about', '/system/licenses', '/system/offline', '/system/config', '/system/oidc', '/system/notifications', '/system/tickets', '/system/dast', '/system/registries', '/system/defectdojo', '/system/identity', '/system/monitoring']
+  const systemPages = ['/system/tls', '/system/users', '/system/ai', '/system/audit', '/system/about', '/system/licenses', '/system/offline', '/system/config', '/system/oidc', '/system/notifications', '/system/tickets', '/system/dast', '/system/registries', '/system/defectdojo', '/system/identity', '/system/monitoring', '/system/mcp']
   const keep = (items: (NavEntry | false)[]) => items.filter((i): i is NavEntry => !!i)
   const title = (label: string): NavEntry => ({ label, type: 'label' })
   // Sous-catégorie repliable ; mise en évidence quand elle est fermée sur la page active.
@@ -210,6 +210,7 @@ const navItems = computed<NavEntry[]>(() => {
       session.can('admin') && { label: t('nav.users'), icon: 'i-lucide-users', to: '/system/users', active: under('/system/users') },
       session.can('admin') && { label: t('identity.nav'), icon: 'i-lucide-id-card', to: '/system/identity', active: under('/system/identity') },
       session.can('operator') && { label: t('nav.audit'), icon: 'i-lucide-scroll-text', to: '/system/audit', active: under('/system/audit') },
+      { label: t('mcp.nav'), icon: 'i-lucide-bot', to: '/system/mcp', active: under('/system/mcp') },
     ]),
     ...group('operations', t('nav.groups.operations'), 'i-lucide-hard-drive', [
       session.can('admin') && { label: t('backup.nav'), icon: 'i-lucide-hard-drive-download', to: '/backups', active: under('/backups') },
