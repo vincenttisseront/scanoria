@@ -88,8 +88,13 @@ export async function getMcpToken(db: Queryable, id: string): Promise<McpTokenVi
   return res.rows[0] ?? null
 }
 
-/** Crée un jeton ; les projets demandés doivent exister et être visibles par MCP. */
+/**
+ * Crée un jeton ; les projets demandés doivent exister et être visibles par MCP.
+ * À appeler dans une transaction : le verrou rend le plafond de jetons actifs exact
+ * quand deux créations arrivent en même temps.
+ */
 export async function createMcpToken(db: Queryable, userId: number, p: McpTokenCreate): Promise<{ token: string, view: McpTokenView }> {
+  await db.query(`SELECT pg_advisory_xact_lock(hashtext('scanoria.mcp-token:' || $1::text))`, [userId])
   const active = await db.query<{ n: number }>(
     'SELECT count(*)::int AS n FROM mcp_tokens WHERE user_id = $1 AND revoked_at IS NULL AND expires_at > now()', [userId])
   if ((active.rows[0]?.n ?? 0) >= MAX_ACTIVE_PER_USER) throw new McpTokenError('E_MCP_TOKEN_LIMIT', 409)
@@ -132,7 +137,7 @@ export interface McpCaller {
   projectIds: string[] | null
 }
 
-export type McpTokenCheck = { ok: true, caller: McpCaller } | { ok: false, code: 'E_TOKEN_INVALID' | 'E_TOKEN_REVOKED' | 'E_TOKEN_EXPIRED' }
+export type McpTokenCheck = { ok: true, caller: McpCaller } | { ok: false, code: 'E_TOKEN_INVALID' | 'E_TOKEN_REVOKED' | 'E_TOKEN_EXPIRED' | 'E_ACCOUNT_UNUSABLE' }
 
 /**
  * Vérifie un jeton présenté : recherche par empreinte puis comparaison en temps
@@ -167,7 +172,9 @@ export async function verifyMcpToken(db: Queryable, presented: string): Promise<
   )
   const row = res.rows[0]
   if (!row || !timingSafeEqual(Buffer.from(row.token_hash, 'hex'), Buffer.from(hash, 'hex'))) return { ok: false, code: 'E_TOKEN_INVALID' }
-  if (row.revoked || !row.usable) return { ok: false, code: 'E_TOKEN_REVOKED' }
+  if (row.revoked) return { ok: false, code: 'E_TOKEN_REVOKED' }
+  // Compte désactivé, verrouillé ou dont le mot de passe doit changer.
+  if (!row.usable) return { ok: false, code: 'E_ACCOUNT_UNUSABLE' }
   if (row.expired) return { ok: false, code: 'E_TOKEN_EXPIRED' }
   await db.query(
     `UPDATE mcp_tokens SET last_used_at = now()

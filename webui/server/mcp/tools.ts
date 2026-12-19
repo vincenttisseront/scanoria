@@ -261,10 +261,11 @@ export const TOOLS: ToolDef[] = [
       })
       if (!parsed.success) throw new McpToolError('E_VALIDATION', 'purl, name or vuln is required, in a valid form')
       // Rôle plafonné à operator : jamais la vue d'un administrateur.
-      const res = await searchComponents(db, parsed.data, hasRole(caller.role, 'operator') ? 'operator' : 'viewer')
-      // Les projets non visibles par MCP sont retirés ; les totaux, qui les compteraient, ne sont pas renvoyés.
+      // Recherche limitée aux projets visibles par MCP, avant le plafond de lignes ;
+      // le filtre final n'est qu'une défense en profondeur.
+      const res = await searchComponents(db, parsed.data, hasRole(caller.role, 'operator') ? 'operator' : 'viewer', [...visible])
       const items = res.items.filter(i => visible.has(i.project.id))
-      return { data: { items, truncated: res.truncated || items.length < res.items.length }, projectId: projectId ?? null }
+      return { data: { items, truncated: res.truncated }, projectId: projectId ?? null }
     },
   },
   {

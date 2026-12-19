@@ -200,6 +200,51 @@ describe.skipIf(!DATABASE_URL)('serveur MCP (1.4.0, PostgreSQL réel)', () => {
     }
   })
 
+  it('frontière de visibilité : analyses, composants, release, projet archivé, analyse d\'un autre projet', async () => {
+    const t = await newToken(operator)
+    for (const [scan, project] of [[ids.scanAlpha, ids.alpha], [ids.scanHidden, ids.hidden]] as const) {
+      await q(`INSERT INTO sbom_components (scan_id, project_id, purl, ecosystem, name, version)
+               VALUES ($1, $2, 'pkg:npm/leftpad@1.0.0', 'npm', 'leftpad', '1.0.0') ON CONFLICT DO NOTHING`, [scan, project])
+    }
+    const comps = await call(t.token, 'search_components', { name: 'leftpad' })
+    expect(comps.result!.isError).toBe(false)
+    const hits = (comps.result!.structuredContent.items as Json[]).map(i => i.project.slug)
+    expect(hits).toEqual(['alpha'])
+    expect(JSON.stringify(comps.result!.structuredContent)).not.toContain(ids.hidden)
+
+    const scans = await call(t.token, 'list_scans', { project: 'alpha' })
+    expect(JSON.stringify(scans.result!.structuredContent)).not.toContain(ids.scanHidden)
+    expect((await call(t.token, 'list_scans', { project: 'cache' })).result!.structuredContent.error).toBe('E_NOT_FOUND')
+
+    // Analyse d'un autre projet passée comme filtre : aucun résultat de ce projet.
+    const mixed = await call(t.token, 'list_findings', { project: 'alpha', scan_id: ids.scanHidden })
+    expect(JSON.stringify(mixed.result!.structuredContent)).not.toContain(ids.fHidden)
+
+    await q(`INSERT INTO release_reports (scan_id, project_id, tag, commit_sha, report, report_sha256, status)
+             VALUES ($1, $2, 'v1.0.0', $3, '{}'::jsonb, $3, 'pending') ON CONFLICT DO NOTHING`,
+    [ids.scanHidden, ids.hidden, 'a'.repeat(64)])
+    expect((await call(t.token, 'get_release_report', { scan_id: ids.scanHidden })).result!.structuredContent.error).toBe('E_NOT_FOUND')
+
+    const old = (await q<{ id: string }>(
+      `INSERT INTO projects (slug, name, source_kind, profile_id, gate_id, archived_at)
+       VALUES ('vieux', 'vieux', 'archive', (SELECT id FROM profiles WHERE slug = 'rapide'), (SELECT id FROM gates WHERE slug = 'defaut'), now()) RETURNING id`))[0]!.id
+    const list = await call(t.token, 'list_projects')
+    expect((list.result!.structuredContent.items as Json[]).map(p => p.slug)).not.toContain('vieux')
+    expect((await call(t.token, 'get_project', { project: old })).result!.structuredContent.error).toBe('E_NOT_FOUND')
+  })
+
+  it('erreur d\'analyse et sorties IA : secrets masqués dans tout le sous-arbre', async () => {
+    const t = await newToken(operator)
+    await q(`UPDATE scans SET error = jsonb_build_object('code', 'E_TOOL', 'class', 'tool', 'message', $2::text, 'detail', $2::text) WHERE id = $1`,
+      [ids.scanAlpha, `boom token=${secretValue}\u200B`])
+    const r = await call(t.token, 'get_scan', { scan_id: ids.scanAlpha })
+    expect(r.result!.isError).toBe(false)
+    const out = JSON.stringify(r.result)
+    expect(out).toContain('boom')
+    expect(out).not.toContain(secretValue)
+    await q(`UPDATE scans SET error = NULL WHERE id = $1`, [ids.scanAlpha])
+  })
+
   it('jeton restreint à un projet : les autres projets n\'existent pas pour lui', async () => {
     const t = await newToken(operator, { project_ids: [ids.alpha] })
     const list = await call(t.token, 'list_projects')
@@ -256,7 +301,9 @@ describe.skipIf(!DATABASE_URL)('serveur MCP (1.4.0, PostgreSQL réel)', () => {
 
     const c = await newToken(viewer)
     await q(`UPDATE users SET is_active = false WHERE username = 'mcp-viewer'`)
-    expect((await mcp(rpc('ping'), { token: c.token })).status).toBe(401)
+    const off = await mcp(rpc('ping'), { token: c.token })
+    expect(off.status).toBe(401)
+    expect(off.data.error).toBe('E_ACCOUNT_UNUSABLE')
     await q(`UPDATE users SET is_active = true WHERE username = 'mcp-viewer'`)
     expect((await mcp(rpc('ping'), { token: c.token })).status).toBe(200)
   })

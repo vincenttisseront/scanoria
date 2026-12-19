@@ -67,7 +67,8 @@ export async function recentMcpCalls(db: Queryable, opts: { userId?: number, lim
        LEFT JOIN users u ON u.id = c.user_id
        LEFT JOIN mcp_tokens t ON t.id = c.token_id
        LEFT JOIN projects p ON p.id = c.project_id
-      ${opts.userId !== undefined ? 'WHERE c.user_id = $2' : ''}
+      WHERE c.at > now() - make_interval(days => ${CALLS_RETENTION_DAYS})
+      ${opts.userId !== undefined ? 'AND c.user_id = $2' : ''}
       ORDER BY c.at DESC, c.id DESC LIMIT $1`,
     params,
   )

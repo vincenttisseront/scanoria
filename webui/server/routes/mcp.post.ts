@@ -73,6 +73,8 @@ export default defineEventHandler(async (event) => {
     return json(event, 429, { error: 'E_RATE_LIMITED' })
   }
 
+  // Taille annoncée refusée avant toute lecture ; la taille réelle est revérifiée ensuite.
+  if (Number(getHeader(event, 'content-length') ?? 0) > MAX_BODY) return rpcError(event, 413, RPC.invalidRequest, 'request too large')
   const raw = await readRawBody(event, 'utf8')
   if (!raw || Buffer.byteLength(raw, 'utf8') > MAX_BODY) return rpcError(event, 400, RPC.invalidRequest, 'empty or too large request')
   let body: unknown

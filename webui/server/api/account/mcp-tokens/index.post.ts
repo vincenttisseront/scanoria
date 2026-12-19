@@ -5,7 +5,7 @@
 // valeur n'est rendue qu'ici, une fois ; l'audit n'en garde que le préfixe.
 
 import { defineEventHandler, setResponseStatus } from 'h3'
-import { getPool } from '../../../utils/db'
+import { getPool, withTransaction } from '../../../utils/db'
 import { clientAddress, readValidated, requireRole } from '../../../utils/http'
 import { writeAudit } from '../../../utils/audit'
 import { createMcpToken, mcpTokenCreateSchema } from '../../../mcp/tokens'
@@ -16,7 +16,7 @@ export default defineEventHandler(async (event) => {
   const body = await readValidated(event, mcpTokenCreateSchema)
   const db = getPool()
   try {
-    const r = await createMcpToken(db, auth.user.id, body)
+    const r = await withTransaction(db, c => createMcpToken(c, auth.user.id, body))
     await writeAudit(db, {
       actor: { type: 'user', userId: auth.user.id, username: auth.user.username, ip: clientAddress(event) },
       action: 'mcp.token-create', outcome: 'success', targetType: 'mcp-token', targetId: r.view.id,

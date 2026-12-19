@@ -120,3 +120,10 @@ Ce que fait le serveur à chaque appel :
 - **Journal** : chaque appel (outil, projet, résultat, durée, taille) dans `mcp_calls`, sans contenu, gardé 30 jours ; création et révocation de jeton dans le journal d'audit, avec le préfixe seulement.
 - **Interrupteur** : l'administrateur coupe le serveur depuis la même page ; le point `/mcp` refuse alors tout appel (`403 E_MCP_DISABLED`).
 
+
+Écarts connus de la 1.4.0 par rapport aux sections 4 et 5, repris dans les versions suivantes :
+
+- `list_findings` n'a pas encore de filtre par zone critique, et `get_scan` donne l'état de l'analyse sans progression en direct (elle arrive avec `wait_for_verdict`, 1.4.1).
+- Les outils renvoient `structuredContent` sans `outputSchema` déclaré.
+- `get_watch_feed` attend la page Veille (série 1.3) ; le quota de 20 analyses par heure arrive avec `start_scan` (1.4.1).
+- La batterie automatique avec le client officiel du SDK et le passage de K5 sur notre propre serveur sont prévus en 1.4.2.

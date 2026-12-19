@@ -56,6 +56,8 @@ export async function assertVisible(db: Queryable, caller: McpCaller, projectId:
 // eslint-disable-next-line no-control-regex
 const CONTROL_RE = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]|[\u{E0000}-\u{E007F}]/gu
 const HOSTILE_KEYS = new Set(['message', 'snippet', 'title', 'status_reason', 'reason', 'description', 'help', 'rule_name'])
+/** Sous-arbres entièrement issus du code analysé ou d'une sortie IA : toutes leurs chaînes passent par hostileText. */
+const HOSTILE_SUBTREES = new Set(['output', 'error', 'entry', 'target', 'chain', 'signal', 'evidence', 'steps'])
 export const MAX_TEXT = 4000
 
 /** Texte issu du code analysé : secrets masqués, caractères piégés retirés, longueur bornée. */
@@ -72,16 +74,17 @@ export function hostileText(input: string, max = MAX_TEXT): string {
  * sont bornées (identifiants, chemins, empreintes restent lisibles).
  */
 export function sanitizeOutput<T>(value: T): T {
-  const walk = (v: unknown, key: string | null, depth: number): unknown => {
+  const walk = (v: unknown, key: string | null, depth: number, hostile = false): unknown => {
     if (depth > 12) return null
     if (typeof v === 'string') {
-      if (key && HOSTILE_KEYS.has(key)) return hostileText(v)
+      if (hostile || (key && HOSTILE_KEYS.has(key))) return hostileText(v)
       const s = v.replace(CONTROL_RE, '')
       return s.length > MAX_TEXT ? `${s.slice(0, MAX_TEXT - 1)}…` : s
     }
-    if (Array.isArray(v)) return v.slice(0, 500).map(x => walk(x, key, depth + 1))
+    if (Array.isArray(v)) return v.slice(0, 500).map(x => walk(x, key, depth + 1, hostile))
     if (v && typeof v === 'object') {
-      return Object.fromEntries(Object.entries(v as Record<string, unknown>).map(([k, x]) => [k, walk(x, k, depth + 1)]))
+      return Object.fromEntries(Object.entries(v as Record<string, unknown>)
+        .map(([k, x]) => [k, walk(x, k, depth + 1, hostile || HOSTILE_SUBTREES.has(k))]))
     }
     return v
   }
