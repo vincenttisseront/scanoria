@@ -121,7 +121,7 @@ describe.skipIf(!DATABASE_URL)('veille 1.3.2 : page, alerte immédiate, abonneme
     expect(r.data.items[3]).toMatchObject({ risk: [], kev: false })
     // Haut risque seulement ; recherche par alias, par composant.
     const high = await h.call('/api/veille?risk=high', { client: other })
-    expect(high.data.items.map((i: { key: string }) => i.key).sort()).toEqual(['CVE-2026-1001', 'CVE-2026-1002', 'MAL-2026-0001'])
+    expect(high.data.items.map((i: { key: string }) => i.key).sort((a: string, b: string) => a.localeCompare(b))).toEqual(['CVE-2026-1001', 'CVE-2026-1002', 'MAL-2026-0001'])
     expect((await h.call('/api/veille?q=ghsa-xxxx', { client: other })).data.items.map((i: { key: string }) => i.key)).toEqual(['CVE-2026-1001'])
     expect((await h.call('/api/veille?q=log4j', { client: other })).data.items.map((i: { key: string }) => i.key)).toEqual(['CVE-2026-1002'])
     expect((await h.call(`/api/veille?project_id=${projects.api}&sort=risk`, { client: other })).data.items.map((i: { key: string, findings: number }) => [i.key, i.findings]))
