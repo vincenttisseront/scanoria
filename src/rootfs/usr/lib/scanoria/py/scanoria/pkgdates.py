@@ -434,6 +434,12 @@ def stable(version):
     return isinstance(version, str) and bool(VERSION_RE.match(version)) and not PRERELEASE_RE.search(version)
 
 
+def _numeric(version):
+    """Clé de tri (majeure, mineure, correctif) d'une version, ou None."""
+    m = re.match(r"v?([0-9]{1,9})(?:\.([0-9]{1,9}))?(?:\.([0-9]{1,9}))?", version)
+    return tuple(int(x or 0) for x in m.groups()) if m else None
+
+
 def latest_url(kind, parts):
     """URL de la dernière version d'un paquet quand la réponse de la version ne la donne pas."""
     b = _base(kind)
@@ -471,6 +477,12 @@ def latest_of(kind, parts, doc):
             tags = doc.get("dist-tags") if isinstance(doc.get("dist-tags"), dict) else {}
             v = tags.get("latest")
             t = doc.get("time") if isinstance(doc.get("time"), dict) else {}
+            if not stable(v):
+                # « latest » pointé sur une préversion : la plus haute version stable publiée.
+                vs = doc.get("versions") if isinstance(doc.get("versions"), dict) else {}
+                ranked = [(_numeric(k), k) for k in list(vs)[:20000] if stable(k)]
+                ranked = [x for x in ranked if x[0] is not None]
+                v = max(ranked)[1] if ranked else None
             return _latest(v, t.get(v) if isinstance(v, str) else None)
         if kind == "gem" and isinstance(doc, list):
             best = None

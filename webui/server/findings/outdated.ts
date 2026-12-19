@@ -158,12 +158,31 @@ function lagRank(f: SyntheticFinding): number {
   return f.nativeSeverity === 'major-behind' ? 2 : f.nativeSeverity === 'minor-behind' ? 1 : 0
 }
 
+/** Âge au-delà duquel une dernière version n'est plus une référence (relue tous les 7 jours). */
+const LATEST_MAX_AGE = `interval '14 days'`
+
+interface StoredFinding {
+  fingerprint: string
+  rule_id: string
+  category: string
+  severity: string
+  native_severity: string | null
+  title: string
+  message: string | null
+  path: string | null
+  cwe: string[]
+  package: { ecosystem: string, name: string, version: string | null } | null
+}
+
 /**
  * Enregistre les paquets obsolètes d'une analyse, avant le calcul de
  * « nouveau » et de « corrigé » (contrat 5). Le module synthétique n'est
  * inscrit dans scan_modules que si l'appliance sait déjà quelque chose des
  * composants (dernière version ou signaux) : hors ligne, rien n'est déclaré
- * corrigé faute d'avoir été regardé.
+ * corrigé faute d'avoir été regardé. Un composant pas encore regardé (nouvelle
+ * version dont le registre n'a pas encore répondu, demande inachevée) garde
+ * les résultats encore ouverts de son paquet, repris tels quels : ils ne sont
+ * jamais déclarés corrigés sans avoir été revus.
  */
 export async function recordOutdatedFindings(q: Queryable, scanId: string, ingest: IngestFn, now = new Date()): Promise<number | null> {
   const s = await q.query<{ project_id: string, trigger: string, source: string }>(
@@ -171,16 +190,50 @@ export async function recordOutdatedFindings(q: Queryable, scanId: string, inges
        FROM scans WHERE id = $1`, [scanId])
   const scan = s.rows[0]
   if (!scan || scan.trigger === 'trial' || scan.trigger === 'external' || !scan.source) return null
-  const comps = await q.query<OutdatedComponent & { known: boolean }>(
+  const comps = await q.query<OutdatedComponent & { latest_known: boolean, signals_known: boolean }>(
     `SELECT c.purl, c.ecosystem, c.name, c.version, c.paths, c.direct,
-            pl.latest_version, to_char(pl.latest_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS latest_at,
-            ps.signals, (pl.purl IS NOT NULL OR ps.purl IS NOT NULL) AS known
+            CASE WHEN pl.answered AND pl.checked_at > now() - ${LATEST_MAX_AGE} THEN pl.latest_version END AS latest_version,
+            to_char(pl.latest_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS latest_at,
+            ps.signals,
+            COALESCE(pl.answered AND pl.checked_at > now() - ${LATEST_MAX_AGE}, false) AS latest_known,
+            (ps.purl IS NOT NULL) AS signals_known
        FROM sbom_components c
        LEFT JOIN package_latest pl ON pl.purl = c.purl
        LEFT JOIN package_signals ps ON ps.purl = c.purl
       WHERE c.scan_id = $1 AND c.project_id = $2 AND c.version IS NOT NULL`, [scan.source, scan.project_id])
-  if (!comps.rows.some(c => c.known)) return null
+  if (!comps.rows.some(c => c.latest_known || c.signals_known)) return null
   const findings = buildOutdatedFindings(comps.rows)
+  const produced = new Set(findings.map(f => f.fingerprint))
+
+  // Composants pas encore regardés : leurs résultats ouverts sont repris.
+  const directKnown = comps.rows.some(c => c.direct !== null)
+  const unseen = comps.rows.filter(c => !c.signals_known || (!c.latest_known && (c.direct === true || !directKnown)))
+  if (unseen.length) {
+    const open = await q.query<StoredFinding>(
+      `SELECT f.fingerprint, f.rule_id, f.category, f.severity, f.native_severity, f.title, f.message, f.path, f.cwe, f.package
+         FROM findings f
+        WHERE f.project_id = $1 AND f.tool = $2 AND f.status <> 'fixed'
+          AND (f.package ->> 'ecosystem', lower(f.package ->> 'name')) IN
+              (SELECT u.eco, lower(u.name) FROM unnest($3::text[], $4::text[]) AS u(eco, name))`,
+      [scan.project_id, OUTDATED_MODULE, unseen.map(c => c.ecosystem), unseen.map(c => c.name)])
+    for (const f of open.rows) {
+      if (produced.has(f.fingerprint) || !f.package) continue
+      const c = unseen.find(u => u.ecosystem === f.package!.ecosystem && u.name.toLowerCase() === f.package!.name.toLowerCase())
+      if (!c) continue
+      const latestRule = f.rule_id === 'scanoria/outdated'
+      if (latestRule ? c.latest_known : c.signals_known) continue
+      // Une version retirée ne concerne que sa version : une autre version la corrige.
+      if (f.rule_id === 'scanoria/yanked' && f.package.version !== c.version) continue
+      produced.add(f.fingerprint)
+      findings.push({
+        fingerprint: f.fingerprint, tool: OUTDATED_MODULE, ruleId: f.rule_id, category: f.category,
+        nativeSeverity: f.native_severity ?? f.severity, severity: f.severity, title: f.title, message: f.message ?? '',
+        path: f.path, startLine: null, endLine: null, snippet: null, cwe: f.cwe, vulnIds: [],
+        package: { ecosystem: f.package.ecosystem, name: f.package.name, version: f.package.version, fixed: [] },
+        malicious: false, secretType: null, historical: false, originCommit: null,
+      })
+    }
+  }
   const res = await ingest(q, scanId, findings)
   await q.query(
     `INSERT INTO scan_modules (scan_id, module_id, module_version, feeds, status, results_count, attempts, started_at, finished_at, duration_ms)

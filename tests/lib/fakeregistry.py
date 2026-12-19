@@ -142,6 +142,10 @@ class H(http.server.BaseHTTPRequestHandler):
                                        "time": {"1.0.0": DATE, "2.0.0": "2026-11-23T10:00:00Z"}})
             if name == "avance":
                 return self.send(200, {"name": name, "dist-tags": {"latest": "3.0.0-beta.1"}, "time": {"1.0.0": DATE}})
+            if name == "repli":
+                return self.send(200, {"name": name, "dist-tags": {"latest": "3.0.0-rc.1"},
+                                       "time": {"1.0.0": DATE, "2.10.0": "2026-11-30T00:00:00Z", "2.9.0": "2026-12-01T00:00:00Z"},
+                                       "versions": {"1.0.0": {}, "2.9.0": {}, "2.10.0": {}, "3.0.0-rc.1": {}}})
             return self.send(404, {"error": "not found"})
         if path == "/pypi/pypi/bon/1.0.0/json":
             return self.send(200, {"urls": [{"upload_time_iso_8601": "2026-11-21T09:00:00.123456Z"},

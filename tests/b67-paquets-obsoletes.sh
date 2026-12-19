@@ -76,12 +76,13 @@ latest() {
 lv() { jq -c --arg p "$1" ".latest[\$p]$2" <<< "$R"; }
 
 # --- 1. Par écosystème -----------------------------------------------------------------------
-R=$(latest 11 "pkg:npm/bon@1.0.0" "pkg:npm/avance@1.0.0" "pkg:pypi/bon@1.0.0" "pkg:cargo/bon@1.0.0" \
+R=$(latest 12 "pkg:npm/bon@1.0.0" "pkg:npm/avance@1.0.0" "pkg:pypi/bon@1.0.0" "pkg:cargo/bon@1.0.0" \
 	"pkg:golang/github.com/Exemple/bon@v1.0.0" "pkg:golang/github.com/Exemple/pseudo@v0.0.0-20261101000000-abcdef012345" \
 	"pkg:maven/org.exemple/bon@1.0.0" "pkg:gem/bon@1.0.0" "pkg:nuget/Bon@1.0.0" "pkg:composer/exemple/bon@1.0.0" \
-	"pkg:npm/bon@2.0.0" "pkg:npm/repris@1.0.0")
+	"pkg:npm/bon@2.0.0" "pkg:npm/repli@1.0.0" "pkg:npm/repris@1.0.0")
 expect "npm : dist-tags.latest et sa date" "$(lv pkg:npm/bon@1.0.0 '')" '{"version":"2.0.0","published":"2026-11-23T10:00:00Z"}'
 expect "npm : préversion en latest jamais retenue" "$(lv pkg:npm/avance@1.0.0 '')" null
+expect "npm : latest en préversion, repli sur la plus haute stable (2.10 > 2.9)" "$(lv pkg:npm/repli@1.0.0 '')" '{"version":"2.10.0","published":"2026-11-30T00:00:00Z"}'
 expect "PyPI : info.version du projet" "$(lv pkg:pypi/bon@1.0.0 '')" '{"version":"1.4.0","published":"2026-12-03T09:00:00Z"}'
 expect "crates.io : max_stable_version (préversion plus récente ignorée)" "$(lv pkg:cargo/bon@1.0.0 '')" '{"version":"1.2.0","published":"2026-12-04T00:00:00Z"}'
 expect "Go : @latest" "$(lv pkg:golang/github.com/Exemple/bon@v1.0.0 .version)" '"v1.3.0"'
@@ -93,7 +94,7 @@ expect "Packagist : plus récente stable, « v » retiré" "$(lv pkg:composer/ex
 expect "seuls les N premiers purl" "$(jq -c '.latest | has("pkg:npm/repris@1.0.0")' <<< "$R")" false
 expect "npm : deux versions du même paquet, aucune requête de plus" "$(grep -c '^/npm/bon$' "$TMP/requests.log" || true)" 2
 expect "PyPI : une requête de plus par paquet" "$(grep -c '^/pypi/pypi/bon/json$' "$TMP/requests.log" || true)" 1
-expect "dates et signaux toujours rendus" "$(jq -r '.dates["pkg:pypi/bon@1.0.0"]' <<< "$R")/$(jq -r '.signals | length' <<< "$R")" '2026-11-21T09:00:00Z/12'
+expect "dates et signaux toujours rendus" "$(jq -r '.dates["pkg:pypi/bon@1.0.0"]' <<< "$R")/$(jq -r '.signals | length' <<< "$R")" '2026-11-21T09:00:00Z/13'
 
 # --- 2. Cache --------------------------------------------------------------------------------
 : > "$TMP/requests.log"

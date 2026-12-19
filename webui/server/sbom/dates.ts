@@ -122,7 +122,8 @@ export async function requestScanDates(db: Queryable, requestsDir: string, scanI
     `SELECT c.purl, ${WANT_LATEST_SQL} AS latest FROM sbom_components c WHERE c.scan_id = $1 AND ${WANTED_SQL} AND ${DATED_SQL}
       ORDER BY ${WANT_LATEST_SQL} DESC, c.direct IS NOT TRUE, c.purl LIMIT 50000`,
     [scanId])
-  const want = new Set(r.rows.filter(x => x.latest).map(x => x.purl))
+  // Au plus MAX_LATEST dernières versions par analyse (les candidats sont en tête).
+  const want = new Set(r.rows.filter(x => x.latest).slice(0, MAX_LATEST).map(x => x.purl))
   const list = batches(r.rows.map(x => x.purl))
   for (const [i, purls] of list.entries()) {
     await submitRequest(db, requestsDir, 'package-dates', requestParams(purls, want), SYSTEM_REQUESTER, now, { scan_id: scanId, batch: i, batches: list.length })
@@ -196,13 +197,27 @@ export function latestFromOutput(output: unknown): Map<string, { version: string
  */
 export async function storeLatest(db: Queryable, found: Map<string, { version: string, published: string | null } | null>, keepUnknown: boolean): Promise<number> {
   const rows = [...found].filter(e => e[1] !== null || keepUnknown)
-  if (!rows.length) return 0
-  const r = await db.query(
-    `INSERT INTO package_latest (purl, latest_version, latest_at, checked_at)
-       SELECT d.purl, d.v, d.at::timestamptz, now() FROM unnest($1::text[], $2::text[], $3::text[]) AS d(purl, v, at)
-     ON CONFLICT (purl) DO UPDATE SET latest_version = EXCLUDED.latest_version, latest_at = EXCLUDED.latest_at, checked_at = EXCLUDED.checked_at`,
-    [rows.map(x => x[0]), rows.map(x => x[1]?.version ?? null), rows.map(x => x[1]?.published ?? null)])
-  return r.rowCount ?? 0
+  let n = 0
+  if (rows.length) {
+    const r = await db.query(
+      `INSERT INTO package_latest (purl, latest_version, latest_at, checked_at)
+         SELECT d.purl, d.v, d.at::timestamptz, now() FROM unnest($1::text[], $2::text[], $3::text[]) AS d(purl, v, at)
+       ON CONFLICT (purl) DO UPDATE SET latest_version = EXCLUDED.latest_version, latest_at = EXCLUDED.latest_at,
+                                        answered = true, checked_at = EXCLUDED.checked_at`,
+      [rows.map(x => x[0]), rows.map(x => x[1]?.version ?? null), rows.map(x => x[1]?.published ?? null)])
+    n += r.rowCount ?? 0
+  }
+  // Demande inachevée : les purl restés sans réponse ne sont redemandés qu'un jour plus tard
+  // (sinon ils reviendraient en tête de chaque lot) ; une dernière version déjà connue est gardée.
+  const unknown = keepUnknown ? [] : [...found].filter(e => e[1] === null).map(e => e[0])
+  if (unknown.length) {
+    const r = await db.query(
+      `INSERT INTO package_latest (purl, latest_version, latest_at, answered, checked_at)
+         SELECT d.purl, NULL, NULL, false, now() - ${SIGNALS_TTL} + interval '1 day' FROM unnest($1::text[]) AS d(purl)
+       ON CONFLICT (purl) DO UPDATE SET checked_at = GREATEST(package_latest.checked_at, EXCLUDED.checked_at)`, [unknown])
+    n += r.rowCount ?? 0
+  }
+  return n
 }
 
 /** W9 : enregistre les signaux d'une demande (purl par purl, remplacés en entier). */
@@ -270,7 +285,10 @@ async function applyDateResult(db: Queryable, req: DateRequest, requestsDir?: st
   if (req.status === 'ok') {
     const found = signalsFromOutput(req.output)
     await storeSignals(db, found)
-    await storeLatest(db, latestFromOutput(req.output), stats?.offline !== true && stats?.latest_unfinished === 0)
+    // Seuls les purl de la demande sont retenus, quoi que dise la sortie.
+    const asked = new Set(Array.isArray(req.purls) ? req.purls.filter((p): p is string => typeof p === 'string') : [])
+    const latest = new Map([...latestFromOutput(req.output)].filter(e => asked.has(e[0])))
+    await storeLatest(db, latest, stats?.offline !== true && stats?.latest_unfinished === 0)
     if (unfinished === 0 && stats?.offline !== true && Array.isArray(req.purls)) {
       await storeUnanswered(db, req.purls.filter((p): p is string => typeof p === 'string' && !found.has(p)).slice(0, MAX_BATCH))
     }
