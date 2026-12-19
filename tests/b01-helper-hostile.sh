@@ -189,6 +189,10 @@ s "manage-dtrack action inconnue → E_SCHEMA" manage-dtrack '{"action": "drop"}
 s "manage-dtrack liste de projets fournie → E_SCHEMA" manage-dtrack '{"action": "cleanup", "projects": ["scanoria-aaaaaaaaaaaa"]}' E_SCHEMA
 s "manage-dtrack keep_versions nul → E_SCHEMA" manage-dtrack '{"action": "cleanup", "keep_versions": 0}' E_SCHEMA
 s "manage-dtrack keep_versions en texte → E_SCHEMA" manage-dtrack '{"action": "sync", "keep_versions": "20"}' E_SCHEMA
+# 1.3.5 (W10) : notes de version amont ; jamais une URL, seulement « propriétaire/nom ».
+s "upstream-releases URL fournie → E_SCHEMA" upstream-releases '{"repos": ["https://github.com/exemple/x"]}' E_SCHEMA
+s "upstream-releases chemin remontant → E_SCHEMA" upstream-releases '{"repos": ["exemple/.."]}' E_SCHEMA
+s "upstream-releases hôte fourni → E_SCHEMA" upstream-releases '{"repos": ["exemple/x"], "host": "exemple.test"}' E_SCHEMA
 # En-têtes de clé privée factices construits à l'exécution : aucune clé, même
 # fausse, n'apparaît en clair dans le dépôt (gitleaks, check-repo).
 PKB="-----BEGIN PRIVATE"" KEY-----"

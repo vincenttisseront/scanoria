@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Vincent Tisseront
 //
-// Chemins OpenAPI de la page Veille (1.3.2, W12, W17, W20 ; 1.3.3, W16 ; 1.3.4, W6), repris par
+// Chemins OpenAPI de la page Veille (1.3.2, W12, W17, W20 ; 1.3.3, W16 ; 1.3.4, W6 ; 1.3.5, W10, W11), repris par
 // server/api/openapi.json.get.ts.
 
 type Role = 'public' | 'viewer' | 'operator' | 'admin'
@@ -30,5 +30,11 @@ export const VEILLE_OPS: Record<string, Record<string, Op>> = {
   },
   '/api/veille/products/{id}': {
     delete: { summary: 'Remove a declared product; minimum role operator, admin required for a product of the appliance; audited', role: 'operator' },
+  },
+  '/api/veille/upstream': {
+    get: { summary: 'Upstream release notes (1.3.5, W10): GitHub releases of the direct dependencies of the latest SBOMs (repository declared by the package registry) whose title or notes contain a security keyword (detected without AI), newest first: repository, tag, title, link, date, keywords, cited CVE/GHSA identifiers, text excerpt, AI subject (read the optional AI reading with /api/ai/output, kind upstream-release) and projects with the component versions used and whether a version published before the release is used (behind, null when unknown). Query days=30|90|365 (default 90), project_id, limit ≤ 200', role: 'viewer' },
+  },
+  '/api/projects/{id}/forge-alerts': {
+    get: { summary: 'Forge security alerts of a project (1.3.5, W11), read-only every 6 hours: Dependabot alerts (GitHub) or dependency-scanning vulnerabilities (GitLab Ultimate); state of the last read (ok, permission-missing, unavailable, unsupported for Forgejo, error), forge kind, and per open alert its identifiers, package, manifest, severity, link and seen (a non-fixed Scanoria finding cites the same advisory). Never part of the verdict; scans of the default branch report forge-only alerts as a coverage gap', role: 'viewer' },
   },
 }

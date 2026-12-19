@@ -23,6 +23,22 @@ Sans Internet, tout est null : la demande réussit quand même (la console le
 signale dans la couverture, G15). Durée bornée : ce qui n'a pas été cherché à
 l'échéance, ou en erreur passagère, reste null et compté dans « unfinished » :
 la console redépose une demande pour ces purl (deux fois au plus).
+
+1.3.5 (W9) : avec « signals », la même réponse du registre donne aussi les
+signaux de la version, rendus dans {"signals": {purl: {...} | null}} :
+- yanked : version retirée (PyPI, crates.io, version npm dépubliée, NuGet non listée) ;
+- deprecated : paquet ou version déprécié (npm, Packagist « abandoned », statut PyPI) ;
+- publisher_changed : version npm publiée par un compte absent des cinq versions
+  précédentes (sauf publication de confiance par OIDC) ;
+- provenance_lost : version npm sans attestation de provenance alors que la
+  précédente en avait une ;
+- archived : dépôt GitHub archivé (API publique sans jeton, 40 dépôts au plus par
+  demande, arrêt au premier refus de débit) ou projet PyPI archivé ;
+- quarantined : projet PyPI en quarantaine (statut PEP 792 de l'index simple) ;
+- repo : dépôt github.com déclaré par le registre (« github.com/propriétaire/nom »).
+Les signaux sont gardés 7 jours en cache (une version peut être retirée ou
+dépréciée après coup), l'état d'un dépôt aussi. Aucune autre requête que celles
+des registres et du dépôt déclaré par le registre n'est faite.
 """
 
 import concurrent.futures
@@ -33,10 +49,11 @@ import os
 import re
 import shutil
 import tempfile
+import threading
 import time
 import urllib.parse
 
-from . import common, feeds
+from . import advisoryfeeds, common, feeds
 
 CACHE = common.VARLIB + "/cache/package-dates"
 MAX_PURLS = 2000
@@ -49,6 +66,21 @@ NEGATIVE_TTL = 86400
 OFFLINE_AFTER = 3                    # erreurs réseau consécutives avant de conclure « hors ligne »
 NETWORK_REASONS = ("proxy unreachable", "host name does not resolve", "connection refused or unreachable",
                    "timed out", "TLS handshake failed")
+
+SIGNALS_TTL = 7 * 86400              # signaux d'une version : relus chaque semaine
+MAX_REPO_LOOKUPS = 40                # API GitHub sans jeton : 60 requêtes par heure
+PREVIOUS_VERSIONS = 5                # versions précédentes comparées (éditeur npm)
+SIGNAL_KEYS = ("yanked", "deprecated", "publisher_changed", "provenance_lost", "archived", "quarantined")
+MAX_SIMPLE_DOC = 16 << 20            # index simple PyPI (tous les fichiers du projet)
+OWNER_RE = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\Z")
+REPO_NAME_RE = re.compile(r"[A-Za-z0-9._-]{1,100}\Z")
+GITHUB_URL_RES = (
+    re.compile(r"(?:git\+)?(?:https?|git|ssh)://(?:[^@/\s]{1,100}@)?(?:www\.)?github\.com(?::[0-9]{1,5})?/([^/?#\s]{1,100})/([^/?#\s]{1,110})"),
+    re.compile(r"git@github\.com:([^/?#\s]{1,100})/([^/?#\s]{1,110})"),
+    re.compile(r"github:([^/?#\s]{1,100})/([^/?#\s]{1,110})\Z"),
+)
+NPM_SHORT_RE = re.compile(r"([A-Za-z0-9][A-Za-z0-9-]{0,38})/([A-Za-z0-9._-]{1,100})\Z")
+PYPI_STATUSES = ("active", "archived", "quarantined", "deprecated")
 
 PURL_RE = re.compile(r"pkg:([a-z][a-z0-9.+-]{0,31})/([^?#@]{1,512})@([^?#@]{1,256})(?:\?[^#]{0,512})?(?:#.{0,256})?\Z")
 NAME_PART_RE = re.compile(r"[A-Za-z0-9._~!$*+,;=:@ -]{1,214}\Z")
@@ -67,11 +99,15 @@ REGISTRIES = {
 }
 
 
+# Autres hôtes lus pour les signaux (W9) : état du dépôt déclaré, statut PyPI.
+AUX = {"github": "https://api.github.com", "pypi-simple": "https://pypi.org"}
+
+
 def _base(kind):
     # Mode test seulement : tous les registres sont servis par un faux serveur local.
     if common.TEST_ROOT and os.environ.get("SCANORIA_TEST_PKGDATES_BASE"):
         return os.environ["SCANORIA_TEST_PKGDATES_BASE"].rstrip("/") + "/" + kind
-    return REGISTRIES[kind]
+    return REGISTRIES[kind] if kind in REGISTRIES else AUX[kind]
 
 
 def _q(s):
@@ -195,6 +231,188 @@ def extract(kind, parts, version, doc):
     return None
 
 
+# --------------------------------------------------------------------------
+# Signaux des registres (W9)
+# --------------------------------------------------------------------------
+
+def _text(v, limit):
+    return advisoryfeeds._text(v, limit)
+
+
+def github_repo(url, npm_short=False):
+    """« github.com/propriétaire/nom » (minuscules) d'une URL de dépôt, ou None."""
+    if not isinstance(url, str) or not 0 < len(url) <= 500:
+        return None
+    u = url.strip()
+    m = None
+    for r in GITHUB_URL_RES:
+        m = r.match(u)
+        if m:
+            break
+    if m is None and npm_short:
+        m = NPM_SHORT_RE.match(u)
+    if m is None:
+        return None
+    owner, name = m.group(1), m.group(2)
+    if name.endswith(".git"):
+        name = name[:-4]
+    if not OWNER_RE.match(owner) or not REPO_NAME_RE.match(name) or name in (".", ".."):
+        return None
+    return "github.com/%s/%s" % (owner.lower(), name.lower())
+
+
+def _npm_repo(*objs):
+    for o in objs:
+        r = o.get("repository") if isinstance(o, dict) else None
+        url = r.get("url") if isinstance(r, dict) else r
+        repo = github_repo(url, npm_short=True)
+        if repo:
+            return repo
+    return None
+
+
+def _npm_publisher(v):
+    u = v.get("_npmUser") if isinstance(v, dict) else None
+    name = u.get("name") if isinstance(u, dict) else None
+    if not isinstance(name, str) or not 0 < len(name) <= 214:
+        return None, False
+    return _text(name, 100), isinstance(u.get("trustedPublisher"), dict)
+
+
+def _npm_attested(v):
+    d = v.get("dist") if isinstance(v, dict) else None
+    return isinstance(d, dict) and isinstance(d.get("attestations"), dict)
+
+
+def _npm_signals(doc, version):
+    sig = {}
+    vs = doc.get("versions")
+    vs = vs if isinstance(vs, dict) else {}
+    t = doc.get("time")
+    t = t if isinstance(t, dict) else {}
+    v = vs.get(version)
+    if not isinstance(v, dict):
+        # Version (ou paquet entier) dépubliée : « time » la garde, « versions » non.
+        if version in t or isinstance(t.get("unpublished"), dict):
+            sig["yanked"] = {"reason": "unpublished"}
+        return sig, _npm_repo(doc)
+    dep = v.get("deprecated")
+    if isinstance(dep, str) and dep.strip():
+        sig["deprecated"] = {"message": _text(dep, 300) or "deprecated"}
+    mine = norm_date(t.get(version))
+    if mine:
+        older = []
+        for k in list(vs)[:20000]:
+            d = norm_date(t.get(k)) if k != version else None
+            if d and d < mine:
+                older.append((d, k))
+        older.sort(reverse=True)
+        older = older[:PREVIOUS_VERSIONS]
+        current, trusted = _npm_publisher(v)
+        previous = [p for p in (_npm_publisher(vs.get(k))[0] for _, k in older) if p]
+        if current and previous and not trusted and current not in previous:
+            sig["publisher_changed"] = {"from": previous[0], "to": current}
+        if older and _npm_attested(vs.get(older[0][1])) and not _npm_attested(v):
+            sig["provenance_lost"] = {"previous": _text(older[0][1], 128)}
+    return sig, _npm_repo(v, doc)
+
+
+def _pypi_repo(info):
+    urls = info.get("project_urls") if isinstance(info, dict) else None
+    urls = urls if isinstance(urls, dict) else {}
+    ranked = sorted(urls.items(), key=lambda kv: (0 if str(kv[0]).strip().lower() in
+                                                  ("source", "source code", "repository", "code", "github") else 1))
+    for _, url in ranked[:50]:
+        repo = github_repo(url)
+        if repo:
+            return repo
+    return github_repo(info.get("home_page")) if isinstance(info, dict) else None
+
+
+def signals_of(kind, parts, version, doc):
+    """(signaux, dépôt) tirés de la réponse du registre ; (None, None) si la réponse manque.
+
+    Une réponse de forme inattendue ne donne aucun signal, jamais une erreur."""
+    if not isinstance(doc, (dict, list)):
+        return None, None
+    sig, repo = {}, None
+    try:
+        if kind == "npm" and isinstance(doc, dict):
+            sig, repo = _npm_signals(doc, version)
+        elif kind == "pypi" and isinstance(doc, dict):
+            info = doc.get("info") if isinstance(doc.get("info"), dict) else {}
+            urls = [u for u in doc.get("urls") or [] if isinstance(u, dict)] if isinstance(doc.get("urls"), list) else []
+            if info.get("yanked") is True or (urls and all(u.get("yanked") is True for u in urls)):
+                reason = _text(info.get("yanked_reason"), 300)
+                sig["yanked"] = {"reason": reason} if reason else {}
+            repo = _pypi_repo(info)
+        elif kind == "cargo" and isinstance(doc, dict):
+            v = doc.get("version")
+            if isinstance(v, dict) and v.get("num") == version:
+                if v.get("yanked") is True:
+                    reason = _text(v.get("yank_message"), 300)
+                    sig["yanked"] = {"reason": reason} if reason else {}
+                repo = github_repo(v.get("repository"))
+        elif kind == "golang":
+            if len(parts) >= 3 and parts[0] == "github.com":
+                repo = github_repo("https://github.com/%s/%s" % (parts[1], parts[2]))
+        elif kind == "nuget" and isinstance(doc, dict):
+            if doc.get("listed") is False:
+                sig["yanked"] = {"reason": "unlisted"}
+        elif kind == "composer" and isinstance(doc, dict):
+            pk = (doc.get("packages") or {}).get("/".join(parts).lower()) if isinstance(doc.get("packages"), dict) else None
+            for v in pk if isinstance(pk, list) else []:
+                if isinstance(v, dict) and v.get("version") in (version, "v" + version):
+                    ab = v.get("abandoned")
+                    if ab is True or (isinstance(ab, str) and ab.strip()):
+                        sig["deprecated"] = {"message": "abandoned"}
+                        if isinstance(ab, str) and _text(ab, 200):
+                            sig["deprecated"]["replacement"] = _text(ab, 200)
+                    src = v.get("source")
+                    repo = github_repo(src.get("url")) if isinstance(src, dict) else None
+                    break
+    except (TypeError, ValueError, AttributeError, KeyError, RecursionError):
+        return {}, None
+    return sig, repo
+
+
+def valid_signals(sig):
+    """Signaux bien formés (cache relu, sortie) : clés connues, valeurs objets de textes courts."""
+    if not isinstance(sig, dict):
+        return None
+    out = {}
+    for k in SIGNAL_KEYS:
+        v = sig.get(k)
+        if not isinstance(v, dict):
+            continue
+        out[k] = {kk: vv for kk, vv in v.items()
+                  if isinstance(kk, str) and kk in ("reason", "message", "replacement", "from", "to", "previous", "source")
+                  and isinstance(vv, str) and 0 < len(vv) <= 300}
+    return out
+
+
+def pypi_simple_name(name):
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def pypi_status(name, work):
+    """Statut PEP 792 du projet (« archived », « quarantined », « deprecated ») ou None."""
+    url = "%s/simple/%s/" % (_base("pypi-simple"), _q(pypi_simple_name(name)))
+    doc = fetch_json(url, "pypi-simple", work, accept="application/vnd.pypi.simple.v1+json", max_size=MAX_SIMPLE_DOC)
+    st = doc.get("project-status") if isinstance(doc, dict) else None
+    status = st.get("status") if isinstance(st, dict) else None
+    return status if status in PYPI_STATUSES and status != "active" else None
+
+
+def github_archived(repo, work):
+    """True / False selon l'API publique de GitHub, None si le dépôt est inconnu ; Limited si refusé."""
+    _, owner, name = repo.split("/")
+    doc = fetch_json("%s/repos/%s/%s" % (_base("github"), _q(owner), _q(name)), "github", work,
+                     accept="application/vnd.github+json", limited=True)
+    a = doc.get("archived") if isinstance(doc, dict) else None
+    return a if isinstance(a, bool) else None
+
+
 class Network(Exception):
     pass
 
@@ -203,14 +421,20 @@ class Transient(Exception):
     """Erreur passagère du registre (429, 5xx) : ni résultat ni cache."""
 
 
-def fetch_json(url, kind, work):
-    """Réponse JSON d'un registre ; None si absente ou invalide ; Network si le réseau échoue."""
-    max_size = MAX_DOC.get(kind, DEFAULT_MAX_DOC)
+class Limited(Exception):
+    """Refus de débit (403, 429) de l'API GitHub : plus aucune requête dans cette demande."""
+
+
+def fetch_json(url, kind, work, accept="application/json", max_size=None, limited=False):
+    """Réponse JSON d'un registre ; None si absente ou invalide ; Network si le réseau échoue.
+
+    limited : 403 et 429 lèvent Limited (API GitHub, débit épuisé)."""
+    max_size = max_size or MAX_DOC.get(kind, DEFAULT_MAX_DOC)
     fd, dest = tempfile.mkstemp(dir=work)
     os.close(fd)
     args = ["--disable", "--proto", "=https", "--tlsv1.2", "--silent", "--connect-timeout", "10",
             "--max-time", str(REQUEST_TIMEOUT), "--max-filesize", str(max_size), "--max-redirs", "0",
-            "--user-agent", feeds.user_agent(), "--header", "Accept: application/json",
+            "--user-agent", feeds.user_agent(), "--header", "Accept: " + accept,
             "--output", dest, "--write-out", "%{http_code}", url]
     try:
         r = common.run("curl", args, timeout=REQUEST_TIMEOUT + 30, env=feeds.proxy_env())
@@ -223,6 +447,8 @@ def fetch_json(url, kind, work):
             code = int(r.text.strip()[-3:])
         except ValueError:
             return None
+        if limited and code in (403, 429):
+            raise Limited(str(code))
         if code == 429 or code >= 500:
             raise Transient(str(code))
         if code != 200 or os.path.getsize(dest) > max_size:
@@ -248,19 +474,25 @@ def _cache_path(purl):
     return os.path.join(CACHE, hashlib.sha256(purl.encode("utf-8")).hexdigest() + ".json")
 
 
-def cache_get(purl, now):
-    """(trouvé, date) : trouvé est False si le cache n'a rien d'utilisable."""
-    p = _cache_path(purl)
+def _cache_read(path, key_name, key):
     try:
-        fd = os.open(p, os.O_RDONLY | os.O_NOFOLLOW)
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
     except OSError:
-        return False, None
+        return None
     try:
         with os.fdopen(fd, "rb") as f:
-            obj = common.loads_strict(f.read(4096))
+            obj = common.loads_strict(f.read(16384))
     except (OSError, common.JsonError):
-        return False, None
-    if not isinstance(obj, dict) or obj.get("purl") != purl:
+        return None
+    if not isinstance(obj, dict) or obj.get(key_name) != key:
+        return None
+    return obj
+
+
+def cache_get(purl, now):
+    """(trouvé, date) : trouvé est False si le cache n'a rien d'utilisable."""
+    obj = _cache_read(_cache_path(purl), "purl", purl)
+    if obj is None:
         return False, None
     date = obj.get("published_at")
     if isinstance(date, str) and norm_date(date) == date:
@@ -271,9 +503,56 @@ def cache_get(purl, now):
     return False, None
 
 
-def cache_put(purl, date, now):
+def cache_get_signals(purl, now):
+    """(trouvé, signaux, dépôt) : signaux relus pendant SIGNALS_TTL (un jour si la réponse manquait)."""
+    obj = _cache_read(_cache_path(purl), "purl", purl)
+    at = obj.get("signals_at") if obj else None
+    if not isinstance(at, (int, float)) or isinstance(at, bool) or "signals" not in obj:
+        return False, None, None
+    sig = obj.get("signals")
+    ttl = NEGATIVE_TTL if sig is None else SIGNALS_TTL
+    if not 0 <= now - at < ttl:
+        return False, None, None
+    if sig is not None:
+        sig = valid_signals(sig)
+        if sig is None:
+            return False, None, None
+    repo = obj.get("repo")
+    repo = repo if isinstance(repo, str) and github_repo("https://" + repo) == repo else None
+    return True, sig, repo
+
+
+def cache_put(purl, date, now, signals=False, repo=None):
+    """signals : False = pas cherchés (non écrits), None = réponse absente, dict = signaux."""
+    obj = {"purl": purl, "published_at": date, "checked_at": int(now)}
+    if signals is not False:
+        obj.update({"signals": signals, "repo": repo, "signals_at": int(now)})
     try:
-        common.atomic_write(_cache_path(purl), json.dumps({"purl": purl, "published_at": date, "checked_at": int(now)}),
+        common.atomic_write(_cache_path(purl), json.dumps(obj), mode=0o600, group_scanoria=False)
+    except OSError as e:
+        common.log("package-dates: cache not written: %s" % e)
+
+
+def _aux_path(key):
+    return os.path.join(CACHE, "aux-" + hashlib.sha256(key.encode("utf-8")).hexdigest() + ".json")
+
+
+def aux_get(key, now):
+    """(trouvé, valeur) d'une donnée annexe (état d'un dépôt, statut PyPI) : 7 jours, un jour si inconnue."""
+    obj = _cache_read(_aux_path(key), "key", key)
+    at = obj.get("checked_at") if obj else None
+    if not isinstance(at, (int, float)) or isinstance(at, bool):
+        return False, None
+    value = obj.get("value")
+    if value is not None and not (isinstance(value, bool) or value in PYPI_STATUSES):
+        return False, None
+    ttl = NEGATIVE_TTL if value is None else SIGNALS_TTL
+    return (True, value) if 0 <= now - at < ttl else (False, None)
+
+
+def aux_put(key, value, now):
+    try:
+        common.atomic_write(_aux_path(key), json.dumps({"key": key, "value": value, "checked_at": int(now)}),
                             mode=0o600, group_scanoria=False)
     except OSError as e:
         common.log("package-dates: cache not written: %s" % e)
@@ -299,63 +578,165 @@ def _cache_ready():
 
 def lookup(purls, deadline_s=BUDGET_S):
     """{purl: date | None} et statistiques ; ne lève jamais pour une erreur de registre."""
+    dates, _, stats = lookup_all(purls, deadline_s, False)
+    return dates, stats
+
+
+def _merge_status(sig, status):
+    """Statut PyPI (archived, quarantined, deprecated) ajouté aux signaux d'une version."""
+    if status is None:
+        return sig
+    sig = dict(sig or {})
+    if status == "archived":
+        sig["archived"] = {"source": "pypi"}
+    elif status == "quarantined":
+        sig["quarantined"] = {}
+    elif status == "deprecated":
+        sig.setdefault("deprecated", {"message": "deprecated"})
+    return sig
+
+
+def lookup_all(purls, deadline_s=BUDGET_S, want_signals=True):
+    """(dates, signaux, statistiques) ; signaux vide si want_signals est faux."""
     now = time.time()
     end = time.monotonic() + deadline_s
     use_cache = _cache_ready()
-    dates, todo = {}, []
+    dates, signals, repos, todo = {}, {}, {}, []
     stats = {"cached": 0, "looked_up": 0, "unsupported": 0, "offline": False, "unfinished": 0}
+    if want_signals:
+        stats.update({"signals": 0, "repos_checked": 0, "repos_limited": False})
     for purl in purls:
         dates[purl] = None
+        if want_signals:
+            signals[purl] = None
         parsed = parse_purl(purl)
         if parsed is None:
             stats["unsupported"] += 1
             continue
         if use_cache:
             hit, d = cache_get(purl, now)
-            if hit:
+            shit, sig, repo = cache_get_signals(purl, now) if want_signals else (True, None, None)
+            if hit and shit:
                 dates[purl] = d
+                if want_signals:
+                    signals[purl], repos[purl] = sig, repo
                 stats["cached"] += 1
                 continue
         todo.append((purl, parsed))
-    if not todo:
-        return dates, stats
     work = tempfile.mkdtemp(prefix="pkgdates-", dir=common.p("/run/scanoria") if os.path.isdir(common.p("/run/scanoria")) else None)
     state = {"network_errors": 0}
+    statuses, lock = {}, threading.Lock()
+
+    def status_of(name):
+        """Statut PyPI d'un projet, cherché une fois par demande (plusieurs versions possibles)."""
+        key = "pypi-status:" + pypi_simple_name(name)
+        with lock:
+            if key in statuses:
+                return statuses[key]
+        hit, status = aux_get(key, now) if use_cache else (False, None)
+        if not hit:
+            status = pypi_status(name, work)
+            if use_cache:
+                aux_put(key, status, now)
+        with lock:
+            statuses[key] = status
+        return status
 
     def one(item):
         purl, (kind, parts, version) = item
         if state["network_errors"] >= OFFLINE_AFTER or time.monotonic() > end:
-            return purl, None, "skipped"
+            return purl, None, False, None, "skipped"
         url = lookup_url(kind, parts, version)
         try:
             doc = fetch_json(url, kind, work)
+            sig, repo = signals_of(kind, parts, version, doc) if want_signals else (False, None)
+            if want_signals and kind == "pypi":
+                try:
+                    status = status_of(parts[0])
+                except Transient:
+                    status = None             # index simple momentanément muet : la date reste acquise
+                sig = _merge_status(sig, status) if (sig is not None or status) else sig
         except (Network, common.Fail):
             state["network_errors"] += 1
-            return purl, None, "network"
+            return purl, None, False, None, "network"
         except Transient:
             state["network_errors"] = 0
-            return purl, None, "skipped"
+            return purl, None, False, None, "skipped"
         state["network_errors"] = 0
-        return purl, extract(kind, parts, version, doc), "done"
+        return purl, extract(kind, parts, version, doc), sig, repo, "done"
 
     try:
-        with concurrent.futures.ThreadPoolExecutor(max_workers=WORKERS) as pool:
-            for purl, d, how in pool.map(one, todo):
-                if how == "done":
-                    dates[purl] = d
-                    stats["looked_up"] += 1
-                    if use_cache:
-                        cache_put(purl, d, now)
-                elif how == "skipped":
-                    stats["unfinished"] += 1
+        if todo:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=WORKERS) as pool:
+                for purl, d, sig, repo, how in pool.map(one, todo):
+                    if how == "done":
+                        dates[purl] = d
+                        stats["looked_up"] += 1
+                        if want_signals:
+                            signals[purl], repos[purl] = sig, repo
+                        if use_cache:
+                            cache_put(purl, d, now, sig, repo)
+                    elif how == "skipped":
+                        stats["unfinished"] += 1
+        if want_signals:
+            _apply_repos(signals, repos, stats, state, end, now, use_cache, work)
     finally:
         shutil.rmtree(work, ignore_errors=True)
     stats["offline"] = state["network_errors"] >= OFFLINE_AFTER
-    return dates, stats
+    if want_signals:
+        for purl, sig in signals.items():
+            if sig is not None:
+                sig = valid_signals(sig)
+                if repos.get(purl):
+                    sig["repo"] = repos[purl]
+                signals[purl] = sig
+                if any(k in sig for k in SIGNAL_KEYS):
+                    stats["signals"] += 1
+    return dates, signals, stats
+
+
+def _apply_repos(signals, repos, stats, state, end, now, use_cache, work):
+    """Dépôts GitHub archivés : dans l'ordre des purl demandés (dépendances directes d'abord)."""
+    states = {}
+    for purl in signals:
+        repo = repos.get(purl)
+        if not repo or repo in states:
+            continue
+        key = "github-repo:" + repo
+        hit, archived = aux_get(key, now) if use_cache else (False, None)
+        if not hit:
+            if (stats["repos_limited"] or stats["repos_checked"] >= MAX_REPO_LOOKUPS
+                    or state["network_errors"] >= OFFLINE_AFTER or time.monotonic() > end):
+                states[repo] = None
+                continue
+            try:
+                archived = github_archived(repo, work)
+                state["network_errors"] = 0
+            except Limited:
+                stats["repos_limited"] = True
+                states[repo] = None
+                continue
+            except (Network, common.Fail):
+                state["network_errors"] += 1
+                states[repo] = None
+                continue
+            except Transient:
+                states[repo] = None
+                continue
+            stats["repos_checked"] += 1
+            if use_cache:
+                aux_put(key, archived, now)
+        states[repo] = archived
+    for purl, sig in signals.items():
+        if sig is not None and states.get(repos.get(purl)) is True:
+            sig.setdefault("archived", {"source": "github"})
 
 
 def act_package_dates(c):
     purls = c.params["purls"][:MAX_PURLS]
     budget = max(10, min(BUDGET_S, int(c.left()) - 30))
+    if c.params.get("signals") is True:
+        dates, signals, stats = lookup_all(purls, budget, True)
+        return {"dates": dates, "signals": signals, "stats": stats}
     dates, stats = lookup(purls, budget)
     return {"dates": dates, "stats": stats}
