@@ -28,13 +28,13 @@ interface Manifest {
   scan: { network: string, command: string[], rulesets?: { engine: string, mount: string, required?: boolean, env?: string }, applies_to?: unknown }
 }
 const manifest = (id: string) => parseYaml(readFileSync(`${MODULES}${id}/module.yaml`, 'utf8')) as Manifest
-const converted = (id: string) => JSON.parse(readFileSync(`${MODULES}${id}/tests/converted.sarif`, 'utf8')) as unknown
+const converted = (id: string, file = 'converted.sarif') => JSON.parse(readFileSync(`${MODULES}${id}/tests/${file}`, 'utf8')) as unknown
 
 const NEW = ['opengrep', 'semgrep', 'checkov', 'kics', 'bandit', 'zizmor', 'scorecard']
 
-function verdictOf(id: string) {
+function verdictOf(id: string, file = 'converted.sarif') {
   const m = manifest(id)
-  const out = parseSarif(converted(id), { moduleId: id, moduleCategories: m.categories })
+  const out = parseSarif(converted(id, file), { moduleId: id, moduleCategories: m.categories })
   const findings: GateFinding[] = out.findings.map(f => ({
     id: randomUUID(), tool: id, rule_id: f.ruleId, category: f.category, severity: originSeverity(f.nativeSeverity, m.severity_map),
     path: f.path, vuln_ids: [], package_name: null, malicious: false, secret_type: null, status: 'new', status_until: null, is_new: true,
@@ -106,5 +106,26 @@ describe('sast : Scorecard converti', () => {
     expect(by['scorecard/License']).toBeUndefined()
     expect(v.verdict).toBe('failed')
     expect(v.reasons.filter(r => r.blocking).map(r => r.code)).toEqual(['sast'])
+  })
+})
+
+// 1.2.12 (P5) : poutine et cicd-check, gravités ≤ medium : le gate par défaut ne change pas.
+describe('ci : poutine et cicd-check (chemin critique P5)', () => {
+  it.each(['poutine', 'cicd-check'])('%s : catégorie ci, sans réseau, verdict par défaut favorable', (id) => {
+    const m = manifest(id)
+    expect(m.categories).toEqual(['ci'])
+    expect(m.scan.network).toBe('none')
+    const { out, findings, v } = verdictOf(id, 'recorded.sarif')
+    expect(out.findings.length).toBeGreaterThan(0)
+    expect(out.findings.every(f => f.category === 'ci')).toBe(true)
+    expect(findings.every(f => f.severity === 'medium' || f.severity === 'low')).toBe(true)
+    expect(v.verdict).toBe('passed')
+  })
+
+  it('poutine : règles préfixées, image construite', () => {
+    const { out } = verdictOf('poutine', 'recorded.sarif')
+    expect(out.findings.every(f => f.ruleId.startsWith('poutine/'))).toBe(true)
+    expect(manifest('poutine').image_pending).toBe(true)
+    expect(JSON.stringify(manifest('poutine').scan.applies_to)).toContain('ci')
   })
 })

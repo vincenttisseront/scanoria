@@ -60,7 +60,7 @@ jamais reconstruits : une version rejetée est remplacée par la suivante.
 - **CSAF et VEX des éditeurs (W6)** : nouvelle base `csaf`, active par défaut. L’appliance lit chaque jour les avis de sécurité au format CSAF 2.0 de **tous les éditeurs de confiance** de la liste publique du BSI, sans jamais choisir d’après vos SBOM (aucune requête ne trahit les composants de vos projets). Seuls les documents publics (TLP WHITE ou CLEAR) des 12 derniers mois sont lus, et seulement ceux qui sont nouveaux ou révisés. Option pour ajouter un éditeur ou en écarter un ; le VEX de Red Hat est écarté par défaut, car Trivy et Grype le lisent déjà.
 - Les avis des éditeurs apparaissent dans la fiche « Menace réelle » et sur la page Veille, avec un lien vers chaque avis. L’onglet Produits montre aussi ceux qui citent un produit déclaré.
 - **Déclarations « non affecté » des éditeurs** : quand un éditeur déclare un paquet, dans la version exacte d’un résultat, non affecté par la CVE (VEX), la fiche du résultat le montre avec la justification. C’est une **information seulement** : rien ne change tant qu’une personne n’agit pas. Un opérateur peut en faire, après confirmation, une **demande d’exception** de 90 jours motivée par la déclaration ; un administrateur l’approuve ou la refuse comme toute autre. Jamais pour un paquet malveillant.
-- API : `POST /api/findings/:id/vendor-vex` ; champs `vendor_statements` de la fiche « Menace réelle », `csaf` et `vendor_not_affected` de la page Veille, `csaf` des produits déclarés. Catalogue 60.
+- API : `POST /api/findings/:id/vendor-vex` ; champs `vendor_statements` de la fiche « Menace réelle », `csaf` et `vendor_not_affected` de la page Veille, `csaf` des produits déclarés. Catalogue 61.
 
 ## 1.3.3 — non publiée
 
@@ -70,7 +70,7 @@ jamais reconstruits : une version rejetée est remplacée par la suivante.
 - **NVD et CPE (W3)** : nouvelle base `nvd-cpe`, téléchargée en entier puis mise à jour chaque jour, **sans clé** et sans jamais demander un produit précis au NVD. Les composants que l’on ne connaît que par leur CPE (sans purl, par exemple des bibliothèques C ou des binaires vus par Syft) sont désormais comparés aux CVE du NVD. Une correspondance par CPE reste une estimation : elle s’affiche, mais **ne compte dans le quality gate qu’une fois confirmée** par une personne. La fiche « Menace réelle » donne aussi la note et l’état d’analyse du NVD.
 - **Produits hors SBOM (W16)** : onglet « Produits » de la page Veille. Les produits qu’un projet utilise sans les embarquer (base de données, serveur web, CI, runtime, Ollama…) se déclarent avec leur version, pour un projet (opérateur) ou pour l’appliance elle-même (administrateur). La console propose ceux qu’elle a détectés : runtimes des langages, CI et IaC du dépôt, n8n, et pour l’appliance PostgreSQL, Node.js, nginx, Podman et Ollama. Chaque produit montre ses CVE du NVD et les publications récentes du CERT-FR qui le nomment ; ceux d’un projet sont aussi comparés au NVD à chaque analyse.
 - **Couverture de veille** : le NVD compte comme source des composants à CPE.
-- API : `GET`, `POST /api/veille/products`, `GET /api/veille/products/suggestions`, `DELETE /api/veille/products/:id`. Catalogue 59.
+- API : `GET`, `POST /api/veille/products`, `GET /api/veille/products/suggestions`, `DELETE /api/veille/products/:id`. Catalogue 60.
 
 ## 1.3.2 — non publiée
 
@@ -93,7 +93,7 @@ jamais reconstruits : une version rejetée est remplacée par la suivante.
 - **Maturité d’exploitation (W7)** à quatre crans : exploitée (KEV de la CISA, EUVD ou SSVC « active »), exploit outillé, preuve de concept, aucun exploit connu. Sans source d’exploits installée, elle reste **inconnue**, jamais « aucune ».
 - **Indice de menace (W14)** de 0 à 100, calculé sans IA : maturité, EPSS, SSVC et chemin critique. Il relève la priorité des Résultats (badges « Exploitée », « Exploit outillé », « Menace N » dans la liste) et ne baisse jamais une gravité.
 - **Fiche « Menace réelle »** d’un résultat de vulnérabilité : indice et facteurs, note CVSS, décision SSVC, EUVD, exploits connus et date de chaque source. Nouvelle route `GET /api/findings/:id/threat`.
-- **Deux règles de quality gate, vides par défaut** : bloquer à partir d’une maturité d’exploitation (`exploit_maturity_block_from`) ou d’un indice de menace (`threat_block_from`). Le simulateur de quality gate rejoue leur effet, et les seuils suggérés par l’IA peuvent les proposer ; seul un administrateur les enregistre. Catalogue 58.
+- **Deux règles de quality gate, vides par défaut** : bloquer à partir d’une maturité d’exploitation (`exploit_maturity_block_from`) ou d’un indice de menace (`threat_block_from`). Le simulateur de quality gate rejoue leur effet, et les seuils suggérés par l’IA peuvent les proposer ; seul un administrateur les enregistre. Catalogue 59.
 
 ## 1.3.0 — non publiée
 
@@ -102,7 +102,16 @@ jamais reconstruits : une version rejetée est remplacée par la suivante.
 - **Veille vulnérabilités, première étape (`docs/VEILLE.md`, W1, W15, W8).** Le but de la série 1.3 : savoir, sans rien régler, quel avis publié touche un projet enregistré, pourquoi, et quoi faire.
 - **OSV toutes les heures (W1)** : un nouveau minuteur `scanoria-feeds-delta` applique chaque heure les avis publiés ou modifiés depuis le dernier passage (`modified_id.csv` de chaque écosystème OSV), en plus du vidage complet quotidien. Les seuls projets dont le dernier SBOM contient un paquet touché sont aussitôt re-corrélés, sans réanalyse. Une panne garde la base active, et le vidage quotidien rattrape ; un miroir hors ligne n’est jamais interrogé par ce minuteur.
 - **Avis modifiés ou retirés (W15)** : la console suit les avis OSV publiés, modifiés, retirés ou disparus des 7 derniers jours. Un résultat dont la règle est un avis **retiré par sa source** ne compte plus dans le quality gate (raison informative `advisory-withdrawn`) ; un avis `MAL-` n’est jamais écarté. La fiche d’un résultat de dépendance montre l’**historique de l’avis**.
-- **Fins de vie (W8)** : nouvelle base `eol` (endoflife.date, MIT). Un runtime, un framework, une base de données ou un système présent dans un SBOM et **hors support**, ou à moins de 90 jours de sa fin, devient un résultat `scanoria/eol/<produit>` (gravité `medium` hors support, `low` bientôt), qui ne bloque jamais le gate. Catalogue 57.
+- **Fins de vie (W8)** : nouvelle base `eol` (endoflife.date, MIT). Un runtime, un framework, une base de données ou un système présent dans un SBOM et **hors support**, ou à moins de 90 jours de sa fin, devient un résultat `scanoria/eol/<produit>` (gravité `medium` hors support, `low` bientôt), qui ne bloque jamais le gate. Catalogue 58.
+
+## 1.2.12 — non publiée
+
+### Ajouté
+
+- **Chemin critique P5 : CI/CD multi-forges.** Nouveau module **poutine** (BoostSecurity, v1.1.6, Apache-2.0), lancé dès qu'un pipeline est vu, hors réseau : injections dans les scripts de GitHub Actions, GitLab CI, Azure Pipelines et Tekton, code de PR exécuté par un déclencheur privilégié, runner auto-hébergé sur un déclencheur de PR, droits par défaut sur un événement à risque, composants de CI vulnérables. La configuration `.poutine.yml` du dépôt analysé est ignorée. Ses règles alimentent aussi les chaînes toxiques C1 et C6. Image construite par la CI : l'empreinte sera épinglée par la version suivante.
+- **Module `cicd-check`** (outil de l'appliance, sans réseau ni exécution), lancé sur tout dépôt : politiques de confiance OIDC des clouds (AWS en JSON, Terraform ou CloudFormation, fournisseur d'identité GCP) qui admettent tout dépôt de la forge, aucun sujet ou toute branche ; caractères de contrôle bidirectionnels (« Trojan Source ») ; caractères invisibles, dont les étiquettes Unicode qui cachent du texte, plus graves dans un fichier d'instructions d'agent (`AGENTS.md`, `CLAUDE.md`, `.cursor/rules`, skills…) ou une configuration MCP. Les caractères sont nommés par leur code, jamais recopiés. Ajouté au pack IaC.
+- Gravités **medium** au plus pour les deux modules : le verdict par défaut ne change pas (règles du chemin critique inactives par défaut).
+- Les fichiers `azure-pipelines*.yml` comptent comme pipeline pour l'applicabilité des modules de CI.
 
 ## 1.2.11 — non publiée
 
