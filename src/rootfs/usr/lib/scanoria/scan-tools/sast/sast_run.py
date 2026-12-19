@@ -5,7 +5,7 @@
 Usage (dans le conteneur confiné du module, outil monté sur /scanoria) :
     python3 -I /scanoria/sast_run.py <moteur> [options]
 
-Moteurs : opengrep, semgrep, checkov, bandit, zizmor, scorecard ;
+Moteurs : opengrep, semgrep, checkov, bandit, zizmor, poutine, scorecard ;
 lint : shellcheck, hadolint, actionlint (1.0.5).
 
 Disposition (CLAUDE.md § 6.4, contrat 34) :
@@ -483,6 +483,75 @@ def run_zizmor(args):
 
 
 # --------------------------------------------------------------------------
+# poutine (1.2.12, P5) : pipelines GitHub Actions, GitLab CI, Azure Pipelines,
+# Tekton ; SARIF natif sur la sortie standard, aucun réseau
+# --------------------------------------------------------------------------
+
+# Configuration vide passée explicitement : poutine lit sinon .poutine.yml ou
+# .github/poutine.yml du répertoire courant, et un dépôt analysé ne doit jamais
+# pouvoir écarter des règles ni en ajouter.
+POUTINE_CONFIG = "skip: []\n"
+
+
+def poutine_tidy(doc):
+    """Règles préfixées « poutine/ » ; provenance et purl retirés (ils citent
+    le chemin local et l'origine du dépôt, sans intérêt pour un résultat)."""
+    for run_ in doc.get("runs") or []:
+        if not isinstance(run_, dict):
+            continue
+        run_.pop("versionControlProvenance", None)
+        run_.pop("artifacts", None)
+        props = run_.get("properties")
+        if isinstance(props, dict):
+            props.pop("purl", None)
+        driver = (run_.get("tool") or {}).get("driver") or {}
+        for rule in driver.get("rules") or []:
+            if isinstance(rule, dict) and isinstance(rule.get("id"), str) and not rule["id"].startswith("poutine/"):
+                rule["id"] = "poutine/" + rule["id"]
+        for res in run_.get("results") or []:
+            if isinstance(res, dict) and isinstance(res.get("ruleId"), str) and not res["ruleId"].startswith("poutine/"):
+                res["ruleId"] = "poutine/" + res["ruleId"]
+        # Gravité prise du seul « level » (table severity_map du manifeste, ≤ medium) : une
+        # security-severity amont passerait avant elle et pourrait bloquer le gate par défaut.
+        for obj in list(driver.get("rules") or []) + list(run_.get("results") or []):
+            if isinstance(obj, dict) and isinstance(obj.get("properties"), dict):
+                obj["properties"].pop("security-severity", None)
+        if not driver.get("version"):
+            version = os.environ.get("SCANORIA_POUTINE_VERSION") or ""
+            if re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
+                driver["version"] = version
+    return doc
+
+
+def run_poutine(args):
+    binary = os.environ.get("SCANORIA_POUTINE_BIN") or "poutine"
+    work = tempfile.mkdtemp(prefix="poutine-")
+    try:
+        config = os.path.join(work, "poutine.yml")
+        with open(config, "w", encoding="utf-8") as f:
+            f.write(POUTINE_CONFIG)
+        # Sortie native dans le dossier de travail, jamais dans /out : seule la version assainie y arrive.
+        native = os.path.join(work, "poutine.native.sarif")
+        env = dict(os.environ, POUTINE_DISABLE_VERSION_CHECK="1")
+        with open(native, "wb") as f:
+            try:
+                rc = subprocess.run(
+                    [binary, "analyze_local", SRC, "--format", "sarif", "--quiet",
+                     "--disable-version-check", "--config", config],
+                    stdout=f, stderr=None, cwd=work, env=env, check=False).returncode
+            except FileNotFoundError:
+                raise ToolError(RC_TOOL, "%s not found in the image" % binary)
+        if rc < 0:
+            raise killed_error("poutine", rc)
+        if rc != 0:
+            raise ToolError(RC_TOOL, "poutine exited with code %d" % rc)
+        doc = tidy_sarif(poutine_tidy(read_json(native)), "poutine")
+        write_json(os.path.join(OUT, "poutine.sarif"), doc)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+# --------------------------------------------------------------------------
 # OpenSSF Scorecard (mode --local, JSON natif → SARIF)
 # --------------------------------------------------------------------------
 
@@ -941,6 +1010,7 @@ ENGINES = {
     "checkov": run_checkov,
     "bandit": run_bandit,
     "zizmor": run_zizmor,
+    "poutine": run_poutine,
     "scorecard": run_scorecard,
     "shellcheck": run_shellcheck,
     "hadolint": run_hadolint,
