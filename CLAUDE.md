@@ -578,7 +578,7 @@ Retenues le 2026-12-12 (décision de Vincent). Détail : `docs/VEILLE.md`. But :
 | W4 | EUVD | Feed `euvd` (ENISA) : identifiants EUVD, drapeau « exploitée », alias reliés aux CVE |
 | W5 | CERT-FR | Feed `cert-fr` : avis et alertes rattachés par CVE et par produit ; une alerte CERT-FR qui touche un projet compte comme KEV pour la priorité |
 | W6 | CSAF et VEX des éditeurs | Feed `csaf` : avis CSAF 2.0 des éditeurs présents dans les SBOM, VEX éditeur importé (H7) pour écarter les faux positifs des images |
-| W7 | Maturité d'exploitation | Feed `exploits` : PoC public (Exploit-DB), module Metasploit, modèle Nuclei, KEV, en un niveau à 4 crans ; métadonnées seulement |
+| W7 | Maturité d'exploitation | Feeds `exploitdb`, `metasploit-meta` et `nuclei-cves` : PoC public (Exploit-DB), module Metasploit, modèle Nuclei, plus KEV, EUVD et SSVC, en un niveau à 4 crans ; métadonnées seulement |
 | W8 | Fins de vie | Feed `eol` (endoflife.date) : résultat `scanoria/eol/*` pour un runtime, framework, base ou OS hors support ou à moins de 90 jours de la fin |
 | W9 | Signaux des registres | Extension de H5 : version retirée, paquet déprécié, mainteneur changé, dépôt archivé, provenance absente |
 | W10 | Notes de version amont | Atom des releases des dépendances directes ; détection par mots-clés sans IA, puis lecture IA facultative (texte public seulement) qui propose « correctif de sécurité probable », marqué IA |

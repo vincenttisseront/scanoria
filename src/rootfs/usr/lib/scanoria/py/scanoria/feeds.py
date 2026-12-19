@@ -24,7 +24,12 @@ Sources (déclarées par le manifeste signé, feed.source) :
   « feed.export: {format: jsonl.gz} » et le helper publie ce fichier pour la
   console dans /var/lib/scanoria/feeds-export/<id>.jsonl.gz (contrat 17 de la
   0.5, root:scanoria 0640, écriture atomique). La console ne lit jamais
-  /var/lib/scanoria/feeds/.
+  /var/lib/scanoria/feeds/. Même chemin pour eol-json (1.3.0) et pour les
+  sources de veille de la 1.3.1 (watchfeeds.py) : cvelist-zip (liste des
+  releases de CVEProject/cvelistV5, puis le vidage complet le plus récent),
+  euvd-dumps (deux vidages de l'API ENISA sous la base ref), exploitdb-csv,
+  msf-json et nuclei-cves (un seul fichier d'index chacun) ; aucune requête
+  ne cite une CVE ni un composant de nos projets.
 
 Rien de téléchargé n'est exécuté (seule une image épinglée lit une base, hors
 réseau) et aucun conteneur n'a de réseau : seul curl
@@ -1184,8 +1189,15 @@ def require_ready(manifest):
 
 EXPORT_DIR = common.VARLIB + "/feeds-export"
 EXPORT_FILE = "export.jsonl.gz"
-INTEL_FORMATS = ("epss-csv", "kev-json", "eol-json")
+# 1.3.1 (W2, W4, W7) : sources de veille, normalisées par watchfeeds.py.
+WATCH_FORMATS = ("cvelist-zip", "euvd-dumps", "exploitdb-csv", "msf-json", "nuclei-cves")
+INTEL_FORMATS = ("epss-csv", "kev-json", "eol-json") + WATCH_FORMATS
 MAX_EOL_JSON = 64 << 20
+MAX_RELEASES_JSON = 16 << 20
+MAX_CVELIST_ZIP = 2 << 30
+MAX_WATCH_FILE = {"euvd-dumps": 128 << 20, "exploitdb-csv": 64 << 20, "msf-json": 96 << 20,
+                  "nuclei-cves": 64 << 20}
+EUVD_PATHS = ("dump/cve-euvd-mapping", "kev/dump")
 MAX_EPSS_GZ = 64 << 20
 MAX_EPSS_CSV = 512 << 20
 MAX_EPSS_ROWS = 2_000_000
@@ -1332,6 +1344,8 @@ def fetch_intel(m, ref, work, deadline):
     fmt = feed_format(m)
     if "{" in ref:
         raise Fail("E_PRECONDITION", "feed %s: invalid source" % m["id"])
+    if fmt in WATCH_FORMATS:
+        return fetch_watch(fmt, ref, work, deadline)
     dest = os.path.join(work, "download")
     limit = {"epss-csv": MAX_EPSS_GZ, "kev-json": MAX_KEV_JSON, "eol-json": MAX_EOL_JSON}[fmt]
     _expect_200(curl(ref, dest, limit, deadline.left()), fmt)
@@ -1346,6 +1360,54 @@ def fetch_intel(m, ref, work, deadline):
         details = parse_eol_file(dest, out)
     os.unlink(dest)
     return details
+
+
+def fetch_watch(fmt, ref, work, deadline):
+    """1.3.1 : sources de veille (W2, W4, W7), lues en entier puis normalisées par
+    watchfeeds.py en <work>/data/export.jsonl.gz. Aucune requête ne cite une CVE
+    ni un composant de nos projets."""
+    from . import watchfeeds
+    data = os.path.join(work, "data")
+    os.mkdir(data, 0o700)
+    out = os.path.join(data, EXPORT_FILE)
+    try:
+        if fmt == "cvelist-zip":
+            # Liste des releases de l'API GitHub (sans jeton) → vidage complet le plus récent.
+            listing = os.path.join(work, "releases.json")
+            _expect_200(curl(ref, listing, MAX_RELEASES_JSON, min(deadline.left(), 300),
+                             headers=("Accept: application/vnd.github+json",)), "release list")
+            try:
+                doc = common.load_json_file(listing, MAX_RELEASES_JSON)
+            except (OSError, common.JsonError):
+                raise DownloadError("release list is not valid JSON")
+            url, day = watchfeeds.pick_baseline(doc, ref)
+            os.unlink(listing)
+            archive = os.path.join(work, "cves.zip")
+            _expect_200(curl(url, archive, MAX_CVELIST_ZIP, deadline.left()), "CVE list")
+            details = watchfeeds.parse_cvelist_zip(archive, out, work, check=deadline.left)
+            return dict(details, baseline=day)
+        limit = MAX_WATCH_FILE[fmt]
+        if fmt == "euvd-dumps":
+            # Base de l'API ENISA (…/api/) : correspondance CVE → EUVD et vidage KEV.
+            if not ref.endswith("/"):
+                raise DownloadError("EUVD source must end with /")
+            files = []
+            for i, rel in enumerate(EUVD_PATHS):
+                dest = os.path.join(work, "euvd-%d" % i)
+                _expect_200(curl(ref + rel, dest, limit, deadline.left()), "EUVD " + rel)
+                files.append(dest)
+            return watchfeeds.parse_euvd(files[0], files[1], out, limit)
+        dest = os.path.join(work, "download")
+        _expect_200(curl(ref, dest, limit, deadline.left()), fmt)
+        parse = {"exploitdb-csv": watchfeeds.parse_exploitdb, "msf-json": watchfeeds.parse_metasploit,
+                 "nuclei-cves": watchfeeds.parse_nuclei}[fmt]
+        details = parse(dest, out, limit)
+        os.unlink(dest)
+        return details
+    except watchfeeds.Invalid as e:
+        raise DownloadError("%s refused (%s)" % (fmt, e))
+    except (zipfile.BadZipFile, EOFError, zlib_error()) as e:
+        raise DownloadError("%s: archive unreadable (%s)" % (fmt, type(e).__name__))
 
 
 def parse_eol_file(path, out):
