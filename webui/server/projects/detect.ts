@@ -20,7 +20,7 @@ export interface PackageManager {
 }
 
 export interface CiWorkflow {
-  kind: 'github-actions' | 'forgejo-actions' | 'gitlab-ci' | 'jenkins'
+  kind: 'github-actions' | 'forgejo-actions' | 'gitlab-ci' | 'azure-pipelines' | 'jenkins'
   path: string
 }
 
@@ -240,6 +240,7 @@ export async function detectRepository(input: DetectInput): Promise<Omit<Detecti
     if (/^\.github\/workflows\/[^/]+\.ya?ml$/.test(f.path)) ci.push({ kind: 'github-actions', path: f.path })
     else if (/^\.(forgejo|gitea)\/workflows\/[^/]+\.ya?ml$/.test(f.path)) ci.push({ kind: 'forgejo-actions', path: f.path })
     else if (f.path === '.gitlab-ci.yml') ci.push({ kind: 'gitlab-ci', path: f.path })
+    else if (/^azure-pipelines[^/]*\.ya?ml$/.test(f.path)) ci.push({ kind: 'azure-pipelines', path: f.path })
     else if (base(f.path) === 'Jenkinsfile') ci.push({ kind: 'jenkins', path: f.path })
   }
   const ciPaths = new Set(ci.map(c => c.path))
@@ -346,6 +347,8 @@ export function moduleRelevance(m: CatalogModuleLite, d: Raw): ModuleReason | nu
     case 'shellcheck': return d.shell_scripts ? 'shell' : null
     case 'actionlint':
     case 'zizmor': return hasWorkflows ? 'workflows' : null
+    // P5 : poutine lit aussi GitLab CI et Azure Pipelines (Tekton, sans nom de fichier fixe, n'est vu qu'à l'analyse).
+    case 'poutine': return d.ci.some(c => c.kind !== 'jenkins') ? 'workflows' : null
     case 'hadolint': return d.containers.length ? 'containers' : null
     case 'bandit': return d.languages.includes('python') ? 'python' : null
     case 'osv-scanner': return d.package_managers.length ? 'lockfiles' : null

@@ -9,7 +9,8 @@
 // critical_chains_block du gate (inactive par défaut).
 //
 // C1 « PR externe vers secret » : déclencheur dangereux d'un workflow
-//    (pull_request_target, workflow_run : zizmor dangerous-triggers) et, dans
+//    (pull_request_target, workflow_run : zizmor dangerous-triggers, poutine
+//    untrusted_checkout_exec) et, dans
 //    le même fichier, un secret, une injection de gabarit, des droits trop
 //    larges ou un artefact exposé.
 // C2 « Entrée vers dépendance exploitée » : dépendance vulnérable KEV ou EPSS
@@ -78,7 +79,24 @@ export interface ChainCoverage {
 const norm = (p: string) => p.replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\/+/, '')
 /** Nom court d'une règle d'outil : « zizmor/dangerous-triggers » → « dangerous-triggers ». */
 const ruleName = (r: string) => r.slice(r.lastIndexOf('/') + 1).toLowerCase()
-const isWorkflowTool = (f: ChainFinding) => f.tool === 'zizmor'
+const isWorkflowTool = (f: ChainFinding) => f.tool === 'zizmor' || f.tool === 'poutine'
+/**
+ * 1.2.12 (P5) : règles de poutine ramenées au vocabulaire de zizmor, pour que
+ * les chaînes C1 et C6 se forment aussi sur GitLab CI, Azure Pipelines ou
+ * Tekton. untrusted_checkout_exec = déclencheur privilégié qui exécute le code
+ * de la PR ; les autres règles gardent leur nom.
+ */
+const POUTINE_CONCEPT: Record<string, string> = {
+  untrusted_checkout_exec: 'dangerous-triggers',
+  injection: 'template-injection',
+  default_permissions_on_risky_events: 'excessive-permissions',
+  job_all_secrets: 'overprovisioned-secrets',
+}
+/** Règle d'un outil de workflow, dans le vocabulaire commun. */
+const concept = (f: ChainFinding) => {
+  const name = ruleName(f.rule_id)
+  return f.tool === 'poutine' ? (POUTINE_CONCEPT[name] ?? name) : name
+}
 const WORKFLOW_RISKS = new Set(['template-injection', 'excessive-permissions', 'artipacked', 'secrets-inherit', 'overprovisioned-secrets', 'cache-poisoning'])
 const AGENT_OPENERS = new Set(['dangerous-triggers', 'template-injection', 'excessive-permissions'])
 
@@ -114,14 +132,14 @@ export function computeChains(input: ChainInput): { chains: ChainRow[], coverage
   for (const f of findings) {
     const path = f.path ? norm(f.path) : null
     // C1
-    if (isWorkflowTool(f) && ruleName(f.rule_id) === 'dangerous-triggers' && path) {
+    if (isWorkflowTool(f) && concept(f) === 'dangerous-triggers' && path) {
       const related = (byWorkflow.get(path) ?? []).filter(o => o.id !== f.id
-        && (o.secret_type || (isWorkflowTool(o) && WORKFLOW_RISKS.has(ruleName(o.rule_id)))))
+        && (o.secret_type || (isWorkflowTool(o) && WORKFLOW_RISKS.has(concept(o)))))
       if (related.length) {
         out.push({
           finding_id: f.id,
           chain: 'C1',
-          evidence: { workflow: clip(path), related: [...new Set(related.map(o => (o.secret_type ? 'secret' : ruleName(o.rule_id))))].sort((a, b) => a.localeCompare(b, 'en')).slice(0, 10) },
+          evidence: { workflow: clip(path), related: [...new Set(related.map(o => (o.secret_type ? 'secret' : concept(o))))].sort((a, b) => a.localeCompare(b, 'en')).slice(0, 10) },
         })
       }
     }
@@ -154,8 +172,8 @@ export function computeChains(input: ChainInput): { chains: ChainRow[], coverage
   // C6
   if ((input.counts.Z8 ?? 0) > 0) {
     for (const f of findings) {
-      if (!isWorkflowTool(f) || !AGENT_OPENERS.has(ruleName(f.rule_id)) || !f.path) continue
-      out.push({ finding_id: f.id, chain: 'C6', evidence: { workflow: clip(norm(f.path)), rule: ruleName(f.rule_id), agents: input.counts.Z8 } })
+      if (!isWorkflowTool(f) || !AGENT_OPENERS.has(concept(f)) || !f.path) continue
+      out.push({ finding_id: f.id, chain: 'C6', evidence: { workflow: clip(norm(f.path)), rule: concept(f), agents: input.counts.Z8 } })
     }
   }
 
