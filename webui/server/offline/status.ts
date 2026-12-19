@@ -43,6 +43,13 @@ export const offlineStatusSchema = z.object({
     created_at: ts,
     catalog_version: z.number().int(),
     feeds: z.array(moduleId).max(64),
+    // 1.3.6 (W19) : date d'origine de chaque base du lot, appliquée ou non (plus récente déjà là).
+    feeds_detail: z.array(z.object({
+      id: moduleId,
+      updated_at: ts.nullable(),
+      applied: z.boolean(),
+      reason: z.string().max(64).nullable().optional(),
+    })).max(100).optional(),
     images: z.array(moduleId).max(128),
     partial: z.boolean().optional(),
   }).nullable(),
@@ -76,6 +83,7 @@ export const offlineStatusSchema = z.object({
     every_days: z.number().int().min(1).max(31),
     keep: z.number().int().min(1).max(10),
     modules: z.array(moduleId).max(64),
+    watch: z.boolean().optional(),
     last_run_at: ts.nullable(),
   }),
   dtrack: z.object({

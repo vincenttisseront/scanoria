@@ -75,7 +75,7 @@ const OPS: Record<string, Record<string, Op>> = {
   '/api/system/offline': { get: { summary: 'Offline state: appliance key, trusted keys, exported bundles, schedule, mirror, Dependency-Track sources, history', role: 'operator' } },
   '/api/system/offline/keys': { post: { summary: 'Request trust-key (add a bundle signing key; fingerprint confirmed)', role: 'admin', body: 'trust-key', status: 202 } },
   '/api/system/offline/keys/remove': { post: { summary: 'Request trust-key (remove a bundle signing key)', role: 'admin', body: 'trust-key', status: 202 } },
-  '/api/system/offline/export': { post: { summary: 'Request export-bundle (signed offline bundle, or size estimate with dry_run)', role: 'admin', body: 'export-bundle', status: 202 } },
+  '/api/system/offline/export': { post: { summary: 'Request export-bundle (signed offline bundle, or size estimate with dry_run); 1.3.6 (W19): watch true adds every installed watch database (a never downloaded one is skipped and listed in watch_missing), modules may then be empty', role: 'admin', body: 'export-bundle', status: 202 } },
   '/api/system/offline/schedule': { post: { summary: 'Request export-bundle (periodic export settings)', role: 'admin', body: 'export-bundle', status: 202 } },
   '/api/system/offline/uploads': { post: { summary: 'Start the upload of an offline bundle', role: 'admin', status: 201 } },
   '/api/system/offline/uploads/{id}': { put: { summary: 'Upload the bundle archive (raw body, streamed, 64 GiB at most)', role: 'admin', status: 201 } },

@@ -175,6 +175,38 @@ export function watchMatches(w: WatchTarget, ecosystem: unknown, name: unknown):
   return w.kind === 'component' ? n === w.name : n.startsWith(`${w.name}/`)
 }
 
+// ---- W19 : bases de veille, âge et seuil ---------------------------------------------
+
+/**
+ * 1.3.6 (W19) : bases de veille, celles qu'un lot hors ligne « veille »
+ * transporte (même liste que les formats du helper, bundle.VEILLE_FORMATS,
+ * vérifiée par les tests). Les bases des scanners (trivy-db, grype-db)
+ * suivent leurs scanners.
+ */
+export const WATCH_FEEDS = ['osv-db', 'epss', 'kev', 'eol', 'cvelist', 'euvd', 'exploitdb', 'metasploit-meta', 'nuclei-cves', 'cert-fr', 'nvd-cpe', 'csaf'] as const
+
+/** W19 (G16) : instantané pris sans pouvoir lire l'état des bases ; le gate les compte toutes sans date (G13). */
+export const WATCH_FEEDS_UNKNOWN = '*'
+
+/** Seuil par défaut d'une base sans âge maximal déclaré : FEED_ALERT_DAYS (analysis.ts, G16), vérifié par les tests. */
+export const FEED_DEFAULT_MAX_AGE_DAYS = 7
+
+/** Âge d'une base en jours entiers (null sans date). */
+export function feedAgeDays(updatedAt: string | null | undefined, now = Date.now()): number | null {
+  const t = updatedAt ? Date.parse(updatedAt) : Number.NaN
+  return Number.isFinite(t) ? Math.max(0, Math.floor((now - t) / 86_400_000)) : null
+}
+
+/**
+ * W19 : une base est à jour tant que son âge ne dépasse pas son seuil (âge
+ * maximal du manifeste, sinon 7 jours, comme G16) ; sans date, jamais à jour.
+ */
+export function feedFresh(f: { updated_at?: string | null, max_age_days?: number | null } | null | undefined, now = Date.now()): boolean {
+  const t = f?.updated_at ? Date.parse(f.updated_at) : Number.NaN
+  // Même calcul que G16 (gates/evaluate.ts, freshnessReasons) : âge en jours non arrondi.
+  return Number.isFinite(t) && (now - t) / 86_400_000 <= (f?.max_age_days ?? FEED_DEFAULT_MAX_AGE_DAYS)
+}
+
 // ---- W20 : sources qui couvrent un type de composant ------------------------------------
 
 /**

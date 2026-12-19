@@ -3,7 +3,7 @@
   "$id": "urn:scanoria:schema:request:export-bundle:1",
   "$comment": "SPDX-License-Identifier: AGPL-3.0-or-later. Copyright (C) 2026 Vincent Tisseront. Contrat : docs/ARCHITECTURE.md.",
   "title": "Exporter un lot hors ligne signé",
-  "description": "Construit sous /var/lib/scanoria/bundles/ une archive tar signée par la clé de l'appliance : index du catalogue (toujours), images des modules choisis (dépôt OCI, empreintes conservées), bancs d'essai et bases feed dont ils dépendent (G1). dry_run estime seulement la taille. schedule enregistre l'export périodique (/etc/scanoria/bundle-export.json) ; scheduled est réservé au minuteur. Rotation : keep lots gardés. CLAUDE.md § 9.",
+  "description": "Construit sous /var/lib/scanoria/bundles/ une archive tar signée par la clé de l'appliance : index du catalogue (toujours), images des modules choisis (dépôt OCI, empreintes conservées), bancs d'essai et bases feed dont ils dépendent (G1). watch (1.3.6, W19) ajoute toutes les bases de veille installées ; un export sans module ni watch est refusé. dry_run estime seulement la taille. schedule enregistre l'export périodique (/etc/scanoria/bundle-export.json) ; scheduled est réservé au minuteur. Rotation : keep lots gardés. CLAUDE.md § 9.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -61,10 +61,29 @@
           "required": [
             "modules"
           ],
+          "anyOf": [
+            {
+              "properties": {
+                "modules": {
+                  "minItems": 1
+                }
+              }
+            },
+            {
+              "required": [
+                "watch"
+              ],
+              "properties": {
+                "watch": {
+                  "const": true
+                }
+              }
+            }
+          ],
           "properties": {
             "modules": {
               "type": "array",
-              "minItems": 1,
+              "minItems": 0,
               "maxItems": 64,
               "uniqueItems": true,
               "items": {
@@ -79,6 +98,10 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 10
+            },
+            "watch": {
+              "type": "boolean",
+              "description": "1.3.6 (W19) : ajoute toutes les bases de veille installées (OSV, EPSS, KEV, fins de vie, CVE, EUVD, exploits, CERT-FR, NVD, CSAF)."
             }
           }
         },
@@ -121,6 +144,10 @@
                     "type": "string",
                     "pattern": "^[a-z0-9][a-z0-9-]{1,40}$"
                   }
+                },
+                "watch": {
+                  "type": "boolean",
+                  "description": "1.3.6 (W19) : l'export périodique ajoute les bases de veille installées."
                 }
               }
             }

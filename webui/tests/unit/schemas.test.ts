@@ -219,9 +219,12 @@ const CASES: Record<RequestType, { valid: unknown[], invalid: unknown[] }> = {
       { modules: ['gitleaks'] }, { modules: ['gitleaks', 'osv-scanner'], dry_run: true, keep: 3 },
       { schedule: { enabled: true, every_days: 7, keep: 2, modules: ['gitleaks'] } },
       { schedule: { enabled: false, every_days: 1, keep: 1, modules: [] } }, { scheduled: true },
+      // 1.3.6 (W19) : bases de veille seules, ou avec des modules.
+      { modules: [], watch: true }, { modules: ['gitleaks'], watch: false, dry_run: true },
+      { schedule: { enabled: true, every_days: 7, keep: 2, modules: [], watch: true } },
     ],
     invalid: [
-      {}, { modules: [] }, { modules: ['../x'] }, { modules: ['gitleaks', 'gitleaks'] }, { modules: ['gitleaks'], keep: 0 },
+      {}, { modules: [] }, { modules: [], watch: false }, { modules: ['gitleaks'], watch: 'yes' }, { modules: ['../x'] }, { modules: ['gitleaks', 'gitleaks'] }, { modules: ['gitleaks'], keep: 0 },
       { modules: ['gitleaks'], scheduled: true }, { scheduled: false },
       { schedule: { enabled: true, every_days: 0, keep: 2, modules: [] } },
       { schedule: { enabled: true, every_days: 7, keep: 2, modules: [], last_run_at: null } },
