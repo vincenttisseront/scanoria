@@ -204,4 +204,33 @@ describe.skipIf(!DATABASE_URL)('remédiation : API, passe et évaluation I13 (Po
     expect((await c.db.pool.query(`SELECT state, error FROM remediations WHERE source = 'ai-fix'`)).rows).toEqual([{ state: 'error', error: expect.stringContaining('E_REMEDIATION_TIMEOUT') }])
     expect((await c.call(`/api/findings/${findingId}/fix`, { method: 'POST', client: operator, json: {} })).status).toBe(200)
   }, 60_000)
+
+  it('W13 : alerte de veille avec version corrigée → Renovate sans attendre l\'intervalle, une fois par alerte', async () => {
+    await writeModules(['bandit', 'renovate'])
+    try {
+      const count = async () => (await c.db.pool.query(`SELECT count(*)::int AS n FROM scans WHERE project_id = $1 AND trigger = 'remediation'`, [projectId])).rows[0].n as number
+      // Remédiation récente terminée : l'intervalle de 24 h la protège.
+      await c.db.pool.query(`UPDATE scans SET status = 'done', finished_at = now(), queued_at = now() - interval '1 hour' WHERE trigger = 'remediation'`)
+      const before = await count()
+      await remediationTick(c.db.pool, tickCfg(), () => {})
+      expect(await count()).toBe(before)
+      const minimist = (await c.db.pool.query<{ id: string }>(`SELECT id::text FROM findings WHERE fingerprint = $1`, ['8'.repeat(64)])).rows[0]!.id
+      // Reprise sans alerte (mise en service) : rien.
+      await c.db.pool.query(
+        `INSERT INTO veille_alerts (finding_id, project_id, advisory, reasons, baseline, alerted_at, updated_at) VALUES ($1, $2, 'CVE-2021-44906', '{exploited}', true, now(), now())`,
+        [minimist, projectId])
+      await remediationTick(c.db.pool, tickCfg(), () => {})
+      expect(await count()).toBe(before)
+      await c.db.pool.query(`UPDATE veille_alerts SET baseline = false, alerted_at = now() WHERE finding_id = $1`, [minimist])
+      await remediationTick(c.db.pool, tickCfg(), () => {})
+      expect(await count()).toBe(before + 1)
+      // Déjà servie depuis l'alerte : rien de plus.
+      await c.db.pool.query(`UPDATE scans SET status = 'done', finished_at = now() WHERE trigger = 'remediation'`)
+      await remediationTick(c.db.pool, tickCfg(), () => {})
+      expect(await count()).toBe(before + 1)
+    }
+    finally {
+      await writeModules([])
+    }
+  }, 60_000)
 })

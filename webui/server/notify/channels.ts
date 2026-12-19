@@ -7,14 +7,17 @@
 // ou rotation). Défauts sûrs (principe 8) : dès qu'un canal SMTP existe,
 // chaque administrateur qui a une adresse est abonné à appliance.alert,
 // finding.malicious, module.vulnerable, feed.stale et report.monthly ; s'il
-// retire ces abonnements, ils ne reviennent pas.
+// retire ces abonnements, ils ne reviennent pas. 1.3.2 (W17) : chaque personne
+// qui a une adresse reçoit aussi, sans rien régler, les alertes de veille qui
+// touchent ses fichiers (CODEOWNERS) ou les composants qu'elle suit (portée
+// « mine ») ; les administrateurs les reçoivent toutes.
 
 import { randomUUID } from 'node:crypto'
 import type { Queryable } from '../utils/db'
 import { decryptSecret, deleteSecret, encryptSecret, rotateSecret, secretInfo } from '../utils/secrets'
 import { writeAudit, type AuditActor } from '../utils/audit'
 import { canonicalJson, generateWebhookSecret, webhookHeaders } from './signature'
-import { renderTestEmail, roleAllows, TEST_EVENT, testWebhookPayload, type NotifyEvent } from './render'
+import { AUDIENCE_EVENTS, renderTestEmail, roleAllows, TEST_EVENT, testWebhookPayload, type NotifyEvent } from './render'
 import { SmtpConfig, WebhookConfig, type ChannelCreate } from './config'
 import { postWebhook, safeError, sendEmail } from './transport'
 import { appliancePolicy, defaultNativeTransports, isNativeKind, nativeAddressRefusal, parseNativeConfig, sendNativeTest, webhookHost, type ChannelKind, type NativeTransports } from './native'
@@ -31,8 +34,19 @@ export const DEFAULT_GENERATIONS: { setting: string, events: NotifyEvent[] }[] =
   { setting: 'notify.default_subscribed', events: ['appliance.alert', 'finding.malicious', 'module.vulnerable', 'feed.stale', 'report.monthly'] },
   { setting: 'notify.default_subscribed_v2', events: ['scan.failed'] },
   { setting: 'notify.default_subscribed_v3', events: ['module.update-failed'] },
+  { setting: 'notify.default_subscribed_v4', events: ['veille.alert'] },
 ]
 export const DEFAULT_ADMIN_EVENTS: NotifyEvent[] = DEFAULT_GENERATIONS.flatMap(g => g.events)
+
+/**
+ * W17 : abonnements par défaut de portée « mine », pour toute personne active
+ * qui a une adresse (un administrateur déjà abonné à tout n'en reçoit pas).
+ */
+export const DEFAULT_MINE_GENERATIONS: { setting: string, events: NotifyEvent[] }[] = [
+  { setting: 'notify.default_mine_v1', events: ['veille.alert'] },
+]
+
+export type SubscriptionScope = 'all' | 'mine'
 
 export class NotifyError extends Error {
   constructor(public readonly code: string, public readonly status = 400) {
@@ -253,13 +267,14 @@ export interface SubscriptionView {
   project_name: string | null
   user_id: number | null
   username: string | null
+  scope: SubscriptionScope
   created_at: string
 }
 
 export async function listSubscriptions(db: Queryable, f: { userId?: number, channelId?: string } = {}): Promise<SubscriptionView[]> {
   const { rows } = await db.query<SubscriptionView>(
     `SELECT s.id::text, s.channel_id::text, c.name AS channel_name, s.event, s.project_id::text, p.name AS project_name,
-            s.user_id::int AS user_id, u.username, ${TS('s.created_at')} AS created_at
+            s.user_id::int AS user_id, u.username, s.scope, ${TS('s.created_at')} AS created_at
        FROM notification_subscriptions s JOIN notification_channels c ON c.id = s.channel_id
        LEFT JOIN projects p ON p.id = s.project_id LEFT JOIN users u ON u.id = s.user_id
       WHERE ($1::bigint IS NULL OR s.user_id = $1) AND ($2::uuid IS NULL OR s.channel_id = $2)
@@ -267,11 +282,15 @@ export async function listSubscriptions(db: Queryable, f: { userId?: number, cha
   return rows
 }
 
-/** Ajoute des abonnements (déjà présents : ignorés) ; rend le nombre créé. */
-export async function addSubscriptions(db: Queryable, args: { channelId: string, events: NotifyEvent[], projectId: string | null, userId: number | null }, actor: AuditActor): Promise<number> {
+/** Ajoute des abonnements (déjà présents : ignorés, ou portée changée) ; rend le nombre créé ou changé. */
+export async function addSubscriptions(db: Queryable, args: { channelId: string, events: NotifyEvent[], projectId: string | null, userId: number | null, scope?: SubscriptionScope }, actor: AuditActor): Promise<number> {
+  const scope: SubscriptionScope = args.scope ?? 'all'
   const ch = await getChannel(db, args.channelId)
   if (!ch) throw new NotifyError('E_NOT_FOUND', 404)
   if (args.userId !== null && ch.kind !== 'smtp') throw new NotifyError('E_PERSONAL_SMTP_ONLY')
+  // « mine » : abonnement personnel seulement (le public d'un événement est une liste de comptes).
+  if (scope === 'mine' && args.userId === null) throw new NotifyError('E_SCOPE_PERSONAL_ONLY')
+  if (scope === 'mine' && args.events.some(e => !AUDIENCE_EVENTS.has(e))) throw new NotifyError('E_SCOPE_EVENT')
   if (args.projectId) {
     const p = await db.query(`SELECT 1 FROM projects WHERE id = $1`, [args.projectId])
     if (!p.rows.length) throw new NotifyError('E_NOT_FOUND', 404)
@@ -286,11 +305,14 @@ export async function addSubscriptions(db: Queryable, args: { channelId: string,
   let n = 0
   for (const event of args.events) {
     const r = await db.query(
-      `INSERT INTO notification_subscriptions (channel_id, event, project_id, user_id) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`,
-      [args.channelId, event, args.projectId, args.userId])
+      // Déjà abonné avec l'autre portée : la portée demandée remplace l'ancienne (comptée comme créée).
+      `INSERT INTO notification_subscriptions (channel_id, event, project_id, user_id, scope) VALUES ($1, $2, $3, $4, $5)
+       ON CONFLICT (channel_id, event, COALESCE(project_id, '00000000-0000-0000-0000-000000000000'::uuid), COALESCE(user_id, 0))
+       DO UPDATE SET scope = EXCLUDED.scope WHERE notification_subscriptions.scope <> EXCLUDED.scope`,
+      [args.channelId, event, args.projectId, args.userId, scope])
     n += r.rowCount ?? 0
   }
-  await writeAudit(db, { actor, action: 'notify.subscribe', outcome: 'success', targetType: 'notification-channel', targetId: args.channelId, details: { events: args.events, project_id: args.projectId, user_id: args.userId, created: n } })
+  await writeAudit(db, { actor, action: 'notify.subscribe', outcome: 'success', targetType: 'notification-channel', targetId: args.channelId, details: { events: args.events, project_id: args.projectId, user_id: args.userId, scope, created: n } })
   return n
 }
 
@@ -320,23 +342,29 @@ export async function applyDefaultSubscriptions(db: Queryable): Promise<number> 
   const ch = await personalChannel(db)
   if (!ch) return 0
   let n = 0
-  for (const g of DEFAULT_GENERATIONS) n += await applyGeneration(db, ch.id, g.setting, g.events)
+  for (const g of DEFAULT_GENERATIONS) n += await applyGeneration(db, ch.id, g.setting, g.events, 'admins')
+  // Après les défauts des administrateurs : un administrateur abonné à tout n'a pas d'abonnement « mine ».
+  for (const g of DEFAULT_MINE_GENERATIONS) n += await applyGeneration(db, ch.id, g.setting, g.events, 'everyone')
   return n
 }
 
-async function applyGeneration(db: Queryable, channelId: string, setting: string, events: NotifyEvent[]): Promise<number> {
+async function applyGeneration(db: Queryable, channelId: string, setting: string, events: NotifyEvent[], who: 'admins' | 'everyone'): Promise<number> {
   const done = (await db.query<{ value: unknown }>(`SELECT value FROM appliance_settings WHERE key = $1`, [setting])).rows[0]?.value
   const already = new Set(Array.isArray(done) ? done.filter((x): x is string => typeof x === 'string') : [])
-  const { rows } = await db.query<{ id: string }>(
-    `SELECT id::text FROM users WHERE role = 'admin' AND is_active AND email IS NOT NULL AND kind = 'human' ORDER BY id`)
+  const scope: SubscriptionScope = who === 'admins' ? 'all' : 'mine'
+  const { rows } = await db.query<{ id: string, role: string }>(
+    `SELECT id::text, role FROM users WHERE ($1::boolean IS FALSE OR role = 'admin') AND is_active AND email IS NOT NULL AND kind = 'human' ORDER BY id`,
+    [who === 'admins'])
   const fresh = rows.map(r => Number(r.id)).filter(id => !already.has(`${channelId}:${id}`))
   if (!fresh.length) return 0
+  const roles = new Map(rows.map(r => [Number(r.id), r.role]))
   let n = 0
   for (const userId of fresh) {
     for (const event of events) {
+      if (!roleAllows(roles.get(userId) ?? '', event)) continue
       const r = await db.query(
-        `INSERT INTO notification_subscriptions (channel_id, event, project_id, user_id) VALUES ($1, $2, NULL, $3) ON CONFLICT DO NOTHING`,
-        [channelId, event, userId])
+        `INSERT INTO notification_subscriptions (channel_id, event, project_id, user_id, scope) VALUES ($1, $2, NULL, $3, $4) ON CONFLICT DO NOTHING`,
+        [channelId, event, userId, scope])
       n += r.rowCount ?? 0
     }
     already.add(`${channelId}:${userId}`)
@@ -349,7 +377,7 @@ async function applyGeneration(db: Queryable, channelId: string, setting: string
      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
     [setting, JSON.stringify(kept)])
   if (n) {
-    await writeAudit(db, { actor: { type: 'system' }, action: 'notify.default-subscriptions', outcome: 'success', targetType: 'notification-channel', targetId: channelId, details: { users: fresh, events } })
+    await writeAudit(db, { actor: { type: 'system' }, action: 'notify.default-subscriptions', outcome: 'success', targetType: 'notification-channel', targetId: channelId, details: { users: fresh, events, scope } })
   }
   return n
 }
