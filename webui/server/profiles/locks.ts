@@ -8,7 +8,8 @@
 //
 // « Plus strict », règle par règle :
 // - new_code_only : false (tout le code est évalué) ;
-// - max_secrets, feed_max_age_days, epss_block_from : nombre plus petit
+// - max_secrets, feed_max_age_days, epss_block_from, exploit_maturity_block_from,
+//   threat_block_from : nombre plus petit
 //   (null = règle inactive, donc le plus souple) ;
 // - vuln_block_from, sast_block_from, iac_block_from : gravité plus basse
 //   (null = jamais bloquant, le plus souple) ;
@@ -43,6 +44,8 @@ export const RULE_DIRECTION: Record<keyof GateRules, Direction> = {
   critical_block_from: 'severity',
   critical_chains_block: 'true',
   critical_coverage_required: 'true',
+  exploit_maturity_block_from: 'lower',
+  threat_block_from: 'lower',
 }
 
 /** Rang de sévérité d'un seuil : plus petit = plus strict ; null (jamais bloquant) = le plus souple. */

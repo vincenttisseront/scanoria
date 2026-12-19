@@ -193,6 +193,8 @@ const L = {
     'critical-chain': ['Chaînes toxiques du chemin critique', 'Critical path toxic chains'],
     'critical-score': ['Résultats en zone critique', 'Findings in a critical zone'],
     'critical-coverage': ['Chemin critique non calculé en entier', 'Critical path not fully computed'],
+    'exploit-maturity': ['Exploitation au-dessus du seuil', 'Exploitation above the threshold'],
+    'threat': ['Indice de menace au-dessus du seuil', 'Threat index above the threshold'],
   },
   verdicts: {
     passed: ['favorable', 'passed'],

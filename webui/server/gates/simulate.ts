@@ -54,6 +54,8 @@ const RULE_OF_CODE: Record<string, keyof GateRules> = {
   'critical-chain': 'critical_chains_block',
   'critical-score': 'critical_block_from',
   'critical-coverage': 'critical_coverage_required',
+  'exploit-maturity': 'exploit_maturity_block_from',
+  'threat': 'threat_block_from',
 }
 
 export interface SimulationItem {

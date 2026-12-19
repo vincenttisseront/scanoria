@@ -361,4 +361,6 @@ export function satisfiesAppliance(constraint: string | undefined, version: stri
 }
 
 /** Modules recommandés au premier accès (CLAUDE.md § 5.3) : légers, sans service permanent. */
-export const RECOMMENDED_IDS = ['gitleaks', 'osv-scanner', 'trivy', 'syft', 'grype', 'shellcheck', 'actionlint', 'checkov', 'epss', 'kev', 'eol'] as const
+export const RECOMMENDED_IDS = ['gitleaks', 'osv-scanner', 'trivy', 'syft', 'grype', 'shellcheck', 'actionlint', 'checkov', 'epss', 'kev', 'eol',
+  // 1.3.1 (W2, W4, W7) : veille de la menace réelle ; EUVD actif par défaut (décision D3).
+  'cvelist', 'euvd', 'exploitdb', 'metasploit-meta', 'nuclei-cves'] as const
