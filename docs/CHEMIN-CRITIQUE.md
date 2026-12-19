@@ -200,6 +200,11 @@ Pour chaque famille : la technique, un cas réel qui l'illustre, ce que Scanoria
 | Secret commité, dans l'historique ou dans une couche d'image | fuites courantes | gitleaks, TruffleHog, Trivy, F7 jusqu'à révocation | priorité des secrets selon leur portée | un secret en Z6/Z7 (jeton de déploiement, clé cloud) passe en tête de F7, chaîne C4 |
 | Runner auto-hébergé sur dépôt public | exécution de code de PR externes | règle de la section 8 pour l'appliance | non vérifié sur les dépôts analysés | règle « `runs-on: self-hosted` dans un dépôt public » (la visibilité vient de J1) |
 
+**Livré en P5 (1.2.12)** : module **poutine** (v1.1.6, Apache-2.0, hors réseau) pour GitHub Actions, GitLab CI, Azure Pipelines et Tekton, et module `cicd-check` de l'appliance pour les politiques OIDC des clouds (AWS, GCP) et les caractères invisibles ou bidirectionnels. Écarts assumés :
+- gravités **medium** au plus, comme en P4 : un `high` bloquerait par `sast_block_from` alors que les règles du chemin critique sont inactives par défaut ;
+- le runner auto-hébergé est signalé par poutine quand un déclencheur de PR le vise ; la visibilité du dépôt (public ou privé) n'est connue que de la forge et sera lue avec P6 ;
+- les caractères invisibles sont relevés par un module ordinaire et non par le runner, pour profiter du banc d'essai, des canaris et de la couverture ; `medium` dans un fichier d'agent, `low` ailleurs, `medium` pour un contrôle bidirectionnel.
+
 ### 6.3 Injection et vulnérabilités applicatives
 | Technique | Déjà couvert | Manque | Correction |
 |---|---|---|---|

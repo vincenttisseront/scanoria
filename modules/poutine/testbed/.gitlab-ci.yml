@@ -1,0 +1,9 @@
+# Banc d'essai Scanoria (poutine) : pipeline piégé volontairement, jamais lancé.
+spec:
+  inputs:
+    titre:
+      default: exemple
+---
+annonce:
+  script:
+    - echo "$[[ inputs.titre | expand_vars ]]"

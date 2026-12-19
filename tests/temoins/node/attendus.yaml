@@ -58,3 +58,6 @@ modules:
     expect:
       - { rule: supply-check/lockfile-integrity, min: 3 }   # entrées sans integrity
       - { rule: supply-check/unpinned-base-image, min: 1 }  # node:latest
+  cicd-check:
+    empty: true
+    reason: aucune politique de confiance OIDC ni caractère invisible ou bidirectionnel

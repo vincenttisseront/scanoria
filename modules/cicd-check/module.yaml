@@ -1,0 +1,68 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Vincent Tisseront
+#
+# Module cicd-check (1.2.12, P5) : contrôles de CI/CD relevés SANS RIEN
+# EXÉCUTER dans tous les fichiers du dépôt : politiques de confiance OIDC
+# des clouds (AWS en JSON, Terraform ou CloudFormation, fournisseur
+# d'identité de charge GCP) qui admettent tout dépôt de la forge, aucun sujet
+# ou toute branche ; caractères de contrôle bidirectionnels (« Trojan
+# Source ») ; caractères invisibles (étiquettes Unicode, espace sans chasse…),
+# plus graves dans un fichier d'instructions d'agent ou une configuration MCP.
+# Outil de l'appliance (scan-tools/cicd-check, bibliothèque standard), monté
+# en lecture seule sur /scanoria et lancé par le python3 de l'image officielle
+# python, la même que supply-check.
+#
+# Gravités ≤ medium : avec le gate par défaut (sast_block_from: high), aucun
+# verdict ne change (décision P1–P7 : effet sur le verdict seulement par une
+# règle validée par un administrateur).
+id: cicd-check
+name: Contrôles CI/CD et caractères cachés
+description:
+  fr: Repère sans rien exécuter les politiques OIDC des clouds trop larges ou sans sujet, les caractères bidirectionnels et les caractères invisibles (instructions cachées aux agents IA).
+  en: Finds, without running anything, cloud OIDC trust policies that are too broad or have no subject, bidirectional characters and invisible characters (instructions hidden from AI agents' reviewers).
+type: scanner
+categories: [ci]
+license:
+  spdx: AGPL-3.0-or-later
+  url: https://spdx.org/licenses/AGPL-3.0-or-later.html
+  restrictions: none
+  verified_at: "2026-12-19"
+# Outil livré avec l'appliance (src/rootfs/usr/lib/scanoria/scan-tools/cicd-check, AGPL-3.0-or-later) ;
+# l'amont ci-dessous est celui de l'image qui l'exécute.
+upstream:
+  homepage: https://www.python.org/
+  source: https://github.com/docker-library/python
+image: docker.io/library/python@sha256:7249d5587b78209a006dc4a3b5340678f84ea729239193aa559962cd8c1fce50
+version: "1.0.0"
+resources: { min_ram_mb: 256, min_cpu: 1, disk_mb: 200 }
+hostname: null
+requires: { modules: [git-fetch], feeds: [], appliance: ">=1.2.12" }
+conflicts: []
+needs: { sysctl: {}, postgres: false }
+options:
+  type: object
+  additionalProperties: false
+  properties: {}
+scan:
+  inputs: [repo, archive]
+  command: ["python3", "-I", "/scanoria/cicd_check.py", "/src", "/out/cicd.sarif"]
+  tool: cicd-check
+  # Aucun applies_to : les caractères cachés se cherchent dans tout dépôt.
+  timeout_s: 300
+  network: none
+  exit_codes_ok: [0]
+outputs:
+  sarif: { path: /out/cicd.sarif, version: "2.1.0" }
+testbed:
+  path: testbed/
+  expect:
+    # repo:exemple/* (trust.json).
+    - { rule: cicd-check/oidc-trust-broad-subject, min: 1 }
+    # Rôle AWS sans sujet (fournisseur GitLab nommé) et fournisseur GCP sans attribute_condition.
+    - { rule: cicd-check/oidc-trust-missing-subject, min: 2 }
+    - { rule: cicd-check/oidc-trust-any-ref, min: 1 }
+    - { rule: cicd-check/bidi-control, min: 1 }
+    # Étiquettes Unicode dans .cursor/rules/style.mdc, espace sans chasse dans AGENTS.md.
+    - { rule: cicd-check/invisible-unicode-agent, min: 2 }
+health: { command: ["python3", "--version"] }
+upgrade: { policy: on-demand }
