@@ -188,6 +188,17 @@ MCM="$ROOT/modules/mcp-scanner"
 expect "mcp : éléments découverts dans le banc d'essai" \
 	"$(pycall "$MCP" 'print(" ".join(sorted(i["kind"] + ":" + i["name"] for i in m.discover(args[0]))))' "$MCM/testbed")" \
 	"server:fichiers server:notes tool:add_numbers tool:format_text tool:weather"
+# 1.4.5 : annonce enregistrée du serveur MCP de l'appliance (instructions de initialize et tous les outils).
+expect "mcp : annonce du serveur de l'appliance lue (instructions et outils)" \
+	"$(pycall "$MCP" 'import collections; print(" ".join("%s=%d" % kv for kv in sorted(collections.Counter(i["kind"] for i in m.discover(args[0])).items())))' "$ROOT/webui/tests/mcp-self")" \
+	"instructions=2 tool=$(jq -s '[.[].tools | length] | add' "$ROOT"/webui/tests/mcp-self/*.json)"
+# Réponses JSON-RPC enregistrées telles quelles (enveloppe result) : lues de même.
+mkdir -p "$TMP/rpc"
+jq '{jsonrpc: "2.0", id: 1, result: {serverInfo, instructions}}' "$ROOT/webui/tests/mcp-self/mcp-server.en.json" > "$TMP/rpc/init.json"
+jq '{jsonrpc: "2.0", id: 2, result: {tools}}' "$ROOT/webui/tests/mcp-self/mcp-server.en.json" > "$TMP/rpc/list.json"
+expect "mcp : réponses JSON-RPC enregistrées lues (enveloppe result)" \
+	"$(pycall "$MCP" 'import collections; print(" ".join("%s=%d" % kv for kv in sorted(collections.Counter(i["kind"] for i in m.discover(args[0])).items())))' "$TMP/rpc")" \
+	"instructions=1 tool=$(jq '.tools | length' "$ROOT/webui/tests/mcp-self/mcp-server.en.json")"
 # Configuration de serveur : seuls les noms des variables d'environnement sortent, jamais leurs valeurs.
 mkdir -p "$TMP/mc"
 python3 - "$TMP/mc/.mcp.json" <<'EOF'

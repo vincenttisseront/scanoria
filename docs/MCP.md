@@ -89,7 +89,7 @@ Les connecteurs de claude.ai, de Claude Desktop et de Cowork **partent des serve
 | 1.4.0 | M1, M2, M3, M5 (lecture), M7 (Claude Code), M8 | tests d'intégration contre un vrai PostgreSQL : jeton montré une fois, portées, `ai_opt_out` invisible, restriction par projet, données hostiles, rôle plafonné, jetons révoqués ou expirés, Origin, quotas ; client officiel du SDK vérifié à la main (initialize, tools/list, tools/call) ; batterie automatique avec ce client en 1.4.4, **K5 (Cisco MCP Scanner) sur notre propre serveur** en 1.4.5 |
 | 1.4.2 | M4 (`start_scan`, `wait_for_verdict`, `request_exception`), M5 (actions) | « non humain jamais approbateur », DAST actif refusé, quota d'analyses |
 | 1.4.4 | M6 (OAuth 2.1 intégré, D1), M7 complété (pont stdio, tunnel) | flux complet code + PKCE, audience, CIMD, enregistrement dynamique, code rejoué, jeton de rafraîchissement réutilisé, jeton refusé sur une autre ressource ; **batterie du SDK officiel** (`@modelcontextprotocol/client`) en HTTPS : découverte, enregistrement, consentement, `iss`, rafraîchissement automatique, pont stdio |
-| 1.4.5 | K5 (Cisco MCP Scanner) lancé sur le serveur MCP de l'appliance en CI | aucun constat bloquant sur nos propres outils |
+| 1.4.5 | K5 (Cisco MCP Scanner) lancé sur le serveur MCP de l'appliance en CI | annonce du serveur (`initialize` et `tools/list`, français et anglais, réunies dans `webui/tests/mcp-self/` et vérifiées identiques à ce que rend le gestionnaire du protocole) passée dans l'image du module, confinée comme sur l'appliance : **zéro constat** exigé ; la même annonce aux instructions piégées doit être signalée (témoin) |
 
 Chaque version : une PR, une section du `CHANGELOG.md`, CI verte, fusion seulement après la dernière 1.3.x.
 
@@ -181,7 +181,7 @@ Ce que fait le serveur à chaque appel :
 - `wait_for_verdict` renvoie la progression dans sa réponse, pas en notifications MCP : le serveur est sans état et répond en JSON.
 - Les outils renvoient `structuredContent` sans `outputSchema` déclaré.
 - `get_watch_feed` n'est pas encore exposé.
-- Le passage de K5 (Cisco MCP Scanner) sur notre propre serveur est prévu en 1.4.5.
+- K5 passe sur notre serveur avec ses règles YARA (1.4.5) ; son juge LLM (`mcp-scanner-llm`) n'y est pas lancé en CI, faute de vrai modèle : il s'applique quand Scanoria analyse son propre dépôt avec un connecteur IA.
 - Le parcours par le tunnel de Claude Enterprise n'a pas encore été essayé sur un tunnel réel (ci-dessus) ; les métadonnées du serveur d'autorisation gardent l'émetteur de l'appliance, d'où la configuration OAuth saisie dans le connecteur.
 - L'audience `resource` est contrôlée à la demande et à l'échange, mais pas enregistrée sur le jeton : les deux audiences admises désignent le même serveur MCP.
 - Le rafraîchissement des jetons n'est pas inscrit au journal d'audit (seuls le premier échange et les révocations le sont).

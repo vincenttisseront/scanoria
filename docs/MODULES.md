@@ -979,7 +979,7 @@ seule sur `/scanoria`).
 | Module | Version | Lancé si le dépôt contient | Ce qu'il relève |
 |---|---|---|---|
 | `agentic-radar` (K7) | 0.14.2 | `*.py`, `*.json` | workflows LangGraph, CrewAI, n8n, OpenAI Agents, AutoGen : agents, outils, serveurs MCP, graphe ; vulnérabilités connues des outils (exécution de code…) |
-| `mcp-scanner` (K5) | 4.8.7 | `*.json`, `*.py`, `*.js`, `*.ts`… | outils, invites et serveurs MCP déclarés (listes JSON, `mcpServers`, décorateurs Python, `.tool(…)` JS/TS) : empoisonnement d'outil, injection d'invite, exfiltration (règles YARA) |
+| `mcp-scanner` (K5) | 4.8.7 | `*.json`, `*.py`, `*.js`, `*.ts`… | outils, invites et serveurs MCP déclarés (listes JSON, réponses `initialize` enregistrées et leurs instructions depuis la 1.4.5, `mcpServers`, décorateurs Python, `.tool(…)` JS/TS) : empoisonnement d'outil, injection d'invite, exfiltration (règles YARA) |
 | `skill-scanner` (K6) | 2.3.2 | `SKILL.md` | dossiers de skills d'agents : injection d'invite, exfiltration, exécution de commandes (analyse statique, comportementale et YARA-X) |
 
 Choix de confinement :
