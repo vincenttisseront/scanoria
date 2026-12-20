@@ -6,7 +6,7 @@
 //   ne garde que l'empreinte SHA-256 et le préfixe (8 caractères).
 // - Expiration obligatoire : 30 jours par défaut, 90 au plus.
 // - Portées : « read » en 1.4.0 ; « scan » et « exception:request » arrivent
-//   avec les outils d'action (1.4.1), la base les accepte déjà.
+//   avec les outils d'action (1.4.2), la base les accepte déjà.
 // - Restriction facultative à une liste de projets.
 // - Le rôle effectif est celui de l'utilisateur au moment de l'appel, plafonné
 //   à « operator » : un jeton MCP n'ouvre jamais un droit d'administration.

@@ -124,7 +124,10 @@ def wait_request(con, rid, label, timeout):
         if st == "ok":
             return obj
         if st in ("error", "rejected", "lost"):
-            raise Fail("%s : demande %s en %s : %s" % (label, rid, st, json.dumps(obj.get("result") or obj.get("error"))[:800]))
+            # Ligne de helper_requests : code, message et sortie (1.4.1 : le diagnostic
+            # lisait result/error, absents, et n'affichait que « null »).
+            why = {k: obj.get(k) for k in ("code", "message", "output") if obj.get(k) is not None}
+            raise Fail("%s : demande %s en %s : %s" % (label, rid, st, json.dumps(why, ensure_ascii=False)[:800]))
         time.sleep(10)
     raise Fail("%s : demande %s non terminée en %d s" % (label, rid, timeout))
 

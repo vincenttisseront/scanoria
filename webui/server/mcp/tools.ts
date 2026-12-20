@@ -5,7 +5,7 @@
 // que la route REST correspondante (mêmes requêtes, mêmes bornes), après le
 // contrôle de visibilité de access.ts. Aucun outil n'écrit quoi que ce soit :
 // les outils d'action (lancer une analyse, demander une exception) arrivent en
-// 1.4.1, et aucun outil n'approuvera, ne triera ni ne réglera jamais (J15).
+// 1.4.2, et aucun outil n'approuvera, ne triera ni ne réglera jamais (J15).
 
 import { z } from 'zod'
 import type { Queryable } from '../utils/db'

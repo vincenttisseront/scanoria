@@ -125,6 +125,87 @@ def _latest_from_atom(tmp, repo):
     return best
 
 
+# Sondage des adresses publiques (1.4.1) : le flux Atom ne liste que les dix
+# dernières releases ; dix versions de l'appliance publiées après le dernier
+# catalogue l'en font sortir. Les numéros de catalogue se suivent (catalog/VERSION
+# augmenté de un) : recherche par bonds puis par dichotomie, puis pas à pas au-delà,
+# jusqu'à PROBE_GAPS numéros absents de suite (un trou plus large n'est pas suivi).
+PROBE_MAX = 100000
+PROBE_GAPS = 3
+PROBE_REJECTED = 20
+TITLE_RE = re.compile(rb"<title>([^<]{0,400})</title>", re.I)
+
+
+def _probe(tmp, repo, n):
+    """La release catalog-v<n> publie-t-elle ses empreintes (adresse publique) ?"""
+    dest = os.path.join(tmp, "probe")
+    code, _ = selfupdate.curl(download_url(repo, n, "SHA256SUMS"), dest, MAX_SUMS, timeout=30)
+    if os.path.exists(dest):
+        os.unlink(dest)
+    if code == 0:
+        raise Fail("E_NETWORK", "GitHub unreachable")
+    if code not in (200, 404):
+        raise Fail("E_NETWORK", "cannot probe catalog-v%d (HTTP %d)" % (n, code))
+    return code == 200
+
+
+def _tag_rejected(tmp, repo, n):
+    """Nom de la release lu dans le titre de sa page publique (« Release <nom> ·
+    <dépôt> · GitHub ») et marqué comme le fait selfupdate.rejected(). Page
+    illisible : non rejetée (l'index reste vérifié par la clé épinglée)."""
+    dest = os.path.join(tmp, "tag.html")
+    code, _ = selfupdate.curl("%s/%s/releases/tag/catalog-v%d" % (selfupdate.GITHUB, repo, n), dest, 4 << 20, timeout=30)
+    try:
+        with open(dest, "rb") as f:
+            m = TITLE_RE.search(f.read()) if code == 200 else None
+    except FileNotFoundError:
+        m = None
+    finally:
+        if os.path.exists(dest):
+            os.unlink(dest)
+    if not m:
+        return False
+    name = m.group(1).decode("utf-8", "replace").strip()
+    if name.startswith("Release "):
+        name = name[len("Release "):]
+    return selfupdate.rejected(name.strip())
+
+
+def _latest_by_probe(tmp, repo, low):
+    """Plus grand N publié et non rejeté au-delà de `low` (numéro connu, 0 =
+    aucun) ; `low` lui-même s'il n'y a rien de plus récent ; None si rien."""
+    lo = low if low and _probe(tmp, repo, low) else 0
+    hi, step = None, 1
+    while hi is None:
+        k = lo + step
+        if k > PROBE_MAX:
+            hi = PROBE_MAX + 1
+        elif _probe(tmp, repo, k):
+            lo, step = k, step * 2
+        else:
+            hi = k
+    while hi - lo > 1:
+        mid = (lo + hi) // 2
+        if _probe(tmp, repo, mid):
+            lo = mid
+        else:
+            hi = mid
+    k, misses = lo + 1, 0
+    while misses < PROBE_GAPS and k <= PROBE_MAX:
+        if _probe(tmp, repo, k):
+            lo, misses = k, 0
+        else:
+            misses += 1
+        k += 1
+    for _ in range(PROBE_REJECTED):
+        if lo <= low or not _tag_rejected(tmp, repo, lo):
+            return lo or None
+        lo -= 1
+        while lo > low and not _probe(tmp, repo, lo):
+            lo -= 1
+    raise Fail("E_NOT_FOUND", "only rejected catalog releases after catalog-v%d" % low)
+
+
 def find_latest(tmp, repo):
     """Numéro N de la dernière release catalog-v<N> publiée, ou Fail."""
     code, best = _latest_from_api(tmp, repo)
@@ -134,7 +215,20 @@ def find_latest(tmp, repo):
         return best
     if code == 404:
         raise Fail("E_NOT_FOUND", "repository or releases not found")
-    best = _latest_from_atom(tmp, repo)  # 403/429 ou API injoignable
+    # 403/429 ou API injoignable : flux Atom, puis sondage au-delà du plus grand
+    # numéro connu. Un catalogue trouvé dans le flux est gardé si le sondage échoue.
+    try:
+        best = _latest_from_atom(tmp, repo)
+    except Fail as e:
+        common.log("catalog: releases feed unusable (%s), probing release addresses" % e.message)
+        best = None
+    if best is None:
+        best = _latest_by_probe(tmp, repo, installed_number())
+    else:
+        try:
+            best = max(best, _latest_by_probe(tmp, repo, best) or 0)
+        except Fail as e:
+            common.log("catalog: probing after the releases feed failed (%s)" % e.message)
     if best is None:
         raise Fail("E_NOT_FOUND", "no catalog release found")
     return best

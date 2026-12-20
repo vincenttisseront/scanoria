@@ -81,9 +81,15 @@ cat > "$STUBS/curl" <<-EOF
 	    code, src = int(c), fix + "/api-releases.json"
 	elif url == "https://github.com/exemple/scanoria/releases.atom":
 	    code, src = 200, fix + "/releases.atom"
+	elif url.startswith("https://github.com/exemple/scanoria/releases/tag/"):
+	    p = fix + "/tag/" + url.rsplit("/", 1)[1] + ".html"
+	    if os.path.isfile(p):
+	        code, src = 200, p
 	elif url.startswith("https://github.com/exemple/scanoria/releases/download/"):
 	    p = fix + "/rel/" + url.split("/releases/download/", 1)[1]
-	    if os.path.isfile(p):
+	    if os.path.exists(fix + "/download-code"):
+	        code = int(open(fix + "/download-code").read().strip())
+	    elif os.path.isfile(p):
 	        code, src = 200, p
 	elif url.startswith("https://feeds.exemple.test/"):
 	    # Base de vulnérabilités factice (feeds.py, 0.3.4) : une archive zip par écosystème.
@@ -352,7 +358,67 @@ cat > "$FIX/releases.atom" <<-'EOF'
 EOF
 hx refresh-catalog '{}'
 expect "refresh-catalog : repli sur releases.atom en 429 (rejetée ignorée)" "$(code)/$(jq -r .output.version <<< "$R")" OK/4
+# 1.4.1 : flux Atom limité aux dix dernières releases, toutes de l'appliance ;
+# le catalogue est trouvé en sondant les adresses publiques des releases.
+# Index installé gardé puis remis en place : la suite repart de catalog-v4.
+cp -a "$T/var/lib/scanoria/catalog" "$TMP/catalog-saved"
+{
+	echo '<?xml version="1.0" encoding="UTF-8"?>'
+	echo '<feed xmlns="http://www.w3.org/2005/Atom">'
+	for i in 0 1 2 3 4 5 6 7 8 9; do
+		echo "<entry><title>Scanoria 0.2.$i</title><link rel=\"alternate\" href=\"https://github.com/exemple/scanoria/releases/tag/v0.2.$i\"/></entry>"
+	done
+	echo '</feed>'
+} > "$FIX/releases.atom"
+publish 5 "$ALL"
+publish 6 "$ALL"
+hx refresh-catalog '{}'
+expect "refresh-catalog : catalogue sorti du flux Atom trouvé par sondage" "$(code)/$(jq -r .output.version <<< "$R")" OK/6
+mkdir -p "$FIX/tag"
+printf '<html><head><title>Release [rejected] Catalogue Scanoria 7 · exemple/scanoria</title></head></html>\n' > "$FIX/tag/catalog-v7.html"
+publish 7 "$ALL"
+hx refresh-catalog '{}'
+expect "refresh-catalog : sondage, release rejetée ignorée" "$(code)/$(jq -r .output.version <<< "$R")" OK/6
+publish 9 "$ALL"
+hx refresh-catalog '{}'
+expect "refresh-catalog : sondage, numéro manquant toléré" "$(code)/$(jq -r .output.version <<< "$R")" OK/9
+echo '<html>' > "$FIX/releases.atom"
+publish 10 "$ALL"
+hx refresh-catalog '{}'
+expect "refresh-catalog : flux Atom illisible, sondage seul" "$(code)/$(jq -r .output.version <<< "$R")" OK/10
+rm -rf "$T/var/lib/scanoria/catalog"
+hx refresh-catalog '{}'
+expect "refresh-catalog : sondage sans index installé (premier démarrage)" "$(code)/$(jq -r .output.version <<< "$R")" OK/10
+publish 13 "$ALL"
+hx refresh-catalog '{}'
+expect "refresh-catalog : sondage, deux numéros manquants tolérés" "$(code)/$(jq -r .output.version <<< "$R")" OK/13
+for n in 14 15 16; do
+	publish $n "$ALL"
+	printf '<title>Release [rejected] Catalogue Scanoria %s · exemple/scanoria · GitHub</title>\n' $n > "$FIX/tag/catalog-v$n.html"
+done
+hx refresh-catalog '{}'
+expect "refresh-catalog : sondage, plusieurs releases rejetées de suite ignorées" "$(code)/$(jq -r .output.version <<< "$R")" OK/13
+printf '<title>Release Catalogue Scanoria 17 [rejected] · exemple/scanoria · GitHub</title>\n' > "$FIX/tag/catalog-v17.html"
+publish 17 "$ALL"
+hx refresh-catalog '{}'
+expect "refresh-catalog : sondage, « [rejected] » compté en tête du nom seulement" "$(code)/$(jq -r .output.version <<< "$R")" OK/17
+echo 429 > "$FIX/download-code"
+hx refresh-catalog '{}'
+expect "refresh-catalog : sondage limité (429) → erreur réseau" "$(code)" E_NETWORK
+rm "$FIX/download-code"
+cat > "$FIX/releases.atom" <<-'EOF'
+	<?xml version="1.0" encoding="UTF-8"?>
+	<feed xmlns="http://www.w3.org/2005/Atom">
+	<entry><title>Catalogue Scanoria 17</title><link rel="alternate" href="https://github.com/exemple/scanoria/releases/tag/catalog-v17"/></entry>
+	</feed>
+EOF
+publish 18 "$ALL"
+hx refresh-catalog '{}'
+expect "refresh-catalog : catalogue du flux complété par le sondage" "$(code)/$(jq -r .output.version <<< "$R")" OK/18
 rm "$FIX/api-code"
+rm -rf "$T/var/lib/scanoria/catalog" "$FIX/tag" "$REL"/catalog-v{5,6,7,9,10,13,14,15,16,17,18}
+cp -a "$TMP/catalog-saved" "$T/var/lib/scanoria/catalog"
+publish 4 "$ALL"
 
 # === 2. Demandes hostiles ===================================================
 hx install-modules '{"modules": [{"id": "../etc", "version": "1", "options": {}}], "accept_licenses": []}'
