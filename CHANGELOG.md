@@ -10,6 +10,16 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.4.5 — non publiée
+
+### Ajouté
+
+- **Notre serveur MCP passé dans Cisco MCP Scanner (K5).** Ce que le serveur MCP de l'appliance annonce à Claude (instructions de `initialize` et liste complète des outils, en français et en anglais) est enregistré dans le dépôt ; un test vérifie que l'enregistrement est exactement la réponse du serveur. En CI, l'image du module `mcp-scanner`, confinée comme sur l'appliance, l'analyse avec ses règles YARA : aucun constat n'est admis. Un témoin piégé vérifie que l'analyse a bien lu l'annonce.
+
+### Modifié
+
+- **Module `mcp-scanner` : instructions des serveurs analysées.** Une réponse `initialize` enregistrée en JSON (`serverInfo`, `instructions`) est maintenant relevée : ses instructions, lues par le client comme une invite, passent par les mêmes règles (empoisonnement, injection d'invite, exfiltration) que les descriptions d'outils. Les réponses enregistrées dans leur enveloppe JSON-RPC (`result`) sont aussi lues.
+
 ## 1.4.4 — non publiée
 
 ### Ajouté

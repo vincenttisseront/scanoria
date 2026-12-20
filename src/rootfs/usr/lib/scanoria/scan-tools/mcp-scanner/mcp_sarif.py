@@ -9,6 +9,9 @@ Relève, SANS RIEN EXÉCUTER ni joindre aucun serveur, ce que le dépôt déclar
 sur des serveurs MCP :
   - listes d'outils et d'invites (sorties tools/list et prompts/list
     enregistrées en JSON : { "tools": [ { name, description, inputSchema } ] }) ;
+  - instructions d'un serveur (réponse à initialize enregistrée en JSON :
+    { "serverInfo": {…}, "instructions": "…" }), depuis la 1.4.5 ; ces
+    réponses sont aussi lues dans l'enveloppe JSON-RPC ({"result": {…}}) ;
   - configurations de clients MCP (mcpServers / servers : commande,
     arguments, adresse ; noms des variables d'environnement seulement,
     jamais leurs valeurs) ;
@@ -46,7 +49,7 @@ from urllib.parse import quote
 # YARA : sans cela litellm tente de télécharger sa table des coûts (conteneur sans réseau).
 os.environ["LITELLM_LOCAL_MODEL_COST_MAP"] = "True"
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 MAX_FILES = 20000
 MAX_FILE_BYTES = 1 << 20
 MAX_ITEMS = 5000
@@ -105,6 +108,9 @@ def _from_json(rel, text):
         return []
     if not isinstance(doc, dict):
         return []
+    # 1.4.5 : réponse JSON-RPC enregistrée telle quelle ({"jsonrpc", "id", "result": {…}}).
+    if isinstance(doc.get("jsonrpc"), str) and isinstance(doc.get("result"), dict):
+        doc = doc["result"]
     items = []
     for key, kind in (("tools", "tool"), ("prompts", "prompt")):
         for t in doc.get(key) or [] if isinstance(doc.get(key), list) else []:
@@ -117,6 +123,15 @@ def _from_json(rel, text):
                 "path": rel, "line": _line_of(text, '"%s"' % t["name"]), "kind": kind, "name": t["name"],
                 "description": str(t.get("description") or ""), "parameters": json.dumps(params)[:MAX_CONTENT],
             })
+    # 1.4.5 : réponse à initialize enregistrée (serverInfo) : ses instructions sont
+    # lues par le client comme une invite système, donc analysées comme une invite.
+    if isinstance(doc.get("serverInfo"), dict) and isinstance(doc.get("instructions"), str) and doc["instructions"].strip():
+        name = doc["serverInfo"].get("name")
+        items.append({
+            "path": rel, "line": _line_of(text, '"instructions"'), "kind": "instructions",
+            "name": name if isinstance(name, str) and name else "server",
+            "description": doc["instructions"], "parameters": "",
+        })
     servers = doc.get("mcpServers")
     if servers is None and isinstance(doc.get("mcp"), dict):
         servers = doc["mcp"].get("servers")
@@ -264,7 +279,7 @@ def sarif(found, tool_version=None, llm=False):
                 "fullDescription": {"text": clean(f["description"] or f["rule"], 1000)},
                 "properties": {"tags": ["mcp", "llm", clean(f["category"] or "", 80)]},
             }
-        where = {"tool": "tool", "prompt": "prompt", "server": "server configuration"}[it["kind"]]
+        where = {"tool": "tool", "prompt": "prompt", "server": "server configuration", "instructions": "server instructions"}[it["kind"]]
         msg = 'MCP %s "%s": %s (%s)' % (where, clean(it["name"], 120), clean(f["description"] or f["rule"], 300), f["content_type"])
         results.append({
             "ruleId": rid,
