@@ -1,0 +1,214 @@
+#!/usr/bin/env node
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Vincent Tisseront
+//
+// scanoria-mcp (1.4.4, M7) : pont stdio vers le serveur MCP de l'appliance,
+// pour un client MCP qui ne sait lancer qu'un programme local (configuration
+// locale de Claude Desktop, par exemple). Claude Code n'en a pas besoin : il
+// parle HTTP directement au point MCP.
+//
+// Fonctionnement : chaque ligne JSON-RPC lue sur l'entrée standard est envoyée
+// par POST au point MCP (transport Streamable HTTP, réponse JSON) ; chaque
+// réponse est écrite sur la sortie standard, sur une ligne. Les journaux vont
+// sur la sortie d'erreur. Aucune dépendance : Node.js 20 ou plus.
+//
+// Environnement :
+//   SCANORIA_MCP_URL    adresse du point MCP, https://<appliance>/mcp (obligatoire)
+//   SCANORIA_MCP_TOKEN  jeton MCP personnel scp_… créé dans « Accès MCP » (obligatoire)
+//   SCANORIA_CA_FILE    certificat PEM de l'AC interne de l'appliance (facultatif ;
+//                       NODE_EXTRA_CA_CERTS marche aussi)
+//
+// Le jeton n'est jamais écrit ni journalisé. Le certificat du serveur est
+// toujours vérifié ; seul HTTPS est accepté.
+
+'use strict'
+
+const { readFileSync } = require('node:fs')
+const https = require('node:https')
+const readline = require('node:readline')
+
+const MAX_LINE = 256 * 1024
+const MAX_RESPONSE = 8 * 1024 * 1024
+const MAX_INFLIGHT = 8
+// Un appel wait_for_verdict dure 240 secondes au plus côté serveur.
+const TIMEOUT_MS = 300_000
+
+function log(msg) {
+  process.stderr.write(`scanoria-mcp: ${msg}\n`)
+}
+
+function fatal(msg) {
+  log(msg)
+  process.exit(2)
+}
+
+const rawUrl = process.env.SCANORIA_MCP_URL || ''
+const token = process.env.SCANORIA_MCP_TOKEN || ''
+let url
+try {
+  url = new URL(rawUrl)
+}
+catch {
+  fatal('SCANORIA_MCP_URL manquant ou invalide (missing or invalid)')
+}
+if (url.protocol !== 'https:' || url.username || url.password || url.hash) fatal('SCANORIA_MCP_URL doit être une adresse HTTPS sans identifiant (must be HTTPS without credentials)')
+if (!/^scp_[A-Za-z0-9]{40}$/.test(token)) fatal('SCANORIA_MCP_TOKEN manquant ou invalide : jeton MCP personnel scp_… (missing or invalid personal MCP token)')
+
+let ca
+if (process.env.SCANORIA_CA_FILE) {
+  try {
+    ca = readFileSync(process.env.SCANORIA_CA_FILE, 'utf8')
+    if (!ca.includes('-----BEGIN CERTIFICATE-----')) fatal('SCANORIA_CA_FILE ne contient pas de certificat PEM (no PEM certificate)')
+  }
+  catch (e) {
+    fatal(`SCANORIA_CA_FILE illisible (unreadable): ${e && e.code ? e.code : 'error'}`)
+  }
+}
+
+const agent = new https.Agent({ keepAlive: true, maxSockets: MAX_INFLIGHT, ...(ca ? { ca } : {}), minVersion: 'TLSv1.2' })
+let protocolVersion = null
+
+function write(message) {
+  process.stdout.write(`${JSON.stringify(message)}\n`)
+}
+
+function rpcError(id, code, message) {
+  if (id === undefined || id === null) return
+  write({ jsonrpc: '2.0', id, error: { code, message } })
+}
+
+function post(body) {
+  return new Promise((resolve, reject) => {
+    const headers = {
+      'content-type': 'application/json',
+      'accept': 'application/json, text/event-stream',
+      'authorization': `Bearer ${token}`,
+      'content-length': String(Buffer.byteLength(body, 'utf8')),
+      'user-agent': 'scanoria-mcp',
+    }
+    if (protocolVersion) headers['mcp-protocol-version'] = protocolVersion
+    const req = https.request(url, { method: 'POST', headers, agent, timeout: TIMEOUT_MS, rejectUnauthorized: true }, (res) => {
+      const chunks = []
+      let size = 0
+      res.on('data', (c) => {
+        size += c.length
+        if (size > MAX_RESPONSE) {
+          res.destroy(new Error('response too large'))
+          return
+        }
+        chunks.push(c)
+      })
+      res.on('end', () => resolve({ status: res.statusCode || 0, type: String(res.headers['content-type'] || ''), body: Buffer.concat(chunks).toString('utf8') }))
+      res.on('error', reject)
+    })
+    req.on('timeout', () => req.destroy(new Error('timeout')))
+    req.on('error', reject)
+    req.end(body)
+  })
+}
+
+/** Corps text/event-stream : messages JSON des lignes « data: ». */
+function parseSse(text) {
+  const out = []
+  for (const block of text.split(/\r?\n\r?\n/)) {
+    const data = block.split(/\r?\n/).filter(l => l.startsWith('data:')).map(l => l.slice(5).replace(/^ /, '')).join('\n')
+    if (data) {
+      try {
+        out.push(JSON.parse(data))
+      }
+      catch {
+        // fragment illisible ignoré
+      }
+    }
+  }
+  return out
+}
+
+async function forward(line) {
+  let msg
+  try {
+    msg = JSON.parse(line)
+  }
+  catch {
+    write({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'parse error' } })
+    return
+  }
+  const id = msg && typeof msg === 'object' && !Array.isArray(msg) ? msg.id : undefined
+  let res
+  try {
+    res = await post(JSON.stringify(msg))
+  }
+  catch (e) {
+    log(`appel impossible (request failed): ${e && e.code ? e.code : e && e.message ? e.message : 'error'}`)
+    rpcError(id, -32000, 'Scanoria MCP endpoint unreachable')
+    return
+  }
+  if (res.status === 202) return
+  if (res.status === 401) {
+    let code = 'E_UNAUTHENTICATED'
+    try {
+      code = JSON.parse(res.body).error || code
+    }
+    catch {}
+    log(`jeton refusé (token refused): ${code}`)
+    rpcError(id, -32001, `Scanoria refused the MCP token (${code}): create a new one in MCP access`)
+    return
+  }
+  let messages = []
+  if (/^text\/event-stream/i.test(res.type)) messages = parseSse(res.body)
+  else {
+    try {
+      messages = [JSON.parse(res.body)]
+    }
+    catch {
+      messages = []
+    }
+  }
+  const replies = messages.filter(m => m && typeof m === 'object' && m.jsonrpc === '2.0')
+  if (!replies.length) {
+    log(`réponse inattendue (unexpected answer): HTTP ${res.status}`)
+    rpcError(id, -32000, `Scanoria MCP endpoint answered HTTP ${res.status}`)
+    return
+  }
+  for (const r of replies) {
+    if (msg.method === 'initialize' && r.id === id && r.result && typeof r.result.protocolVersion === 'string' && /^[\w.-]{1,40}$/.test(r.result.protocolVersion)) {
+      protocolVersion = r.result.protocolVersion
+    }
+    write(r)
+  }
+}
+
+let inflight = 0
+const queue = []
+let closed = false
+
+function pump() {
+  while (inflight < MAX_INFLIGHT && queue.length) {
+    const line = queue.shift()
+    inflight++
+    forward(line).catch(e => log(`erreur (error): ${e && e.message ? e.message : e}`)).finally(() => {
+      inflight--
+      pump()
+    })
+  }
+  if (closed && inflight === 0 && queue.length === 0) {
+    agent.destroy()
+    process.exitCode = 0
+  }
+}
+
+const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity })
+rl.on('line', (line) => {
+  const s = line.trim()
+  if (!s) return
+  if (Buffer.byteLength(s, 'utf8') > MAX_LINE) {
+    write({ jsonrpc: '2.0', id: null, error: { code: -32600, message: 'request too large' } })
+    return
+  }
+  queue.push(s)
+  pump()
+})
+rl.on('close', () => {
+  closed = true
+  pump()
+})

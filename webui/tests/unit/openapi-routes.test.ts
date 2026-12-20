@@ -47,7 +47,13 @@ function fileRoutes(base: string, prefix: string): Route[] {
   return out.sort((a, b) => `${a.path} ${a.method}`.localeCompare(`${b.path} ${b.method}`))
 }
 
-const ROUTES = [...fileRoutes(join(SERVER_DIR, 'api'), '/api'), ...fileRoutes(join(SERVER_DIR, 'routes'), '')]
+// Métadonnées OAuth du point MCP (1.4.4) : servies par le middleware
+// server/middleware/mcp-wellknown.ts, pas par un fichier de route.
+const MIDDLEWARE_ROUTES = [
+  { method: 'get', path: '/.well-known/oauth-protected-resource/mcp', file: 'server/middleware/mcp-wellknown.ts' },
+  { method: 'get', path: '/.well-known/oauth-authorization-server', file: 'server/middleware/mcp-wellknown.ts' },
+]
+const ROUTES = [...fileRoutes(join(SERVER_DIR, 'api'), '/api'), ...fileRoutes(join(SERVER_DIR, 'routes'), ''), ...MIDDLEWARE_ROUTES]
 
 describe('OpenAPI : toutes les routes décrites', () => {
   let root: string

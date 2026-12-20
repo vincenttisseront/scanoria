@@ -15,6 +15,10 @@ export default defineEventHandler(async (event) => {
   const auth = requireRole(event, 'admin')
   const body = await readValidated(event, McpSettingsPatch)
   const db = getPool()
-  await setMcpSettings(db, { enabled: body.enabled }, actorOf(event, auth))
+  const current = await getMcpSettings(db)
+  await setMcpSettings(db, {
+    enabled: body.enabled ?? current.enabled,
+    tunnel_url: body.tunnel_url === undefined ? current.tunnel_url : body.tunnel_url,
+  }, actorOf(event, auth))
   return getMcpSettings(db)
 })

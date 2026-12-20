@@ -63,7 +63,9 @@ describe('fichiers du kit', () => {
     expect(files.map(f => f.path)).toEqual([
       '.scanoria/README.md', '.scanoria/gitleaks.toml', '.scanoria/hooks/pre-commit', '.scanoria/scanoria.env', '.scanoria/scan',
       '.scanoria/devkit.json', '.scanoria/vscode/extensions.json', '.scanoria/vscode/settings.json', '.scanoria/bin/scanoria-scan', '.scanoria/scanoria-ca.crt',
+      '.scanoria/mcp/claude-code.json',
     ])
+    expect(JSON.parse(files.at(-1)!.content)).toEqual({ mcpServers: { scanoria: { type: 'http', url: 'https://analyse.exemple.test/mcp' } } })
     const env = files.find(f => f.path === '.scanoria/scanoria.env')!.content
     expect(env).toContain('SCANORIA_URL=https://analyse.exemple.test\n')
     expect(env).toContain(`SCANORIA_PROJECT=${PROJECT.id}\n`)
@@ -77,6 +79,21 @@ describe('fichiers du kit', () => {
     expect(readme).toContain('## Français')
     expect(readme).toContain('## English')
     expect(readme).toContain('git config core.hooksPath .scanoria/hooks')
+  })
+
+  it('pont stdio MCP (1.4.4) : exécutable, configuration Claude Desktop sans jeton', () => {
+    const bridge = '#!/usr/bin/env node\n// pont\n'
+    const files = devkitFiles(input({ mcpBridge: bridge }))
+    expect(files.find(f => f.path === '.scanoria/bin/scanoria-mcp')).toEqual({ path: '.scanoria/bin/scanoria-mcp', content: bridge, executable: true })
+    const desktop = JSON.parse(files.find(f => f.path === '.scanoria/mcp/claude-desktop.json')!.content) as { mcpServers: { scanoria: { command: string, args: string[], env: Record<string, string> } } }
+    expect(desktop.mcpServers.scanoria.command).toBe('node')
+    expect(desktop.mcpServers.scanoria.args[0]).toMatch(/\.scanoria\/bin\/scanoria-mcp$/)
+    expect(desktop.mcpServers.scanoria.env.SCANORIA_MCP_URL).toBe('https://analyse.exemple.test/mcp')
+    expect(desktop.mcpServers.scanoria.env.SCANORIA_MCP_TOKEN).not.toMatch(/^scp_[A-Za-z0-9]{40}$/)
+    expect(desktop.mcpServers.scanoria.env.SCANORIA_CA_FILE).toMatch(/scanoria-ca\.crt$/)
+    expect(JSON.parse(devkitFiles(input({ mcpBridge: bridge, caPem: null })).find(f => f.path === '.scanoria/mcp/claude-desktop.json')!.content).mcpServers.scanoria.env.SCANORIA_CA_FILE).toBeUndefined()
+    // Sans adresse de console : aucune configuration MCP.
+    expect(devkitFiles(input({ mcpBridge: bridge, consoleUrl: null })).some(f => f.path.startsWith('.scanoria/mcp/'))).toBe(false)
   })
 
   it('sans client, sans AC, sans adresse ni gitleaks : kit réduit, jamais une adresse inventée', () => {

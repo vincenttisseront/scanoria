@@ -86,9 +86,10 @@ Les connecteurs de claude.ai, de Claude Desktop et de Cowork **partent des serve
 
 | Version | Contenu | Tests |
 |---|---|---|
-| 1.4.0 | M1, M2, M3, M5 (lecture), M7 (Claude Code), M8 | tests d'intégration contre un vrai PostgreSQL : jeton montré une fois, portées, `ai_opt_out` invisible, restriction par projet, données hostiles, rôle plafonné, jetons révoqués ou expirés, Origin, quotas ; client officiel du SDK vérifié à la main (initialize, tools/list, tools/call) ; batterie automatique avec ce client et **K5 (Cisco MCP Scanner) sur notre propre serveur** reportés à la 1.4.4, avec OAuth |
+| 1.4.0 | M1, M2, M3, M5 (lecture), M7 (Claude Code), M8 | tests d'intégration contre un vrai PostgreSQL : jeton montré une fois, portées, `ai_opt_out` invisible, restriction par projet, données hostiles, rôle plafonné, jetons révoqués ou expirés, Origin, quotas ; client officiel du SDK vérifié à la main (initialize, tools/list, tools/call) ; batterie automatique avec ce client en 1.4.4, **K5 (Cisco MCP Scanner) sur notre propre serveur** en 1.4.5 |
 | 1.4.2 | M4 (`start_scan`, `wait_for_verdict`, `request_exception`), M5 (actions) | « non humain jamais approbateur », DAST actif refusé, quota d'analyses |
-| 1.4.4 | M6 (OAuth 2.1 intégré, D1), M7 complété (pont stdio, tunnel) | flux complet code + PKCE, audience, CIMD, jeton refusé sur une autre ressource, aucun jeton transmis à une API tierce |
+| 1.4.4 | M6 (OAuth 2.1 intégré, D1), M7 complété (pont stdio, tunnel) | flux complet code + PKCE, audience, CIMD, enregistrement dynamique, code rejoué, jeton de rafraîchissement réutilisé, jeton refusé sur une autre ressource ; **batterie du SDK officiel** (`@modelcontextprotocol/client`) en HTTPS : découverte, enregistrement, consentement, `iss`, rafraîchissement automatique, pont stdio |
+| 1.4.5 | K5 (Cisco MCP Scanner) lancé sur le serveur MCP de l'appliance en CI | aucun constat bloquant sur nos propres outils |
 
 Chaque version : une PR, une section du `CHANGELOG.md`, CI verte, fusion seulement après la dernière 1.3.x.
 
@@ -100,7 +101,7 @@ Chaque version : une PR, une section du `CHANGELOG.md`, CI verte, fusion seuleme
 
 Décidé d'office, car cela découle des principes : projets `ai_opt_out` invisibles ; aucun outil d'approbation, de tri ni de déploiement ; serveur dans l'appliance, sur le nom existant.
 
-## 9. Utilisation (1.4.0, actions en 1.4.2)
+## 9. Utilisation (1.4.0, actions en 1.4.2, OAuth en 1.4.4)
 
 1. Dans la console, **Administration › Accès › Accès MCP** (`/system/mcp`) : « Nouveau jeton MCP ». Au premier jeton, une modale rappelle ce que Claude lira et que ces données quittent le réseau depuis le poste. Le jeton (`scp_…`, 30 jours par défaut, 90 au plus) n'est affiché qu'une fois ; seule son empreinte est gardée en base.
    Le jeton lit toujours. Depuis la 1.4.2, un opérateur ou un administrateur peut y ajouter deux droits, chacun par une case : **lancer une analyse** (portée `scan` : `start_scan`, `wait_for_verdict`) et **demander une exception** (portée `exception:request` : `request_exception`). Un lecteur ne les voit pas, et l'API les refuse (`E_MCP_SCOPE`).
@@ -112,9 +113,59 @@ Décidé d'office, car cela découle des principes : projets `ai_opt_out` invisi
 
 3. Si l'appliance utilise son AC interne, télécharger son certificat (bouton de la même page, ou **Certificats TLS**) et le donner à Node.js : `export NODE_EXTRA_CA_CERTS="$HOME/scanoria-ca.crt"` (PowerShell : `setx NODE_EXTRA_CA_CERTS "$HOME\scanoria-ca.crt"`).
 
+### Connexion par OAuth (1.4.4, sans jeton à copier)
+
+Depuis la 1.4.4, Claude Code se connecte sans jeton :
+
+```sh
+claude mcp add --transport http scanoria https://analyse.exemple.test/mcp
+```
+
+puis `/mcp` dans Claude Code, « Authenticate ». Le navigateur ouvre la page de consentement de l'appliance (`/oauth/consent`, connexion locale, LDAP ou OIDC si besoin) : elle montre le client, l'adresse de retour (avertissement pour un programme du poste, `localhost`), ce que Claude lira et ce qui quitte le réseau ; la personne choisit les droits (mêmes cases que pour un jeton), les projets et la durée (30 jours par défaut, 90 au plus). L'autorisation apparaît ensuite dans « Mes jetons », de type OAuth, révocable comme un jeton. Le kit développeur F20 contient la même configuration en `.scanoria/mcp/claude-code.json`, à copier en `.mcp.json` à la racine du dépôt.
+
+Serveur d'autorisation intégré, selon la spécification d'autorisation MCP 2026-07-28 :
+
+- **Métadonnées** : `/.well-known/oauth-protected-resource/mcp` (RFC 9728, aussi à la racine) et `/.well-known/oauth-authorization-server` (RFC 8414) ; un `401` du point MCP porte `WWW-Authenticate: Bearer resource_metadata="…", scope="read"`. Point MCP désactivé : `404`.
+- **Flux** : code d'autorisation + PKCE `S256` seulement, clients publics (aucun secret), `iss` dans le retour (RFC 9207), audience `resource` (RFC 8707) = `https://<appliance>/mcp` (ou l'adresse du tunnel, ci-dessous), comparaison exacte de l'adresse de retour, port libre seulement sur `localhost` / `127.0.0.1` en HTTP (RFC 8252). Demande gardée 10 minutes, code 60 secondes, à usage unique.
+- **Clients** : document de métadonnées (*Client ID Metadata Document*, `client_id` = URL HTTPS) de préférence ; celui de Claude Code est connu de l'appliance, qui marche donc sans Internet. Un autre document est téléchargé par la console, sans redirection, sans adresse privée, de bouclage ou de l'appliance, 64 Kio et 5 secondes au plus, son `client_id` vérifié, puis gardé 24 heures (la copie sert si le document devient injoignable). Enregistrement dynamique (RFC 7591) gardé pour la compatibilité : toujours un client public, adresses de retour HTTPS ou bouclage HTTP, client jamais utilisé retiré au bout d'un jour, 500 au plus ; la page de consentement le signale comme non vérifié.
+- **Jetons** : accès `sco_…` d'une heure ; rafraîchissement `scr_…` valable jusqu'à la fin de l'autorisation et **renouvelé à chaque usage**. Un jeton de rafraîchissement déjà utilisé qui revient, ou un code rejoué, révoque toute l'autorisation (vol probable). Une autorisation par personne et par client : la nouvelle remplace l'ancienne ; 10 autorisations OAuth actives au plus, en plus des 10 jetons personnels. Révocation par le client (`/oauth/revoke`, RFC 7009), par la personne ou par l'administrateur dans « Accès MCP ». Tout est gardé par empreinte ; compte désactivé ou rôle abaissé : refus, ou portées d'action retirées au rafraîchissement.
+- **Audit** : `mcp.oauth-authorize` (accord ou refus, droits, projets, durée), `mcp.oauth-token` (premier échange), `mcp.oauth-revoke` (rejeu, réutilisation, révocation par le client).
+
+### Claude Desktop (configuration locale) : pont stdio
+
+Pour un client qui ne sait lancer qu'un programme local, le pont `scanoria-mcp` (Node.js 20 ou plus, sans dépendance) lit les messages JSON-RPC sur l'entrée standard et les envoie au point MCP avec un jeton personnel. Il se télécharge depuis « Accès MCP » (« Télécharger le pont stdio ») ou se trouve dans le kit F20 (`.scanoria/bin/scanoria-mcp`, configuration d'exemple `.scanoria/mcp/claude-desktop.json`) :
+
+```json
+{
+  "mcpServers": {
+    "scanoria": {
+      "command": "node",
+      "args": ["/chemin/vers/scanoria-mcp"],
+      "env": {
+        "SCANORIA_MCP_URL": "https://analyse.exemple.test/mcp",
+        "SCANORIA_MCP_TOKEN": "scp_…",
+        "SCANORIA_CA_FILE": "/chemin/vers/scanoria-ca.crt"
+      }
+    }
+  }
+}
+```
+
+HTTPS seulement, certificat toujours vérifié (AC interne par `SCANORIA_CA_FILE` ou `NODE_EXTRA_CA_CERTS`), jeton jamais journalisé ; un jeton refusé revient comme erreur JSON-RPC (`-32001`), un serveur injoignable aussi (`-32000`).
+
+### claude.ai, Claude Desktop et Cowork : tunnel MCP de Claude Enterprise
+
+Ces connecteurs partent des serveurs d'Anthropic ; l'appliance n'est jamais exposée (D3). Avec un tunnel MCP (offre Enterprise, activé par l'équipe Anthropic du compte) :
+
+1. L'équipe d'infrastructure pose la pile du tunnel (`tunnel-client`, `mcp-proxy`) **hors de l'appliance**, sur un hôte qui joint l'appliance par son nom, avec une route vers `https://<appliance>` (par exemple `scanoria: https://analyse.exemple.test`) et l'AC interne de l'appliance dans `upstream.tls.ca_file`. La route sert le point MCP et le serveur d'autorisation (`/mcp`, `/.well-known/…`, `/oauth/token`, `/oauth/register`).
+2. Dans la console, **Accès MCP › Tunnel MCP de Claude Enterprise** : l'administrateur saisit l'adresse du connecteur dans le tunnel (`https://scanoria.<domaine du tunnel>/mcp`). Elle devient une seconde audience acceptée pour les jetons OAuth, et la ressource annoncée par les métadonnées quand la requête arrive sous ce nom.
+3. Dans claude.ai (paramètres de l'organisation, connecteurs), le propriétaire ajoute le connecteur avec la configuration OAuth du tunnel, valeurs affichées par la console : URL du connecteur ; *Issuer* `https://<appliance>` ; *Authorization endpoint* `https://<appliance>/oauth/authorize` (le navigateur de la personne est sur le réseau de l'entreprise et joint l'appliance directement) ; *Token endpoint* et *Registration endpoint* sous le nom du tunnel (`https://scanoria.<domaine du tunnel>/oauth/token`, `/oauth/register`). Adresse de retour de claude.ai enregistrée par l'enregistrement dynamique.
+
+Limites connues : ce parcours est écrit d'après la documentation des tunnels (décembre 2026) et vérifié par les tests avec une adresse de tunnel d'exemple, pas encore sur un tunnel réel. nginx ne répond qu'au nom de l'appliance : si `mcp-proxy` transmettait le nom du tunnel dans l'en-tête `Host`, la requête serait refusée (`444`) ; il faut alors que la route présente le nom de l'appliance.
+
 Ce que fait le serveur à chaque appel :
 
-- **Authentification** : jeton porteur seulement, comparé par empreinte ; compte désactivé, verrouillé ou dont le mot de passe doit changer refusé ; `401` avec `WWW-Authenticate: Bearer`. Une requête avec un en-tête `Origin` étranger est refusée (`403`), contre le rebinding DNS.
+- **Authentification** : jeton porteur seulement (jeton personnel `scp_…` ou jeton d'accès OAuth `sco_…`), comparé par empreinte ; compte désactivé, verrouillé ou dont le mot de passe doit changer refusé ; `401` avec `WWW-Authenticate: Bearer`. Une requête avec un en-tête `Origin` étranger est refusée (`403`), contre le rebinding DNS.
 - **Droits** : rôle de la personne plafonné à `operator` ; outils de lecture marqués `readOnlyHint`, `start_scan` et `request_exception` marqués comme écritures non destructives (`readOnlyHint: false`, `destructiveHint: false`) ; projets `ai_opt_out` et archivés invisibles, comme les projets hors de la restriction du jeton.
 - **Données hostiles** : messages, extraits, titres et descriptions débarrassés des caractères de contrôle, directionnels et invisibles, puis des secrets ; texte tronqué à 4 000 caractères, listes à 500 éléments, réponse à 512 Ko.
 - **Quotas** : 300 appels par minute et par jeton ; 30 jetons invalides par 10 minutes et par adresse.
@@ -130,4 +181,5 @@ Ce que fait le serveur à chaque appel :
 - `wait_for_verdict` renvoie la progression dans sa réponse, pas en notifications MCP : le serveur est sans état et répond en JSON.
 - Les outils renvoient `structuredContent` sans `outputSchema` déclaré.
 - `get_watch_feed` n'est pas encore exposé.
-- La batterie automatique avec le client officiel du SDK et le passage de K5 sur notre propre serveur sont prévus en 1.4.4.
+- Le passage de K5 (Cisco MCP Scanner) sur notre propre serveur est prévu en 1.4.5.
+- Le parcours par le tunnel de Claude Enterprise n'a pas encore été essayé sur un tunnel réel (ci-dessus).
