@@ -16,20 +16,21 @@ import { getRunningVersion } from '../../../utils/appliance'
 import { latestModules, readCatalogIndex } from '../../../utils/catalog'
 import { consoleUrl } from '../../../forges/context'
 import { CLIENT_FILE } from '../../gates/client.get'
-import { devkitExceptions, devkitFiles, installerScript, readSmallFile } from '../../../devkit/kit'
+import { MCP_BRIDGE_FILE, devkitExceptions, devkitFiles, installerScript, readSmallFile } from '../../../devkit/kit'
 
 export default defineEventHandler(async (event) => {
   requireRole(event, 'viewer')
   const pool = getPool()
   const project = await requireProject(pool, getRouterParam(event, 'id'))
   const cfg = getConfig()
-  const [version, index, url, exceptions, client, caPem] = await Promise.all([
+  const [version, index, url, exceptions, client, caPem, mcpBridge] = await Promise.all([
     getRunningVersion(cfg.versionFile),
     readCatalogIndex(cfg.catalogIndexFile),
     consoleUrl(),
     devkitExceptions(pool, project.id),
     readSmallFile(process.env.NUXT_SCANORIA_SCAN_CLIENT || CLIENT_FILE, 256 * 1024, '#!/bin/sh'),
     readSmallFile(join(cfg.publicFilesDir, 'scanoria-ca.crt'), 64 * 1024, '-----BEGIN CERTIFICATE-----'),
+    readSmallFile(process.env.NUXT_SCANORIA_MCP_BRIDGE || MCP_BRIDGE_FILE, 256 * 1024, '#!/usr/bin/env node'),
   ])
   const gl = latestModules(index).get('gitleaks')
   const files = devkitFiles({
@@ -38,6 +39,7 @@ export default defineEventHandler(async (event) => {
     consoleUrl: url,
     gitleaks: gl?.image && gl.version ? { image: gl.image, version: gl.version } : null,
     client,
+    mcpBridge,
     caPem,
     exceptions,
     now: new Date(),

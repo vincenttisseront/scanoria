@@ -84,7 +84,9 @@ export function SessionProvider({ children, initial }: { children: ReactNode, in
     catch (err) {
       if (errorStatus(err) === 401 && url !== '/api/auth/login') {
         clear()
-        goTo('/login')
+        // Retour à la page en cours après la connexion (consentement OAuth compris).
+        const here = `${window.location.pathname}${window.location.search}`
+        goTo(here !== '/' && !/^\/login(?:[/?]|$)/.test(here) ? `/login?next=${encodeURIComponent(here)}` : '/login')
       }
       else if (errorCode(err) === 'E_PASSWORD_CHANGE_REQUIRED') {
         goTo('/account')

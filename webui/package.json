@@ -1,6 +1,6 @@
 {
   "name": "scanoria-console",
-  "version": "1.4.3",
+  "version": "1.4.4",
   "private": true,
   "description": "Scanoria appliance web console",
   "license": "AGPL-3.0-or-later",
@@ -51,6 +51,7 @@
   },
   "devDependencies": {
     "@astryxdesign/cli": "0.7.23",
+    "@modelcontextprotocol/client": "2.5.0",
     "@nuxt/eslint": "1.17.0",
     "@nuxt/test-utils": "4.4.0",
     "@testing-library/dom": "10.4.2",

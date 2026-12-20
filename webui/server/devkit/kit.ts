@@ -10,6 +10,9 @@
 //   gitleaks local de la même version ;
 // - .scanoria/bin/scanoria-scan et .scanoria/scan : client CI de l'appliance
 //   et son lanceur, avec .scanoria/scanoria.env (adresse, projet, aucun jeton) ;
+// - .scanoria/bin/scanoria-mcp et .scanoria/mcp/ (1.4.4, M7) : pont stdio vers
+//   le serveur MCP et configurations d'exemple de Claude Code (OAuth, aucun
+//   jeton) et de Claude Desktop (jeton à coller, jamais fourni par le kit) ;
 // - .scanoria/vscode/ : recommandation SARIF Viewer et réglages sans service en
 //   ligne, copiés dans .vscode/ seulement s'ils n'y sont pas déjà ;
 // - .scanoria/README.md : installation en trois commandes, FR et EN.
@@ -20,6 +23,9 @@ import { open } from 'node:fs/promises'
 import { randomBytes } from 'node:crypto'
 import { globToRegExp } from '../gates/evaluate'
 import type { Queryable } from '../utils/db'
+
+/** Pont stdio MCP installé par l'appliance (1.4.4, M7). */
+export const MCP_BRIDGE_FILE = '/usr/share/scanoria/client/scanoria-mcp'
 
 export interface DevkitFile {
   path: string
@@ -33,6 +39,8 @@ export interface DevkitInput {
   consoleUrl: string | null
   gitleaks: { image: string, version: string } | null
   client: string | null
+  /** Pont stdio scanoria-mcp (1.4.4) ; absent des appliances qui ne l'ont pas. */
+  mcpBridge?: string | null
   caPem: string | null
   exceptions: DevkitException[]
   now: Date
@@ -187,6 +195,8 @@ Le jeton se crée dans la console (page du projet, jetons d'API) et ne s'écrit 
 
 Dans VS Code, l'extension recommandée SARIF Viewer ouvre les rapports SARIF téléchargés depuis la console, sans connexion à un service en ligne.
 
+Claude (serveur MCP de l'appliance) : copiez \`.scanoria/mcp/claude-code.json\` en \`.mcp.json\` à la racine du dépôt, puis tapez \`/mcp\` dans Claude Code et choisissez « Authenticate » : la connexion se fait par OAuth, sans jeton à copier. Pour Claude Desktop, \`.scanoria/mcp/claude-desktop.json\` montre la configuration du pont stdio \`.scanoria/bin/scanoria-mcp\` (Node.js 20 ou plus), avec un jeton MCP personnel créé dans la console (page « Accès MCP »).
+
 ## English
 
 The kit checks for secrets before each commit (${gl}, with the project's exceptions) and runs a scan from the workstation, like the CI does.
@@ -198,7 +208,32 @@ The kit checks for secrets before each commit (${gl}, with the project's excepti
 Create the token in the console (project page, API tokens); never write it to the repository. The \`.scanoria/\` files can be committed: they hold no secret. Download the kit again to refresh the exceptions.
 
 In VS Code, the recommended SARIF Viewer extension opens SARIF reports downloaded from the console, with no online service.
+
+Claude (the appliance MCP server): copy \`.scanoria/mcp/claude-code.json\` to \`.mcp.json\` at the repository root, then type \`/mcp\` in Claude Code and choose "Authenticate": the connection uses OAuth, with no token to copy. For Claude Desktop, \`.scanoria/mcp/claude-desktop.json\` shows the configuration of the stdio bridge \`.scanoria/bin/scanoria-mcp\` (Node.js 20 or later), with a personal MCP token created in the console ("MCP access" page).
 `
+}
+
+/**
+ * Configuration MCP de Claude Code (fichier .mcp.json du dépôt) : transport
+ * HTTP, connexion par OAuth au premier usage (/mcp, « Authenticate »).
+ */
+export function claudeCodeMcpConfig(url: string): string {
+  return `${JSON.stringify({ mcpServers: { scanoria: { type: 'http', url: `${url}/mcp` } } }, null, 2)}\n`
+}
+
+/**
+ * Configuration locale de Claude Desktop (claude_desktop_config.json) : pont
+ * stdio du kit ; le jeton MCP personnel est à coller, le kit n'en contient pas.
+ */
+export function claudeDesktopMcpConfig(url: string, withCa: boolean): string {
+  const env: Record<string, string> = {
+    SCANORIA_MCP_URL: `${url}/mcp`,
+    SCANORIA_MCP_TOKEN: '<jeton MCP personnel scp_ / personal MCP token>',
+  }
+  if (withCa) env.SCANORIA_CA_FILE = '<chemin du dépôt / repository path>/.scanoria/scanoria-ca.crt'
+  return `${JSON.stringify({
+    mcpServers: { scanoria: { command: 'node', args: ['<chemin du dépôt / repository path>/.scanoria/bin/scanoria-mcp'], env } },
+  }, null, 2)}\n`
 }
 
 /** Fichiers du kit, dans un ordre fixe. */
@@ -235,6 +270,11 @@ export function devkitFiles(input: DevkitInput): DevkitFile[] {
   ]
   if (input.client) files.push({ path: '.scanoria/bin/scanoria-scan', content: input.client, executable: true })
   if (input.caPem) files.push({ path: '.scanoria/scanoria-ca.crt', content: input.caPem, executable: false })
+  if (input.mcpBridge) files.push({ path: '.scanoria/bin/scanoria-mcp', content: input.mcpBridge, executable: true })
+  if (url) {
+    files.push({ path: '.scanoria/mcp/claude-code.json', content: claudeCodeMcpConfig(url), executable: false })
+    if (input.mcpBridge) files.push({ path: '.scanoria/mcp/claude-desktop.json', content: claudeDesktopMcpConfig(url, !!input.caPem), executable: false })
+  }
   return files
 }
 

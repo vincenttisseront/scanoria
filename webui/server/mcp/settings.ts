@@ -15,11 +15,21 @@ export const CALLS_RETENTION_DAYS = 30
 
 export interface McpSettings {
   enabled: boolean
+  /**
+   * 1.4.4 (M7) : adresse du connecteur dans un tunnel MCP de Claude Enterprise
+   * (https://<route>.<domaine du tunnel>/mcp), acceptée comme seconde audience
+   * des jetons OAuth ; null sans tunnel.
+   */
+  tunnel_url: string | null
 }
 
+/** Adresse de tunnel admise : HTTPS, nom DNS, chemin /mcp, ni port, ni requête, ni identifiant. */
+export const TUNNEL_URL_RE = /^https:\/\/[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+\/mcp$/
+
 export async function getMcpSettings(db: Queryable): Promise<McpSettings> {
-  const { rows } = await db.query<{ value: { enabled?: unknown } }>('SELECT value FROM appliance_settings WHERE key = $1', [SETTINGS_KEY])
-  return { enabled: rows[0]?.value?.enabled !== false }
+  const { rows } = await db.query<{ value: { enabled?: unknown, tunnel_url?: unknown } }>('SELECT value FROM appliance_settings WHERE key = $1', [SETTINGS_KEY])
+  const t = rows[0]?.value?.tunnel_url
+  return { enabled: rows[0]?.value?.enabled !== false, tunnel_url: typeof t === 'string' && TUNNEL_URL_RE.test(t) ? t : null }
 }
 
 export async function setMcpSettings(db: Queryable, s: McpSettings, actor: AuditActor): Promise<void> {

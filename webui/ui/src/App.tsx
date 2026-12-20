@@ -25,6 +25,7 @@ import SeveritiesPage from './pages/Severities'
 import UsersPage from './pages/Users'
 import McpPage from './pages/Mcp'
 import LoginPage from './pages/Login'
+import OAuthConsentPage from './pages/OAuthConsent'
 
 export interface PageDef {
   path: string
@@ -45,6 +46,7 @@ export const PAGES: PageDef[] = [
   { path: '/system/severities', Component: SeveritiesPage },
   { path: '/system/users', Component: UsersPage, role: 'admin' },
   { path: '/system/mcp', Component: McpPage },
+  { path: '/oauth/consent', Component: OAuthConsentPage, bare: true },
 ]
 
 /** Où envoyer l'utilisateur avant d'afficher la page ; null = la page s'affiche. */

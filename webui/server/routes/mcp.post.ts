@@ -3,7 +3,8 @@
 //
 // POST /mcp (1.4.0, M1) : point MCP de l'appliance, transport Streamable HTTP sans
 // état. Hors de /api : ni session, ni CSRF ; l'authentification est un jeton
-// MCP personnel « Authorization: Bearer scp_… » (M2), vérifié à chaque requête.
+// MCP personnel « Authorization: Bearer scp_… » (M2) ou un jeton d'accès OAuth
+// « sco_… » (M6, 1.4.4), vérifié à chaque requête.
 // - un message JSON-RPC par requête, réponse application/json (ou 202 pour
 //   une notification) ; GET et DELETE : 405 (mcp.get.ts, mcp.delete.ts).
 // - En-tête Origin présent et étranger au nom de la console : refusé (contre
@@ -21,6 +22,7 @@ import { FixedWindowLimiter } from '../utils/ratelimit'
 import { verifyMcpToken } from '../mcp/tokens'
 import { PROTOCOL_VERSIONS, RPC, handleMessage } from '../mcp/protocol'
 import { getMcpSettings, recordCall } from '../mcp/settings'
+import { oauthIssuer } from '../mcp/http'
 
 export const mcpTokenLimiter = new FixedWindowLimiter(300, 60_000)
 export const badMcpTokenLimiter = new FixedWindowLimiter(30, 10 * 60_000)
@@ -64,7 +66,10 @@ export default defineEventHandler(async (event) => {
       setHeader(event, 'retry-after', badMcpTokenLimiter.retryAfterSeconds(ip))
       return json(event, 429, { error: 'E_RATE_LIMITED' })
     }
-    setHeader(event, 'www-authenticate', check ? 'Bearer realm="scanoria-mcp", error="invalid_token"' : 'Bearer realm="scanoria-mcp"')
+    // 1.4.4 (M6) : l'en-tête indique les métadonnées de la ressource (RFC 9728)
+    // par lesquelles un client découvre le serveur d'autorisation intégré.
+    const prm = `${await oauthIssuer(event)}/.well-known/oauth-protected-resource/mcp`
+    setHeader(event, 'www-authenticate', `Bearer realm="scanoria-mcp", resource_metadata="${prm}", scope="read"${check ? ', error="invalid_token"' : ''}`)
     return json(event, 401, { error: check ? check.code : 'E_UNAUTHENTICATED' })
   }
   const caller = check.caller

@@ -9,7 +9,7 @@ interface Op { summary: string, role: Role, body?: string, status?: number, toke
 
 export const MCP_OPS: Record<string, Record<string, Op>> = {
   '/mcp': {
-    post: { summary: 'MCP endpoint (Streamable HTTP, stateless, JSON responses): one JSON-RPC message per request (initialize, ping, tools/list, tools/call; notifications → 202). Bearer personal MCP token (scp_…), role capped at operator; projects marked "no AI" are invisible; texts from analysed code have secrets masked. Foreign Origin → 403, disabled → 403 E_MCP_DISABLED. Not under /api: no session', role: 'public' },
+    post: { summary: 'MCP endpoint (Streamable HTTP, stateless, JSON responses): one JSON-RPC message per request (initialize, ping, tools/list, tools/call; notifications → 202). Bearer personal MCP token (scp_…) or OAuth access token (sco_…, 1.4.4), role capped at operator; projects marked "no AI" are invisible; texts from analysed code have secrets masked. Foreign Origin → 403, disabled → 403 E_MCP_DISABLED. Not under /api: no session', role: 'public' },
     get: { summary: '405: no server-initiated SSE stream', role: 'public' },
     delete: { summary: '405: no MCP session to close', role: 'public' },
   },
@@ -19,6 +19,33 @@ export const MCP_OPS: Record<string, Record<string, Op>> = {
   },
   '/api/account/mcp-tokens/{id}': {
     delete: { summary: 'Revoke one of my MCP tokens', role: 'viewer' },
+  },
+  '/api/account/mcp-bridge': {
+    get: { summary: 'Download the scanoria-mcp stdio bridge (Node.js, no dependency) for MCP clients that only start a local program (Claude Desktop)', role: 'viewer' },
+  },
+  '/.well-known/oauth-protected-resource/mcp': {
+    get: { summary: 'OAuth protected resource metadata of the MCP endpoint (RFC 9728): resource, authorization server (this appliance), scopes. Also served at /.well-known/oauth-protected-resource. 404 when MCP is disabled', role: 'public' },
+  },
+  '/.well-known/oauth-authorization-server': {
+    get: { summary: 'Built-in OAuth 2.1 authorization server metadata (RFC 8414): code + PKCE S256, public clients, client ID metadata documents, dynamic registration, iss in the redirect (RFC 9207)', role: 'public' },
+  },
+  '/oauth/authorize': {
+    get: { summary: 'Start of the OAuth flow (response_type=code, client_id, redirect_uri, code_challenge, code_challenge_method=S256, state, scope, resource = the MCP endpoint): redirects to the console consent page /oauth/consent. Not under /api', role: 'public' },
+  },
+  '/oauth/token': {
+    post: { summary: 'Token endpoint (form-urlencoded): authorization_code (60 s single-use code, PKCE S256) or refresh_token (rotated; a reused refresh token revokes the authorization) → {access_token sco_ (1 h), refresh_token scr_, expires_in, scope}', role: 'public' },
+  },
+  '/oauth/register': {
+    post: { summary: 'Dynamic client registration (RFC 7591, JSON {redirect_uris, client_name?}): always a public client; redirect URIs must be HTTPS or loopback HTTP; unused clients removed after a day → 201', role: 'public', status: 201 },
+  },
+  '/oauth/revoke': {
+    post: { summary: 'Token revocation (RFC 7009, form-urlencoded {token, client_id?}): the access or refresh token revokes the whole authorization; always 200', role: 'public' },
+  },
+  '/api/oauth/requests/{id}': {
+    get: { summary: 'Pending OAuth authorization request for the consent page: client name and origin, redirect host (loopback warning), requested scopes, the user role', role: 'viewer' },
+  },
+  '/api/oauth/requests/{id}/decision': {
+    post: { summary: 'Approve or deny an OAuth request {approve, scopes (read always; scan and exception:request for an operator), project_ids?, days (1–90)} → {redirect}: the client address with code (or error=access_denied), state and iss. One OAuth authorization per user and client: a new one replaces the previous', role: 'viewer' },
   },
   '/api/system/mcp': {
     get: { summary: 'MCP access: global switch, every user\'s MCP tokens, call journal (tool, project, duration, size; never the content; 30 days)', role: 'admin' },

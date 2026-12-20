@@ -48,6 +48,9 @@ export type McpToken = {
   last_used_at: string | null
   revoked_at: string | null
   state: 'active' | 'expired' | 'revoked'
+  /** 1.4.4 : jeton créé ici, ou autorisation OAuth accordée à un client. */
+  kind?: 'personal' | 'oauth'
+  client_id?: string | null
 }
 
 export type McpCall = {
@@ -74,13 +77,52 @@ type Mine = {
   effective_role: 'viewer' | 'operator'
 }
 
-type SystemView = { enabled: boolean, endpoint: string, tokens: McpToken[], calls: McpCall[], calls_retention_days: number }
+type SystemView = { enabled: boolean, tunnel_url: string | null, endpoint: string, tokens: McpToken[], calls: McpCall[], calls_retention_days: number }
 
 type ProjectOption = { id: string, name: string, slug: string, ai_opt_out: boolean }
 
 /** Commande Claude Code prête à coller (transport HTTP, jeton porteur). */
 export function claudeCommand(endpoint: string, token: string): string {
   return `claude mcp add --transport http scanoria ${endpoint} --header "Authorization: Bearer ${token}"`
+}
+
+/** Commande Claude Code sans jeton : la connexion se fait par OAuth (1.4.4), avec « /mcp » dans Claude Code. */
+export function claudeOAuthCommand(endpoint: string): string {
+  return `claude mcp add --transport http scanoria ${endpoint}`
+}
+
+/** Configuration locale de Claude Desktop : pont stdio scanoria-mcp téléchargé depuis cette page. */
+export function claudeDesktopConfig(endpoint: string, token: string): string {
+  return JSON.stringify({
+    mcpServers: {
+      scanoria: {
+        command: 'node',
+        args: ['/chemin/vers/scanoria-mcp'],
+        env: { SCANORIA_MCP_URL: endpoint, SCANORIA_MCP_TOKEN: token, SCANORIA_CA_FILE: '/chemin/vers/scanoria-ca.crt' },
+      },
+    },
+  }, null, 2)
+}
+
+/** Adresse de tunnel admise (même règle que le serveur) : HTTPS, nom DNS, chemin /mcp. */
+export const TUNNEL_URL_RE = /^https:\/\/[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+\/mcp$/
+
+/**
+ * Valeurs à saisir dans la configuration OAuth du connecteur de Claude
+ * Enterprise (tunnel) : émetteur et autorisation sur le nom de l'appliance (le
+ * navigateur est sur le réseau de l'entreprise), jeton et enregistrement par
+ * le tunnel (appelés par Claude).
+ */
+export function tunnelOAuthValues(endpoint: string, tunnelUrl: string) {
+  const issuer = endpoint.replace(/\/mcp$/, '')
+  const tunnel = new URL(tunnelUrl).origin
+  return {
+    connector: tunnelUrl,
+    issuer,
+    authorization: `${issuer}/oauth/authorize`,
+    token: `${tunnel}/oauth/token`,
+    registration: `${tunnel}/oauth/register`,
+  }
 }
 
 /** Corps de création : nom nettoyé, durée bornée, lecture toujours, actions choisies, restriction facultative. */
@@ -217,6 +259,30 @@ export default function McpPage() {
     }
   }
 
+  // --- Tunnel MCP de Claude Enterprise (administrateur) ---
+  const [tunnel, setTunnel] = useState('')
+  useEffect(() => {
+    setTunnel(system?.tunnel_url ?? '')
+  }, [system?.tunnel_url])
+  const tunnelClean = tunnel.trim().toLowerCase()
+  const tunnelValid = tunnelClean === '' || TUNNEL_URL_RE.test(tunnelClean)
+  const [savingTunnel, setSavingTunnel] = useState(false)
+  async function saveTunnel() {
+    setSavingTunnel(true)
+    try {
+      await api('/api/system/mcp', { method: 'PATCH', body: { tunnel_url: tunnelClean || null } })
+      showToast({ body: t('mcp.tunnelSaved') })
+      await load()
+    }
+    catch (err) {
+      showToast({ body: errorMessage(err), type: 'error' })
+    }
+    finally {
+      setSavingTunnel(false)
+    }
+  }
+  const tunnelValues = system?.tunnel_url ? tunnelOAuthValues(system.endpoint, system.tunnel_url) : null
+
   const tokenColumns = (asAdmin: boolean): TableColumn<McpToken>[] => [
     ...(asAdmin ? [{ key: 'username', header: t('mcp.owner'), renderCell: (k: McpToken) => <Text>{k.username}</Text> }] : []),
     {
@@ -224,8 +290,11 @@ export default function McpPage() {
       header: t('mcp.tokenName'),
       renderCell: k => (
         <VStack gap={0}>
-          <Text weight="medium">{k.name}</Text>
-          <Text type="code" color="secondary">{`${k.prefix}…`}</Text>
+          <HStack gap={1} vAlign="center" wrap="wrap">
+            <Text weight="medium">{k.name}</Text>
+            {k.kind === 'oauth' && <Badge variant="info" label={t('mcp.oauthBadge')} />}
+          </HStack>
+          <Text type="code" color="secondary">{k.kind === 'oauth' ? t('mcp.oauthGrant') : `${k.prefix}…`}</Text>
         </VStack>
       ),
     },
@@ -291,6 +360,8 @@ export default function McpPage() {
             <Text as="p" display="block" type="supporting" color="secondary">
               {t('mcp.effectiveRole', { role: t(`roles.${mine.effective_role}`) })}
             </Text>
+            <Text as="p" display="block">{t('mcp.oauthHelp')}</Text>
+            <CodeBlock code={claudeOAuthCommand(mine.endpoint)} language="bash" width="100%" isWrapped hasCopyButton data-testid="mcp-oauth-command" />
           </VStack>
         )}
       </VStack>
@@ -311,6 +382,38 @@ export default function McpPage() {
           <VStack gap={3} data-testid="mcp-admin">
             <Heading level={2}>{t('mcp.adminTitle')}</Heading>
             <Switch label={t('mcp.switch')} description={t('mcp.switchHelp')} value={system.enabled} isDisabled={switching} onChange={v => void setEnabled(v)} />
+            <Heading level={3}>{t('mcp.tunnelTitle')}</Heading>
+            <Text as="p" display="block" type="supporting" color="secondary">{t('mcp.tunnelHelp')}</Text>
+            <HStack gap={2} vAlign="end" wrap="wrap">
+              <TextInput
+                label={t('mcp.tunnelUrl')}
+                isOptional
+                autoComplete="off"
+                placeholder="https://scanoria.abc123.tunnel.exemple.test/mcp"
+                value={tunnel}
+                onChange={setTunnel}
+                status={tunnelValid ? undefined : { type: 'error', message: t('mcp.tunnelInvalid') }}
+                width={460}
+              />
+              <Button label={t('common.save')} isLoading={savingTunnel} isDisabled={!tunnelValid || tunnelClean === (system.tunnel_url ?? '')} onClick={() => void saveTunnel()} />
+            </HStack>
+            {tunnelValues && (
+              <VStack gap={1} data-testid="mcp-tunnel-values">
+                <Text as="p" display="block">{t('mcp.tunnelValues')}</Text>
+                <CodeBlock
+                  code={[
+                    `${t('mcp.tunnelConnector')} : ${tunnelValues.connector}`,
+                    `Issuer : ${tunnelValues.issuer}`,
+                    `Authorization endpoint : ${tunnelValues.authorization}`,
+                    `Token endpoint : ${tunnelValues.token}`,
+                    `Registration endpoint : ${tunnelValues.registration}`,
+                  ].join('\n')}
+                  width="100%"
+                  isWrapped
+                  hasCopyButton
+                />
+              </VStack>
+            )}
             <Heading level={3}>{t('mcp.allTokens')}</Heading>
             <Table data={system.tokens} columns={tokenColumns(true)} idKey="id" emptyState={empty(t('mcp.noTokens'))} data-testid="mcp-all" />
             <Heading level={3}>{t('mcp.journal')}</Heading>
@@ -391,9 +494,12 @@ export default function McpPage() {
               <CodeBlock title="Claude Code" code={claudeCommand(created.endpoint, created.token)} language="bash" width="100%" isWrapped hasCopyButton />
               <Text as="p" display="block" type="supporting" color="secondary">{t('mcp.caHelp')}</Text>
               <CodeBlock code={'export NODE_EXTRA_CA_CERTS="$HOME/scanoria-ca.crt"\n# PowerShell : setx NODE_EXTRA_CA_CERTS "$HOME\\scanoria-ca.crt"'} language="bash" width="100%" isWrapped />
+              <Text as="p" display="block">{t('mcp.desktopHelp')}</Text>
+              <CodeBlock title="claude_desktop_config.json" code={claudeDesktopConfig(created.endpoint, created.token)} language="json" width="100%" isWrapped hasCopyButton />
             </>
           )}
           <HStack gap={2} hAlign="end">
+            <Button label={t('mcp.downloadBridge')} variant="ghost" icon={<Icon icon={Download} />} href="/api/account/mcp-bridge" />
             <Button label={t('mcp.downloadCa')} variant="ghost" icon={<Icon icon={Download} />} href="/api/system/tls/ca" />
             <Button label={t('mcp.done')} variant="primary" onClick={() => setCreated(null)} />
           </HStack>

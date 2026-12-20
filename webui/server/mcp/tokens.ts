@@ -18,6 +18,8 @@ import type { Queryable } from '../utils/db'
 import type { Role } from '#shared/schemas'
 
 export const MCP_TOKEN_RE = /^scp_[A-Za-z0-9]{40}$/
+/** Jeton d'accès OAuth (1.4.4, server/mcp/oauth.ts). */
+export const OAUTH_ACCESS_RE = /^sco_[A-Za-z0-9]{40}$/
 /** Portées que la console sait créer dans cette version. */
 export const MCP_SCOPES = ['read', 'scan', 'exception:request'] as const
 /** Portées d'action : jamais pour un compte « viewer ». */
@@ -67,6 +69,9 @@ export interface McpTokenView {
   last_used_at: string | null
   revoked_at: string | null
   state: 'active' | 'expired' | 'revoked'
+  /** 1.4.4 : « personal » (jeton créé dans la console) ou « oauth » (autorisation accordée à un client). */
+  kind: 'personal' | 'oauth'
+  client_id: string | null
 }
 
 const TS = (c: string) => `to_char(${c} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')`
@@ -74,7 +79,8 @@ const COLUMNS = `t.id::text, t.user_id::text, u.username, t.name, t.prefix, t.sc
   (SELECT array_agg(x::text) FROM unnest(t.project_ids) x) AS project_ids,
   ${TS('t.created_at')} AS created_at, ${TS('t.expires_at')} AS expires_at,
   ${TS('t.last_used_at')} AS last_used_at, ${TS('t.revoked_at')} AS revoked_at,
-  CASE WHEN t.revoked_at IS NOT NULL THEN 'revoked' WHEN t.expires_at <= now() THEN 'expired' ELSE 'active' END AS state`
+  CASE WHEN t.revoked_at IS NOT NULL THEN 'revoked' WHEN t.expires_at <= now() THEN 'expired' ELSE 'active' END AS state,
+  t.kind, t.client_id`
 
 export async function listMcpTokens(db: Queryable, opts: { userId?: number } = {}): Promise<McpTokenView[]> {
   const res = await db.query<McpTokenView>(
@@ -100,7 +106,7 @@ export async function getMcpToken(db: Queryable, id: string): Promise<McpTokenVi
 export async function createMcpToken(db: Queryable, userId: number, p: McpTokenCreate): Promise<{ token: string, view: McpTokenView }> {
   await db.query(`SELECT pg_advisory_xact_lock(hashtext('scanoria.mcp-token:' || $1::text))`, [userId])
   const active = await db.query<{ n: number }>(
-    'SELECT count(*)::int AS n FROM mcp_tokens WHERE user_id = $1 AND revoked_at IS NULL AND expires_at > now()', [userId])
+    `SELECT count(*)::int AS n FROM mcp_tokens WHERE user_id = $1 AND kind = 'personal' AND revoked_at IS NULL AND expires_at > now()`, [userId])
   if ((active.rows[0]?.n ?? 0) >= MAX_ACTIVE_PER_USER) throw new McpTokenError('E_MCP_TOKEN_LIMIT', 409)
   // Portées d'action réservées aux opérateurs et administrateurs (rôle plafonné à operator).
   if (p.scopes.some(s => MCP_ACTION_SCOPES.includes(s))) {
@@ -154,7 +160,9 @@ export type McpTokenCheck = { ok: true, caller: McpCaller } | { ok: false, code:
  * passe ne passe pas.
  */
 export async function verifyMcpToken(db: Queryable, presented: string): Promise<McpTokenCheck> {
-  if (!MCP_TOKEN_RE.test(presented)) return { ok: false, code: 'E_TOKEN_INVALID' }
+  // 1.4.4 : jeton d'accès OAuth « sco_ » (une heure), rattaché à une autorisation.
+  const oauth = OAUTH_ACCESS_RE.test(presented)
+  if (!oauth && !MCP_TOKEN_RE.test(presented)) return { ok: false, code: 'E_TOKEN_INVALID' }
   const hash = hashMcpToken(presented)
   const res = await db.query<{
     id: string
@@ -170,13 +178,14 @@ export async function verifyMcpToken(db: Queryable, presented: string): Promise<
     locale: 'fr' | 'en'
     usable: boolean
   }>(
-    `SELECT t.id::text, t.token_hash, t.prefix, t.scopes,
+    `SELECT t.id::text, ${oauth ? 'o.token_hash' : 't.token_hash'}, t.prefix, t.scopes,
             (SELECT array_agg(x::text) FROM unnest(t.project_ids) x) AS project_ids,
-            t.revoked_at IS NOT NULL AS revoked, t.expires_at <= now() AS expired,
+            t.revoked_at IS NOT NULL AS revoked, ${oauth ? '(t.expires_at <= now() OR o.expires_at <= now())' : 't.expires_at <= now()'} AS expired,
             u.id::text AS user_id, u.username, u.role, u.locale,
             (u.is_active AND NOT u.must_change_password AND (u.locked_until IS NULL OR u.locked_until <= now())) AS usable
-       FROM mcp_tokens t JOIN users u ON u.id = t.user_id
-      WHERE t.token_hash = $1`,
+       FROM ${oauth ? 'mcp_oauth_tokens o JOIN mcp_tokens t ON t.id = o.grant_id AND o.kind = \'access\'' : 'mcp_tokens t'}
+       JOIN users u ON u.id = t.user_id
+      WHERE ${oauth ? 'o.token_hash' : 't.kind = \'personal\' AND t.token_hash'} = $1`,
     [hash],
   )
   const row = res.rows[0]

@@ -10,6 +10,20 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.4.4 — non publiée
+
+### Ajouté
+
+- **Connexion de Claude par OAuth 2.1 (M6).** Claude Code se connecte au serveur MCP sans jeton à copier : `claude mcp add --transport http scanoria https://<appliance>/mcp`, puis `/mcp` et « Authenticate ». Le navigateur ouvre une page de consentement de la console, qui montre le client, l'adresse de retour et ce qui quitte le réseau ; la personne choisit les droits, les projets et la durée (90 jours au plus). L'autorisation apparaît dans « Accès MCP », révocable comme un jeton.
+- **Serveur d'autorisation intégré**, selon la spécification d'autorisation MCP : métadonnées RFC 9728 et RFC 8414, code + PKCE S256, clients publics, documents de métadonnées des clients (celui de Claude Code connu d'avance, pour une appliance sans Internet), enregistrement dynamique pour la compatibilité, audience RFC 8707, `iss` dans le retour. Jeton d'accès d'une heure, jeton de rafraîchissement renouvelé à chaque usage ; un code rejoué ou un jeton de rafraîchissement réutilisé révoque l'autorisation.
+- **Pont stdio `scanoria-mcp` (M7)** pour Claude Desktop en configuration locale : Node.js, sans dépendance, téléchargeable depuis « Accès MCP » et livré dans le kit développeur avec des configurations d'exemple pour Claude Code et Claude Desktop.
+- **Tunnel MCP de Claude Enterprise** : l'administrateur déclare l'adresse du connecteur dans le tunnel ; la console l'accepte comme audience et affiche les valeurs à saisir dans la configuration OAuth du connecteur. L'appliance reste sans exposition publique. Parcours écrit d'après la documentation des tunnels, pas encore essayé sur un tunnel réel.
+- **Batterie du SDK MCP officiel** en CI : client Streamable HTTP avec OAuth contre le point MCP servi en HTTPS, et pont stdio lancé par le transport stdio du SDK.
+
+### Modifié
+
+- Le passage de K5 (Cisco MCP Scanner) sur le serveur MCP de l'appliance passe à la 1.4.5.
+
 ## 1.4.3 — non publiée
 
 Remplace la 1.4.2, rejetée par le test de publication en VM : elle en reprend tout le contenu (actions MCP, ci-dessous).
