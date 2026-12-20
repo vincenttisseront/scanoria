@@ -10,6 +10,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Badge } from '@astryxdesign/core/Badge'
 import { Banner } from '@astryxdesign/core/Banner'
 import { Button } from '@astryxdesign/core/Button'
+import { CheckboxInput } from '@astryxdesign/core/CheckboxInput'
 import { CodeBlock } from '@astryxdesign/core/CodeBlock'
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog'
 import { Divider } from '@astryxdesign/core/Divider'
@@ -82,13 +83,13 @@ export function claudeCommand(endpoint: string, token: string): string {
   return `claude mcp add --transport http scanoria ${endpoint} --header "Authorization: Bearer ${token}"`
 }
 
-/** Corps de création : nom nettoyé, durée bornée, restriction facultative. */
-export function tokenBody(f: { name: string, days: number | null, projects: string[] }, maxDays: number) {
+/** Corps de création : nom nettoyé, durée bornée, lecture toujours, actions choisies, restriction facultative. */
+export function tokenBody(f: { name: string, days: number | null, projects: string[], scan?: boolean, exception?: boolean }, maxDays: number) {
   const days = Math.min(Math.max(Math.trunc(f.days ?? 0), 1), maxDays)
   return {
     name: f.name.trim(),
     expires_in_days: days,
-    scopes: ['read'],
+    scopes: ['read', ...(f.scan ? ['scan'] : []), ...(f.exception ? ['exception:request'] : [])],
     project_ids: f.projects.length ? f.projects : null,
   }
 }
@@ -145,7 +146,8 @@ export default function McpPage() {
   // --- Création : modale d'information au premier jeton, puis formulaire ---
   const [infoOpen, setInfoOpen] = useState(false)
   const [createOpen, setCreateOpen] = useState(false)
-  const [form, setForm] = useState({ name: '', days: 30 as number | null, projects: [] as string[] })
+  const [form, setForm] = useState({ name: '', days: 30 as number | null, projects: [] as string[], scan: false, exception: false })
+  const canAct = mine?.effective_role === 'operator'
   const [creating, setCreating] = useState(false)
   const [created, setCreated] = useState<{ token: string, endpoint: string } | null>(null)
   const maxDays = mine?.max_days ?? 90
@@ -153,7 +155,7 @@ export default function McpPage() {
     && form.days !== null && form.days >= 1 && form.days <= maxDays
 
   function startCreate() {
-    setForm({ name: '', days: mine?.default_days ?? 30, projects: [] })
+    setForm({ name: '', days: mine?.default_days ?? 30, projects: [], scan: false, exception: false })
     void loadProjects()
     if (mine && mine.items.length === 0) setInfoOpen(true)
     else setCreateOpen(true)
@@ -161,7 +163,10 @@ export default function McpPage() {
   async function create() {
     setCreating(true)
     try {
-      const r = await api<{ token: string, endpoint: string }>('/api/account/mcp-tokens', { method: 'POST', body: tokenBody(form, maxDays) })
+      const r = await api<{ token: string, endpoint: string }>('/api/account/mcp-tokens', {
+        method: 'POST',
+        body: tokenBody({ ...form, scan: canAct && form.scan, exception: canAct && form.exception }, maxDays),
+      })
       setCreateOpen(false)
       setCreated({ token: r.token, endpoint: r.endpoint })
       await load()
@@ -223,6 +228,11 @@ export default function McpPage() {
           <Text type="code" color="secondary">{`${k.prefix}…`}</Text>
         </VStack>
       ),
+    },
+    {
+      key: 'scopes',
+      header: t('mcp.scopes'),
+      renderCell: k => <Text>{k.scopes.map(sc => t(`mcp.scopeNames.${sc === 'exception:request' ? 'exception' : sc}`)).join(', ')}</Text>,
     },
     {
       key: 'projects',
@@ -360,6 +370,14 @@ export default function McpPage() {
           onChange={v => setForm(f => ({ ...f, projects: v.slice(0, 50) }))}
         />
         <Text as="p" display="block" type="supporting" color="secondary">{t('mcp.scopeRead')}</Text>
+        {canAct
+          ? (
+              <VStack gap={2} data-testid="mcp-scopes">
+                <CheckboxInput label={t('mcp.scopeScan')} value={form.scan} onChange={v => setForm(f => ({ ...f, scan: v }))} />
+                <CheckboxInput label={t('mcp.scopeException')} value={form.exception} onChange={v => setForm(f => ({ ...f, exception: v }))} />
+              </VStack>
+            )
+          : <Text as="p" display="block" type="supporting" color="secondary">{t('mcp.scopeViewer')}</Text>}
       </FormDialog>
 
       <Dialog isOpen={created !== null} onOpenChange={open => !open && setCreated(null)} width={640} purpose="form">

@@ -3,12 +3,16 @@
 //
 // 1.4.0 (M3) : outils MCP en lecture. Chaque outil appelle les mêmes fonctions
 // que la route REST correspondante (mêmes requêtes, mêmes bornes), après le
-// contrôle de visibilité de access.ts. Aucun outil n'écrit quoi que ce soit :
-// les outils d'action (lancer une analyse, demander une exception) arrivent en
-// 1.4.2, et aucun outil n'approuvera, ne triera ni ne réglera jamais (J15).
+// contrôle de visibilité de access.ts.
+// 1.4.2 (M4) : trois outils d'action, réservés aux opérateurs et à leurs portées :
+// lancer une analyse (jamais de DAST actif), attendre son verdict, demander une
+// exception (demande non humaine, circuit F5). Aucun outil n'approuve, ne trie
+// ni ne règle quoi que ce soit (J15).
 
+import type pg from 'pg'
 import { z } from 'zod'
-import type { Queryable } from '../utils/db'
+import { withTransaction, type Queryable } from '../utils/db'
+import { writeAudit } from '../utils/audit'
 import { hasRole, type Role } from '#shared/schemas'
 import { listProjects, getProject, type ProjectRow } from '../projects/service'
 import { getScan, listScans, scanListQuery } from '../scans/api'
@@ -21,13 +25,30 @@ import { criticalView, findingAttackPaths } from '../critical/view'
 import { componentQuerySchema, searchComponents } from '../sbom/search'
 import { getRelease } from '../release/api'
 import { latestOutput } from '../ai/console'
+import { enqueueScan } from '../scans/enqueue'
+import { scanCreateSchema } from '../gates/gates'
+import { ExceptionError, isValidDay, requestException } from '../findings/exceptions'
 import { NOT_FOUND, McpToolError, assertVisible, resolveProject, visibleProjectIds } from './access'
-import type { McpCaller, McpScope } from './tokens'
+import { mcpLabel, type McpCaller, type McpScope } from './tokens'
 
 export interface ToolContext {
-  db: Queryable
+  db: pg.Pool
   caller: McpCaller
 }
+
+/** Annotations MCP : un outil qui écrit le dit, pour que le client demande confirmation. */
+export interface ToolAnnotations { readOnlyHint: boolean, destructiveHint: boolean, idempotentHint: boolean }
+const READ_ONLY: ToolAnnotations = { readOnlyHint: true, destructiveHint: false, idempotentHint: true }
+
+/** Analyses lancées par jeton et par heure (M5). */
+export const SCANS_PER_HOUR = 20
+const EXCEPTION_MAX_DAYS = 90
+const EXCEPTION_PENDING_MAX = 50
+/** Attente d'un verdict : bornée sous le délai du proxy (300 s). */
+export const WAIT_MAX_S = 240
+export const WAIT_DEFAULT_S = 120
+const WAIT_POLL_MS = 2000
+const TERMINAL = new Set(['done', 'error', 'cancelled'])
 
 export interface ToolResult {
   data: unknown
@@ -41,6 +62,7 @@ export interface ToolDef {
   description: { fr: string, en: string }
   scope: McpScope
   role: Role
+  annotations?: ToolAnnotations
   input: z.ZodObject
   run: (ctx: ToolContext, args: Record<string, unknown>) => Promise<ToolResult>
 }
@@ -288,6 +310,166 @@ export const TOOLS: ToolDef[] = [
           report: rel.report, report_sha256: rel.report_sha256, key_fingerprint: rel.key_fingerprint, signed: rel.status === 'signed',
         },
         projectId: rel.project_id,
+      }
+    },
+  },
+  {
+    name: 'start_scan',
+    title: { fr: 'Lancer une analyse', en: 'Start a scan' },
+    description: {
+      fr: 'Lance une analyse d\'un projet sur une branche, un tag ou un commit, avec le profil du projet ou celui indiqué. Jamais de DAST actif : un profil qui couvre le DAST ne vise la cible déclarée du projet qu\'en mode passif. Une demande identique déjà en file est réutilisée. 20 analyses par heure et par jeton au plus. Suivre ensuite avec wait_for_verdict.',
+      en: 'Starts a scan of a project on a branch, tag or commit, with the project\'s profile or the given one. Never active DAST: a profile that covers DAST only targets the project\'s declared target in passive mode. An identical queued request is reused. At most 20 scans per hour per token. Follow up with wait_for_verdict.',
+    },
+    scope: 'scan',
+    role: 'operator',
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+    input: z.strictObject({
+      project: projectArg,
+      ref: scanCreateSchema.shape.ref.describe('Branch, tag or commit to scan'),
+      profile: scanCreateSchema.shape.profile.unwrap().optional().describe('Scan profile slug (default: the project\'s)'),
+    }),
+    async run({ db, caller }, a) {
+      const projectId = await resolveProject(db, caller, String(a.project))
+      const profile = typeof a.profile === 'string' ? a.profile : undefined
+      if (profile) {
+        const p = await db.query('SELECT 1 FROM profiles WHERE slug = $1', [profile])
+        if (!p.rowCount) throw new McpToolError('E_VALIDATION', 'unknown profile')
+      }
+      // Quota réservé sous verrou par jeton, dans une transaction courte qui ne tient qu'une connexion :
+      // deux appels simultanés ne le dépassent pas, et enqueueScan prend la sienne après le COMMIT.
+      const slot = await withTransaction(db, async (c) => {
+        // Attente bornée : au-delà, l'appel échoue (E_INTERNAL) plutôt que de tenir la connexion.
+        await c.query(`SET LOCAL lock_timeout = '5s'`)
+        await c.query(`SELECT pg_advisory_xact_lock(hashtext('scanoria.mcp-scan:' || $1::text))`, [caller.tokenId])
+        const n = await c.query<{ n: number }>(
+          `SELECT count(*)::int AS n FROM mcp_scan_requests WHERE token_id = $1 AND at > now() - interval '1 hour'`, [caller.tokenId])
+        if ((n.rows[0]?.n ?? 0) >= SCANS_PER_HOUR) throw new McpToolError('E_QUOTA', `at most ${SCANS_PER_HOUR} scans per hour per token`)
+        const ins = await c.query<{ id: string }>('INSERT INTO mcp_scan_requests (token_id) VALUES ($1) RETURNING id::text', [caller.tokenId])
+        return ins.rows[0]!.id
+      })
+      let res: { scanId: string, number: number, merged?: boolean }
+      try {
+        // Priorité G17 « manuel » ; sans champ dast, une cible déclarée n'est visée qu'en passif.
+        res = await enqueueScan(db, { projectId, ref: String(a.ref), trigger: 'manual', profileSlug: profile, requestedBy: caller.userId })
+      }
+      catch (err) {
+        // Une demande refusée ne consomme pas le quota.
+        await db.query('DELETE FROM mcp_scan_requests WHERE id = $1', [slot])
+        const code = (err as { code?: unknown }).code
+        if (code === 'E_SCAN_PROJECT_NOT_FOUND' || code === 'E_SCAN_PROJECT_ARCHIVED') throw NOT_FOUND()
+        if (code === 'E_SCAN_REF' || code === 'E_SCAN_PROFILE') throw new McpToolError('E_VALIDATION', code === 'E_SCAN_REF' ? 'invalid ref' : 'invalid profile')
+        if (typeof code === 'string' && /^E_SCAN_[A-Z_]{1,40}$/.test(code)) throw new McpToolError('E_SCAN_REFUSED', code)
+        throw err
+      }
+      await db.query('UPDATE mcp_scan_requests SET scan_id = $2 WHERE id = $1', [slot, res.scanId])
+      await writeAudit(db, {
+        actor: { type: 'system', username: mcpLabel(caller) },
+        action: 'scan.request', outcome: 'success', targetType: 'scan', targetId: res.scanId,
+        details: { project_id: projectId, ref: String(a.ref), profile: profile ?? null, number: res.number, via: 'mcp', user: caller.username },
+      })
+      return { data: { scan_id: res.scanId, number: res.number, merged: res.merged ?? false, url: `/scans/${res.scanId}` }, projectId }
+    },
+  },
+  {
+    name: 'wait_for_verdict',
+    title: { fr: 'Attendre le verdict', en: 'Wait for the verdict' },
+    description: {
+      fr: 'Attend la fin d\'une analyse (240 s au plus par appel), puis rend son verdict comme get_verdict. Un verdict défavorable peut arriver avant la fin (outils rapides d\'abord). Si l\'analyse n\'est pas finie, rend done: false et l\'avancement : rappeler l\'outil.',
+      en: 'Waits for a scan to finish (240 s at most per call), then returns its verdict like get_verdict. An unfavourable verdict may come before the end (fast tools first). If the scan is not finished, returns done: false and the progress: call the tool again.',
+    },
+    scope: 'scan',
+    role: 'operator',
+    annotations: READ_ONLY,
+    input: z.strictObject({
+      scan_id: uuidArg,
+      timeout_s: z.number().int().min(1).max(WAIT_MAX_S).default(WAIT_DEFAULT_S),
+    }),
+    async run({ db, caller }, a) {
+      const id = String(a.scan_id).toLowerCase()
+      const first = await db.query<{ project_id: string }>('SELECT project_id::text FROM scans WHERE id = $1', [id])
+      if (!first.rows[0]) throw NOT_FOUND()
+      await assertVisible(db, caller, first.rows[0].project_id)
+      const deadline = Date.now() + Number(a.timeout_s) * 1000
+      for (;;) {
+        const st = await db.query<{ status: string, verdict: string | null }>('SELECT status, verdict FROM scans WHERE id = $1', [id])
+        const row = st.rows[0]
+        if (!row) throw NOT_FOUND()
+        const done = TERMINAL.has(row.status)
+        if (done || row.verdict !== null || Date.now() >= deadline) {
+          const v = await getScanVerdict(db, id, caller.locale)
+          if (!v) throw NOT_FOUND()
+          const { ai_summary: _s, ...rest } = v
+          const progress = await db.query<{ status: string, n: number }>(
+            'SELECT status, count(*)::int AS n FROM scan_modules WHERE scan_id = $1 GROUP BY status ORDER BY status', [id])
+          return {
+            data: {
+              done,
+              progress: Object.fromEntries(progress.rows.map(r => [r.status, r.n])),
+              ...rest,
+              explained: done || row.verdict !== null ? await explanation(db, 'explain-verdict', id, caller.locale) : null,
+            },
+            projectId: v.project_id,
+          }
+        }
+        await new Promise(r => setTimeout(r, Math.min(WAIT_POLL_MS, Math.max(0, deadline - Date.now()))))
+      }
+    },
+  },
+  {
+    name: 'request_exception',
+    title: { fr: 'Demander une exception', en: 'Request an exception' },
+    description: {
+      fr: 'Demande une exception pour un résultat, avec un motif et une date de fin (90 jours au plus). 50 demandes MCP en attente par personne au plus. C\'est une demande non humaine : un administrateur l\'approuve ou la refuse dans la console, jamais l\'outil ni le propriétaire du jeton. Les paquets malveillants et les exigences verrouillées n\'acceptent aucune exception.',
+      en: 'Requests an exception for a finding, with a reason and an end date (90 days at most). At most 50 pending MCP requests per person. It is a non-human request: an administrator approves or refuses it in the console, never the tool nor the token owner. Malicious packages and locked requirements accept no exception.',
+    },
+    scope: 'exception:request',
+    role: 'operator',
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+    input: z.strictObject({
+      finding_id: uuidArg,
+      reason: z.string().trim().min(3).max(2000).describe('Why the risk is acceptable, for the approver'),
+      until: z.string().refine(isValidDay, { message: 'YYYY-MM-DD' }).describe('End date (YYYY-MM-DD)'),
+      scan_id: uuidArg.optional().describe('Scan where the finding blocks, to exclude its commit authors from approval'),
+    }),
+    async run({ db, caller }, a) {
+      const findingId = String(a.finding_id).toLowerCase()
+      const f = await db.query<{ project_id: string }>('SELECT project_id::text FROM findings WHERE id = $1', [findingId])
+      if (!f.rows[0]) throw NOT_FOUND()
+      const projectId = f.rows[0].project_id
+      await assertVisible(db, caller, projectId)
+      const until = String(a.until)
+      const lim = await db.query<{ ok: boolean, pending: number }>(
+        `SELECT $1::date <= current_date + $2::int AS ok,
+                (SELECT count(*)::int FROM exceptions
+                  WHERE created_by = $3 AND requested_via = 'mcp' AND status = 'requested') AS pending`,
+        [until, EXCEPTION_MAX_DAYS, caller.userId])
+      if (!lim.rows[0]?.ok) throw new McpToolError('E_VALIDATION', `until: ${EXCEPTION_MAX_DAYS} days at most`)
+      if ((lim.rows[0]?.pending ?? 0) >= EXCEPTION_PENDING_MAX) {
+        throw new McpToolError('E_QUOTA', `at most ${EXCEPTION_PENDING_MAX} pending MCP exception requests per user`)
+      }
+      try {
+        const row = await withTransaction(db, c => requestException(c, {
+          project_id: projectId,
+          kind: 'finding',
+          target: { finding_id: findingId },
+          reason: String(a.reason),
+          expires_on: until,
+          scan_id: typeof a.scan_id === 'string' ? a.scan_id.toLowerCase() : undefined,
+          commit_authors: [],
+          requested_via: 'mcp',
+          requester_label: mcpLabel(caller),
+          // Toujours non humain ; le propriétaire du jeton est le demandeur (il ne peut pas approuver).
+          requester_is_human: false,
+          requester_user_id: caller.userId,
+        }))
+        return { data: { exception: row, next: 'an administrator approves or refuses it in the console' }, projectId }
+      }
+      catch (err) {
+        if (err instanceof ExceptionError) {
+          if (err.code === 'E_NOT_FOUND') throw NOT_FOUND()
+          throw new McpToolError(err.code, err.detail ? `${err.code}: ${err.detail}` : err.code)
+        }
+        throw err
       }
     },
   },

@@ -65,7 +65,7 @@ export const decisionSchema = z.strictObject({
   reason: z.string().trim().min(3).max(2000),
 })
 
-export const REQUESTED_VIA = ['console', 'api', 'pr-comment', 'tool-import', 'config'] as const
+export const REQUESTED_VIA = ['console', 'api', 'pr-comment', 'tool-import', 'config', 'mcp'] as const
 export type RequestedVia = (typeof REQUESTED_VIA)[number]
 
 export type ExceptionErrorCode

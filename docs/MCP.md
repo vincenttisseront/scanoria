@@ -52,8 +52,8 @@ Les noms sont en anglais (convention MCP). Les descriptions sont dans la langue 
 | `search_components` : « qui utilise tel composant ou tel CVE ? » (F3) | `read` | viewer | `GET /api/components` |
 | `get_release_report` : rapport de release signé | `read` | viewer | `GET /api/releases/:id/report.json` |
 | `get_watch_feed` : page Veille W12 (après la 1.3) | `read` | viewer | `GET /api/veille` |
-| `start_scan` `{project, ref, profile}` | `scan` | operator | `POST /api/projects/:id/scans`. **Jamais de DAST actif** par MCP (admin et modale de la console seulement) |
-| `wait_for_verdict` `{scan, timeout ≤ 10 min}` : notifications de progression MCP, puis le verdict | `scan` | operator | lecture de la file |
+| `start_scan` `{project, ref, profile}` | `scan` | operator | `POST /api/projects/:id/scans`. **Jamais de DAST actif** par MCP (admin et modale de la console seulement) ; 20 analyses par heure et par jeton |
+| `wait_for_verdict` `{scan, timeout ≤ 240 s}` : progression des outils, puis le verdict ; à rappeler tant que `done` est faux | `scan` | operator | lecture de la file |
 | `request_exception` `{finding, reason, until}` | `exception:request` | operator | `POST /api/projects/:id/exception-requests`, `requested_via: mcp`, `requester_is_human: false` |
 
 **Volontairement absents** : approuver ou refuser une exception, changer un statut de tri, confirmer un résultat IA, toucher un réglage, un profil, un gate, un module, une cible DAST, déclencher un déploiement (J11–J13), lire un secret ou un jeton. Ces décisions restent des clics humains dans la console (section 3.5 de CLAUDE.md).
@@ -100,9 +100,10 @@ Chaque version : une PR, une section du `CHANGELOG.md`, CI verte, fusion seuleme
 
 Décidé d'office, car cela découle des principes : projets `ai_opt_out` invisibles ; aucun outil d'approbation, de tri ni de déploiement ; serveur dans l'appliance, sur le nom existant.
 
-## 9. Utilisation (1.4.0)
+## 9. Utilisation (1.4.0, actions en 1.4.2)
 
-1. Dans la console, **Administration › Accès › Accès MCP** (`/system/mcp`) : « Nouveau jeton MCP ». Au premier jeton, une modale rappelle ce que Claude lira et que ces données quittent le réseau depuis le poste. Le jeton (`scp_…`, 30 jours par défaut, 90 au plus, lecture seule) n'est affiché qu'une fois ; seule son empreinte est gardée en base.
+1. Dans la console, **Administration › Accès › Accès MCP** (`/system/mcp`) : « Nouveau jeton MCP ». Au premier jeton, une modale rappelle ce que Claude lira et que ces données quittent le réseau depuis le poste. Le jeton (`scp_…`, 30 jours par défaut, 90 au plus) n'est affiché qu'une fois ; seule son empreinte est gardée en base.
+   Le jeton lit toujours. Depuis la 1.4.2, un opérateur ou un administrateur peut y ajouter deux droits, chacun par une case : **lancer une analyse** (portée `scan` : `start_scan`, `wait_for_verdict`) et **demander une exception** (portée `exception:request` : `request_exception`). Un lecteur ne les voit pas, et l'API les refuse (`E_MCP_SCOPE`).
 2. Sur le poste, ajouter le serveur à Claude Code avec la commande proposée :
 
    ```sh
@@ -114,16 +115,19 @@ Décidé d'office, car cela découle des principes : projets `ai_opt_out` invisi
 Ce que fait le serveur à chaque appel :
 
 - **Authentification** : jeton porteur seulement, comparé par empreinte ; compte désactivé, verrouillé ou dont le mot de passe doit changer refusé ; `401` avec `WWW-Authenticate: Bearer`. Une requête avec un en-tête `Origin` étranger est refusée (`403`), contre le rebinding DNS.
-- **Droits** : rôle de la personne plafonné à `operator` ; outils en lecture seule (`readOnlyHint`) ; projets `ai_opt_out` et archivés invisibles, comme les projets hors de la restriction du jeton.
+- **Droits** : rôle de la personne plafonné à `operator` ; outils de lecture marqués `readOnlyHint`, `start_scan` et `request_exception` marqués comme écritures non destructives (`readOnlyHint: false`, `destructiveHint: false`) ; projets `ai_opt_out` et archivés invisibles, comme les projets hors de la restriction du jeton.
 - **Données hostiles** : messages, extraits, titres et descriptions débarrassés des caractères de contrôle, directionnels et invisibles, puis des secrets ; texte tronqué à 4 000 caractères, listes à 500 éléments, réponse à 512 Ko.
 - **Quotas** : 300 appels par minute et par jeton ; 30 jetons invalides par 10 minutes et par adresse.
+- **Analyse lancée par MCP** : déclencheur `manual`, demandeur = la personne du jeton, profil existant seulement ; un profil qui couvre le DAST vise la cible déclarée du projet en mode passif seulement, jamais en actif ; 20 analyses par heure et par jeton (`E_QUOTA`) ; chaque demande tracée dans l'audit (`scan.request`, `via: mcp`). `wait_for_verdict` attend 240 s au plus par appel, sous le délai de 300 s du proxy, et renvoie `done: false` avec la progression quand l'analyse tourne encore.
+- **Exception demandée par MCP** : circuit F5 habituel, `requested_via: mcp`, demandeur non humain, date de fin à 90 jours au plus, 50 demandes MCP en attente par personne au plus (`E_QUOTA`) ; un administrateur l'approuve ou la refuse dans la console, et jamais la personne dont le jeton a fait la demande, même administratrice (J15).
 - **Journal** : chaque appel (outil, projet, résultat, durée, taille) dans `mcp_calls`, sans contenu, gardé 30 jours ; création et révocation de jeton dans le journal d'audit, avec le préfixe seulement.
 - **Interrupteur** : l'administrateur coupe le serveur depuis la même page ; le point `/mcp` refuse alors tout appel (`403 E_MCP_DISABLED`).
 
 
-Écarts connus de la 1.4.0 par rapport aux sections 4 et 5, repris dans les versions suivantes :
+Écarts connus par rapport aux sections 4 et 5, repris dans les versions suivantes :
 
-- `list_findings` n'a pas encore de filtre par zone critique, et `get_scan` donne l'état de l'analyse sans progression en direct (elle arrive avec `wait_for_verdict`, 1.4.2).
+- `list_findings` n'a pas encore de filtre par zone critique.
+- `wait_for_verdict` renvoie la progression dans sa réponse, pas en notifications MCP : le serveur est sans état et répond en JSON.
 - Les outils renvoient `structuredContent` sans `outputSchema` déclaré.
-- `get_watch_feed` attend la page Veille (série 1.3) ; le quota de 20 analyses par heure arrive avec `start_scan` (1.4.2).
+- `get_watch_feed` n'est pas encore exposé.
 - La batterie automatique avec le client officiel du SDK et le passage de K5 sur notre propre serveur sont prévus en 1.4.3.

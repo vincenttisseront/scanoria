@@ -10,6 +10,14 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.4.2 — non publiée
+
+### Ajouté
+
+- **Actions MCP (M4).** Claude peut lancer une analyse (`start_scan`), en attendre le verdict avec la progression des outils (`wait_for_verdict`, 240 s au plus par appel, à rappeler tant qu'elle tourne) et demander une exception pour un résultat (`request_exception`).
+- **Droits par jeton** : en créant un jeton MCP, un opérateur ou un administrateur coche « lancer une analyse » et « demander une exception » ; un jeton reste en lecture sans case cochée. Les droits du jeton sont affichés dans la liste.
+- **Garde-fous des actions** : jamais de DAST actif (un profil qui couvre le DAST ne vise la cible déclarée qu'en mode passif) ; 20 analyses par heure et par jeton ; exception de 90 jours au plus, 50 demandes MCP en attente par personne ; une exception demandée par MCP est marquée « MCP (Claude) », non humaine, et ne peut être approuvée ni par une IA ni par la personne dont le jeton l'a demandée ; chaque analyse lancée est tracée dans l'audit.
+
 ## 1.4.1 — non publiée
 
 Remplace la 1.4.0, rejetée par le test de publication en VM : elle en reprend tout le contenu (serveur MCP en lecture, ci-dessous).
