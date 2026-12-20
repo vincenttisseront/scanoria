@@ -338,14 +338,9 @@ export const TOOLS: ToolDef[] = [
       // Quota réservé sous verrou par jeton, dans une transaction courte qui ne tient qu'une connexion :
       // deux appels simultanés ne le dépassent pas, et enqueueScan prend la sienne après le COMMIT.
       const slot = await withTransaction(db, async (c) => {
+        // Attente bornée : au-delà, l'appel échoue (E_INTERNAL) plutôt que de tenir la connexion.
         await c.query(`SET LOCAL lock_timeout = '5s'`)
-        try {
-          await c.query(`SELECT pg_advisory_xact_lock(hashtext('scanoria.mcp-scan:' || $1::text))`, [caller.tokenId])
-        }
-        catch (err) {
-          if ((err as { code?: unknown }).code === '55P03') throw new McpToolError('E_QUOTA', 'busy, try again')
-          throw err
-        }
+        await c.query(`SELECT pg_advisory_xact_lock(hashtext('scanoria.mcp-scan:' || $1::text))`, [caller.tokenId])
         const n = await c.query<{ n: number }>(
           `SELECT count(*)::int AS n FROM mcp_scan_requests WHERE token_id = $1 AND at > now() - interval '1 hour'`, [caller.tokenId])
         if ((n.rows[0]?.n ?? 0) >= SCANS_PER_HOUR) throw new McpToolError('E_QUOTA', `at most ${SCANS_PER_HOUR} scans per hour per token`)

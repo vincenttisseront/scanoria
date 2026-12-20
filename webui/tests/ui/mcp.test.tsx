@@ -121,6 +121,8 @@ describe('accès MCP', () => {
     expect(dlg.textContent).not.toContain('demandent le rôle opérateur')
     fireEvent.change(within(dlg).getByLabelText(/Nom du jeton/), { target: { value: 'ci' } })
     fireEvent.click(within(dlg).getByLabelText(/Lancer une analyse/))
+    fireEvent.click(within(dlg).getByLabelText(/Demander une exception/))
+    fireEvent.click(within(dlg).getByLabelText(/Demander une exception/))
     fireEvent.click(btn('Créer', dlg))
     await settle()
     expect(callsTo('POST', '/api/account/mcp-tokens')[0]!.body).toEqual({ name: 'ci', expires_in_days: 30, scopes: ['read', 'scan'], project_ids: null })

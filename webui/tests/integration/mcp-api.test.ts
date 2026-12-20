@@ -390,6 +390,10 @@ describe.skipIf(!DATABASE_URL)('serveur MCP (1.4.0, PostgreSQL réel)', () => {
     expect(hidden.result!.structuredContent).toMatchObject({ error: 'E_NOT_FOUND' })
     const bad = await call(t.token, 'start_scan', { project: 'gamma', ref: 'main', profile: 'inconnu' })
     expect(bad.result!.structuredContent).toMatchObject({ error: 'E_VALIDATION' })
+    // Analyse refusée par la file (projet par archive sans dépôt) : erreur lisible, quota non consommé.
+    const refused = await call(t.token, 'start_scan', { project: 'alpha', ref: 'main' })
+    expect(refused.result!.structuredContent).toMatchObject({ error: 'E_SCAN_REFUSED' })
+    expect((await q<{ n: number }>('SELECT count(*)::int AS n FROM mcp_scan_requests WHERE token_id = $1', [t.item.id]))[0]!.n).toBe(1)
     await q(`INSERT INTO mcp_scan_requests (token_id) SELECT $1 FROM generate_series(1, 19)`, [t.item.id])
     const over = await call(t.token, 'start_scan', { project: 'gamma', ref: 'main' })
     expect(over.result!.structuredContent).toMatchObject({ error: 'E_QUOTA' })
@@ -418,10 +422,11 @@ describe.skipIf(!DATABASE_URL)('serveur MCP (1.4.0, PostgreSQL réel)', () => {
       `INSERT INTO scans (project_id, number, trigger, priority, ref, profile_id, gate_id, status)
        VALUES ($1, 90, 'manual', 50, 'main', (SELECT id FROM profiles WHERE slug = 'rapide'), (SELECT id FROM gates WHERE slug = 'defaut'), 'running') RETURNING id`,
       [ids.alpha]))[0]!.id
+    await q(`INSERT INTO scan_modules (scan_id, module_id, module_version, status) VALUES ($1, 'gitleaks', '8.0.0', 'ok'), ($1, 'trivy', '0.60.0', 'running')`, [running])
     const started = Date.now()
     const wait = await call(t.token, 'wait_for_verdict', { scan_id: running, timeout_s: 1 })
     expect(Date.now() - started).toBeLessThan(5000)
-    expect(wait.result!.structuredContent).toMatchObject({ done: false, status: 'running', verdict: null })
+    expect(wait.result!.structuredContent).toMatchObject({ done: false, status: 'running', verdict: null, progress: { ok: 1, running: 1 } })
     const hidden = await call(t.token, 'wait_for_verdict', { scan_id: ids.scanHidden, timeout_s: 1 })
     expect(hidden.result!.structuredContent).toMatchObject({ error: 'E_NOT_FOUND' })
     const tooLong = await call(t.token, 'wait_for_verdict', { scan_id: running, timeout_s: 600 })
@@ -458,6 +463,11 @@ describe.skipIf(!DATABASE_URL)('serveur MCP (1.4.0, PostgreSQL réel)', () => {
     expect(d89.result?.isError, JSON.stringify(d89.result)).toBe(false)
     const other = await call(t.token, 'request_exception', { finding_id: ids.fAlpha, reason: 'motif', until, scan_id: ids.scanHidden })
     expect(other.result!.structuredContent).toMatchObject({ error: 'E_NOT_FOUND' })
+    // Paquet malveillant (H4) : aucune exception possible, code rendu au modèle.
+    await q('UPDATE findings SET malicious = true WHERE id = $1', [ids.fAlpha])
+    const mal = await call(t.token, 'request_exception', { finding_id: ids.fAlpha, reason: 'motif', until })
+    await q('UPDATE findings SET malicious = false WHERE id = $1', [ids.fAlpha])
+    expect(mal.result!.structuredContent).toMatchObject({ error: 'E_MALICIOUS' })
     // 50 demandes MCP en attente par personne au plus.
     await q(`INSERT INTO exceptions (project_id, kind, target, reason, expires_on, created_by, status, decided_at, requested_via, requester_label, requester_is_human, commit_authors)
              SELECT $1, 'finding', jsonb_build_object('finding_id', $2::text), 'motif', current_date + 10, $3, 'requested', NULL, 'mcp', 'mcp:test', false, '{}'::text[]
