@@ -83,6 +83,9 @@ describe('consentement OAuth', () => {
     expect(container.textContent).toContain('le rôle opérateur')
     expect(screen.getByTestId('oauth-client').textContent).toContain('n’est pas vérifié')
     expect(container.textContent).toContain('Vérifiez que vous connaissez ce site')
+    // Client non vérifié : l'accord demande une confirmation, le refus non.
+    expect(btn('Autoriser').hasAttribute('disabled') || btn('Autoriser').getAttribute('aria-disabled') === 'true').toBe(true)
+    expect(screen.getByTestId('oauth-account').textContent).toContain('votre compte')
     fireEvent.click(btn('Refuser'))
     await settle()
     expect(callsTo('POST', `/api/oauth/requests/${ID}/decision`)[0]!.body).toMatchObject({ approve: false, scopes: ['read'] })

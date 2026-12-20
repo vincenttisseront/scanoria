@@ -30,6 +30,7 @@ const readline = require('node:readline')
 const MAX_LINE = 256 * 1024
 const MAX_RESPONSE = 8 * 1024 * 1024
 const MAX_INFLIGHT = 8
+const MAX_QUEUE = 1000
 // Un appel wait_for_verdict dure 240 secondes au plus côté serveur.
 const TIMEOUT_MS = 300_000
 
@@ -171,7 +172,7 @@ async function forward(line) {
     return
   }
   for (const r of replies) {
-    if (msg.method === 'initialize' && r.id === id && r.result && typeof r.result.protocolVersion === 'string' && /^[\w.-]{1,40}$/.test(r.result.protocolVersion)) {
+    if (msg && msg.method === 'initialize' && r.id === id && r.result && typeof r.result.protocolVersion === 'string' && /^[\w.-]{1,40}$/.test(r.result.protocolVersion)) {
       protocolVersion = r.result.protocolVersion
     }
     write(r)
@@ -203,6 +204,16 @@ rl.on('line', (line) => {
   if (!s) return
   if (Buffer.byteLength(s, 'utf8') > MAX_LINE) {
     write({ jsonrpc: '2.0', id: null, error: { code: -32600, message: 'request too large' } })
+    return
+  }
+  if (queue.length >= MAX_QUEUE) {
+    let id = null
+    try {
+      const m = JSON.parse(s)
+      if (m && typeof m === 'object' && !Array.isArray(m) && m.id !== undefined) id = m.id
+    }
+    catch {}
+    write({ jsonrpc: '2.0', id, error: { code: -32000, message: 'too many pending requests' } })
     return
   }
   queue.push(s)

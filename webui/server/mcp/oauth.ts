@@ -38,9 +38,11 @@ export const CIMD_TIMEOUT_MS = 5000
 /** Autorisations OAuth actives par utilisateur (une par client). */
 export const MAX_GRANTS_PER_USER = 10
 /** Demandes en attente, tous clients confondus (contre l'engorgement). */
-export const MAX_PENDING_REQUESTS = 2000
+export const MAX_PENDING_REQUESTS = 20000
 /** Clients enregistrés dynamiquement, au total. */
 export const MAX_DCR_CLIENTS = 500
+/** Documents de métadonnées (CIMD) gardés, au total : au-delà, un nouveau client est refusé. */
+export const MAX_CIMD_CLIENTS = 1000
 
 export const ACCESS_TOKEN_RE = /^sco_[A-Za-z0-9]{40}$/
 export const REFRESH_TOKEN_RE = /^scr_[A-Za-z0-9]{40}$/
@@ -51,7 +53,9 @@ const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789
 
 /**
  * Document de métadonnées de Claude Code, tel que publié par Anthropic : connu
- * d'avance pour qu'une appliance sans Internet accepte Claude Code.
+ * d'avance pour qu'une appliance sans Internet accepte Claude Code. C'est
+ * l'identifiant public du client imposé par le protocole (CIMD), pas une
+ * infrastructure de l'appliance ni d'un client.
  */
 export const CLAUDE_CODE_CLIENT_ID = 'https://claude.ai/oauth/claude-code-client-metadata'
 const BUILTIN_CLIENTS: Record<string, { client_name: string, redirect_uris: string[] }> = {
@@ -317,6 +321,10 @@ export async function resolveClient(db: Queryable, clientId: string): Promise<OA
        FROM mcp_oauth_clients WHERE client_id = $1 AND kind = 'cimd'`, [clientId, CIMD_CACHE_S])
   const c = cached.rows[0]
   if (c?.fresh) return { client_id: clientId, kind: 'cimd', client_name: c.client_name, redirect_uris: c.redirect_uris }
+  if (!c) {
+    const n = await db.query<{ n: number }>(`SELECT count(*)::int AS n FROM mcp_oauth_clients WHERE kind = 'cimd'`)
+    if ((n.rows[0]?.n ?? 0) >= MAX_CIMD_CLIENTS) throw new OAuthError('invalid_client', 'too many client metadata documents')
+  }
   let doc: { client_name: string, redirect_uris: string[] }
   try {
     doc = await fetchCimd(url)
@@ -525,6 +533,8 @@ export async function decideRequest(db: Queryable, id: string, user: { id: numbe
       'SELECT count(*)::int AS n FROM projects WHERE id = ANY($1::uuid[]) AND archived_at IS NULL AND NOT ai_opt_out', [projectIds])
     if ((ok.rows[0]?.n ?? 0) !== projectIds.length) throw new ConsentError('E_MCP_PROJECT')
   }
+  // Même verrou que la création des jetons : le plafond reste exact entre deux accords simultanés.
+  await db.query(`SELECT pg_advisory_xact_lock(hashtext('scanoria.mcp-token:' || $1::text))`, [user.id])
   const active = await db.query<{ n: number }>(
     `SELECT count(*)::int AS n FROM mcp_tokens WHERE user_id = $1 AND kind = 'oauth' AND client_id <> $2
         AND revoked_at IS NULL AND expires_at > now()`, [user.id, client.client_id])
@@ -650,6 +660,7 @@ export async function exchangeCode(db: Queryable, p: TokenParams, audiences: rea
   const g = await db.query<{ id: string }>(
     `INSERT INTO mcp_tokens (user_id, name, token_hash, prefix, scopes, project_ids, expires_at, kind, client_id)
      VALUES ($1, $2, $3, $4, $5, $6::uuid[], now() + make_interval(days => $7::int), 'oauth', $8) RETURNING id::text`,
+    // token_hash : empreinte d'une valeur jamais remise (les jetons OAuth sont dans mcp_oauth_tokens).
     [userId, client.client_name, hashMcpToken(`sco_${random(40)}`), `sco_${random(4)}`, scopes, projectIds, row.grant_days, client.client_id])
   const grantId = g.rows[0]!.id
   await db.query('UPDATE mcp_oauth_requests SET grant_id = $2 WHERE id = $1', [row.id, grantId])

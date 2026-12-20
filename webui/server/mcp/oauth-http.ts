@@ -47,8 +47,10 @@ export async function readForm(event: H3Event): Promise<Record<string, string>> 
   const raw = (await readRawBody(event, 'utf8')) ?? ''
   if (Buffer.byteLength(raw, 'utf8') > MAX_FORM) throw new OAuthError('invalid_request', 'request too large')
   const out: Record<string, string> = {}
+  const seen = new Set<string>()
   for (const [k, v] of new URLSearchParams(raw)) {
-    if (k in out) throw new OAuthError('invalid_request', `repeated parameter: ${k.slice(0, 40)}`)
+    if (seen.has(k)) throw new OAuthError('invalid_request', `repeated parameter: ${k.slice(0, 40)}`)
+    seen.add(k)
     if (v !== '') out[k] = v
   }
   return out

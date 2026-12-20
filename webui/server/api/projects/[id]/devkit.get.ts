@@ -16,8 +16,7 @@ import { getRunningVersion } from '../../../utils/appliance'
 import { latestModules, readCatalogIndex } from '../../../utils/catalog'
 import { consoleUrl } from '../../../forges/context'
 import { CLIENT_FILE } from '../../gates/client.get'
-import { MCP_BRIDGE_FILE } from '../../account/mcp-bridge.get'
-import { devkitExceptions, devkitFiles, installerScript, readSmallFile } from '../../../devkit/kit'
+import { MCP_BRIDGE_FILE, devkitExceptions, devkitFiles, installerScript, readSmallFile } from '../../../devkit/kit'
 
 export default defineEventHandler(async (event) => {
   requireRole(event, 'viewer')

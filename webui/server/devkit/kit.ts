@@ -24,6 +24,9 @@ import { randomBytes } from 'node:crypto'
 import { globToRegExp } from '../gates/evaluate'
 import type { Queryable } from '../utils/db'
 
+/** Pont stdio MCP installé par l'appliance (1.4.4, M7). */
+export const MCP_BRIDGE_FILE = '/usr/share/scanoria/client/scanoria-mcp'
+
 export interface DevkitFile {
   path: string
   content: string

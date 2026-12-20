@@ -121,7 +121,7 @@ Depuis la 1.4.4, Claude Code se connecte sans jeton :
 claude mcp add --transport http scanoria https://analyse.exemple.test/mcp
 ```
 
-puis `/mcp` dans Claude Code, « Authenticate ». Le navigateur ouvre la page de consentement de l'appliance (`/oauth/consent`, connexion locale, LDAP ou OIDC si besoin) : elle montre le client, l'adresse de retour (avertissement pour un programme du poste, `localhost`), ce que Claude lira et ce qui quitte le réseau ; la personne choisit les droits (mêmes cases que pour un jeton), les projets et la durée (30 jours par défaut, 90 au plus). L'autorisation apparaît ensuite dans « Mes jetons », de type OAuth, révocable comme un jeton. Le kit développeur F20 contient la même configuration en `.scanoria/mcp/claude-code.json`, à copier en `.mcp.json` à la racine du dépôt.
+puis `/mcp` dans Claude Code, « Authenticate ». Le navigateur ouvre la page de consentement de l'appliance (`/oauth/consent`, connexion locale, LDAP ou OIDC si besoin) : elle montre le client, l'adresse de retour (avertissement pour un programme du poste, `localhost`), ce que Claude lira et ce qui quitte le réseau ; la page nomme le compte qui recevra l'autorisation et rappelle de n'accepter qu'une connexion lancée soi-même ; un client enregistré dynamiquement demande en plus une case de confirmation. La personne choisit les droits (mêmes cases que pour un jeton), les projets et la durée (30 jours par défaut, 90 au plus). L'autorisation apparaît ensuite dans « Mes jetons », de type OAuth, révocable comme un jeton. Le kit développeur F20 contient la même configuration en `.scanoria/mcp/claude-code.json`, à copier en `.mcp.json` à la racine du dépôt.
 
 Serveur d'autorisation intégré, selon la spécification d'autorisation MCP 2026-07-28 :
 
@@ -182,4 +182,6 @@ Ce que fait le serveur à chaque appel :
 - Les outils renvoient `structuredContent` sans `outputSchema` déclaré.
 - `get_watch_feed` n'est pas encore exposé.
 - Le passage de K5 (Cisco MCP Scanner) sur notre propre serveur est prévu en 1.4.5.
-- Le parcours par le tunnel de Claude Enterprise n'a pas encore été essayé sur un tunnel réel (ci-dessus).
+- Le parcours par le tunnel de Claude Enterprise n'a pas encore été essayé sur un tunnel réel (ci-dessus) ; les métadonnées du serveur d'autorisation gardent l'émetteur de l'appliance, d'où la configuration OAuth saisie dans le connecteur.
+- L'audience `resource` est contrôlée à la demande et à l'échange, mais pas enregistrée sur le jeton : les deux audiences admises désignent le même serveur MCP.
+- Le rafraîchissement des jetons n'est pas inscrit au journal d'audit (seuls le premier échange et les révocations le sont).

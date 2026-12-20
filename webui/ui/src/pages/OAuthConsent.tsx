@@ -88,7 +88,7 @@ function Frame({ children }: { children: React.ReactNode }) {
 
 export default function OAuthConsentPage() {
   const { t } = useI18n()
-  const { api, errorMessage } = useSession()
+  const { api, errorMessage, state: sessionState } = useSession()
   const { search } = useLocation()
   const params = new URLSearchParams(search)
   const requestId = params.get('request')
@@ -106,6 +106,8 @@ export default function OAuthConsentPage() {
   const [busy, setBusy] = useState<'approve' | 'deny' | null>(null)
   const [error, setError] = useState('')
   const [leaving, setLeaving] = useState(false)
+  // Client non vérifié (enregistré dynamiquement) : accord confirmé par une case.
+  const [ackUnverified, setAckUnverified] = useState(false)
 
   const data = req.data
   useEffect(() => {
@@ -146,7 +148,8 @@ export default function OAuthConsentPage() {
 
   const it = data.item
   const canAct = data.role === 'operator' || data.role === 'admin'
-  const formValid = form.days !== null && form.days >= 1 && form.days <= data.max_days
+  const unverified = it.client_kind === 'dcr'
+  const formValid = form.days !== null && form.days >= 1 && form.days <= data.max_days && (!unverified || ackUnverified)
 
   async function decide(approve: boolean) {
     setBusy(approve ? 'approve' : 'deny')
@@ -185,6 +188,10 @@ export default function OAuthConsentPage() {
             {it.client_host ? t('oauth.clientFrom', { host: it.client_host }) : t('oauth.clientDynamic')}
           </Text>
           <Text as="p" display="block" data-testid="oauth-redirect">{t('oauth.redirect', { host: it.redirect_host })}</Text>
+          {sessionState.user && (
+            <Text as="p" display="block" weight="medium" data-testid="oauth-account">{t('oauth.account', { user: sessionState.user.username })}</Text>
+          )}
+          <Text as="p" display="block" type="supporting" color="secondary">{t('oauth.thirdParty')}</Text>
         </VStack>
         {it.redirect_loopback && <Banner status="info" collapsible={false} title={t('oauth.loopback')} data-testid="oauth-loopback" />}
         {!it.redirect_loopback && it.client_kind === 'dcr' && <Banner status="warning" collapsible={false} title={t('oauth.dynamicWarning')} />}
@@ -230,6 +237,9 @@ export default function OAuthConsentPage() {
           />
         </VStack>
 
+        {unverified && (
+          <CheckboxInput label={t('oauth.ackUnverified', { host: it.redirect_host })} value={ackUnverified} onChange={setAckUnverified} data-testid="oauth-ack" />
+        )}
         {error && <Banner status="error" collapsible={false} title={error} />}
 
         <HStack gap={2} hAlign="end">

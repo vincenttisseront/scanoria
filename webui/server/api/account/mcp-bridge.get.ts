@@ -7,9 +7,7 @@
 
 import { defineEventHandler, setHeader } from 'h3'
 import { apiError, requireRole } from '../../utils/http'
-import { readSmallFile } from '../../devkit/kit'
-
-export const MCP_BRIDGE_FILE = '/usr/share/scanoria/client/scanoria-mcp'
+import { MCP_BRIDGE_FILE, readSmallFile } from '../../devkit/kit'
 
 export default defineEventHandler(async (event) => {
   requireRole(event, 'viewer')

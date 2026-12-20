@@ -279,6 +279,8 @@ describe.skipIf(!DATABASE_URL)('serveur d\'autorisation OAuth du point MCP (1.4.
     expect((await json(notForm)).error).toBe('invalid_request')
     const repeated = await fetchApp('/oauth/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'grant_type=refresh_token&grant_type=authorization_code' })
     expect((await json(repeated)).error).toBe('invalid_request')
+    const repeatedEmpty = await fetchApp('/oauth/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'grant_type=authorization_code&code=&code=x' })
+    expect((await json(repeatedEmpty)).error).toBe('invalid_request')
   })
 
   it('demande refusée : adresse non enregistrée (jamais de redirection), PKCE absent, audience, portée inconnue', async () => {
@@ -416,6 +418,13 @@ describe.skipIf(!DATABASE_URL)('serveur d\'autorisation OAuth du point MCP (1.4.
       throw new Error('ECONNREFUSED')
     })
     expect((await go()).pathname).toBe('/oauth/consent')
+    // Plafond des documents gardés : un nouveau client est refusé, les clients connus passent.
+    setCimdFetcher(async u => ({ status: 200, contentType: 'application/json', body: JSON.stringify({ client_id: u.toString(), redirect_uris: ['http://127.0.0.1/cb'] }) }))
+    await q(`INSERT INTO mcp_oauth_clients (client_id, kind, client_name, redirect_uris)
+             SELECT 'https://plein.exemple.test/c' || g, 'cimd', 'x', ARRAY['http://127.0.0.1/cb'] FROM generate_series(1, 1000) g`)
+    expect((await go('https://nouveau.exemple.test/c.json')).search).toBe('?error=E_OAUTH_CLIENT')
+    expect((await go()).pathname).toBe('/oauth/consent')
+    await q(`DELETE FROM mcp_oauth_clients WHERE client_id LIKE 'https://plein.exemple.test/%'`)
     // client_id en HTTP, sans chemin ou vers une adresse privée : jamais téléchargé.
     for (const bad of ['http://outil.exemple.test/c.json', 'https://outil.exemple.test/', 'https://10.0.0.1/c.json', 'https://localhost/c.json']) {
       expect((await go(bad)).search).toBe('?error=E_OAUTH_CLIENT')
