@@ -142,12 +142,17 @@ const CASES: Record<RequestType, { valid: unknown[], invalid: unknown[] }> = {
     invalid: [{ force: true }],
   },
   'refresh-feeds': {
-    valid: [{}, { ids: ['trivy-db'] }, { ids: ['osv-db', 'trivy-db'] }],
-    invalid: [{ ids: [] }, { ids: ['../x'] }, { ids: ['osv-db', 'osv-db'] }, { force: true }],
+    valid: [{}, { ids: ['trivy-db'] }, { ids: ['osv-db', 'trivy-db'] }, { delta: true }, { ids: ['osv-db'], delta: false }],
+    invalid: [{ ids: [] }, { ids: ['../x'] }, { ids: ['osv-db', 'osv-db'] }, { force: true }, { delta: 'yes' }],
   },
   'package-dates': {
-    valid: [{ purls: ['pkg:npm/minimist@1.2.5'] }, { purls: ['pkg:npm/%40scope/nom@1.0.0', 'pkg:pypi/requests@2.31.0'] }],
-    invalid: [{}, { purls: [] }, { purls: ['npm/minimist@1.2.5'] }, { purls: ['pkg:npm/a b@1'] }, { purls: ['pkg:npm/x@1', 'pkg:npm/x@1'] }, { purls: ['pkg:npm/x@1'], force: true }],
+    valid: [{ purls: ['pkg:npm/minimist@1.2.5'] }, { purls: ['pkg:npm/%40scope/nom@1.0.0', 'pkg:pypi/requests@2.31.0'] }, { purls: ['pkg:npm/x@1'], signals: true }],
+    invalid: [{}, { purls: [] }, { purls: ['npm/minimist@1.2.5'] }, { purls: ['pkg:npm/a b@1'] }, { purls: ['pkg:npm/x@1', 'pkg:npm/x@1'] }, { purls: ['pkg:npm/x@1'], force: true }, { purls: ['pkg:npm/x@1'], signals: 'yes' }],
+  },
+  'upstream-releases': {
+    valid: [{ repos: ['exemple/outil'] }, { repos: ['exemple-org/outil.js', 'a/b_c-d.e'] }],
+    invalid: [{}, { repos: [] }, { repos: ['exemple/..'] }, { repos: ['exemple/.'] }, { repos: ['https://github.com/exemple/x'] },
+      { repos: ['exemple/a b'] }, { repos: ['-exemple/x'] }, { repos: ['exemple/x', 'exemple/x'] }, { repos: ['exemple/x'], host: 'exemple.test' }],
   },
   'install-modules': {
     valid: [
@@ -214,9 +219,12 @@ const CASES: Record<RequestType, { valid: unknown[], invalid: unknown[] }> = {
       { modules: ['gitleaks'] }, { modules: ['gitleaks', 'osv-scanner'], dry_run: true, keep: 3 },
       { schedule: { enabled: true, every_days: 7, keep: 2, modules: ['gitleaks'] } },
       { schedule: { enabled: false, every_days: 1, keep: 1, modules: [] } }, { scheduled: true },
+      // 1.3.6 (W19) : bases de veille seules, ou avec des modules.
+      { modules: [], watch: true }, { modules: ['gitleaks'], watch: false, dry_run: true },
+      { schedule: { enabled: true, every_days: 7, keep: 2, modules: [], watch: true } },
     ],
     invalid: [
-      {}, { modules: [] }, { modules: ['../x'] }, { modules: ['gitleaks', 'gitleaks'] }, { modules: ['gitleaks'], keep: 0 },
+      {}, { modules: [] }, { modules: [], watch: false }, { modules: ['gitleaks'], watch: 'yes' }, { modules: ['../x'] }, { modules: ['gitleaks', 'gitleaks'] }, { modules: ['gitleaks'], keep: 0 },
       { modules: ['gitleaks'], scheduled: true }, { scheduled: false },
       { schedule: { enabled: true, every_days: 0, keep: 2, modules: [] } },
       { schedule: { enabled: true, every_days: 7, keep: 2, modules: [], last_run_at: null } },

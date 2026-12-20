@@ -711,6 +711,11 @@ def apply_feed(fe, m, dest):
     if isinstance(cur, str) and cur >= fe["updated_at"]:
         shutil.rmtree(dest, ignore_errors=True)
         return {"id": mid, "updated_at": cur, "applied": False, "reason": "not-newer"}
+    if feeds.feed_format(m) == "osv-zip":
+        # 1.3.0 (W1, W15) : index et changements recalculés contre la base locale,
+        # jamais repris du lot (l'appliance qui l'a produit avait une autre base).
+        details = feeds._osv_finish(mid, dest)
+        fe = dict(fe, details=dict(fe.get("details") if isinstance(fe.get("details"), dict) else {}, **details))
     feeds._readable(dest)
     final = os.path.join(feeds.store_dir(mid), "%s-%s" % (common.now().strftime("%Y%m%dT%H%M%SZ"),
                                                          secrets.token_hex(4)))
@@ -721,8 +726,7 @@ def apply_feed(fe, m, dest):
           "details": fe.get("details") if isinstance(fe.get("details"), dict) else {}}
     feeds.write_status(mid, st)
     feeds.prune(mid, previous)
-    if feeds.export_format(m):
-        feeds.publish_export(mid)
+    feeds.publish_export_of(m)
     return {"id": mid, "updated_at": fe["updated_at"], "applied": True, "reason": None}
 
 
@@ -853,6 +857,7 @@ def act_import_bundle(c):
                 "at": common.iso(common.now()), "sha256": sha, "signer_fingerprint": man["signer"]["fingerprint"],
                 "created_at": man["created_at"], "catalog_version": man["catalog"]["version"], "partial": True,
                 "feeds": [x["id"] for x in out.get("feeds", []) if x["applied"]],
+                "feeds_detail": out.get("feeds", [])[:100],
                 "images": [x["module"] for x in out.get("images", [])]}})
             raise
         out.update(sha256=sha, size_bytes=size, signer_fingerprint=man["signer"]["fingerprint"],
@@ -862,6 +867,8 @@ def act_import_bundle(c):
                                                 "created_at": man["created_at"],
                                                 "catalog_version": man["catalog"]["version"],
                                                 "feeds": [x["id"] for x in out["feeds"] if x["applied"]],
+                                                # 1.3.6 (W19) : date d'origine de chaque base, appliquée ou non (plus récente déjà là).
+                                                "feeds_detail": out["feeds"][:100],
                                                 "images": [x["module"] for x in out["images"]]}})
         return out
     finally:
@@ -876,8 +883,9 @@ def act_import_bundle(c):
 # export-bundle
 # --------------------------------------------------------------------------
 
-def closure(idx_modules, wanted, installed):
-    """Modules demandés et leurs dépendances (G1) : [(manifeste, raison)]."""
+def closure(idx_modules, wanted, installed, extra=()):
+    """Modules demandés et leurs dépendances (G1) : [(manifeste, raison)] ;
+    extra : modules ajoutés avec leur propre raison (bases de veille, W19)."""
     def best(mid):
         cands = [m for m in idx_modules if m["id"] == mid]
         if not cands:
@@ -887,9 +895,11 @@ def closure(idx_modules, wanted, installed):
         from .modules import vkey
         return exact[0] if exact else max(cands, key=lambda m: vkey(m["version"]))
 
-    out, seen, todo = [], set(), [(w, "requested") for w in wanted]
-    while todo:
-        mid, why = todo.pop(0)
+    # Les modules demandés et leurs dépendances d'abord : une base requise garde sa
+    # raison « dependency » même si elle est aussi une base de veille.
+    out, seen, todo, extra = [], set(), [(w, "requested") for w in wanted], list(extra)
+    while todo or extra:
+        mid, why = todo.pop(0) if todo else extra.pop(0)
         if mid in seen:
             continue
         seen.add(mid)
@@ -914,11 +924,27 @@ def _installed_versions():
     return {k: e["manifest"]["version"] for k, e in reg["modules"].items()}, reg
 
 
-def export_plan(wanted):
+# 1.3.6 (W19) : formats des bases de veille (OSV et ses avis retirés, EPSS, KEV,
+# fins de vie, CVE, EUVD, exploits, CERT-FR, NVD, CSAF).
+VEILLE_FORMATS = ("osv-zip",) + feeds.INTEL_FORMATS
+
+
+def watch_feed_ids(idx_modules, installed):
+    """W19 : bases de veille installées (modules feed déclaratifs de format veille), triées."""
+    out = []
+    for mid in sorted(installed):
+        cands = [m for m in idx_modules if m["id"] == mid]
+        if cands and feeds.is_declarative(cands[0]) and feeds.feed_format(cands[0]) in VEILLE_FORMATS:
+            out.append(mid)
+    return out
+
+
+def export_plan(wanted, watch=False):
     from . import modules
     mods = modules.catalog()
     installed, reg = _installed_versions()
-    items = closure(mods, wanted, installed)
+    extra = [(w, "watch") for w in watch_feed_ids(mods, installed)] if watch else []
+    items = closure(mods, wanted, installed, extra)
     plan = {"feeds": [], "images": [], "testbeds": []}
     for m, why in items:
         if feeds.is_declarative(m):
@@ -931,8 +957,8 @@ def export_plan(wanted):
     return items, plan, reg
 
 
-def estimate(wanted, timeout):
-    items, plan, _ = export_plan(wanted)
+def estimate(wanted, timeout, watch=False):
+    items, plan, _ = export_plan(wanted, watch)
     total, images, feeds_out = 0, [], []
     for m, why in plan["feeds"]:
         st = feeds.public_status(m["id"])
@@ -961,10 +987,13 @@ def _entry(work, rel, **extra):
     return dict(extra, path=rel, sha256=_sha256_file(path), size_bytes=os.path.getsize(path))
 
 
-def build_bundle(wanted, c, scheduled=False):
+def build_bundle(wanted, c, scheduled=False, watch=False):
     """Construit et signe un lot ; retourne le compte rendu (fichier sous BUNDLES)."""
     from . import testbed
-    items, plan, _ = export_plan(wanted)
+    items, plan, _ = export_plan(wanted, watch)
+    if watch and not wanted and not any(feeds.has_data(m["id"]) for m, _ in plan["feeds"]):
+        # W19 : un lot de veille sans aucune base téléchargée ne contiendrait que le catalogue.
+        raise Fail("E_INVALID_PARAM", "no watch database has data to export yet")
     work = _new_work("export")
     try:
         os.mkdir(os.path.join(work, "catalog"), 0o700)
@@ -974,7 +1003,7 @@ def build_bundle(wanted, c, scheduled=False):
             raw = fi.read()
         idx = common.loads_strict(raw)
         cat_files = [_entry(work, p) for p in CATALOG_FILES]
-        man_tb, man_feeds, man_images = [], [], []
+        man_tb, man_feeds, man_images, watch_missing = [], [], [], []
         os.mkdir(os.path.join(work, "testbeds"), 0o700)
         for m, _ in plan["testbeds"]:
             set_step("export-testbed")
@@ -982,9 +1011,14 @@ def build_bundle(wanted, c, scheduled=False):
             testbed.fetch_archive(m, os.path.join(work, rel))
             man_tb.append(_entry(work, rel, module=m["id"], version=m["version"]))
         os.mkdir(os.path.join(work, "feeds"), 0o700)
-        for m, _ in plan["feeds"]:
+        for m, why in plan["feeds"]:
             set_step("export-feed")
             if not feeds.has_data(m["id"]):
+                if why == "watch":
+                    # W19 : une base de veille jamais téléchargée ne bloque pas l'export
+                    # des modules demandés ; elle est notée absente du lot.
+                    watch_missing.append(m["id"])
+                    continue
                 feeds.refresh(m, None, timeout=c.left())
             st = feeds.read_status(m["id"]) or {}
             rel = "feeds/%s.tar" % m["id"]
@@ -1056,7 +1090,7 @@ def build_bundle(wanted, c, scheduled=False):
                 "created_at": man["created_at"], "signer_fingerprint": info["fingerprint"],
                 "modules": man["modules"], "feeds": [e["id"] for e in man_feeds],
                 "images": [e["module"] for e in man_images], "testbeds": len(man_tb),
-                "catalog_version": idx["version"]}
+                "catalog_version": idx["version"], "watch_missing": watch_missing}
     finally:
         if work:
             shutil.rmtree(work, ignore_errors=True)
@@ -1097,9 +1131,9 @@ def list_exports():
     return out
 
 
-def check_space(wanted, c):
+def check_space(wanted, c, watch=False):
     _mkdir_private(BUNDLES)
-    est = estimate(wanted, c.left())
+    est = estimate(wanted, c.left(), watch)
     if est["estimated_bytes"] * 2 + (512 << 20) > _free_bytes(BUNDLES):
         raise Fail("E_DISK_SPACE", "not enough disk space for this bundle (about %d MB needed)"
                    % (est["estimated_bytes"] * 2 >> 20), {"estimated_bytes": est["estimated_bytes"]})
@@ -1109,18 +1143,20 @@ def act_export_bundle(c):
     prm = c.params
     if "schedule" in prm:
         s = dict(prm["schedule"], last_run_at=offline.load_schedule().get("last_run_at"))
-        if s["enabled"] and not s["modules"]:
-            raise Fail("E_INVALID_PARAM", "a scheduled export needs at least one module")
+        if s["enabled"] and not s["modules"] and not s.get("watch"):
+            raise Fail("E_INVALID_PARAM", "a scheduled export needs at least one module or the watch databases")
         offline.save_schedule(s)
         offline.publish_status()
         return {"schedule": s}
     if prm.get("scheduled"):
         return scheduled_export(c)
-    wanted = prm["modules"]
+    wanted, watch = prm["modules"], prm.get("watch") is True
+    if not wanted and not watch:
+        raise Fail("E_INVALID_PARAM", "an export needs at least one module or the watch databases")
     if prm.get("dry_run"):
-        return estimate(wanted, c.left())
-    check_space(wanted, c)
-    out = build_bundle(wanted, c)
+        return estimate(wanted, c.left(), watch)
+    check_space(wanted, c, watch)
+    out = build_bundle(wanted, c, watch=watch)
     out["removed"] = rotate(prm.get("keep", offline.load_schedule().get("keep", DEFAULT_KEEP)))
     offline.publish_status()
     return out
@@ -1129,7 +1165,8 @@ def act_export_bundle(c):
 def scheduled_export(c):
     """Export périodique (minuteur quotidien) : seulement s'il est activé et dû."""
     s = offline.load_schedule()
-    if not s["enabled"] or not s["modules"]:
+    watch = s.get("watch") is True
+    if not s["enabled"] or not (s["modules"] or watch):
         return {"skipped": "disabled"}
     last = s.get("last_run_at")
     if last:
@@ -1139,8 +1176,8 @@ def scheduled_export(c):
             age = None
         if age is not None and 0 <= age < s["every_days"] * 86400 - 3600:
             return {"skipped": "not-due"}
-    check_space(s["modules"], c)
-    out = build_bundle(s["modules"], c, scheduled=True)
+    check_space(s["modules"], c, watch)
+    out = build_bundle(s["modules"], c, scheduled=True, watch=watch)
     out["removed"] = rotate(s["keep"])
     s["last_run_at"] = common.iso(common.now())
     offline.save_schedule(s)

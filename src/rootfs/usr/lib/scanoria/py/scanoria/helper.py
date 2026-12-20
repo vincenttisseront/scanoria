@@ -27,7 +27,7 @@ import tempfile
 import time
 import uuid
 
-from . import aiendpoint, bundle, common, mirror, modules, netutil, offline, pkgdates, prefetch, provision, schema, vigilance
+from . import aiendpoint, bundle, common, mirror, modules, netutil, offline, pkgdates, prefetch, provision, relnotes, schema, vigilance
 from . import dns as dnscheck
 from . import rulesets
 from . import attest
@@ -62,6 +62,7 @@ TIMEOUTS = {
     "backup-module": 3300, "restore-module": 3300,
     "reset-service-admin": 360,
     "package-dates": 360,
+    "upstream-releases": 360,
     "export-bundle": 3300, "import-bundle": 3300, "set-mirror": 180, "trust-key": 60,
     "self-sbom": 3300, "run-canaries": 3300, "start-trial": 1200,
     "prefetch-images": 3300,
@@ -572,6 +573,7 @@ ACTIONS = {
     "restore-module": modules.act_restore_module,
     "reset-service-admin": provision.act_reset_service_admin,
     "package-dates": pkgdates.act_package_dates,
+    "upstream-releases": relnotes.act_upstream_releases,
     "export-bundle": bundle.act_export_bundle,
     "import-bundle": bundle.act_import_bundle,
     "set-mirror": mirror.act_set_mirror,

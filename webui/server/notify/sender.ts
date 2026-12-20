@@ -14,7 +14,7 @@ import type { Queryable } from '../utils/db'
 import { decryptSecret } from '../utils/secrets'
 import { consoleUrl as defaultConsoleUrl } from '../forges/context'
 import { connectorEnabled } from '../ai/enqueue'
-import { AI_NOTE_TASK, BURST_EVENTS, NOTIFY_EVENTS, renderEmail, roleAllows, webhookPayload, type AiNote, type AiNoteTask, type NotifyData, type NotifyEvent, type RenderContext, type RenderedEmail } from './render'
+import { AI_NOTE_SUBJECT, AI_NOTE_TASK, BURST_EVENTS, noteSubjectId, CROSS_PROJECT_BURST, NOTIFY_EVENTS, renderEmail, roleAllows, webhookPayload, type AiNote, type AiNoteTask, type NotifyData, type NotifyEvent, type RenderContext, type RenderedEmail } from './render'
 import { weeklyCsv, weeklyFileName } from '../reports/weekly'
 import { canonicalJson, webhookHeaders } from './signature'
 import { SmtpConfig, WebhookConfig } from './config'
@@ -112,15 +112,21 @@ async function postpone(db: Queryable, ids: string[], ms: number, deps: SenderDe
 
 /** Texte d'une sortie IA joint à une notification : titre et changements (I5), cause et correction (I15). */
 function noteText(task: AiNoteTask, output: Record<string, unknown> | null): string {
-  const keys = task === 'diagnose-scan' ? ['summary', 'fix'] : ['headline', 'changes']
+  const keys = task === 'diagnose-scan' ? ['summary', 'fix'] : task === 'summarize-veille' ? ['headline', 'week_summary'] : ['headline', 'changes']
   return keys.map(k => output?.[k]).filter((x): x is string => typeof x === 'string' && x.length > 0).join(' ')
 }
 
 /** Textes IA prêts (résumé I5 ou diagnostic I15), par analyse ; jamais pour un projet « aucun envoi à l'IA ». */
 export async function aiNotes(db: Queryable, scanIds: string[], locale: 'fr' | 'en', task: AiNoteTask): Promise<Record<string, AiNote>> {
   if (!scanIds.length) return {}
+  // 1.3.6 (W18) : le résumé de veille est transverse (sans projet) ; son entrée exclut déjà les projets « aucun envoi à l'IA ».
   const { rows } = await db.query<{ subject_id: string, output: Record<string, unknown> | null, model: string | null, model_digest: string | null }>(
-    `SELECT DISTINCT ON (t.subject_id) t.subject_id, t.output, t.model, t.model_digest
+    AI_NOTE_SUBJECT[task] === 'digest'
+      ? `SELECT DISTINCT ON (t.subject_id) t.subject_id, t.output, t.model, t.model_digest FROM ai_tasks t
+          WHERE t.kind = $3 AND t.subject_type = 'digest' AND t.status = 'done' AND t.output IS NOT NULL
+            AND t.subject_id = ANY($1::text[])
+          ORDER BY t.subject_id, (t.locale = $2) DESC, t.finished_at DESC NULLS LAST`
+      : `SELECT DISTINCT ON (t.subject_id) t.subject_id, t.output, t.model, t.model_digest
        FROM ai_tasks t JOIN scans s ON s.id::text = t.subject_id JOIN projects p ON p.id = s.project_id
       WHERE t.kind = $3 AND t.subject_type = 'scan' AND t.status = 'done' AND t.output IS NOT NULL
         AND t.subject_id = ANY($1::text[]) AND NOT p.ai_opt_out
@@ -138,21 +144,23 @@ async function summaryPending(db: Queryable, rows: DueRow[], deps: SenderDeps): 
   const byTask = new Map<AiNoteTask, string[]>()
   for (const r of rows) {
     const task = AI_NOTE_TASK[r.event]
-    if (!task || !r.data?.scan?.id || deps.now() - r.created_at.getTime() >= AI_WAIT_MS) continue
-    byTask.set(task, [...(byTask.get(task) ?? []), r.data.scan.id])
+    const subject = noteSubjectId(r.data)
+    // 1.3.6 (W18) : le résumé de veille a déjà attendu son texte IA avant d'être déposé.
+    if (!task || !subject || AI_NOTE_SUBJECT[task] === 'digest' || deps.now() - r.created_at.getTime() >= AI_WAIT_MS) continue
+    byTask.set(task, [...(byTask.get(task) ?? []), subject])
   }
   if (!byTask.size || !(await deps.aiEnabled())) return false
   for (const [task, ids] of byTask) {
     const { rows: pending } = await db.query(
-      `SELECT 1 FROM ai_tasks WHERE kind = $2 AND subject_type = 'scan' AND subject_id = ANY($1::text[])
-          AND status IN ('queued', 'running') LIMIT 1`, [ids, task])
+      `SELECT 1 FROM ai_tasks WHERE kind = $2 AND subject_type = $3 AND subject_id = ANY($1::text[])
+          AND status IN ('queued', 'running') LIMIT 1`, [ids, task, AI_NOTE_SUBJECT[task]])
     if (pending.length) return true
   }
   return false
 }
 
 function groupKey(r: DueRow): string {
-  return BURST_EVENTS.has(r.event) ? `${r.channel_id}|${r.event}|${r.project_id ?? ''}|${r.user_id ?? ''}` : r.id
+  return BURST_EVENTS.has(r.event) ? `${r.channel_id}|${r.event}|${CROSS_PROJECT_BURST.has(r.event as NotifyEvent) ? '*' : r.project_id ?? ''}|${r.user_id ?? ''}` : r.id
 }
 
 async function sendGroup(db: Queryable, group: DueRow[], deps: SenderDeps): Promise<keyof PassResult> {
@@ -195,7 +203,7 @@ async function sendGroup(db: Queryable, group: DueRow[], deps: SenderDeps): Prom
     if (ch.kind === 'smtp') {
       const cfg = SmtpConfig.parse(ch.config)
       const locale = user?.locale ?? cfg.locale
-      const ctx: RenderContext = { locale, consoleUrl: url, ai: await notesOf(db, data, first.event, locale) }
+      const ctx: RenderContext = { locale, consoleUrl: url, ai: await notesOf(db, data, first.event, locale, deps) }
       const to = user ? [user.email!] : cfg.to
       if (!to.length) {
         await drop(db, ids, 'no recipient')
@@ -209,7 +217,7 @@ async function sendGroup(db: Queryable, group: DueRow[], deps: SenderDeps): Prom
     }
     else if (isNativeKind(ch.kind)) {
       const locale = (ch.config as { locale?: 'fr' | 'en' } | null)?.locale === 'en' ? 'en' : 'fr'
-      const ctx: RenderContext = { locale, consoleUrl: url, ai: await notesOf(db, data, first.event, locale) }
+      const ctx: RenderContext = { locale, consoleUrl: url, ai: await notesOf(db, data, first.event, locale, deps) }
       if (ch.kind !== 'syslog') {
         if (!ch.credential_id) throw new Error('channel secret missing')
         secret = (await decryptSecret(db, ch.credential_id)).value
@@ -225,7 +233,7 @@ async function sendGroup(db: Queryable, group: DueRow[], deps: SenderDeps): Prom
       if (!ch.credential_id) throw new Error('webhook secret missing')
       secret = (await decryptSecret(db, ch.credential_id)).value
       const timestamp = Math.floor(deps.now() / 1000)
-      const ctx = { locale: cfg.locale, consoleUrl: url, ai: await notesOf(db, data, first.event, cfg.locale), deliveryId: first.id, timestamp }
+      const ctx = { locale: cfg.locale, consoleUrl: url, ai: await notesOf(db, data, first.event, cfg.locale, deps), deliveryId: first.id, timestamp }
       const body = canonicalJson(webhookPayload(first.event, data, ctx))
       await deps.postWebhook(cfg, { ...webhookHeaders(secret, { event: first.event, deliveryId: first.id, timestamp, body }) }, body)
     }
@@ -249,13 +257,13 @@ async function weeklyAttachments(db: Queryable, data: NotifyData[], locale: 'fr'
 }
 
 function scanIdsOf(data: NotifyData[]): string[] {
-  return data.map(d => d.scan?.id).filter((x): x is string => typeof x === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x))
+  return data.map(d => noteSubjectId(d)).filter((x): x is string => typeof x === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x))
 }
 
-/** Texte IA joint à l'événement (AI_NOTE_TASK), par analyse. */
-async function notesOf(db: Queryable, data: NotifyData[], event: NotifyEvent, locale: 'fr' | 'en'): Promise<Record<string, AiNote>> {
+/** Texte IA joint à l'événement (AI_NOTE_TASK), par sujet ; sans connecteur, aucun (§ 3.5 : l'IA est masquée). */
+async function notesOf(db: Queryable, data: NotifyData[], event: NotifyEvent, locale: 'fr' | 'en', deps: SenderDeps): Promise<Record<string, AiNote>> {
   const task = AI_NOTE_TASK[event]
-  return task ? aiNotes(db, scanIdsOf(data), locale, task) : {}
+  return task && (await deps.aiEnabled()) ? aiNotes(db, scanIdsOf(data), locale, task) : {}
 }
 
 /** Une passe : jusqu'à `limit` envois échus, regroupés par rafale. */

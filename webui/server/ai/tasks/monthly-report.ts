@@ -44,8 +44,8 @@ export const commentMonthlyReport: TaskDefinition<MonthlyAiInput, MonthlyComment
     return aiInputOf(await buildMonthlyData(db, row.period, row.project_id, locale, { aiOnly: !row.project_id }))
   },
   instruction: locale => locale === 'fr'
-    ? 'Commente le rapport mensuel de sécurité à partir de ces agrégats seulement, sans rien inventer et sans rien décider : headline (une phrase), trends (tendances du mois comparées au mois précédent : nouveaux, corrigés, dette ouverte et son âge, délais de correction, santé des analyses, bases), attention (au plus 5 points d\'attention concrets : projets qui se dégradent, dette qui vieillit, exceptions qui expirent, trous de couverture, bases anciennes).'
-    : 'Comment on the monthly security report from these aggregates only, without inventing or deciding anything: headline (one sentence), trends (trends of the month compared to the previous one: new, fixed, open debt and its age, time to fix, scan health, feeds), attention (at most 5 concrete points: degrading projects, ageing debt, expiring exceptions, coverage gaps, old feeds).',
+    ? 'Commente le rapport mensuel de sécurité à partir de ces agrégats seulement, sans rien inventer et sans rien décider : headline (une phrase), trends (tendances du mois comparées au mois précédent : nouveaux, corrigés, dette ouverte et son âge, délais de correction, santé des analyses, bases, et semaines de veille si elles sont fournies : avis apparus, haut risque, alertes), attention (au plus 5 points d\'attention concrets : projets qui se dégradent, dette qui vieillit, exceptions qui expirent, trous de couverture, bases anciennes).'
+    : 'Comment on the monthly security report from these aggregates only, without inventing or deciding anything: headline (one sentence), trends (trends of the month compared to the previous one: new, fixed, open debt and its age, time to fix, scan health, feeds, and watch weeks when given: new advisories, high risk, alerts), attention (at most 5 concrete points: degrading projects, ageing debt, expiring exceptions, coverage gaps, old feeds).',
   jsonSchema: {
     type: 'object',
     additionalProperties: false,

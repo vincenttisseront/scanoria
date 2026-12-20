@@ -97,6 +97,8 @@ export const EVENT_SEVERITY: Record<NotifyEvent, Severity> = {
   'appliance.alert': 'err',
   'secret.new': 'err',
   'finding.kev': 'err',
+  'veille.alert': 'err',
+  'veille.weekly': 'info',
   'scan.failed': 'err',
   'deploy.failed': 'err',
   'backup.failed': 'err',

@@ -3,7 +3,7 @@
   "$id": "urn:scanoria:schema:request:package-dates:1",
   "$comment": "SPDX-License-Identifier: AGPL-3.0-or-later. Copyright (C) 2026 Vincent Tisseront. Contrat : docs/ARCHITECTURE.md.",
   "title": "Dates de publication des versions de paquets (H5)",
-  "description": "Cherche auprès des registres publics (HTTPS, aucune redirection suivie, tailles et délais bornés, cache root) la date de publication de chaque purl ; sortie {dates: {purl: date | null}, stats}. Sans Internet, tout est null et la demande réussit. Déposée par la console après l'ingestion d'un SBOM, pour les seules versions sans date connue.",
+  "description": "Cherche auprès des registres publics (HTTPS, aucune redirection suivie, tailles et délais bornés, cache root) la date de publication de chaque purl ; sortie {dates: {purl: date | null}, stats}. Avec signals (1.3.5, W9), rend aussi {signals: {purl: {yanked, deprecated, publisher_changed, provenance_lost, archived, quarantined, repo} | null}}, lus dans la même réponse du registre, plus l'état du dépôt GitHub déclaré (API publique, 40 dépôts au plus) et le statut PyPI. Avec latest = N (1.3.8, avec signals), rend aussi {latest: {purl: {version, published} | null}} pour les N premiers purl : dernière version stable de leur paquet, lue dans la réponse déjà reçue ou par une requête de plus au même registre. Sans Internet, tout est null et la demande réussit. Déposée par la console après l'ingestion d'un SBOM, pour les versions sans date connue ou aux signaux de plus de 7 jours.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -71,6 +71,14 @@
             "maxLength": 1024,
             "pattern": "^pkg:[a-z][a-z0-9.+-]{0,31}/[^\\s]+$"
           }
+        },
+        "signals": {
+          "type": "boolean"
+        },
+        "latest": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2000
         }
       }
     }

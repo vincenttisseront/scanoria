@@ -171,7 +171,7 @@ def publish(reg):
     st = {"version": 1, "updated_at": common.iso(common.now()),
           "modules": [public_entry(k, reg["modules"][k]) for k in sorted(reg["modules"])],
           "operations": reg["operations"][-MAX_OPERATIONS:],
-          "feeds": [feeds.public_status(k) for k in sorted(reg["modules"])
+          "feeds": [feeds.public_status(k, reg["modules"][k]["manifest"]) for k in sorted(reg["modules"])
                     if feeds.is_declarative(reg["modules"][k]["manifest"])]}
     # 1.1 : politique de mise à jour automatique et dernier passage.
     from . import autoupdate
@@ -1616,6 +1616,23 @@ def act_refresh_catalog(c):
 # refresh-feeds (timer quotidien et bouton « mettre à jour maintenant »)
 # --------------------------------------------------------------------------
 
+def refresh_feeds_delta(c, reg, installed, ids):
+    """W1 (1.3.0, timer horaire) : mises à jour incrémentales des bases qui s'y
+    prêtent (osv-db). Jamais d'échec : une panne laisse la base active, que la
+    mise à jour quotidienne complète rattrape."""
+    results = []
+    for fid in installed:
+        if ids and fid not in ids:
+            continue
+        e = reg["modules"][fid]
+        out = feeds.refresh_delta(e["manifest"], e.get("options"), timeout=c.left())
+        if out is not None:
+            results.append(out)
+    if results:
+        publish(reg)
+    return {"feeds": results}
+
+
 def act_refresh_feeds(c):
     """Télécharge les bases des feeds installés (tous, ou ceux de params.ids).
 
@@ -1624,6 +1641,8 @@ def act_refresh_feeds(c):
     reg = load_registry()
     ids = c.params.get("ids")
     installed = sorted(k for k, e in reg["modules"].items() if feeds.is_declarative(e["manifest"]))
+    if c.params.get("delta"):
+        return refresh_feeds_delta(c, reg, installed, ids)
     if ids:
         unknown = [i for i in ids if i not in installed]
         if unknown:

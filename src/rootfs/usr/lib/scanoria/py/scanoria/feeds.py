@@ -24,7 +24,16 @@ Sources (déclarées par le manifeste signé, feed.source) :
   « feed.export: {format: jsonl.gz} » et le helper publie ce fichier pour la
   console dans /var/lib/scanoria/feeds-export/<id>.jsonl.gz (contrat 17 de la
   0.5, root:scanoria 0640, écriture atomique). La console ne lit jamais
-  /var/lib/scanoria/feeds/.
+  /var/lib/scanoria/feeds/. Même chemin pour eol-json (1.3.0) et pour les
+  sources de veille de la 1.3.1 (watchfeeds.py) : cvelist-zip (liste des
+  releases de CVEProject/cvelistV5, puis le vidage complet le plus récent),
+  euvd-dumps (deux vidages de l'API ENISA sous la base ref), exploitdb-csv,
+  msf-json et nuclei-cves (un seul fichier d'index chacun) ; aucune requête
+  ne cite une CVE ni un composant de nos projets. 1.3.3 (advisoryfeeds.py) :
+  certfr-json (API JSON du CERT-FR) et nvd-api (API CVE 2.0 du NVD), qui
+  repartent de la base active (export et state.json) et ne téléchargent que
+  ce qui a changé. 1.3.4 (csaffeed.py) : csaf-providers (agrégateur CSAF,
+  fournisseurs de confiance et leurs distributions publiques), même reprise.
 
 Rien de téléchargé n'est exécuté (seule une image épinglée lit une base, hors
 réseau) et aucun conteneur n'a de réseau : seul curl
@@ -182,16 +191,20 @@ class DownloadError(Exception):
     pass
 
 
+def _curl_args(max_size, timeout, follow=True):
+    return ["--proto", "=https", "--proto-redir", "=https", "--tlsv1.2", "--silent",
+            "--connect-timeout", "20", "--max-time", str(timeout),
+            "--speed-limit", "1024", "--speed-time", "120",
+            "--max-filesize", str(max_size)] + (["--location", "--max-redirs", "5"] if follow else []) + [
+            "--user-agent", user_agent()]
+
+
 def curl(url, dest, max_size, timeout, headers=(), dump_header=None):
     """Télécharge url dans dest ; retourne le code HTTP. DownloadError si le réseau échoue."""
     if not isinstance(url, str) or not url.startswith("https://") or len(url) > 2048:
         raise DownloadError("only https URLs are allowed")
     timeout = max(10, int(timeout))
-    args = ["--proto", "=https", "--proto-redir", "=https", "--tlsv1.2", "--silent",
-            "--connect-timeout", "20", "--max-time", str(timeout),
-            "--speed-limit", "1024", "--speed-time", "120",
-            "--max-filesize", str(max_size), "--location", "--max-redirs", "5",
-            "--user-agent", user_agent(), "--output", dest, "--write-out", "%{http_code}"]
+    args = _curl_args(max_size, timeout) + ["--output", dest, "--write-out", "%{http_code}"]
     for h in headers:
         args += ["--header", h]
     if dump_header:
@@ -207,6 +220,65 @@ def curl(url, dest, max_size, timeout, headers=(), dump_header=None):
     if os.path.exists(dest) and os.path.getsize(dest) > max_size:
         raise DownloadError("download larger than allowed")
     return code
+
+
+def curl_no_redirect(url, dest, max_size, timeout, headers=()):
+    """Comme curl, sans suivre de redirection : (code HTTP, adresse de redirection ou "").
+    Pour les sources dont les adresses viennent de documents tiers (csaf) : l'appelant
+    contrôle chaque cible avant de la demander."""
+    if not isinstance(url, str) or not url.startswith("https://") or len(url) > 2048:
+        raise DownloadError("only https URLs are allowed")
+    timeout = max(10, int(timeout))
+    args = _curl_args(max_size, timeout, follow=False) + ["--output", dest, "--write-out", "%{http_code} %{redirect_url}"]
+    for h in headers:
+        args += ["--header", h]
+    args.append(url)
+    r = common.run("curl", args, timeout=timeout + 60, env=proxy_env())
+    if r.returncode != 0:
+        raise DownloadError(CURL_REASONS.get(r.returncode, "network error (curl %d)" % r.returncode))
+    code, _, location = r.text.strip().partition(" ")
+    if not code.isdigit():
+        raise DownloadError("no HTTP answer")
+    if os.path.exists(dest) and os.path.getsize(dest) > max_size:
+        raise DownloadError("download larger than allowed")
+    return int(code), location.strip()
+
+
+CURL_MANY_PARALLEL = 6
+URL_SAFE_RE = re.compile(r"https://[A-Za-z0-9._~%!$&'()*+,;=:@/-]{1,2040}\Z")
+
+
+def curl_many(items, max_size, timeout, work, redirects=None):
+    """Télécharge plusieurs petits documents par un seul curl (--parallel) ;
+    items = [(url, dest)], dest sous work ; retourne {dest: code HTTP} (absent :
+    transfert en échec). DownloadError si curl ne répond rien. Avec redirects
+    (dict), aucune redirection n'est suivie : redirects[dest] reçoit la cible."""
+    if not items:
+        return {}
+    timeout = max(10, int(timeout))
+    cfg = os.path.join(work, "curl-many.conf")
+    with open(cfg, "w", encoding="ascii") as f:
+        for url, dest in items:
+            if not URL_SAFE_RE.match(url) or '"' in dest or "\\" in dest or "\n" in dest \
+                    or not dest.startswith(work + os.sep):
+                raise DownloadError("unexpected download target")
+            f.write('url = "%s"\noutput = "%s"\n' % (url, dest))
+    follow = redirects is None
+    args = _curl_args(max_size, min(timeout, 120), follow=follow) + [
+        "--parallel", "--parallel-max", str(CURL_MANY_PARALLEL), "--config", cfg,
+        "--write-out", "%{http_code} %{filename_effective}\\n" if follow else "%{http_code} %{filename_effective} %{redirect_url}\\n"]
+    r = common.run("curl", args, timeout=timeout + 60, env=proxy_env())
+    codes = {}
+    for line in r.text.splitlines():
+        code, _, rest = line.strip().partition(" ")
+        dest, _, location = rest.partition(" ") if not follow else (rest, "", "")
+        if code.isdigit() and dest:
+            codes[dest] = int(code)
+            if not follow and location.strip():
+                redirects[dest] = location.strip()
+    if not codes and r.returncode != 0:
+        raise DownloadError(CURL_REASONS.get(r.returncode, "network error (curl %d)" % r.returncode))
+    return codes
 
 
 def _expect_200(code, what):
@@ -611,7 +683,8 @@ def fetch_any(m, options, work, deadline):
                         details, data = fetch_grype(m, ref, work, deadline)
                         return dict(details, source=ref), data
                     if feed_format(m) in INTEL_FORMATS:
-                        return dict(fetch_intel(m, ref, work, deadline), source=ref), os.path.join(work, "data")
+                        return dict(fetch_intel(m, ref, work, deadline, options), source=ref), \
+                            os.path.join(work, "data")
                     if feed_format(m) == GIT_TREE_FORMAT:
                         return dict(fetch_git_tree(m, ref, work, deadline), source=ref), os.path.join(work, "data")
                     return dict(fetch_osv(m, ref, options, work, deadline), source=ref), work
@@ -871,8 +944,10 @@ def write_status(mid, st):
     common.write_json(status_file(mid), st, 0o600, group_scanoria=False)
 
 
-def public_status(mid):
-    """{id, updated_at, size_mb, status, error, checked_at} publié dans l'état des modules."""
+def public_status(mid, m=None):
+    """{id, updated_at, size_mb, status, error, checked_at} publié dans l'état des modules ;
+    avec le manifeste m (1.3.6, W19) : âge maximal déclaré et origine de la base
+    (lot hors ligne ou miroir, sinon téléchargement)."""
     st = read_status(mid) or {}
     ready = has_data(mid)
     status = st.get("status") if st.get("status") in ("ok", "stale", "failed") else None
@@ -880,9 +955,15 @@ def public_status(mid):
         status = "missing"
     elif status is None:
         status = "ok"
-    return {"id": mid, "updated_at": st.get("updated_at") if ready else None,
-            "size_mb": st.get("size_mb") if ready else None, "status": status,
-            "error": st.get("error"), "checked_at": st.get("checked_at")}
+    out = {"id": mid, "updated_at": st.get("updated_at") if ready else None,
+           "size_mb": st.get("size_mb") if ready else None, "status": status,
+           "error": st.get("error"), "checked_at": st.get("checked_at")}
+    if isinstance(m, dict):
+        age = (m.get("feed") or {}).get("max_age_days")
+        if isinstance(age, int) and not isinstance(age, bool) and 1 <= age <= 365:
+            out["max_age_days"] = age
+        out["origin"] = "bundle" if ready and st.get("source") == "bundle" else "download"
+    return out
 
 
 SHRINK_RATIO = 0.5
@@ -900,6 +981,9 @@ def check_shrink(prev, details, size_mb):
             raise DownloadError("%s: %d entries instead of %d, new database refused" % (eco, n, old))
     old_rows = (prev.get("details") or {}).get("rows")
     rows = details.get("rows")
+    # csaf (1.3.4) : sélection de fournisseurs changée par l'administrateur.
+    if "selection" in details and (prev.get("details") or {}).get("selection") != details["selection"]:
+        old_rows = None
     if isinstance(old_rows, int) and old_rows > 0 and isinstance(rows, int) and rows < old_rows * SHRINK_RATIO:
         raise DownloadError("%d entries instead of %d, new database refused" % (rows, old_rows))
     old_size = prev.get("size_mb")
@@ -936,6 +1020,8 @@ def refresh(m, options=None, timeout=DEFAULT_TIMEOUT):
     try:
         deadline = Deadline(timeout)
         details, data = fetch_any(m, options, work, deadline)
+        if osv_delta_supported(m):
+            details = dict(details, **_osv_finish(mid, data))
         _readable(data)
         size = _du_mb(data)
         check_shrink(prev, details, size)
@@ -960,8 +1046,163 @@ def refresh(m, options=None, timeout=DEFAULT_TIMEOUT):
                    {"feed": mid, "host": source_host(m), "reason": reason[:500]})
     finally:
         shutil.rmtree(work, ignore_errors=True)
-    if export_format(m):
-        publish_export(mid)
+    publish_export_of(m)
+    return public_status(mid)
+
+
+def _osv_finish(mid, data):
+    """1.3.0 (W1, W15) : index des avis et changements publiés pour la console. Une
+    erreur d'index ne bloque jamais la mise à jour de la base elle-même : la base
+    est activée sans index ni export (pas de mise à jour horaire jusqu'au prochain
+    téléchargement complet) et l'erreur est notée dans les détails."""
+    from . import osvindex
+    prev_root = os.path.realpath(link_path(mid)) if has_data(mid) else None
+    try:
+        return osvindex.finish_full(data, prev_root, common.now())
+    except (osvindex.IndexError_, ValueError, TypeError, KeyError, AttributeError, EOFError,
+            zipfile.BadZipFile, OSError) as e:
+        for name in (osvindex.INDEX_FILE, osvindex.EXPORT_FILE):
+            try:
+                os.unlink(os.path.join(data, name))
+            except FileNotFoundError:
+                pass
+        reason = str(e) if not isinstance(e, OSError) else "local error (%s)" % (e.strerror or type(e).__name__)
+        common.log("feed %s: advisory index not built: %s" % (mid, reason))
+        return {"index_error": reason[:500]}
+
+
+def osv_delta_supported(m):
+    """Base OSV téléchargée par https : index des avis, export des changements pour la
+    console et mise à jour horaire (1.3.0). Le manifeste ne déclare pas feed.export :
+    un helper antérieur, qui exigerait alors un export qu'il ne sait pas produire,
+    garde la base OSV telle quelle avec le même catalogue."""
+    return feed_format(m) == "osv-zip" and source_of(m)[0] == "https"
+
+
+def refresh_delta(m, options=None, timeout=DEFAULT_TIMEOUT):
+    """W1 (1.3.0) : mise à jour horaire de la base OSV par les avis modifiés depuis la
+    dernière mise à jour (osvindex.py). Retourne l'état public, ou None si la base
+    ne s'y prête pas (autre feed, miroir hors ligne, base absente ou sans index).
+
+    Une panne n'est jamais bloquante : la base active reste, l'erreur est notée
+    dans status.json (champ delta) et la mise à jour complète quotidienne rattrape."""
+    from . import mirror, osvindex
+    mid = _check_id(m.get("id"))
+    if not osv_delta_supported(m) or mirror.configured() or not has_data(mid):
+        return None
+    active = os.path.realpath(link_path(mid))
+    index = os.path.join(active, osvindex.INDEX_FILE)
+    if not os.path.isfile(index):
+        return None
+    prev = read_status(mid) or {}
+    details = dict(prev.get("details") or {})
+    _, ref = source_of(m)
+    sd = store_dir(mid)
+    work = os.path.join(sd, ".tmp-" + secrets.token_hex(6))
+    started = common.iso(common.now())
+    info = {"checked_at": started, "ids": 0, "changes": 0, "skipped": 0, "error": None}
+    try:
+        deadline = Deadline(timeout)
+        os.mkdir(work, 0o700)
+        latest = dict(details.get("osv_latest") or {})
+        ecos = osvindex.ecosystems_in(active)
+        pending, newest, budget = [], {}, osvindex.MAX_DELTA_IDS
+        for n, eco in enumerate(ecos):
+            if budget <= 0:
+                break
+            if not latest.get(eco):
+                continue        # écosystème sans date connue : la mise à jour complète suffit
+            csv_url, prefix = osvindex.delta_urls(ref, eco)
+            csv = os.path.join(work, "modified-%d.csv" % n)
+            _expect_200(curl(csv_url, csv, osvindex.MAX_CSV, deadline.left()), "%s: modified_id.csv" % eco)
+            ids, top, _ = osvindex.recent_ids(csv, latest.get(eco), budget)
+            os.unlink(csv)
+            if top:
+                newest[eco] = top   # liste coupée : date du plus récent avis traité
+            for k, (_, aid) in enumerate(ids):
+                pending.append((osvindex.item_url(prefix, aid),
+                                os.path.join(work, "a-%d-%d.json" % (n, k)), eco, aid))
+            budget -= len(ids)
+        codes = curl_many([(u, d) for u, d, _, _ in pending], osvindex.MAX_ENTRY, deadline.left(), work)
+        updates, raw = {}, {}
+        for url, dest, eco, aid in pending:
+            code = codes.get(dest)
+            if code == 404:
+                continue        # avis retiré du dépôt d'OSV entre la liste et le téléchargement
+            if code != 200:
+                raise DownloadError("%s: %s: %s" % (eco, aid, "HTTP %d" % code if code else "download failed"))
+            if os.path.getsize(dest) > osvindex.MAX_ENTRY:
+                raise DownloadError("%s: %s: advisory too large" % (eco, aid))
+            with open(dest, "rb") as f:
+                body = f.read()
+            try:
+                entry = osvindex.entry_of(eco, json.loads(body), aid)
+            except (ValueError, UnicodeDecodeError, TypeError, osvindex.IndexError_) as e:
+                # Un avis inutilisable n'arrête pas les autres : l'archive garde sa
+                # version précédente, que le téléchargement complet remplacera.
+                info["skipped"] += 1
+                common.log("feed %s: %s: %s: advisory ignored (%s)" % (mid, eco, aid, str(e)[:200]))
+                continue
+            updates[(eco, aid)] = entry
+            raw[(eco, aid)] = body
+        info["ids"] = len(updates)
+        for eco, top in newest.items():
+            if top > latest.get(eco, ""):
+                latest[eco] = top
+        tmp_index = os.path.join(work, "index.jsonl.gz")
+        changes = osvindex.patch_index(index, updates, tmp_index)
+        info["changes"] = len(changes)
+        if not changes:
+            st = dict(prev, checked_at=started, details=dict(details, osv_latest=latest), delta=info)
+            write_status(mid, st)
+            return public_status(mid)
+        changed = {(c["eco"], c["id"]) for c in changes}
+        # Archives réécrites : leur taille, plus une marge, doit tenir sur le disque
+        # (les autres sont reprises par lien physique et ne coûtent rien).
+        touched = {e for (e, _) in changed}
+        need = sum(os.path.getsize(os.path.join(active, osvindex.OSV_DIR, e, "all.zip")) for e in touched if e in ecos)
+        vfs = os.statvfs(sd)
+        if vfs.f_bavail * vfs.f_frsize < need + (64 << 20):
+            raise DownloadError("not enough disk space for the hourly update (%d MB needed)" % ((need >> 20) + 64))
+        data = os.path.join(work, "data")
+        counts = dict(details.get("ecosystems") or {})
+        for eco in ecos:
+            src = os.path.join(active, osvindex.OSV_DIR, eco, "all.zip")
+            d = os.path.join(data, osvindex.OSV_DIR, eco)
+            os.makedirs(d, mode=0o700)
+            dst = os.path.join(d, "all.zip")
+            repl = {"%s.json" % aid: raw[(e, aid)] for (e, aid) in changed if e == eco and (e, aid) in raw}
+            if repl:
+                osvindex.rewrite_zip(src, dst, repl)
+                with zipfile.ZipFile(dst) as z:
+                    counts[eco] = len(z.infolist())
+            else:
+                os.link(src, dst)   # archive inchangée : même fichier, aucune copie
+        os.rename(tmp_index, os.path.join(data, osvindex.INDEX_FILE))
+        osvindex.write_export(data, changes, False, False, os.path.join(active, osvindex.EXPORT_FILE),
+                              common.now())
+        _readable(data)
+        size = _du_mb(data)
+        final = os.path.join(sd, "%s-%s" % (common.now().strftime("%Y%m%dT%H%M%SZ"), secrets.token_hex(4)))
+        os.rename(data, final)
+        previous = swap(mid, final)
+        st = dict(prev, updated_at=common.iso(common.now()), checked_at=started, size_mb=size,
+                  status="ok", error=None, delta=info,
+                  details=dict(details, ecosystems=counts, osv_latest=latest))
+        write_status(mid, st)
+        prune(mid, previous)
+    except (DownloadError, osvindex.IndexError_, ValueError, TypeError, KeyError, AttributeError,
+            EOFError, zipfile.BadZipFile, OSError) as e:
+        reason = str(e) if not isinstance(e, OSError) else "local error (%s)" % (e.strerror or type(e).__name__)
+        common.log("feed %s: hourly update skipped: %s" % (mid, reason))
+        try:
+            write_status(mid, dict(prev, delta=dict(info, error=reason[:500])))
+        except OSError:
+            pass
+        return public_status(mid)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    publish_export_of(m)
     return public_status(mid)
 
 
@@ -991,7 +1232,18 @@ def require_ready(manifest):
 
 EXPORT_DIR = common.VARLIB + "/feeds-export"
 EXPORT_FILE = "export.jsonl.gz"
-INTEL_FORMATS = ("epss-csv", "kev-json")
+# 1.3.1 (W2, W4, W7) : sources de veille, normalisées par watchfeeds.py.
+WATCH_FORMATS = ("cvelist-zip", "euvd-dumps", "exploitdb-csv", "msf-json", "nuclei-cves")
+# 1.3.3 (W5, W3) et 1.3.4 (W6) : sources incrémentales, qui repartent de la base active
+# (advisoryfeeds.py, csaffeed.py).
+ADVISORY_FORMATS = ("certfr-json", "nvd-api", "csaf-providers")
+INTEL_FORMATS = ("epss-csv", "kev-json", "eol-json") + WATCH_FORMATS + ADVISORY_FORMATS
+MAX_EOL_JSON = 64 << 20
+MAX_RELEASES_JSON = 16 << 20
+MAX_CVELIST_ZIP = 2 << 30
+MAX_WATCH_FILE = {"euvd-dumps": 128 << 20, "exploitdb-csv": 64 << 20, "msf-json": 96 << 20,
+                  "nuclei-cves": 64 << 20}
+EUVD_PATHS = ("dump/cve-euvd-mapping", "kev/dump")
 MAX_EPSS_GZ = 64 << 20
 MAX_EPSS_CSV = 512 << 20
 MAX_EPSS_ROWS = 2_000_000
@@ -1133,19 +1385,184 @@ def parse_kev(path, out):
             "catalog_version": version if isinstance(version, str) and len(version) <= 40 else None}
 
 
-def fetch_intel(m, ref, work, deadline):
+def fetch_intel(m, ref, work, deadline, options=None):
     """Source https d'un seul fichier (EPSS ou KEV) → <work>/data/export.jsonl.gz."""
     fmt = feed_format(m)
     if "{" in ref:
         raise Fail("E_PRECONDITION", "feed %s: invalid source" % m["id"])
+    if fmt in WATCH_FORMATS:
+        return fetch_watch(fmt, ref, work, deadline)
+    if fmt in ADVISORY_FORMATS:
+        return fetch_advisory(m, fmt, ref, work, deadline, options)
     dest = os.path.join(work, "download")
-    _expect_200(curl(ref, dest, MAX_EPSS_GZ if fmt == "epss-csv" else MAX_KEV_JSON, deadline.left()), fmt)
+    limit = {"epss-csv": MAX_EPSS_GZ, "kev-json": MAX_KEV_JSON, "eol-json": MAX_EOL_JSON}[fmt]
+    _expect_200(curl(ref, dest, limit, deadline.left()), fmt)
     data = os.path.join(work, "data")
     os.mkdir(data, 0o700)
     out = os.path.join(data, EXPORT_FILE)
-    details = parse_epss(dest, out) if fmt == "epss-csv" else parse_kev(dest, out)
+    if fmt == "epss-csv":
+        details = parse_epss(dest, out)
+    elif fmt == "kev-json":
+        details = parse_kev(dest, out)
+    else:
+        details = parse_eol_file(dest, out)
     os.unlink(dest)
     return details
+
+
+def fetch_watch(fmt, ref, work, deadline):
+    """1.3.1 : sources de veille (W2, W4, W7), lues en entier puis normalisées par
+    watchfeeds.py en <work>/data/export.jsonl.gz. Aucune requête ne cite une CVE
+    ni un composant de nos projets."""
+    from . import watchfeeds
+    data = os.path.join(work, "data")
+    os.mkdir(data, 0o700)
+    out = os.path.join(data, EXPORT_FILE)
+    try:
+        if fmt == "cvelist-zip":
+            # Liste des releases de l'API GitHub (sans jeton) → vidage complet le plus récent.
+            listing = os.path.join(work, "releases.json")
+            _expect_200(curl(ref, listing, MAX_RELEASES_JSON, min(deadline.left(), 300),
+                             headers=("Accept: application/vnd.github+json",)), "release list")
+            try:
+                doc = common.load_json_file(listing, MAX_RELEASES_JSON)
+            except (OSError, common.JsonError):
+                raise DownloadError("release list is not valid JSON")
+            url, day = watchfeeds.pick_baseline(doc, ref)
+            os.unlink(listing)
+            archive = os.path.join(work, "cves.zip")
+            _expect_200(curl(url, archive, MAX_CVELIST_ZIP, deadline.left()), "CVE list")
+            details = watchfeeds.parse_cvelist_zip(archive, out, work, check=deadline.left)
+            return dict(details, baseline=day)
+        limit = MAX_WATCH_FILE[fmt]
+        if fmt == "euvd-dumps":
+            # Base de l'API ENISA (…/api/) : correspondance CVE → EUVD et vidage KEV.
+            if not ref.endswith("/"):
+                raise DownloadError("EUVD source must end with /")
+            files = []
+            for i, rel in enumerate(EUVD_PATHS):
+                dest = os.path.join(work, "euvd-%d" % i)
+                _expect_200(curl(ref + rel, dest, limit, deadline.left()), "EUVD " + rel)
+                files.append(dest)
+            return watchfeeds.parse_euvd(files[0], files[1], out, limit)
+        dest = os.path.join(work, "download")
+        _expect_200(curl(ref, dest, limit, deadline.left()), fmt)
+        parse = {"exploitdb-csv": watchfeeds.parse_exploitdb, "msf-json": watchfeeds.parse_metasploit,
+                 "nuclei-cves": watchfeeds.parse_nuclei}[fmt]
+        details = parse(dest, out, limit)
+        os.unlink(dest)
+        return details
+    except watchfeeds.Invalid as e:
+        raise DownloadError("%s refused (%s)" % (fmt, e))
+    except (zipfile.BadZipFile, EOFError, zlib_error()) as e:
+        raise DownloadError("%s: archive unreadable (%s)" % (fmt, type(e).__name__))
+
+
+def fetch_advisory(m, fmt, ref, work, deadline, options=None):
+    """1.3.3 : CERT-FR (W5) et NVD (W3), incrémentaux : la base active (export et
+    état) sert de point de départ, seuls les avis nouveaux ou révisés et les CVE
+    modifiées sont téléchargés. 1.3.4 : avis CSAF des éditeurs (W6), de même.
+    Aucune requête ne cite un composant de nos projets."""
+    from . import advisoryfeeds
+    if fmt == "csaf-providers":
+        return fetch_csaf(m, ref, work, deadline, options)
+    mid = _check_id(m["id"])
+    prev_dir = os.path.realpath(link_path(mid)) if has_data(mid) else None
+    data = os.path.join(work, "data")
+    os.mkdir(data, 0o700)
+    out = os.path.join(data, EXPORT_FILE)
+
+    def fetch(url, dest, limit):
+        return curl(url, dest, limit, min(deadline.left(), 600), headers=("Accept: application/json",))
+
+    try:
+        if fmt == "certfr-json":
+            def fetch_200(url, dest, limit):
+                _expect_200(fetch(url, dest, limit), "CERT-FR listing")
+
+            def fetch_many(items, limit):
+                return curl_many(items, limit, min(deadline.left(), 300), work)
+
+            return advisoryfeeds.certfr_sync(ref, work, out, prev_dir, fetch_200, fetch_many, deadline.left)
+        return advisoryfeeds.nvd_sync(ref, work, out, prev_dir, fetch, deadline.left)
+    except advisoryfeeds.Invalid as e:
+        raise DownloadError("%s refused (%s)" % (fmt, e))
+    except (EOFError, zlib_error(), sqlite_error()) as e:
+        raise DownloadError("%s: previous database unreadable (%s)" % (fmt, type(e).__name__))
+
+
+def fetch_csaf(m, ref, work, deadline, options):
+    """1.3.4 (W6) : avis CSAF 2.0 de tous les fournisseurs de confiance d'une liste
+    d'agrégateur (csaffeed.py) ; aucune sélection d'après nos SBOM."""
+    from . import csaffeed
+    mid = _check_id(m["id"])
+    prev_dir = os.path.realpath(link_path(mid)) if has_data(mid) else None
+    data = os.path.join(work, "data")
+    os.mkdir(data, 0o700)
+    out = os.path.join(data, EXPORT_FILE)
+
+    # Les adresses viennent de documents tiers : aucune redirection n'est suivie par curl,
+    # chaque cible est contrôlée (safe_url) avant d'être demandée.
+    def fetch(url, dest, limit):
+        try:
+            for _ in range(csaffeed.MAX_REDIRECTS + 1):
+                code, location = curl_no_redirect(url, dest, limit, min(deadline.left(), 300),
+                                                  headers=("Accept: application/json, text/csv",))
+                if code not in csaffeed.REDIRECT_CODES:
+                    return code
+                if not csaffeed.safe_url(location):
+                    raise csaffeed.Unreachable("redirect to a refused address")
+                url = location
+            raise csaffeed.Unreachable("too many redirects")
+        except DownloadError as e:
+            raise csaffeed.Unreachable(str(e))
+
+    def fetch_many(items, limit):
+        redirects = {}
+        try:
+            codes = curl_many(items, limit, min(deadline.left(), 300), work, redirects=redirects)
+        except DownloadError:
+            return {}
+        for _, dest in items:
+            if codes.get(dest) in csaffeed.REDIRECT_CODES:
+                try:
+                    if not csaffeed.safe_url(redirects.get(dest)):
+                        raise csaffeed.Unreachable("redirect to a refused address")
+                    codes[dest] = fetch(redirects[dest], dest, limit)
+                except csaffeed.Unreachable:
+                    codes.pop(dest, None)
+        return codes
+
+    if options is None:
+        # Export d'un lot (bundle.py) sans options du registre : défauts du manifeste.
+        props = (m.get("options") or {}).get("properties") or {}
+        options = {k: p["default"] for k, p in props.items() if isinstance(p, dict) and "default" in p}
+    try:
+        return csaffeed.csaf_sync(ref, options, work, out, prev_dir, fetch, fetch_many, deadline.left)
+    except csaffeed.Unreachable as e:
+        raise DownloadError(str(e))
+    except csaffeed.Invalid as e:
+        raise DownloadError("csaf-providers refused (%s)" % e)
+    except (EOFError, zlib_error()) as e:
+        raise DownloadError("csaf-providers: previous database unreadable (%s)" % type(e).__name__)
+
+
+def sqlite_error():
+    import sqlite3
+    return sqlite3.Error
+
+
+def parse_eol_file(path, out):
+    """Fins de vie (1.3.0, W8) : document « products/full » d'endoflife.date."""
+    from . import eolfeed
+    try:
+        doc = common.load_json_file(path, MAX_EOL_JSON)
+    except (OSError, common.JsonError):
+        raise DownloadError("end-of-life document is not valid JSON")
+    try:
+        return eolfeed.parse_eol(doc, out)
+    except eolfeed.Invalid as e:
+        raise DownloadError("end-of-life document refused (%s)" % e)
 
 
 def export_path(mid):
@@ -1177,6 +1594,22 @@ def publish_export(mid):
         if fd is not None:
             os.close(fd)
     return export_path(mid)
+
+
+def publish_export_of(m):
+    """Publie l'export du feed m s'il en déclare un. La base OSV (1.3.0) publie le
+    sien sans le déclarer ; sans export (lot hors ligne d'une version antérieure),
+    l'export publié est retiré au lieu d'échouer, et la console garde ce qu'elle a
+    déjà importé."""
+    mid = _check_id(m.get("id"))
+    if feed_format(m) == "osv-zip":
+        if not os.path.isfile(os.path.join(link_path(mid), EXPORT_FILE)):
+            remove_export(mid)
+            return None
+        return publish_export(mid)
+    if not export_format(m):
+        return None
+    return publish_export(mid)
 
 
 def remove_export(mid):

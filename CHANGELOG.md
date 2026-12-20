@@ -26,6 +26,100 @@ jamais reconstruits : une version rejetée est remplacée par la suivante.
 - Lancer une analyse, attendre le verdict et demander une exception arrivent en 1.4.1 ; OAuth 2.1, le pont stdio et le tunnel MCP de Claude Enterprise en 1.4.2.
 - Pas encore de filtre par zone critique dans `list_findings` ni de schéma de sortie déclaré pour les outils ; la page Veille n'est pas exposée avant la série 1.3.
 
+## 1.3.8 — non publiée
+
+### Ajouté
+
+- **Paquets obsolètes signalés à chaque analyse** (demande de Vincent, en plus des PR Renovate) : chaque analyse, planifiée, manuelle ou de PR, et chaque re-corrélation quotidienne, ajoute dans **Résultats** les dépendances à surveiller, comme résultats de l’outil `scanoria-outdated`, sans aucun réglage :
+  - **retard de version** d’une dépendance directe sur la dernière version stable publiée : `low` pour une version majeure de retard ou plus (en 0.x, une version mineure compte comme majeure), `info` pour une version mineure ; un simple correctif de retard n’est pas signalé. Quand le SBOM ne dit pas quelles dépendances sont directes, seul le retard majeur est signalé, pour toutes ;
+  - **version retirée** par son éditeur (`medium`), **paquet déprécié ou abandonné** et **dépôt amont archivé** (`low`), à partir des signaux des registres de la 1.3.5 (W9), pour toutes les dépendances.
+  Un résultat par paquet : son empreinte ne change pas d’une version à l’autre, donc son tri reste quand on monte de version sans rattraper tout le retard, et il passe « corrigé » quand le paquet est à jour. Catégorie gestion des vulnérabilités : **jamais bloquant** pour le quality gate. Les fins de vie des runtimes et frameworks restent signalées par `scanoria-eol` (1.3.0).
+- **Dernière version stable de chaque paquet** : la demande `package-dates` reçoit le paramètre `latest` = N (les N premiers purl du lot, au plus 500 par analyse, la console y place les dépendances directes). Le helper lit la dernière version dans la réponse déjà reçue pour la date (npm `dist-tags.latest`, RubyGems, Packagist), ou par une requête de plus au même registre et par paquet (PyPI, crates.io `max_stable_version`, proxy Go `@latest`, Maven Central `latestVersion`, NuGet). Une préversion (alpha, bêta, rc, snapshot…) ou une pseudo-version Go n’est jamais retenue. Aucun autre service n’est appelé, et aucune requête ne part pendant l’analyse. La console garde la réponse par purl (table `package_latest`, migration 047) et la relit tous les 7 jours, comme les signaux. Sans Internet, rien n’est signalé et rien n’est déclaré corrigé ; une appliance hors ligne n’a pas ces résultats. Un paquet pas encore regardé (nouvelle version dont le registre n’a pas encore répondu, demande inachevée) garde ses résultats ouverts : ils ne passent jamais « corrigé » sans avoir été revus.
+- Batterie `tests/b67-paquets-obsoletes.sh` (registres simulés, préversions, cache d’un jour, schéma, hors ligne), tests unitaires et d’intégration.
+
+### Limites connues
+
+- Une première analyse d’un projet n’a pas encore les dernières versions de ses paquets (elles arrivent quelques minutes après) : les résultats apparaissent à la re-corrélation ou à l’analyse suivante.
+
+## 1.3.7 — non publiée
+
+### Modifié
+
+- **Remédiation Renovate (H8) : aucune PR en double d'une PR Dependabot.** Pour un dépôt GitHub (Dependabot n'existe pas sur Forgejo ni GitLab), l'appliance lit les PR ouvertes avant de lancer Renovate (lecture seule). Une PR de Dependabot qui monte une dépendance vulnérable au moins jusqu'à la version corrigée est rattachée au projet comme remédiation « Dependabot (PR déjà ouverte) » ; Renovate n'ouvre pas de seconde PR pour cette dépendance tant qu'elle reste ouverte. Fusionnée ou fermée, la dépendance redevient candidate si elle est encore vulnérable. Cette PR reste analysée comme toute PR, mais l'appliance ne la commente pas au titre de la remédiation (pas d'évaluation I13) et ne notifie pas son ouverture. Reconnaissance stricte : auteur `dependabot[bot]` (identifiant d'application GitHub, qu'aucun compte ne peut porter), branche `dependabot/<écosystème>/…`, titre « Bump <paquet> from <a> to <b> » sur le manifeste racine. Une PR groupée ou limitée à un sous-répertoire n'est pas reconnue, et Renovate garde la dépendance : au pire une PR en double, jamais une dépendance oubliée. Une forge injoignable ne bloque rien.
+- **Remédiation Renovate : quarantaine des nouvelles versions (H5).** Renovate ne propose plus une version publiée depuis moins de la durée de quarantaine du quality gate du projet (7 jours par défaut, `minimumReleaseAge`), pour ne jamais ouvrir une PR que le gate de release bloquerait. Un paquet malveillant ou exploité activement (KEV) est corrigé sans attendre. Un registre qui ne donne pas la date de publication n'empêche pas la PR, comme pour le gate.
+- Migration `046_remediation_dependabot.sql` (source de remédiation `dependabot`) ; contrat de tâche : champ `remediation.min_release_age_days`.
+
+## 1.3.6 — non publiée
+
+### Ajouté
+
+- **Lot hors ligne de veille (W19)** : l’export d’un lot hors ligne a une nouvelle case « Bases de veille », cochée par défaut, qui ajoute toutes les bases de la veille installées (OSV, EPSS, KEV, fins de vie, CVE V5, EUVD, Exploit-DB, Metasploit, Nuclei, CERT-FR, NVD, CSAF), même sans aucun module choisi. L’export planifié a la même case. À l’import, la console détaille base par base ce qui a été appliqué ou ignoré parce que plus ancien, et garde la date d’origine de chaque base.
+- **Onglet « Sources » de la page Veille** : état, date, âge, seuil et origine (téléchargée, ou reçue par un lot hors ligne) de chaque base de la veille. Un bandeau prévient quand une base est trop ancienne ou sans données ; au-delà de son seuil, elle ne couvre plus rien dans la couverture de veille, et ses composants sont signalés sans couverture.
+- **Fraîcheur des bases de veille dans le quality gate** : quand un administrateur active la règle de maturité d’exploitation ou d’indice de menace (désactivées par défaut), une base qu’elle lit (KEV, CVE V5, EUVD, CERT-FR, Exploit-DB, Metasploit, Nuclei, et EPSS pour l’indice) et plus ancienne que l’âge permis rend le verdict non concluant, comme une base de scanner. Une exception datée au nom de la base le lève. Sans ces règles, rien ne change.
+- **Résumé de veille hebdomadaire (W18)** : chaque lundi matin, les faits de la semaine écoulée sont calculés sans IA (avis apparus dans vos projets et ceux à haut risque, projets touchés, alertes immédiates, corrigés, haut risque encore ouvert, avis retirés, bases trop anciennes, avis les plus risqués). Avec le connecteur IA, un résumé et au plus cinq actions sont rédigés, marqués « proposé par IA » ; les projets « aucun envoi à l’IA » n’y sont jamais envoyés. Le résumé est envoyé aux administrateurs (nouvel événement « Résumé de veille de la semaine », auquel chacun peut s’abonner), montré en tête de la page Veille et repris dans le rapport mensuel.
+- API : `GET /api/veille/sources`, `GET /api/veille/digest` ; option `watch` de l’export de lot hors ligne et de son planning ; événement de notification `veille.weekly`.
+
+## 1.3.5 — non publiée
+
+### Ajouté
+
+- **Signaux des registres (W9)** : pour chaque dépendance, l’appliance relève ce que son registre en dit, avec la date de publication et sans requête de plus : version **retirée** (npm, PyPI, crates, NuGet), **dépréciée** ou abandonnée (npm, Packagist), publiée par un **nouvel éditeur** ou avec une **provenance perdue**, c’est-à-dire sans l’attestation de provenance qu’avait la précédente (npm), **dépôt archivé** (PyPI, GitHub) et **quarantaine** (PyPI). Les signaux des derniers SBOM sont relus chaque semaine, même sans nouvelle analyse, et s’affichent dans le SBOM de l’analyse (colonne « Registre », filtre « signalés »), dans la revue des dépendances des PR et comme raison informative du quality gate.
+- **Règle de quality gate `registry_signals_block`, désactivée par défaut** : activée par un administrateur, elle bloque une version retirée, en quarantaine, publiée par un nouvel éditeur ou à la provenance perdue. Un changement de mainteneur légitime bloque aussi tant que la règle est active : il se lève par une exception. Le simulateur rejoue son effet et les seuils suggérés par l’IA peuvent la proposer. Une dépréciation ou un dépôt archivé ne bloque jamais.
+- **Notes de version amont (W10)** : onglet « Notes de version amont » de la page Veille. Les releases GitHub des dépendances directes de vos projets dont les notes parlent de sécurité (CVE, GHSA, XSS, injection, traversée de chemin…), détectées **sans IA**, avec les projets qui utilisent encore une version plus ancienne. Si le connecteur IA est actif, l’IA lit les notes (texte public seulement) et dit si c’est probablement un correctif de sécurité, marqué IA. Aucun effet sur le verdict.
+- **Alertes des forges (W11)** : les alertes Dependabot (GitHub) et les vulnérabilités de l’analyse des dépendances de GitLab (édition Ultimate) sont lues en lecture seule toutes les 6 heures et montrées sur la page du projet, chacune marquée « vue aussi par Scanoria » ou « vue par la forge seulement ». Une alerte que Scanoria ne voit pas est signalée dans la couverture de l’analyse, sans effet sur le verdict. Forgejo n’a pas d’alertes de sécurité. L’application GitHub demande désormais la lecture des alertes Dependabot ; pour une application créée avant cette version, ajoutez ce droit dans ses réglages GitHub (la page du projet l’indique).
+- API : `GET /api/veille/upstream`, `GET /api/projects/:id/forge-alerts` ; champs `signals` et `flagged`, filtre `signals=true` du SBOM d’une analyse. Nouvelle demande du helper `upstream-releases`.
+
+## 1.3.4 — non publiée
+
+### Ajouté
+
+- **CSAF et VEX des éditeurs (W6)** : nouvelle base `csaf`, active par défaut. L’appliance lit chaque jour les avis de sécurité au format CSAF 2.0 de **tous les éditeurs de confiance** de la liste publique du BSI, sans jamais choisir d’après vos SBOM (aucune requête ne trahit les composants de vos projets). Seuls les documents publics (TLP WHITE ou CLEAR) des 12 derniers mois sont lus, et seulement ceux qui sont nouveaux ou révisés. Option pour ajouter un éditeur ou en écarter un ; le VEX de Red Hat est écarté par défaut, car Trivy et Grype le lisent déjà.
+- Les avis des éditeurs apparaissent dans la fiche « Menace réelle » et sur la page Veille, avec un lien vers chaque avis. L’onglet Produits montre aussi ceux qui citent un produit déclaré.
+- **Déclarations « non affecté » des éditeurs** : quand un éditeur déclare un paquet, dans la version exacte d’un résultat, non affecté par la CVE (VEX), la fiche du résultat le montre avec la justification. C’est une **information seulement** : rien ne change tant qu’une personne n’agit pas. Un opérateur peut en faire, après confirmation, une **demande d’exception** de 90 jours motivée par la déclaration ; un administrateur l’approuve ou la refuse comme toute autre. Jamais pour un paquet malveillant.
+- API : `POST /api/findings/:id/vendor-vex` ; champs `vendor_statements` de la fiche « Menace réelle », `csaf` et `vendor_not_affected` de la page Veille, `csaf` des produits déclarés. Catalogue 61.
+
+## 1.3.3 — non publiée
+
+### Ajouté
+
+- **CERT-FR (W5)** : nouvelle base `cert-fr`, active par défaut, avec les avis et les alertes du CERT-FR de l’ANSSI (Licence Ouverte 2.0). Chaque publication est rattachée aux CVE qu’elle cite. Une **alerte du CERT-FR compte comme une exploitation avérée**, comme le KEV : maturité « Exploitée », priorité relevée et alerte immédiate de veille. Elle n’entre jamais seule dans le verdict. Les références et les liens vers les publications apparaissent sur la page Veille et dans la fiche « Menace réelle ».
+- **NVD et CPE (W3)** : nouvelle base `nvd-cpe`, téléchargée en entier puis mise à jour chaque jour, **sans clé** et sans jamais demander un produit précis au NVD. Les composants que l’on ne connaît que par leur CPE (sans purl, par exemple des bibliothèques C ou des binaires vus par Syft) sont désormais comparés aux CVE du NVD. Une correspondance par CPE reste une estimation : elle s’affiche, mais **ne compte dans le quality gate qu’une fois confirmée** par une personne. La fiche « Menace réelle » donne aussi la note et l’état d’analyse du NVD.
+- **Produits hors SBOM (W16)** : onglet « Produits » de la page Veille. Les produits qu’un projet utilise sans les embarquer (base de données, serveur web, CI, runtime, Ollama…) se déclarent avec leur version, pour un projet (opérateur) ou pour l’appliance elle-même (administrateur). La console propose ceux qu’elle a détectés : runtimes des langages, CI et IaC du dépôt, n8n, et pour l’appliance PostgreSQL, Node.js, nginx, Podman et Ollama. Chaque produit montre ses CVE du NVD et les publications récentes du CERT-FR qui le nomment ; ceux d’un projet sont aussi comparés au NVD à chaque analyse.
+- **Couverture de veille** : le NVD compte comme source des composants à CPE.
+- API : `GET`, `POST /api/veille/products`, `GET /api/veille/products/suggestions`, `DELETE /api/veille/products/:id`. Catalogue 60.
+
+## 1.3.2 — non publiée
+
+### Ajouté
+
+- **Page Veille (W12)**, dans le menu Analyse : le fil des avis publiés qui touchent vos projets, **un avis par ligne** même quand plusieurs outils ou plusieurs projets le voient (CVE, GHSA, EUVD, CERT-FR et OSV reliés par leurs alias). Pour chaque avis : exploité ou non, exploit outillé, paquet malveillant, indice de menace, chemin d’attaque, composants et versions corrigées, projets et responsables. Filtres : période, haut risque seulement, « ce qui me touche », recherche. Lecture seule.
+- **Alerte immédiate (W13)** : dès qu’un avis exploité, doté d’un exploit outillé ou de type paquet malveillant touche un projet, l’appliance prévient (nouvel événement « Alerte de veille »), ouvre le **ticket** sans attendre le tri (au seuil du projet) et lance **Renovate** sans attendre l’intervalle habituel si une version corrigée existe. À la mise à jour, les avis déjà connus sont repris **sans alerte**, pour éviter une rafale. Une raison nouvelle (un exploit publié, puis l’exploitation avérée) alerte de nouveau ; sinon, une alerte au plus par jour pour un même avis et un même projet. Un avis qui touche plusieurs projets arrive dans un seul message. Aucune décision n’est prise : ni tri, ni exception, ni verdict.
+- **Abonnements par défaut (W17)** : les administrateurs reçoivent toutes les alertes de veille ; chaque personne reçoit **ce qui la touche** : les résultats dont elle est responsable d’après `CODEOWNERS`, et les composants ou éditeurs qu’elle suit (onglet « Composants suivis »). Dans « Mes notifications », un abonnement peut être limité à « ce qui me touche ».
+- **Couverture de veille (W20)** : onglet « Couverture » de la page Veille : quelles sources (OSV, Trivy, Grype) couvrent chaque type de composant de vos SBOM, et quels composants **aucune source ne couvre**. Ces composants ne sont jamais comptés comme sains, et chaque analyse les signale dans sa couverture, sans effet sur le verdict.
+- API : `GET /api/veille`, `GET /api/veille/coverage`, `GET`, `POST /api/veille/watches`, `DELETE /api/veille/watches/:id` ; champ `scope` (`all` ou `mine`) des abonnements.
+
+## 1.3.1 — non publiée
+
+### Ajouté
+
+- **Menace réelle des vulnérabilités (veille, W2, W4, W7, W14).** Cinq nouvelles bases, téléchargées par l’appliance seule et sans aucune requête qui cite un composant de vos projets, proposées dans la sélection conseillée :
+  - `cvelist` (W2) : les enregistrements CVE du programme CVE, avec les données ajoutées par la CISA (Vulnrichment) : note CVSS, CWE et décision **SSVC** (exploitation, automatisable, impact technique), utiles même avant l’analyse du NVD ;
+  - `euvd` (W4) : base européenne de l’ENISA, identifiant EUVD et drapeau « exploitée » ;
+  - `exploitdb`, `metasploit-meta`, `nuclei-cves` (W7) : exploits publics, modules Metasploit et modèles Nuclei connus pour chaque CVE, **métadonnées seulement**, jamais de code d’exploit.
+- **Maturité d’exploitation (W7)** à quatre crans : exploitée (KEV de la CISA, EUVD ou SSVC « active »), exploit outillé, preuve de concept, aucun exploit connu. Sans source d’exploits installée, elle reste **inconnue**, jamais « aucune ».
+- **Indice de menace (W14)** de 0 à 100, calculé sans IA : maturité, EPSS, SSVC et chemin critique. Il relève la priorité des Résultats (badges « Exploitée », « Exploit outillé », « Menace N » dans la liste) et ne baisse jamais une gravité.
+- **Fiche « Menace réelle »** d’un résultat de vulnérabilité : indice et facteurs, note CVSS, décision SSVC, EUVD, exploits connus et date de chaque source. Nouvelle route `GET /api/findings/:id/threat`.
+- **Deux règles de quality gate, vides par défaut** : bloquer à partir d’une maturité d’exploitation (`exploit_maturity_block_from`) ou d’un indice de menace (`threat_block_from`). Le simulateur de quality gate rejoue leur effet, et les seuils suggérés par l’IA peuvent les proposer ; seul un administrateur les enregistre. Catalogue 59.
+
+## 1.3.0 — non publiée
+
+### Ajouté
+
+- **Veille vulnérabilités, première étape (`docs/VEILLE.md`, W1, W15, W8).** Le but de la série 1.3 : savoir, sans rien régler, quel avis publié touche un projet enregistré, pourquoi, et quoi faire.
+- **OSV toutes les heures (W1)** : un nouveau minuteur `scanoria-feeds-delta` applique chaque heure les avis publiés ou modifiés depuis le dernier passage (`modified_id.csv` de chaque écosystème OSV), en plus du vidage complet quotidien. Les seuls projets dont le dernier SBOM contient un paquet touché sont aussitôt re-corrélés, sans réanalyse. Une panne garde la base active, et le vidage quotidien rattrape ; un miroir hors ligne n’est jamais interrogé par ce minuteur.
+- **Avis modifiés ou retirés (W15)** : la console suit les avis OSV publiés, modifiés, retirés ou disparus des 7 derniers jours. Un résultat dont la règle est un avis **retiré par sa source** ne compte plus dans le quality gate (raison informative `advisory-withdrawn`) ; un avis `MAL-` n’est jamais écarté. La fiche d’un résultat de dépendance montre l’**historique de l’avis**.
+- **Fins de vie (W8)** : nouvelle base `eol` (endoflife.date, MIT). Un runtime, un framework, une base de données ou un système présent dans un SBOM et **hors support**, ou à moins de 90 jours de sa fin, devient un résultat `scanoria/eol/<produit>` (gravité `medium` hors support, `low` bientôt), qui ne bloque jamais le gate. Catalogue 58.
+
 ## 1.2.12 — non publiée
 
 ### Ajouté

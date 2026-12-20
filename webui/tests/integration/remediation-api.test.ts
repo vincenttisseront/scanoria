@@ -10,7 +10,9 @@
 // - remediation-api : liste d'un projet, « Lancer Renovate maintenant »
 //   (état des modules absent, module absent, puis analyse de remédiation) ;
 // - remediation-assess : PR Renovate ouverte analysée avec le profil des PR,
-//   évaluation I13 demandée à l'IA puis publiée une fois, marquée IA.
+//   évaluation I13 demandée à l'IA puis publiée une fois, marquée IA ;
+// - remediation-dependabot : PR Dependabot déjà ouverte rattachée, aucune PR
+//   Renovate en double ; quarantaine H5 transmise à Renovate.
 
 import { randomUUID } from 'node:crypto'
 import { writeFile } from 'node:fs/promises'
@@ -22,8 +24,9 @@ import { getConfig } from '../../server/utils/config'
 import { createForge } from '../../server/projects/forges'
 import { notifyRemediationOpened } from '../../server/remediation/notify'
 import { setConsoleUrl } from '../../server/forges/context'
-import { catalogEntry } from '../../server/scans/plan'
-import { remediationPlan } from '../../server/remediation/renovate'
+import { catalogEntry, readPlanCatalog } from '../../server/scans/plan'
+import { enqueueRemediation, remediationJobFor, remediationPlan } from '../../server/remediation/renovate'
+import { readModulesState } from '../../server/utils/catalog'
 import { remediationTick } from '../../server/remediation/tick'
 
 const HOST = 'forge.exemple.test'
@@ -203,5 +206,82 @@ describe.skipIf(!DATABASE_URL)('remédiation : API, passe et évaluation I13 (Po
     await remediationTick(c.db.pool, tickCfg(), () => {})
     expect((await c.db.pool.query(`SELECT state, error FROM remediations WHERE source = 'ai-fix'`)).rows).toEqual([{ state: 'error', error: expect.stringContaining('E_REMEDIATION_TIMEOUT') }])
     expect((await c.call(`/api/findings/${findingId}/fix`, { method: 'POST', client: operator, json: {} })).status).toBe(200)
+  }, 60_000)
+
+  it('W13 : alerte de veille avec version corrigée → Renovate sans attendre l\'intervalle, une fois par alerte', async () => {
+    await writeModules(['bandit', 'renovate'])
+    try {
+      const count = async () => (await c.db.pool.query(`SELECT count(*)::int AS n FROM scans WHERE project_id = $1 AND trigger = 'remediation'`, [projectId])).rows[0].n as number
+      // Remédiation récente terminée : l'intervalle de 24 h la protège.
+      await c.db.pool.query(`UPDATE scans SET status = 'done', finished_at = now(), queued_at = now() - interval '1 hour' WHERE trigger = 'remediation'`)
+      const before = await count()
+      await remediationTick(c.db.pool, tickCfg(), () => {})
+      expect(await count()).toBe(before)
+      const minimist = (await c.db.pool.query<{ id: string }>(`SELECT id::text FROM findings WHERE fingerprint = $1`, ['8'.repeat(64)])).rows[0]!.id
+      // Reprise sans alerte (mise en service) : rien.
+      await c.db.pool.query(
+        `INSERT INTO veille_alerts (finding_id, project_id, advisory, reasons, baseline, alerted_at, updated_at) VALUES ($1, $2, 'CVE-2021-44906', '{exploited}', true, now(), now())`,
+        [minimist, projectId])
+      await remediationTick(c.db.pool, tickCfg(), () => {})
+      expect(await count()).toBe(before)
+      await c.db.pool.query(`UPDATE veille_alerts SET baseline = false, alerted_at = now() WHERE finding_id = $1`, [minimist])
+      await remediationTick(c.db.pool, tickCfg(), () => {})
+      expect(await count()).toBe(before + 1)
+      // Déjà servie depuis l'alerte : rien de plus.
+      await c.db.pool.query(`UPDATE scans SET status = 'done', finished_at = now() WHERE trigger = 'remediation'`)
+      await remediationTick(c.db.pool, tickCfg(), () => {})
+      expect(await count()).toBe(before + 1)
+    }
+    finally {
+      await writeModules([])
+    }
+  })
+
+  it('remediation-dependabot : PR Dependabot ouverte rattachée, aucune PR Renovate en double, quarantaine H5 transmise', async () => {
+    await writeModules(['bandit', 'renovate'])
+    await c.db.pool.query(`UPDATE scans SET status = 'cancelled' WHERE project_id = $1 AND trigger = 'remediation' AND status = 'queued'`, [projectId])
+    const state = await readModulesState(getConfig().modulesStateFile)
+    const catalog = await readPlanCatalog(getConfig().catalogIndexFile)
+    // Forge Forgejo (pas de Dependabot) : une PR qui en a l'apparence n'est jamais rattachée.
+    addPr(repo, { number: 7, head_ref: 'dependabot/npm_and_yarn/minimist-1.2.8', author: 'dependabot[bot]', title: 'Bump minimist from 1.2.5 to 1.2.8', files: ['package.json'] })
+    const viaForgejo = await enqueueRemediation(c.db.pool, { projectId, installed: state.modules, catalog })
+    expect(viaForgejo).toBeTruthy()
+    expect((await c.db.pool.query(`SELECT count(*)::int AS n FROM remediations WHERE source = 'dependabot'`)).rows[0].n).toBe(0)
+    await c.db.pool.query(`UPDATE scans SET status = 'cancelled' WHERE id = $1`, [viaForgejo])
+    // GitHub : minimist 1.2.5 vulnérable (corrigé en 1.2.6), Dependabot propose déjà 1.2.8 ; une PR humaine au titre semblable est ignorée.
+    const github = async () => ({ kind: 'github' as const, prs: [
+      { number: 7, head_sha: COMMIT, head_ref: 'dependabot/npm_and_yarn/minimist-1.2.8', base_sha: COMMIT, base_ref: 'main', author: 'dependabot[bot]', draft: false, title: 'Bump minimist from 1.2.5 to 1.2.8' },
+      { number: 8, head_sha: COMMIT, head_ref: 'feat/minimist', base_sha: COMMIT, base_ref: 'main', author: 'dev-une', draft: false, title: 'Bump minimist from 1.2.5 to 1.2.8' },
+    ] })
+    expect(await enqueueRemediation(c.db.pool, { projectId, installed: state.modules, catalog, openPullRequests: github })).toBeNull()
+    const bots = (await c.db.pool.query(`SELECT state, pr_external_id, branch, package FROM remediations WHERE project_id = $1 AND source = 'dependabot'`, [projectId])).rows
+    expect(bots).toEqual([{ state: 'open', pr_external_id: '7', branch: 'dependabot/npm_and_yarn/minimist-1.2.8',
+      package: expect.objectContaining({ ecosystem: 'npm', name: 'minimist', from: '1.2.5', to: '1.2.8' }) }])
+    // Une seconde passe ne crée pas de doublon.
+    expect(await enqueueRemediation(c.db.pool, { projectId, installed: state.modules, catalog, openPullRequests: github })).toBeNull()
+    expect((await c.db.pool.query(`SELECT count(*)::int AS n FROM remediations WHERE source = 'dependabot'`)).rows[0].n).toBe(1)
+    // Suivie par la passe (état relu), jamais analysée ni commentée au titre de la remédiation.
+    await remediationTick(c.db.pool, tickCfg(), () => {})
+    expect((await c.db.pool.query(`SELECT state FROM remediations WHERE source = 'dependabot'`)).rows).toEqual([{ state: 'open' }])
+    expect((await c.db.pool.query(`SELECT count(*)::int AS n FROM scans WHERE ref = 'refs/pull/7/head'`)).rows[0].n).toBe(0)
+    expect(repo.comments.get(7) ?? []).toHaveLength(0)
+    // Une autre dépendance vulnérable part vers Renovate, seule, avec la quarantaine du gate (7 jours par défaut).
+    await c.db.pool.query(
+      `INSERT INTO findings (project_id, fingerprint, tool, rule_id, category, severity, title, vuln_ids, package, path)
+       VALUES ($1, $2, 'osv-scanner', 'GHSA-p6mc-m468-83gw', 'sca', 'high', 'lodash', '{CVE-2020-8203}', $3, 'package.json')`,
+      [projectId, '7'.repeat(64), JSON.stringify({ ecosystem: 'npm', name: 'lodash', version: '4.17.15', fixed: ['4.17.19'] })])
+    const scanId = await enqueueRemediation(c.db.pool, { projectId, installed: state.modules, catalog, openPullRequests: github })
+    expect(scanId).toBeTruthy()
+    const job = await remediationJobFor(c.db.pool, { id: scanId!, project_id: projectId }, {})
+    expect(job?.packages.map(p => p.name)).toEqual(['lodash'])
+    expect(job?.min_release_age_days).toBe(7)
+    // Forge muette : Renovate part avec toutes les dépendances restantes.
+    await c.db.pool.query(`UPDATE scans SET status = 'cancelled' WHERE id = $1`, [scanId])
+    await c.db.pool.query(`UPDATE remediations SET state = 'closed' WHERE source = 'dependabot'`)
+    const failing = await enqueueRemediation(c.db.pool, { projectId, installed: state.modules, catalog, openPullRequests: () => Promise.reject(new Error('forge muette')) })
+    expect(failing).toBeTruthy()
+    expect((await remediationJobFor(c.db.pool, { id: failing!, project_id: projectId }, {}))?.packages.map(p => p.name).sort((a, b) => a.localeCompare(b))).toEqual(['lodash', 'minimist'])
+    await c.db.pool.query(`UPDATE scans SET status = 'cancelled' WHERE id = $1`, [failing])
+    await writeModules([])
   }, 60_000)
 })

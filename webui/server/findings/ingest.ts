@@ -25,6 +25,9 @@ import { assignCorrelationKeys } from './correlation'
 import { assignOwners, readCodeowners } from './owners'
 import { applyTriageRulesOnIngest } from './triage-rules'
 import { closeStaleFindings } from './stale-findings'
+import { recordEolFindings } from './eol'
+import { recordOutdatedFindings } from './outdated'
+import { recordNvdFindings } from './nvd'
 import { INVENTORY_MODULE, inventoryFromSarif, storeAgentInventory } from '../ai/agent-inventory'
 
 export const MAX_OUTPUT_BYTES = 64 * 1024 * 1024
@@ -366,6 +369,22 @@ export async function ingestModuleOutputs(db: Db, input: IngestInput): Promise<I
   return { count: rows.length, newCount: rows.filter(r => r.inserted).length, errors }
 }
 
+/**
+ * 1.3.0 (W8) : résultats calculés par la console elle-même (outil synthétique
+ * comme « scanoria-eol »), gravité déjà normalisée. Même enregistrement qu'un
+ * module (empreinte, recoupement F16, règles de tri F4), dans la transaction de
+ * l'appelant ; l'appelant inscrit le module synthétique dans scan_modules.
+ */
+export async function ingestSyntheticFindings(q: Queryable, scanId: string, findings: (ParsedFinding & { severity: string })[]): Promise<{ count: number, newCount: number }> {
+  if (!findings.length) return { count: 0, newCount: 0 }
+  const scan = await loadScan(q, scanId)
+  const unique = [...new Map(findings.map(f => [f.fingerprint, f])).values()]
+  const res = await upsert(q, scan, unique, 'module')
+  await assignCorrelationKeys(q, res.map(r => r.id))
+  await applyTriageRulesOnIngest(q, scan.project_id, res.map(r => r.id))
+  return { count: res.length, newCount: res.filter(r => r.inserted).length }
+}
+
 export interface FinalizeOutcome {
   total: number
   newCount: number
@@ -386,6 +405,12 @@ export interface FinalizeOutcome {
 export async function finalizeScanFindings(db: Db, scanId: string, opts: { complete: boolean }): Promise<FinalizeOutcome> {
   return inTransaction(db, async (q) => {
     const scan = await loadScan(q, scanId)
+    // 1.3.0 (W8) : fins de vie des composants du SBOM, avant le calcul de « nouveau ».
+    await recordEolFindings(q, scan.id, ingestSyntheticFindings)
+    // 1.3.8 : paquets obsolètes (retard de version, version retirée, dépréciée, dépôt archivé).
+    await recordOutdatedFindings(q, scan.id, ingestSyntheticFindings)
+    // 1.3.3 (W3, W16) : correspondances CPE du NVD (composants « generic » et produits déclarés).
+    await recordNvdFindings(q, scan.id, ingestSyntheticFindings)
     // J6 (0.6) : une analyse externe se compare seulement à la précédente du même
     // outil externe, et une analyse de l'appliance jamais à une analyse externe ;
     // sinon un téléversement rendrait « nouveaux » tous les résultats suivants.

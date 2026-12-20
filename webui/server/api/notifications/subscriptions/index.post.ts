@@ -15,7 +15,7 @@ export default defineEventHandler(async (event) => {
   const auth = requireRole(event, 'admin')
   const b = await readValidated(event, SubscriptionCreate)
   try {
-    return { created: await addSubscriptions(getPool(), { channelId: b.channel_id, events: b.events, projectId: b.project_id, userId: b.user_id }, actorOf(event, auth)) }
+    return { created: await addSubscriptions(getPool(), { channelId: b.channel_id, events: b.events, projectId: b.project_id, userId: b.user_id, scope: b.scope }, actorOf(event, auth)) }
   }
   catch (err) {
     mapNotifyError(err)

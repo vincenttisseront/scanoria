@@ -81,9 +81,11 @@ describe.skipIf(!DATABASE_URL)('recette éphémère et DAST avant production (J1
   const auditCount = async (action: string, outcome = 'success') =>
     Number((await db.pool.query<{ n: string }>('SELECT count(*) AS n FROM audit_log WHERE action = $1 AND outcome = $2', [action, outcome])).rows[0]!.n)
 
+  let releaseSeq = 0
   async function releaseScan(project = projectId): Promise<string> {
     const sha = randomBytes(20).toString('hex')
-    const tag = `v1.${randomBytes(2).readUInt16BE()}.0`
+    // Numéro unique dans le fichier : un tirage sur 16 bits se répétait parfois (clé project_id, tag).
+    const tag = `v1.${++releaseSeq}.0`
     const r = await db.pool.query<{ id: string }>(
       `INSERT INTO scans (project_id, number, trigger, priority, ref, commit_sha, profile_id, gate_id, status, verdict, finished_at)
        SELECT id, COALESCE((SELECT max(number) FROM scans WHERE project_id = $1), 0) + 1, 'release', 50, $2, $3, profile_id, gate_id, 'done', 'passed', now()

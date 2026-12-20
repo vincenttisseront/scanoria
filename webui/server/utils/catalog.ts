@@ -203,6 +203,9 @@ const feedStatusSchema = z.object({
   size_mb: z.number().min(0).nullable(),
   status: z.enum(['ok', 'stale', 'failed', 'missing']),
   error: text(500).nullable().optional(),
+  // 1.3.6 (W19) : âge maximal du manifeste, origine (lot hors ligne ou miroir, sinon téléchargement).
+  max_age_days: z.int().min(1).max(365).optional(),
+  origin: z.enum(['bundle', 'download']).optional(),
 })
 export type FeedStatus = z.infer<typeof feedStatusSchema>
 
@@ -361,4 +364,10 @@ export function satisfiesAppliance(constraint: string | undefined, version: stri
 }
 
 /** Modules recommandés au premier accès (CLAUDE.md § 5.3) : légers, sans service permanent. */
-export const RECOMMENDED_IDS = ['gitleaks', 'osv-scanner', 'trivy', 'syft', 'grype', 'shellcheck', 'actionlint', 'checkov', 'epss', 'kev'] as const
+export const RECOMMENDED_IDS = ['gitleaks', 'osv-scanner', 'trivy', 'syft', 'grype', 'shellcheck', 'actionlint', 'checkov', 'epss', 'kev', 'eol',
+  // 1.3.1 (W2, W4, W7) : veille de la menace réelle ; EUVD actif par défaut (décision D3).
+  'cvelist', 'euvd', 'exploitdb', 'metasploit-meta', 'nuclei-cves',
+  // 1.3.3 (W5, W3) : CERT-FR actif par défaut (décision D3), NVD complet incrémental sans clé (D2).
+  'cert-fr', 'nvd-cpe',
+  // 1.3.4 (W6) : avis CSAF et VEX des éditeurs, liste de confiance du BSI.
+  'csaf'] as const

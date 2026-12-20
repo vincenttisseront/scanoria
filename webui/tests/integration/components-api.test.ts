@@ -349,24 +349,32 @@ describe.skipIf(!DATABASE_URL)('composants, licences, dates et re-corrélation (
       expect(await awaitPackageDates(db.pool, sc, { timeoutMs: 50, pollMs: 10 })).toBe(false)
 
       const before = (await requestFiles()).length
-      await packageDatesTick(db.pool, join(root, 'requests'))
+      // Trois analyses au plus par passe : les analyses récentes des tests précédents passent aussi.
+      const asked = async () => (await db.pool.query(`SELECT 1 FROM helper_requests WHERE type = 'package-dates' AND params ->> 'scan_id' = $1`, [sc])).rowCount
+      for (let i = 0; i < 10 && !(await asked()); i++) await packageDatesTick(db.pool, join(root, 'requests'))
       await packageDatesTick(db.pool, join(root, 'requests'))
       const reqs = await db.pool.query<{ id: string, params: Json, file_name: string }>(
         `SELECT id, params, file_name FROM helper_requests WHERE type = 'package-dates' AND params ->> 'scan_id' = $1`, [sc])
       expect(reqs.rowCount).toBe(1)
-      expect(reqs.rows[0]!.params.purls).toEqual(['pkg:npm/introuvable@1.0.0', 'pkg:npm/recent@2.0.0'])
+      // W9 : « ancien » a une date mais pas encore de signaux du registre.
+      expect(reqs.rows[0]!.params.purls).toEqual(['pkg:npm/ancien@1.0.0', 'pkg:npm/introuvable@1.0.0', 'pkg:npm/recent@2.0.0'])
       // Un fichier par demande (les autres analyses récentes sont aussi datées), aucun doublon.
       const all = await db.pool.query(`SELECT 1 FROM helper_requests WHERE type = 'package-dates'`)
       expect((await requestFiles()).length).toBe(before + (all.rowCount ?? 0))
       const file = JSON.parse(await readFile(join(root, 'requests', 'incoming', reqs.rows[0]!.file_name), 'utf8'))
       expect(file).toMatchObject({ type: 'package-dates', requested_by: { user_id: 0, username: 'system' } })
-      expect(file.params).toEqual({ purls: ['pkg:npm/introuvable@1.0.0', 'pkg:npm/recent@2.0.0'] })
+      // 1.3.8 : SBOM sans dépendances directes connues : dernière version voulue pour tous (latest = 3).
+      expect(file.params).toEqual({ purls: ['pkg:npm/ancien@1.0.0', 'pkg:npm/introuvable@1.0.0', 'pkg:npm/recent@2.0.0'], signals: true, latest: 3 })
       const copied = await db.pool.query(`SELECT published_at FROM sbom_components WHERE scan_id = $1 AND purl = 'pkg:npm/ancien@1.0.0'`, [sc])
       expect(copied.rows[0]!.published_at).not.toBeNull()
 
       await db.pool.query(
         `UPDATE helper_requests SET status = 'ok', code = 'OK', finished_at = now(), output = $2 WHERE id = $1`,
-        [reqs.rows[0]!.id, JSON.stringify({ dates: { 'pkg:npm/recent@2.0.0': new Date(Date.now() - 2 * 86_400_000).toISOString().replace(/\.\d+Z$/, 'Z'), 'pkg:npm/introuvable@1.0.0': null }, stats: { offline: false } })])
+        [reqs.rows[0]!.id, JSON.stringify({
+          dates: { 'pkg:npm/ancien@1.0.0': '2024-01-01T00:00:00Z', 'pkg:npm/recent@2.0.0': new Date(Date.now() - 2 * 86_400_000).toISOString().replace(/\.\d+Z$/, 'Z'), 'pkg:npm/introuvable@1.0.0': null },
+          signals: { 'pkg:npm/ancien@1.0.0': { deprecated: { message: 'Plus maintenu' }, repo: 'github.com/exemple/ancien' }, 'pkg:npm/recent@2.0.0': {}, 'pkg:npm/introuvable@1.0.0': null },
+          stats: { offline: false },
+        })])
       expect(await applyDateResults(db.pool)).toBe(1)
       expect(await applyDateResults(db.pool)).toBe(0)
       expect(await awaitPackageDates(db.pool, sc, { timeoutMs: 50, pollMs: 10 })).toBe(true)
@@ -375,6 +383,57 @@ describe.skipIf(!DATABASE_URL)('composants, licences, dates et re-corrélation (
 
       const v = await evaluateGate(db.pool, sc)
       expect(v.reasons).toContainEqual(expect.objectContaining({ code: 'quarantine', blocking: true, count: 1, actions: ['wait'] }))
+      // W9 : signal « dépréciée » informatif (règle fausse par défaut).
+      expect(v.reasons).toContainEqual(expect.objectContaining({ code: 'registry-signal', blocking: false, count: 1 }))
+      expect(v.verdict).toBe('failed')
+      const sig = await db.pool.query<{ purl: string, signals: Json, repo: string | null }>(
+        `SELECT purl, signals, repo FROM package_signals WHERE purl LIKE 'pkg:npm/%' AND purl = ANY ($1::text[]) ORDER BY purl`,
+        [['pkg:npm/ancien@1.0.0', 'pkg:npm/recent@2.0.0', 'pkg:npm/introuvable@1.0.0']])
+      expect(sig.rows).toEqual([
+        { purl: 'pkg:npm/ancien@1.0.0', signals: { deprecated: { message: 'Plus maintenu' } }, repo: 'github.com/exemple/ancien' },
+        // Demande allée au bout sans réponse du registre : ligne sans signaux (redemandée dans 7 jours).
+        { purl: 'pkg:npm/introuvable@1.0.0', signals: null, repo: null },
+        { purl: 'pkg:npm/recent@2.0.0', signals: {}, repo: null },
+      ])
+    })
+
+    it('W9 : signaux frais non redemandés, SBOM filtrable, règle de gate bloquante', async () => {
+      const dp = await newProject('signaux')
+      const sc = await newScan(dp, { status: 'ingesting', trigger: 'release', ref: 'v2.0.0' })
+      await component(sc, dp, 'pkg:npm/retire@1.0.0', ['MIT'], '2024-01-01T00:00:00Z')
+      await component(sc, dp, 'pkg:npm/sain@1.0.0', ['MIT'], '2024-01-01T00:00:00Z')
+      await component(sc, dp, 'pkg:npm/vieux@1.0.0', ['MIT'], '2024-01-01T00:00:00Z')
+      await db.pool.query(
+        `INSERT INTO package_signals (purl, signals, checked_at) VALUES
+           ('pkg:npm/retire@1.0.0', '{"yanked": {"reason": "unpublished"}}', now()),
+           ('pkg:npm/sain@1.0.0', '{}', now()),
+           ('pkg:npm/vieux@1.0.0', '{}', now() - interval '8 days')
+         ON CONFLICT (purl) DO UPDATE SET signals = EXCLUDED.signals, checked_at = EXCLUDED.checked_at`)
+      // 1.3.8 : dernières versions fraîches aussi, sinon ces purl seraient redemandés pour elles.
+      await db.pool.query(
+        `INSERT INTO package_latest (purl, latest_version, checked_at) VALUES
+           ('pkg:npm/retire@1.0.0', '1.0.0', now()), ('pkg:npm/sain@1.0.0', '1.0.0', now()), ('pkg:npm/vieux@1.0.0', '1.0.0', now())`)
+      await packageDatesTick(db.pool, join(root, 'requests'))
+      const reqs = await db.pool.query<{ params: Json }>(
+        `SELECT params FROM helper_requests WHERE type = 'package-dates' AND params ->> 'scan_id' = $1`, [sc])
+      expect(reqs.rows.map(r => r.params.purls)).toEqual([['pkg:npm/vieux@1.0.0']])
+
+      await db.pool.query(`UPDATE scans SET status = 'done', finished_at = now() WHERE id = $1`, [sc])
+      const all = await call(`/api/scans/${sc}/sbom`, { client: viewer })
+      expect(all.status).toBe(200)
+      expect(all.data.flagged).toBe(1)
+      expect(all.data.components.find((c: Json) => c.purl === 'pkg:npm/retire@1.0.0').signals).toEqual({ yanked: { reason: 'unpublished' } })
+      expect(all.data.components.find((c: Json) => c.purl === 'pkg:npm/sain@1.0.0').signals).toBeNull()
+      const only = await call(`/api/scans/${sc}/sbom?signals=true`, { client: viewer })
+      expect(only.data.components.map((c: Json) => c.purl)).toEqual(['pkg:npm/retire@1.0.0'])
+      expect((await call(`/api/scans/${sc}/sbom?signals=oui`, { client: viewer })).status).toBe(400)
+
+      expect((await evaluateGate(db.pool, sc)).reasons).toContainEqual(expect.objectContaining({ code: 'registry-signal', blocking: false }))
+      const g = await db.pool.query<{ id: string }>(
+        `INSERT INTO gates (slug, rules) VALUES ('signaux', '{"registry_signals_block": true}') RETURNING id`)
+      await db.pool.query('UPDATE scans SET gate_id = $2 WHERE id = $1', [sc, g.rows[0]!.id])
+      const v = await evaluateGate(db.pool, sc)
+      expect(v.reasons).toContainEqual(expect.objectContaining({ code: 'registry-signal', blocking: true, count: 1, actions: ['fix'] }))
       expect(v.verdict).toBe('failed')
     })
 
@@ -384,15 +443,15 @@ describe.skipIf(!DATABASE_URL)('composants, licences, dates et re-corrélation (
       await component(sc, dp, 'pkg:npm/lent-a@1.0.0')
       await component(sc, dp, 'pkg:npm/lent-b@1.0.0')
       await packageDatesTick(db.pool, join(root, 'requests'))
-      const answer = async (dates: Record<string, string | null>, unfinished: number) => {
+      const answer = async (dates: Record<string, string | null>, unfinished: number, signals: Record<string, Json> = {}) => {
         const open = await db.pool.query<{ id: string }>(
           `SELECT id FROM helper_requests WHERE type = 'package-dates' AND params ->> 'scan_id' = $1 AND NOT (params ? 'applied')`, [sc])
         expect(open.rowCount).toBe(1)
         await db.pool.query(`UPDATE helper_requests SET status = 'ok', code = 'OK', finished_at = now(), output = $2 WHERE id = $1`,
-          [open.rows[0]!.id, JSON.stringify({ dates, stats: { offline: false, unfinished } })])
+          [open.rows[0]!.id, JSON.stringify({ dates, signals, stats: { offline: false, unfinished } })])
         await packageDatesTick(db.pool, join(root, 'requests'))
       }
-      await answer({ 'pkg:npm/lent-a@1.0.0': '2026-01-01T00:00:00Z', 'pkg:npm/lent-b@1.0.0': null }, 1)
+      await answer({ 'pkg:npm/lent-a@1.0.0': '2026-01-01T00:00:00Z', 'pkg:npm/lent-b@1.0.0': null }, 1, { 'pkg:npm/lent-a@1.0.0': {} })
       const retry = await db.pool.query<{ params: Json }>(
         `SELECT params FROM helper_requests WHERE type = 'package-dates' AND params ->> 'scan_id' = $1 AND NOT (params ? 'applied')`, [sc])
       expect(retry.rows[0]!.params).toMatchObject({ purls: ['pkg:npm/lent-b@1.0.0'], attempt: 1 })

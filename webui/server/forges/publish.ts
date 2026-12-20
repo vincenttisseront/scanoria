@@ -11,6 +11,7 @@
 // Une publication ne lève jamais : l'erreur est rangée dans forge_publications.
 
 import { VerdictDetails } from '#shared/analysis'
+import { BLOCKING_SIGNALS, cleanSignals, signalKinds, type RegistrySignal } from '#shared/registry'
 import type { Queryable } from '../utils/db'
 import { decideComponent, loadPolicy } from '../licenses/policy'
 import { ForgeError } from './http'
@@ -114,12 +115,15 @@ async function aiVerdict(db: Queryable, scanId: string, locale: ForgeLocale): Pr
 
 /**
  * H6 : dépendances ajoutées entre la base de la PR et la PR (SBOM des deux
- * analyses), avec leur licence (F8), leur âge (H5) et, pour npm, un script
- * d'installation déclaré dans package-lock.json.
+ * analyses), avec leur licence (F8), leur âge (H5), pour npm un script
+ * d'installation déclaré dans package-lock.json, et les signaux de leur
+ * registre (W9 : retirée, dépréciée, éditeur changé…).
  */
 export async function dependencyDiff(db: Queryable, scan: ScanRow, ctx: ProjectForge | null, baseScanId: string | null) {
-  const head = await db.query<{ purl: string, name: string, version: string | null, licenses: string[], published_at: Date | null, ecosystem: string }>(
-    'SELECT purl, name, version, licenses, published_at, ecosystem FROM sbom_components WHERE scan_id = $1', [scan.id])
+  const head = await db.query<{ purl: string, name: string, version: string | null, licenses: string[], published_at: Date | null, ecosystem: string, signals: unknown }>(
+    `SELECT c.purl, c.name, c.version, c.licenses, c.published_at, c.ecosystem,
+            (SELECT ps.signals FROM package_signals ps WHERE ps.purl = c.purl AND ps.signals <> '{}') AS signals
+       FROM sbom_components c WHERE c.scan_id = $1`, [scan.id])
   if (!head.rows.length) return null
   const base = baseScanId
     ? new Set((await db.query<{ purl: string }>('SELECT purl FROM sbom_components WHERE scan_id = $1', [baseScanId])).rows.map(r => r.purl))
@@ -138,12 +142,20 @@ export async function dependencyDiff(db: Queryable, scan: ScanRow, ctx: ProjectF
     decision: decideComponent(policy, c.licenses).decision,
     age_days: c.published_at ? Math.max(0, Math.floor((now - new Date(c.published_at).getTime()) / 86_400_000)) : null,
     install_script: c.ecosystem === 'npm' && scripts.has(`${c.name}@${c.version ?? ''}`),
+    signals: signalKinds(cleanSignals(c.signals)),
   }))
-  // Les plus risquées d'abord : licence interdite, script d'installation, version récente.
+  // Les plus risquées d'abord : licence interdite, signal bloquant du registre,
+  // script d'installation, version récente.
   changes.sort((a, b) => Number(b.decision === 'denied') - Number(a.decision === 'denied')
+    || blocking(b.signals) - blocking(a.signals)
     || Number(b.install_script) - Number(a.install_script)
     || (a.age_days ?? 1e9) - (b.age_days ?? 1e9) || a.name.localeCompare(b.name))
   return { added: changes, removed, baseKnown: base !== null }
+}
+
+/** Nombre de signaux bloquants (W9) d'une dépendance, pour le tri. */
+function blocking(kinds: RegistrySignal[] | undefined): number {
+  return (kinds ?? []).filter(k => BLOCKING_SIGNALS.includes(k)).length
 }
 
 /** Paquets npm (nom@version) qui déclarent un script d'installation dans le package-lock.json de la PR. */

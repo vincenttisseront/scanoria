@@ -18,6 +18,8 @@ export interface PullRequestRef {
   /** Identifiant de l'auteur dans la forge (login), null s'il est inconnu. */
   author: string | null
   draft: boolean
+  /** Titre brut de la PR (300 caractères au plus) ; donnée hostile, jamais publiée telle quelle. */
+  title?: string | null
 }
 
 export interface ForgeComment {
@@ -115,7 +117,7 @@ export function checkNumber(n: unknown): number {
 
 /** PR normalisée depuis les champs Forgejo et GitHub (mêmes noms). */
 export function toPullRequest(raw: unknown): PullRequestRef | null {
-  const r = raw as { number?: unknown, head?: { sha?: unknown, ref?: unknown }, base?: { sha?: unknown, ref?: unknown }, user?: { login?: unknown }, draft?: unknown } | null
+  const r = raw as { number?: unknown, head?: { sha?: unknown, ref?: unknown }, base?: { sha?: unknown, ref?: unknown }, user?: { login?: unknown }, draft?: unknown, title?: unknown } | null
   const head = str(r?.head?.sha)
   const base = str(r?.base?.sha)
   const headRef = str(r?.head?.ref)
@@ -129,6 +131,7 @@ export function toPullRequest(raw: unknown): PullRequestRef | null {
     base_ref: baseRef.slice(0, 255),
     author: loginOf(r.user?.login),
     draft: r.draft === true,
+    title: typeof r.title === 'string' ? r.title.slice(0, 300) : null,
   }
 }
 

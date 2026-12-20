@@ -26,6 +26,10 @@ export const NOTIFY_EVENTS = [
   'findings.weekly',
   // 1.1 : mise à jour d'un module en échec (version précédente gardée ou retour arrière).
   'module.update-failed',
+  // 1.3.2 (W13) : avis à haut risque (exploité, exploit outillé, MAL-) qui touche un projet.
+  'veille.alert',
+  // 1.3.6 (W18) : résumé de veille hebdomadaire (faits sans IA, résumé IA joint).
+  'veille.weekly',
 ] as const
 export type NotifyEvent = (typeof NOTIFY_EVENTS)[number]
 
@@ -58,6 +62,8 @@ export const EVENT_MIN_ROLE: Record<NotifyEvent, NotifyRole> = {
   'login.failed': 'admin',
   'findings.weekly': 'viewer',
   'module.update-failed': 'admin',
+  'veille.alert': 'viewer',
+  'veille.weekly': 'viewer',
 }
 
 export function roleAllows(role: string, event: NotifyEvent): boolean {
@@ -69,19 +75,39 @@ export function roleAllows(role: string, event: NotifyEvent): boolean {
 export const BURST_EVENTS: ReadonlySet<NotifyEvent> = new Set<NotifyEvent>([
   'secret.new', 'finding.kev', 'finding.malicious', 'scan.failed', 'gate.blocked',
   'exception.requested', 'secret.unrevoked', 'remediation.opened', 'module.vulnerable',
-  'login.failed',
+  'login.failed', 'veille.alert',
 ])
 export const BURST_WINDOW_MS = 10 * 60_000
+/** 1.3.2 (W13) : rafales regroupées tous projets confondus (un avis qui touche 40 projets : un message). */
+export const CROSS_PROJECT_BURST: ReadonlySet<NotifyEvent> = new Set<NotifyEvent>(['veille.alert'])
+
+/**
+ * 1.3.2 (W17) : événements qui portent leur public (comptes concernés) ; seuls
+ * eux acceptent un abonnement personnel de portée « mine ».
+ */
+export const AUDIENCE_EVENTS: ReadonlySet<NotifyEvent> = new Set<NotifyEvent>(['veille.alert'])
 
 /**
  * Texte IA joint au moment de l'envoi, par événement : le résumé de
- * l'analyse (I5) ou, pour une analyse en échec, son diagnostic (I15).
+ * l'analyse (I5) ou, pour une analyse en échec, son diagnostic (I15) ;
+ * 1.3.6 (W18) : le résumé de veille de la semaine.
  */
-export type AiNoteTask = 'summarize-scan' | 'diagnose-scan'
+export type AiNoteTask = 'summarize-scan' | 'diagnose-scan' | 'summarize-veille'
 export const AI_NOTE_TASK: Partial<Record<NotifyEvent, AiNoteTask>> = {
   'scan.summary': 'summarize-scan',
   'gate.blocked': 'summarize-scan',
   'scan.failed': 'diagnose-scan',
+  'veille.weekly': 'summarize-veille',
+}
+/** Sujet de la tâche IA d'un texte joint : l'analyse, ou le résumé de veille (W18). */
+export const AI_NOTE_SUBJECT: Record<AiNoteTask, 'scan' | 'digest'> = {
+  'summarize-scan': 'scan',
+  'diagnose-scan': 'scan',
+  'summarize-veille': 'digest',
+}
+/** Identifiant du sujet du texte IA joint à un événement (analyse ou résumé de veille). */
+export function noteSubjectId(d: NotifyData | null | undefined): string | undefined {
+  return d?.scan?.id ?? d?.digest?.id
 }
 
 /**
@@ -106,6 +132,8 @@ export interface NotifyData {
   title?: string
   project?: { id: string, slug: string, name: string }
   scan?: { id: string, number: number, ref?: string, status?: string, verdict?: string | null }
+  /** 1.3.6 (W18) : résumé de veille de la semaine (sujet du texte IA joint). */
+  digest?: { id: string }
   facts?: Record<string, string | number | boolean | null>
   items?: NotifyItem[]
   /** Chemin de la console (« /scans/… »), jamais une adresse externe. */
@@ -122,7 +150,7 @@ export interface AiNote {
 export interface RenderContext {
   locale: 'fr' | 'en'
   consoleUrl: string | null
-  /** Texte IA par analyse (scan.id) : résumé (I5) ou diagnostic (I15), selon AI_NOTE_TASK. */
+  /** Texte IA par sujet (scan.id, ou digest.id pour W18) : résumé (I5), diagnostic (I15) ou résumé de veille, selon AI_NOTE_TASK. */
   ai?: Record<string, AiNote>
 }
 
@@ -214,6 +242,8 @@ const EVENT_LABELS: Record<'fr' | 'en', Record<NotifyEvent, Labels>> = {
     'login.failed': { subject: 'Compte verrouillé', intro: 'Un compte est verrouillé après des échecs de connexion répétés.' },
     'findings.weekly': { subject: 'Vue consolidée de la semaine', intro: 'Problèmes de sécurité ouverts, un par ligne avec les outils qui le confirment. Le fichier CSV est joint au courriel.' },
     'module.update-failed': { subject: 'Mise à jour de module en échec', intro: 'La mise à jour d\'un module a échoué ou a été différée : la version précédente est gardée (retour arrière automatique si besoin).' },
+    'veille.alert': { subject: 'Alerte de veille', intro: 'Un avis à haut risque touche un projet : vulnérabilité exploitée, exploit outillé publié ou paquet malveillant. Un ticket et une PR de montée de version suivent quand ils sont possibles.' },
+    'veille.weekly': { subject: 'Résumé de veille de la semaine', intro: 'Ce que la veille a vu la semaine dernière pour nos projets, calculé sans IA ; le résumé rédigé, s’il est joint, est proposé par IA.' },
   },
   en: {
     'scan.failed': { subject: 'Scan failed', intro: 'A scan could not complete.' },
@@ -236,6 +266,8 @@ const EVENT_LABELS: Record<'fr' | 'en', Record<NotifyEvent, Labels>> = {
     'login.failed': { subject: 'Account locked', intro: 'An account is locked after repeated failed sign-ins.' },
     'findings.weekly': { subject: 'Weekly consolidated view', intro: 'Open security problems, one per line with the tools that confirm it. The CSV file is attached to the email.' },
     'module.update-failed': { subject: 'Module update failed', intro: 'A module update failed or was postponed: the previous version is kept (automatic rollback when needed).' },
+    'veille.alert': { subject: 'Vulnerability watch alert', intro: 'A high-risk advisory affects a project: exploited vulnerability, weaponized exploit published or malicious package. A ticket and an upgrade PR follow when possible.' },
+    'veille.weekly': { subject: 'Weekly vulnerability watch summary', intro: 'What the vulnerability watch saw last week for our projects, computed without AI; the written summary, when attached, is proposed by AI.' },
   },
 }
 
@@ -278,6 +310,28 @@ const FACT_LABELS: Record<string, { fr: string, en: string }> = {
   open_high: { fr: 'Dont élevés', en: 'Of which high' },
   new_this_week: { fr: 'Nouveaux cette semaine', en: 'New this week' },
   truncated: { fr: 'Liste partielle (plus de 20 000 problèmes)', en: 'Partial list (more than 20,000 problems)' },
+  advisory: { fr: 'Avis', en: 'Advisory' },
+  aliases: { fr: 'Alias', en: 'Aliases' },
+  reasons: { fr: 'Raison', en: 'Reason' },
+  maturity: { fr: 'Maturité d\'exploitation (0 à 3)', en: 'Exploit maturity (0 to 3)' },
+  threat: { fr: 'Indice de menace', en: 'Threat index' },
+  // 1.3.6 (W18) : résumé de veille de la semaine.
+  advisories_new: { fr: 'Avis apparus dans nos projets', en: 'Advisories new to our projects' },
+  advisories_new_high_risk: { fr: 'Dont à haut risque', en: 'Of which high risk' },
+  projects_touched: { fr: 'Projets touchés', en: 'Projects affected' },
+  alerts: { fr: 'Alertes immédiates', en: 'Immediate alerts' },
+  fixed: { fr: 'Résultats de dépendance corrigés', en: 'Dependency findings fixed' },
+  open_high_risk: { fr: 'Avis à haut risque encore ouverts', en: 'High-risk advisories still open' },
+  withdrawn: { fr: 'Avis retirés', en: 'Withdrawn advisories' },
+  stale_sources: { fr: 'Bases de veille trop anciennes', en: 'Watch databases too old' },
+  partial: { fr: 'Faits partiels (plus de 5 000 résultats ouverts)', en: 'Partial facts (more than 5,000 open findings)' },
+}
+
+/** 1.3.2 (W13) : raisons d'une alerte de veille, traduites au rendu. */
+const REASON_LABELS: Record<string, { fr: string, en: string }> = {
+  malicious: { fr: 'paquet malveillant (avis MAL-)', en: 'malicious package (MAL- advisory)' },
+  exploited: { fr: 'exploitée activement (KEV, KEV de l\'ENISA ou SSVC « active »)', en: 'actively exploited (KEV, ENISA KEV or SSVC "active")' },
+  weaponized: { fr: 'exploit outillé publié (Metasploit ou Nuclei)', en: 'weaponized exploit published (Metasploit or Nuclei)' },
 }
 
 const MAX_ITEMS_SHOWN = 20
@@ -308,6 +362,13 @@ function block(event: NotifyEvent, d: NotifyData, ctx: RenderContext): Block {
       lines.push(`${FACT_LABELS.cause![ctx.locale]}${sep}${CAUSE_LABELS[v as FailureCause][ctx.locale]}`)
       continue
     }
+    if (k === 'reasons' && typeof v === 'string') {
+      const known = v.split(',').map(r => REASON_LABELS[r]?.[ctx.locale]).filter((x): x is string => !!x)
+      if (known.length) {
+        lines.push(`${FACT_LABELS.reasons![ctx.locale]}${sep}${known.join(ctx.locale === 'fr' ? ' ; ' : '; ')}`)
+        continue
+      }
+    }
     lines.push(`${FACT_LABELS[k]?.[ctx.locale] ?? k.replace(/_/g, ' ')}${sep}${c(v === null ? '—' : v, 200)}`)
   }
   const items = d.items ?? []
@@ -316,7 +377,8 @@ function block(event: NotifyEvent, d: NotifyData, ctx: RenderContext): Block {
     lines.push(`- ${sev}${c(it.label, 200)}${it.detail ? ` · ${c(it.detail, 200)}` : ''}`)
   }
   if (items.length > MAX_ITEMS_SHOWN) lines.push(`… ${items.length - MAX_ITEMS_SHOWN} ${w.more}`)
-  const ai = AI_NOTE_TASK[event] && d.scan ? ctx.ai?.[d.scan.id] ?? null : null
+  const subject = noteSubjectId(d)
+  const ai = AI_NOTE_TASK[event] && subject ? ctx.ai?.[subject] ?? null : null
   return { heading: d.title ? c(d.title, 200) : '', lines, link: consoleLink(d.link, ctx.consoleUrl), ai }
 }
 
@@ -361,7 +423,8 @@ export function renderEmail(event: NotifyEvent, group: NotifyData[], ctx: Render
   const l = EVENT_LABELS[ctx.locale][event]
   const w = WORDS[ctx.locale]
   const first = group[0] ?? {}
-  const scope = first.project ? ` · ${cleanText(first.project.name, 80)}` : ''
+  // Un groupe de plusieurs projets (CROSS_PROJECT_BURST) n'en nomme aucun dans l'objet ; chaque bloc dit le sien.
+  const scope = first.project && group.every(d => d.project?.id === first.project!.id) ? ` · ${cleanText(first.project.name, 80)}` : ''
   const count = group.length > 1 ? ` (${group.length} ${w.events})` : ''
   const subject = cleanText(`[Scanoria] ${l.subject}${scope}${count}`, 200)
   const blocks = group.map(d => block(event, d, ctx))
@@ -403,7 +466,8 @@ function cleanData(d: NotifyData, ctx: RenderContext, event: NotifyEvent): Recor
     facts[k] = typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'boolean' || v === null ? v : c(v, 200)
   }
   const task = AI_NOTE_TASK[event]
-  const ai = task && d.scan ? ctx.ai?.[d.scan.id] : undefined
+  const subject = noteSubjectId(d)
+  const ai = task && subject ? ctx.ai?.[subject] : undefined
   const aiOut = ai
     ? { text: cleanText(ai.text, 1500, ctx.consoleUrl), proposed_by_ai: true, model: cleanText(ai.model, 100), model_digest: ai.digest ? cleanText(ai.digest, 80) : null }
     : undefined

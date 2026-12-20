@@ -35,6 +35,8 @@ describe.skipIf(!DATABASE_URL)('notifications (F10, PostgreSQL réel)', () => {
   const smtpPassword = randomBytes(12).toString('hex')
   const sent: Sent[] = []
   let failNext = false
+  // 1.3.6 : sans connecteur, aucun texte IA n'est joint ; le cas du résumé IA l'active.
+  let aiOn = false
   const deps: SenderDeps = {
     sendEmail: async (_cfg, password, to, mail) => {
       if (failNext) throw new Error(`535 auth failed (${password})`)
@@ -46,7 +48,7 @@ describe.skipIf(!DATABASE_URL)('notifications (F10, PostgreSQL réel)', () => {
       return 200
     },
     consoleUrl: async () => 'https://analyse.exemple.test',
-    aiEnabled: async () => false,
+    aiEnabled: async () => aiOn,
     now: () => Date.now(),
   }
   const q = <T = Record<string, unknown>>(sql: string, p: unknown[] = []) => h.db.pool.query(sql, p).then(r => r.rows as T[])
@@ -123,7 +125,10 @@ describe.skipIf(!DATABASE_URL)('notifications (F10, PostgreSQL réel)', () => {
     expect(ok.data.created).toBe(2)
     const again = await h.call('/api/notifications/me', { method: 'POST', client: viewer, json: { events: ['scan.failed'], project_id: projectId } })
     expect(again.data.created).toBe(0)
-    const mine = (await h.call('/api/notifications/me', { client: viewer })).data.subscriptions as { id: string, project_name: string }[]
+    const all = (await h.call('/api/notifications/me', { client: viewer })).data.subscriptions as { id: string, event: string, scope: string, project_name: string | null }[]
+    // W17 : alerte de veille par défaut, limitée à ce qui touche la personne.
+    expect(all.filter(s => s.event === 'veille.alert').map(s => [s.scope, s.project_name])).toEqual([['mine', null]])
+    const mine = all.filter(s => s.event !== 'veille.alert')
     expect(mine).toHaveLength(2)
     expect(mine[0]!.project_name).toBe('Portail')
     // Un autre utilisateur ne retire pas l'abonnement d'un tiers.
@@ -258,7 +263,9 @@ describe.skipIf(!DATABASE_URL)('notifications (F10, PostgreSQL réel)', () => {
     await h.db.pool.query(
       `INSERT INTO ai_tasks (kind, project_id, subject_type, subject_id, locale, status, model, model_digest, output, finished_at)
        VALUES ('summarize-scan', $1, 'scan', $2, 'fr', 'done', 'modele', 'sha256:abc', '{"headline": "Un secret nouveau.", "changes": "Rien d’autre."}', now())`, [projectId, scan])
+    aiOn = true
     await drain()
+    aiOn = false
     const hook = sent.filter(s => s.kind === 'webhook').map(s => JSON.parse(s.body!)).find(b => b.event === 'scan.summary')
     expect(hook.items[0].ai_summary).toMatchObject({ proposed_by_ai: true, model: 'modele' })
     expect(hook.items[0].facts.new_critical).toBe(1)
@@ -285,7 +292,9 @@ describe.skipIf(!DATABASE_URL)('notifications (F10, PostgreSQL réel)', () => {
       `INSERT INTO ai_tasks (kind, project_id, subject_type, subject_id, locale, status, model, model_digest, output, finished_at)
        VALUES ('diagnose-scan', $1, 'scan', $2, 'fr', 'done', 'modele', 'sha256:abc',
                '{"cause": "memory", "module": "trivy", "summary": "Trivy a manqué de mémoire.", "fix": "Relancez l’analyse.", "steps": []}', now())`, [projectId, scan])
+    aiOn = true
     await drain()
+    aiOn = false
     const hook = sent.filter(s => s.kind === 'webhook').map(s => JSON.parse(s.body!)).find(b => b.event === 'scan.failed')
     expect(hook.items[0].ai_diagnosis).toMatchObject({ proposed_by_ai: true, model: 'modele' })
     expect(hook.items[0].ai_diagnosis.text).toContain('Trivy a manqué de mémoire.')

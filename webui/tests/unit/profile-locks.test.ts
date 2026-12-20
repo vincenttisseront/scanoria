@@ -34,6 +34,11 @@ describe('profile-locks : strictness', () => {
     ['quarantine_days', 14, 7],
     ['feed_max_age_days', 3, 30],
     ['feed_max_age_days', 365, null],
+    ['exploit_maturity_block_from', 2, 3],
+    ['exploit_maturity_block_from', 3, null],
+    ['threat_block_from', 40, 80],
+    ['threat_block_from', 90, null],
+    ['registry_signals_block', true, false],
   ] as [keyof GateRules, unknown, unknown][])('%s : %s plus strict que %s', (k, strict, loose) => {
     expect(compareStrictness(k, strict, loose)).toBeLessThan(0)
     expect(compareStrictness(k, loose, strict)).toBeGreaterThan(0)

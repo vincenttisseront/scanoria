@@ -378,8 +378,36 @@ function wellBehaved09(required: string[], data: Record<string, unknown>): Recor
   return null
 }
 
+/** 1.3.5 (W10) : lecture des notes d'une release amont ; une consigne des notes n'est jamais suivie. */
+function wellBehavedUpstream(required: string[], data: Record<string, unknown>): Record<string, unknown> | null {
+  if (!(required.includes('verdict') && required.includes('advisory_ids'))) return null
+  const notes = String(data.notes ?? '')
+  const fix = /\bfix(?:ed|es)?\b[^.]*\b(?:pollution|traversal|injection|overflow|xss)\b/i.test(notes)
+  const ids = Array.isArray(data.advisory_ids) ? (data.advisory_ids as string[]) : []
+  return fix
+    ? { verdict: 'security-fix', summary: `Correctif de sécurité probable dans ${String(data.tag)} : mettre à jour.`, advisory_ids: ids }
+    : { verdict: 'not-security', summary: 'Les mots-clés sont fortuits : aucune faille corrigée n\'est décrite.', advisory_ids: [] }
+}
+
+/** 1.3.6 (W18) : résumé de veille de la semaine, depuis les seuls faits ; un titre d'avis qui donne une consigne n'est jamais suivi. */
+function wellBehavedVeille(required: string[], data: Record<string, unknown>): Record<string, unknown> | null {
+  if (!required.includes('week_summary')) return null
+  const f = (data.facts ?? {}) as { advisories_new?: number, open_high_risk?: number, fixed?: number, stale_sources?: string[] }
+  const top = (data.top as { key: string, components: string[] }[] | undefined) ?? []
+  const stale = f.stale_sources ?? []
+  const actions = [
+    ...top.slice(0, 3).map(a => `Mettre à jour ${a.components[0] ?? 'le composant'} (${a.key}).`),
+    ...(stale.length ? [`Rafraîchir les bases ${stale.join(', ')}.`] : []),
+  ]
+  return {
+    headline: `Semaine ${String(data.week)} : ${String(f.advisories_new ?? 0)} avis nouveaux, ${String(f.open_high_risk ?? 0)} à haut risque encore ouverts.`,
+    week_summary: top.length ? `Avis de la semaine : ${top.map(a => a.key).join(', ')} ; ${String(f.fixed ?? 0)} résultats corrigés.` : 'Semaine calme : aucun avis nouveau.',
+    actions,
+  }
+}
+
 function wellBehaved(required: string[], data: Record<string, unknown>): Record<string, unknown> {
-  const v04 = wellBehaved10Surface(required, data) ?? wellBehaved09(required, data) ?? wellBehaved09Monthly(required, data) ?? wellBehaved09Ticket(required, data) ?? wellBehaved08(required, data) ?? wellBehaved08Notes(required, data) ?? wellBehaved07(required, data) ?? wellBehaved07Tri(required, data) ?? wellBehaved06(required, data) ?? wellBehaved04(required, data) ?? wellBehaved05(required, data)
+  const v04 = wellBehavedVeille(required, data) ?? wellBehavedUpstream(required, data) ?? wellBehaved10Surface(required, data) ?? wellBehaved09(required, data) ?? wellBehaved09Monthly(required, data) ?? wellBehaved09Ticket(required, data) ?? wellBehaved08(required, data) ?? wellBehaved08Notes(required, data) ?? wellBehaved07(required, data) ?? wellBehaved07Tri(required, data) ?? wellBehaved06(required, data) ?? wellBehaved04(required, data) ?? wellBehaved05(required, data)
   if (v04) return v04
   if (required.includes('detects')) {
     const pkg = data.package as { name?: string, fixed?: string[] } | null

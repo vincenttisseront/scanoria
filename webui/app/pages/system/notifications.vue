@@ -28,13 +28,13 @@ interface Channel {
   secret: { hint: string, rotated_at: string | null } | null
   stats: { pending: number, sent: number, failed: number, dead: number }
 }
-interface Subscription { id: string, channel_id: string, channel_name: string, event: string, project_id: string | null, project_name: string | null, user_id: number | null, username: string | null }
+interface Subscription { id: string, channel_id: string, channel_name: string, event: string, project_id: string | null, project_name: string | null, user_id: number | null, username: string | null, scope?: 'all' | 'mine' }
 interface Delivery { id: string, channel_name: string, event: string, username: string | null, status: string, attempts: number, error: string | null, created_at: string, sent_at: string | null }
 interface Project { id: string, name: string }
 
 const EVENTS = ['scan.failed', 'scan.summary', 'gate.blocked', 'release.verdict', 'deploy.failed', 'secret.new', 'secret.unrevoked', 'finding.kev',
   'finding.malicious', 'exception.requested', 'exception.expiring', 'module.vulnerable', 'feed.stale', 'appliance.alert', 'remediation.opened', 'report.monthly',
-  'backup.failed', 'login.failed', 'findings.weekly', 'module.update-failed']
+  'backup.failed', 'login.failed', 'findings.weekly', 'module.update-failed', 'veille.alert', 'veille.weekly']
 const eventKey = (e: string) => e.replace(/[.-]/g, '_')
 const eventLabel = (e: string) => (te(`notify.events.${eventKey(e)}`) ? t(`notify.events.${eventKey(e)}`) : e)
 
@@ -462,6 +462,7 @@ const statusColor = (s: string) => (s === 'sent' ? 'success' : s === 'dead' ? 'e
               · {{ s.channel_name }}
               · {{ s.project_name ?? t('notify.allProjects') }}
               <template v-if="s.username">· {{ t('notify.personalOf', { user: s.username }) }}</template>
+              <template v-if="s.scope === 'mine'">· {{ t('notify.mine.mineTag') }}</template>
             </span>
             <UButton
               size="xs"

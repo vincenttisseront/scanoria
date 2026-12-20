@@ -14,6 +14,7 @@ import type pg from 'pg'
 import type { WorkerConfig } from './config'
 import { enqueueScan } from './enqueue'
 import { runRecorrelation } from './recorrelate'
+import { runTargetedRecorrelation } from './targeted'
 import { purgeCache } from './orchestration'
 import type { Integrations } from './integrations'
 import { ScanWorker, type WorkerPaths } from './worker'
@@ -69,6 +70,9 @@ export class WorkerService {
       // 0.5 (B, contrat 16) : bases plus récentes → re-corrélations en file.
       await runRecorrelation(this.opts.pool, this.opts.paths, now, this.log)
         .catch((e: unknown) => this.log(`recorrelation failed: ${(e as Error).message}`))
+      // 1.3.0 (W1) : avis OSV de l'heure → re-corrélation des seuls projets touchés.
+      await runTargetedRecorrelation(this.opts.pool, this.opts.paths, now, this.log)
+        .catch((e: unknown) => this.log(`targeted recorrelation failed: ${(e as Error).message}`))
     }
     // 0.6 (V4) : éviction du cache de résultats, chaque heure.
     if (now.getTime() - this.lastCachePurge >= 3600_000) {

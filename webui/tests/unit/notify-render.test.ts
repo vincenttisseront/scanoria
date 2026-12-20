@@ -12,6 +12,7 @@ import { ChannelCreate, SmtpConfig, WebhookConfig } from '../../server/notify/co
 import { backoffMs, MAX_ATTEMPTS } from '../../server/notify/sender'
 import { prepareData, payloadSha256 } from '../../server/notify/index'
 import { safeError, TransportError } from '../../server/notify/transport'
+import { digestNotifyData, type DigestData } from '../../server/veille/digest'
 
 const CONSOLE = 'https://analyse.exemple.test'
 
@@ -119,9 +120,44 @@ describe('rendu des messages', () => {
     expect((f.items as Record<string, unknown>[])[0]!.ai_summary).toBeUndefined()
   })
 
+  it('résumé de veille (W18) : faits à plat, avis, lien vers la page Veille, texte IA par digest.id', () => {
+    const d: DigestData = {
+      schema: 'scanoria-veille-digest/1', week: '2026-W50', period_start: '2026-12-07T06:00:00Z', period_end: '2026-12-14T06:00:00Z', truncated: true,
+      facts: { advisories_new: 2, advisories_new_high_risk: 1, projects_touched: 1, alerts: 1, alerts_by_reason: { malicious: 0, exploited: 1, weaponized: 0 }, fixed: 3, fixed_advisories: 2, open_advisories: 5, open_high_risk: 1, withdrawn: 0, stale_sources: ['KEV', 'CERT-FR'] },
+      top: [{ key: 'CVE-2026-3001', title: 'Pollution <b>de</b> prototype', severity: 'high', risk: ['exploited'], kev: true, maturity: 3, threat: 90, project_count: 1, projects: [{ slug: 'portail', name: 'Portail' }], components: ['npm/fusion@2.4.0'] }],
+    }
+    const id = '00000000-0000-4000-8000-000000000031'
+    const data = digestNotifyData(id, d) as NotifyData
+    expect(data).toMatchObject({ digest: { id }, link: '/veille' })
+    expect(data.facts).toMatchObject({ week: '2026-W50', advisories_new: 2, stale_sources: 'KEV, CERT-FR', partial: true })
+    const ai = { [id]: { text: 'Une faille exploitée touche Portail.', model: 'modele:7b', digest: null } }
+    for (const locale of ['fr', 'en'] as const) {
+      const m = renderEmail('veille.weekly', [data], { locale, consoleUrl: CONSOLE, ai })
+      expect(m.subject).toContain(locale === 'fr' ? 'Résumé de veille' : 'vulnerability watch')
+      expect(m.text).toContain('CVE-2026-3001')
+      expect(m.text).toContain(`${CONSOLE}/veille`)
+      expect(m.text).toContain('Une faille exploitée touche Portail.')
+      expect(m.text).toContain('modele:7b')
+      expect(m.html).not.toContain('<b>de</b>')
+    }
+    // Sans texte IA : le résumé part avec les seuls faits.
+    expect(renderEmail('veille.weekly', [data], { locale: 'fr', consoleUrl: CONSOLE }).text).not.toContain('modele:7b')
+    expect(roleAllows('viewer', 'veille.weekly')).toBe(true)
+  })
+
   it('rafale : plusieurs événements dans un seul message', () => {
     const m = renderEmail('secret.new', [hostile, hostile, hostile], { locale: 'en', consoleUrl: CONSOLE })
     expect(m.subject).toContain('(3 ')
+  })
+
+  it('rafale de veille sur plusieurs projets : le sujet ne nomme aucun projet', () => {
+    const p1: NotifyData = { title: 'CVE-2026-0001', project: { id: '00000000-0000-4000-8000-000000000011', slug: 'portail', name: 'Portail' } }
+    const p2: NotifyData = { title: 'CVE-2026-0001', project: { id: '00000000-0000-4000-8000-000000000012', slug: 'facturation', name: 'Facturation' } }
+    const both = renderEmail('veille.alert', [p1, p2], { locale: 'fr', consoleUrl: CONSOLE })
+    expect(both.subject).not.toContain('Portail')
+    expect(both.subject).not.toContain('Facturation')
+    const same = renderEmail('veille.alert', [p1, p1], { locale: 'fr', consoleUrl: CONSOLE })
+    expect(same.subject).toContain('Portail')
   })
 
   it('webhook : schéma versionné, données nettoyées', () => {
