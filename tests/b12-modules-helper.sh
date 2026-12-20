@@ -392,6 +392,22 @@ expect "refresh-catalog : sondage sans index installé (premier démarrage)" "$(
 publish 13 "$ALL"
 hx refresh-catalog '{}'
 expect "refresh-catalog : sondage, deux numéros manquants tolérés" "$(code)/$(jq -r .output.version <<< "$R")" OK/13
+# 1.4.3 : appliance neuve et premiers numéros troués (comme catalog-v4 à v8 en
+# production) : sans plancher, le sondage s'arrête avant le trou ; le plancher
+# de la version le fait partir d'un catalogue publié connu.
+rm -rf "$T/var/lib/scanoria/catalog"
+for n in 3 4 5; do mv "$REL/catalog-v$n/SHA256SUMS" "$REL/catalog-v$n/SHA256SUMS.bak"; done
+hx refresh-catalog '{}'
+expect "refresh-catalog : sans plancher, un trou de trois numéros arrête le sondage" "$(code)/$(jq -r .output.version <<< "$R")" OK/2
+rm -rf "$T/var/lib/scanoria/catalog"
+SCANORIA_TEST_CATALOG_FLOOR=9 hx refresh-catalog '{}'
+expect "refresh-catalog : appliance neuve, sondage depuis le plancher" "$(code)/$(jq -r .output.version <<< "$R")" OK/13
+rm -rf "$T/var/lib/scanoria/catalog"
+SCANORIA_TEST_CATALOG_FLOOR=8 hx refresh-catalog '{}'
+expect "refresh-catalog : plancher non publié ignoré" "$(code)/$(jq -r .output.version <<< "$R")" OK/2
+SCANORIA_TEST_CATALOG_FLOOR=9 hx refresh-catalog '{}'
+expect "refresh-catalog : index installé plus ancien que le plancher" "$(code)/$(jq -r .output.version <<< "$R")" OK/13
+for n in 3 4 5; do mv "$REL/catalog-v$n/SHA256SUMS.bak" "$REL/catalog-v$n/SHA256SUMS"; done
 for n in 14 15 16; do
 	publish $n "$ALL"
 	printf '<title>Release [rejected] Catalogue Scanoria %s · exemple/scanoria · GitHub</title>\n' $n > "$FIX/tag/catalog-v$n.html"

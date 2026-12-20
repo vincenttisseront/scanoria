@@ -132,6 +132,13 @@ def _latest_from_atom(tmp, repo):
 # jusqu'à PROBE_GAPS numéros absents de suite (un trou plus large n'est pas suivi).
 PROBE_MAX = 100000
 PROBE_GAPS = 3
+# Plancher du sondage (1.4.3) : dernier catalogue publié connu à la construction
+# de cette version. Les premiers numéros ont des trous (catalog-v4 à v8 n'ont
+# jamais été publiés) : une appliance neuve, sans index installé, qui sondait
+# depuis 0 s'arrêtait sur catalog-v3. Le sondage part du plus grand de ce
+# plancher et de l'index installé ; un plancher absent (autre dépôt) est ignoré.
+# Vérifié par b11 : jamais au-delà de catalog/VERSION.
+CATALOG_FLOOR = 61
 PROBE_REJECTED = 20
 TITLE_RE = re.compile(rb"<title>([^<]{0,400})</title>", re.I)
 
@@ -206,6 +213,14 @@ def _latest_by_probe(tmp, repo, low):
     raise Fail("E_NOT_FOUND", "only rejected catalog releases after catalog-v%d" % low)
 
 
+def catalog_floor():
+    """Plancher du sondage ; en mode test, SCANORIA_TEST_CATALOG_FLOOR (0 par défaut)."""
+    if common.TEST_ROOT:
+        v = os.environ.get("SCANORIA_TEST_CATALOG_FLOOR", "0")
+        return int(v) if re.fullmatch(r"[0-9]{1,6}", v) else 0
+    return CATALOG_FLOOR
+
+
 def find_latest(tmp, repo):
     """Numéro N de la dernière release catalog-v<N> publiée, ou Fail."""
     code, best = _latest_from_api(tmp, repo)
@@ -223,7 +238,7 @@ def find_latest(tmp, repo):
         common.log("catalog: releases feed unusable (%s), probing release addresses" % e.message)
         best = None
     if best is None:
-        best = _latest_by_probe(tmp, repo, installed_number())
+        best = _latest_by_probe(tmp, repo, max(installed_number(), catalog_floor()))
     else:
         try:
             best = max(best, _latest_by_probe(tmp, repo, best) or 0)
