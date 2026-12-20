@@ -109,6 +109,35 @@ describe('accès MCP', () => {
     expect(screen.getByTestId('mcp-mine').textContent).toContain('révoqué')
   })
 
+  it('opérateur : droits d’action cochés envoyés dans les portées', async () => {
+    route('GET', '/api/account/mcp-tokens', () => mine([TOKEN], { effective_role: 'operator', scopes: ['read', 'scan', 'exception:request'] }))
+    route('GET', '/api/projects', () => ({ items: [] }))
+    route('POST', '/api/account/mcp-tokens', () => ({ token: 'scp_valeur-de-test', item: { ...TOKEN, scopes: ['read', 'scan'] }, endpoint: ENDPOINT }))
+    await renderApp('/system/mcp', { user: user('operator') })
+    expect(screen.getByTestId('mcp-mine').textContent).toContain('lecture')
+    fireEvent.click(btn('Nouveau jeton MCP'))
+    await settle()
+    const dlg = openDialog('mcp-create')
+    expect(dlg.textContent).not.toContain('demandent le rôle opérateur')
+    fireEvent.change(within(dlg).getByLabelText(/Nom du jeton/), { target: { value: 'ci' } })
+    fireEvent.click(within(dlg).getByLabelText(/Lancer une analyse/))
+    fireEvent.click(btn('Créer', dlg))
+    await settle()
+    expect(callsTo('POST', '/api/account/mcp-tokens')[0]!.body).toEqual({ name: 'ci', expires_in_days: 30, scopes: ['read', 'scan'], project_ids: null })
+    expect(tokenBody({ name: 'a', days: 30, projects: [], scan: true, exception: true }, 90).scopes).toEqual(['read', 'scan', 'exception:request'])
+  })
+
+  it('lecteur : les droits d’action sont expliqués, pas proposés', async () => {
+    route('GET', '/api/account/mcp-tokens', () => mine([TOKEN]))
+    route('GET', '/api/projects', () => ({ items: [] }))
+    await renderApp('/system/mcp', { user: user('viewer') })
+    fireEvent.click(btn('Nouveau jeton MCP'))
+    await settle()
+    const dlg = openDialog('mcp-create')
+    expect(dlg.textContent).toContain('demandent le rôle opérateur')
+    expect(within(dlg).queryByLabelText(/Lancer une analyse/)).toBeNull()
+  })
+
   it('serveur désactivé : bandeau, création impossible', async () => {
     route('GET', '/api/account/mcp-tokens', () => mine([], { enabled: false }))
     const { container } = await renderApp('/system/mcp', { user: user('viewer') })

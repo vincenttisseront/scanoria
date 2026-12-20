@@ -9,9 +9,9 @@
 // (sans identifiant) sont acceptées sans réponse. Pas de flux SSE, pas de
 // ressources, pas d'échantillonnage : le serveur ne demande rien au client.
 
+import type pg from 'pg'
 import { z } from 'zod'
 import { hasRole } from '#shared/schemas'
-import type { Queryable } from '../utils/db'
 import { McpToolError, sanitizeOutput } from './access'
 import { TOOLS, TOOL_BY_NAME, type ToolDef } from './tools'
 import type { McpCaller } from './tokens'
@@ -66,11 +66,11 @@ export function describeTool(t: ToolDef, locale: 'fr' | 'en') {
     title: t.title[locale],
     description: t.description[locale],
     inputSchema: schema,
-    annotations: { title: t.title[locale], readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    annotations: { title: t.title[locale], ...(t.annotations ?? { readOnlyHint: true, destructiveHint: false, idempotentHint: true }), openWorldHint: false },
   }
 }
 
-export async function handleMessage(db: Queryable, caller: McpCaller, body: unknown, version: string): Promise<HandleResult> {
+export async function handleMessage(db: pg.Pool, caller: McpCaller, body: unknown, version: string): Promise<HandleResult> {
   if (Array.isArray(body)) return { response: err(null, RPC.invalidRequest, 'batching is not supported'), record: null }
   const parsed = requestSchema.safeParse(body)
   if (!parsed.success) return { response: err(null, RPC.invalidRequest, 'invalid JSON-RPC request'), record: null }
@@ -110,7 +110,7 @@ export async function handleMessage(db: Queryable, caller: McpCaller, body: unkn
 
 const callParams = z.object({ name: z.string().min(1).max(100), arguments: z.record(z.string(), z.unknown()).optional() })
 
-async function callTool(db: Queryable, caller: McpCaller, id: Id, params: unknown): Promise<HandleResult> {
+async function callTool(db: pg.Pool, caller: McpCaller, id: Id, params: unknown): Promise<HandleResult> {
   const p = callParams.safeParse(params)
   if (!p.success) return { response: err(id, RPC.invalidParams, 'invalid tools/call parameters'), record: null }
   const name = /^[a-z][a-z0-9_]{0,63}$/.test(p.data.name) ? p.data.name : null

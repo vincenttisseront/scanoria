@@ -5,8 +5,9 @@
 // - Rattachés à un utilisateur ; la valeur n'est montrée qu'une fois, la base
 //   ne garde que l'empreinte SHA-256 et le préfixe (8 caractères).
 // - Expiration obligatoire : 30 jours par défaut, 90 au plus.
-// - Portées : « read » en 1.4.0 ; « scan » et « exception:request » arrivent
-//   avec les outils d'action (1.4.2), la base les accepte déjà.
+// - Portées : « read » (toujours présente), « scan » (lancer une analyse et
+//   attendre son verdict) et « exception:request » (demander une exception),
+//   ces deux dernières depuis la 1.4.2 et pour un opérateur seulement.
 // - Restriction facultative à une liste de projets.
 // - Le rôle effectif est celui de l'utilisateur au moment de l'appel, plafonné
 //   à « operator » : un jeton MCP n'ouvre jamais un droit d'administration.
@@ -18,7 +19,9 @@ import type { Role } from '#shared/schemas'
 
 export const MCP_TOKEN_RE = /^scp_[A-Za-z0-9]{40}$/
 /** Portées que la console sait créer dans cette version. */
-export const MCP_SCOPES = ['read'] as const
+export const MCP_SCOPES = ['read', 'scan', 'exception:request'] as const
+/** Portées d'action : jamais pour un compte « viewer ». */
+export const MCP_ACTION_SCOPES: readonly McpScope[] = ['scan', 'exception:request']
 export type McpScope = 'read' | 'scan' | 'exception:request'
 export const DEFAULT_DAYS = 30
 export const MAX_DAYS = 90
@@ -29,7 +32,8 @@ const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789
 export const mcpTokenCreateSchema = z.strictObject({
   name: z.string().trim().min(1).max(100),
   expires_in_days: z.number().int().min(1).max(MAX_DAYS).default(DEFAULT_DAYS),
-  scopes: z.array(z.enum(MCP_SCOPES)).min(1).max(MCP_SCOPES.length).default(['read']),
+  scopes: z.array(z.enum(MCP_SCOPES)).min(1).max(MCP_SCOPES.length).default(['read'])
+    .refine(s => s.includes('read'), { message: 'read is required' }),
   project_ids: z.array(z.string().uuid()).min(1).max(50).nullable().default(null),
 })
 export type McpTokenCreate = z.infer<typeof mcpTokenCreateSchema>
@@ -98,6 +102,11 @@ export async function createMcpToken(db: Queryable, userId: number, p: McpTokenC
   const active = await db.query<{ n: number }>(
     'SELECT count(*)::int AS n FROM mcp_tokens WHERE user_id = $1 AND revoked_at IS NULL AND expires_at > now()', [userId])
   if ((active.rows[0]?.n ?? 0) >= MAX_ACTIVE_PER_USER) throw new McpTokenError('E_MCP_TOKEN_LIMIT', 409)
+  // Portées d'action réservées aux opérateurs et administrateurs (rôle plafonné à operator).
+  if (p.scopes.some(s => MCP_ACTION_SCOPES.includes(s))) {
+    const u = await db.query<{ role: Role }>('SELECT role FROM users WHERE id = $1', [userId])
+    if (u.rows[0]?.role !== 'operator' && u.rows[0]?.role !== 'admin') throw new McpTokenError('E_MCP_SCOPE', 400)
+  }
   let projectIds: string[] | null = null
   if (p.project_ids) {
     projectIds = [...new Set(p.project_ids.map(x => x.toLowerCase()))]

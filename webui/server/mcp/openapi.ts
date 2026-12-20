@@ -15,7 +15,7 @@ export const MCP_OPS: Record<string, Record<string, Op>> = {
   },
   '/api/account/mcp-tokens': {
     get: { summary: 'My MCP tokens (never their value), MCP endpoint address, global switch, my last calls, effective role through MCP (never admin)', role: 'viewer' },
-    post: { summary: 'New personal MCP token {name, expires_in_days? (1–90, default 30), scopes? ([read]), project_ids?} → 201 {token, item, endpoint}; the value is returned only here, only its SHA-256 is kept; 10 active tokens at most', role: 'viewer', status: 201 },
+    post: { summary: 'New personal MCP token {name, expires_in_days? (1–90, default 30), scopes? (read always, plus scan and exception:request for an operator), project_ids?} → 201 {token, item, endpoint}; the value is returned only here, only its SHA-256 is kept; 10 active tokens at most', role: 'viewer', status: 201 },
   },
   '/api/account/mcp-tokens/{id}': {
     delete: { summary: 'Revoke one of my MCP tokens', role: 'viewer' },

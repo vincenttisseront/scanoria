@@ -10,6 +10,10 @@
 //   à des projets, rôle plafonné à operator, aucun outil d'écriture, secrets et
 //   caractères piégés retirés des textes du code analysé ;
 // - journal des appels sans contenu.
+// 1.4.2 (M4, M5) : outils d'action (start_scan, wait_for_verdict,
+// request_exception), portées d'action réservées aux opérateurs, quota de
+// 20 analyses par heure, demande non humaine jamais approuvable par le
+// propriétaire du jeton.
 
 import { randomBytes } from 'node:crypto'
 import { writeFile } from 'node:fs/promises'
@@ -343,5 +347,94 @@ describe.skipIf(!DATABASE_URL)('serveur MCP (1.4.0, PostgreSQL réel)', () => {
     const t = (await q<{ id: string }>(`SELECT t.id::text FROM mcp_tokens t JOIN users u ON u.id = t.user_id WHERE u.username = 'mcp-limit' LIMIT 1`))[0]!.id
     for (let i = 0; i < 300; i++) mcpTokenLimiter.hit(t)
     expect(mcpTokenLimiter.isBlocked(t)).toBe(true)
+  })
+
+  it('portées d\'action : réservées aux opérateurs, outils visibles selon la portée', async () => {
+    const v = await h.call('/api/account/mcp-tokens', { method: 'POST', client: viewer, json: { name: 'v', scopes: ['read', 'scan'] } })
+    expect(v.status).toBe(400)
+    expect(v.data.data?.reason ?? v.data.reason).toBe('E_MCP_SCOPE')
+    const scan = await newToken(operator, { scopes: ['read', 'scan'] })
+    const exc = await newToken(operator, { scopes: ['read', 'exception:request'] })
+    const names = async (token: string) => ((await mcp(rpc('tools/list'), { token })).data.result.tools as { name: string }[]).map(x => x.name)
+    expect(await names(scan.token)).toEqual(expect.arrayContaining(['start_scan', 'wait_for_verdict']))
+    expect(await names(scan.token)).not.toContain('request_exception')
+    expect(await names(exc.token)).toContain('request_exception')
+    expect(await names(exc.token)).not.toContain('start_scan')
+    const tools = (await mcp(rpc('tools/list'), { token: scan.token })).data.result.tools as { name: string, annotations: Json }[]
+    expect(tools.find(x => x.name === 'start_scan')!.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false })
+    expect(tools.find(x => x.name === 'wait_for_verdict')!.annotations).toMatchObject({ readOnlyHint: true })
+    // Sans la portée, l'outil n'existe pas pour le jeton.
+    const ro = await newToken(operator)
+    const r = await call(ro.token, 'start_scan', { project: 'alpha', ref: 'main' })
+    expect(r.error?.code).toBe(-32602)
+  })
+
+  it('start_scan : analyse déposée, audit non humain, projet caché introuvable, quota de 20 par heure', async () => {
+    const actor = await h.login('mcp-act1', 'operator')
+    const gitProject = (await q<{ id: string }>(
+      `INSERT INTO projects (slug, name, source_kind, repo_url, profile_id, gate_id, default_branch)
+       VALUES ('gamma', 'gamma', 'git', 'https://git.exemple.test/acme/gamma.git', (SELECT id FROM profiles WHERE slug = 'rapide'),
+               (SELECT id FROM gates WHERE slug = 'defaut'), 'main') RETURNING id`))[0]!.id
+    const t = await newToken(actor, { scopes: ['read', 'scan'] })
+    const r = await call(t.token, 'start_scan', { project: 'gamma', ref: 'main' })
+    expect(r.result?.isError, JSON.stringify(r.result)).toBe(false)
+    const out = r.result!.structuredContent as { scan_id: string, number: number }
+    const row = (await q<{ status: string, trigger: string, project_id: string }>(
+      'SELECT status, trigger, project_id::text FROM scans WHERE id = $1', [out.scan_id]))[0]!
+    expect(row).toMatchObject({ status: 'queued', trigger: 'manual', project_id: gitProject })
+    const audit = await q<{ actor_type: string, actor_username: string, details: Json }>(
+      `SELECT actor_type, actor_username, details FROM audit_log WHERE action = 'scan.request' AND target_id = $1`, [out.scan_id])
+    expect(audit[0]).toMatchObject({ actor_type: 'system', details: { via: 'mcp' } })
+    expect(audit[0]!.actor_username).toMatch(/^mcp:mcp-act1:scp_/)
+    const hidden = await call(t.token, 'start_scan', { project: 'cache', ref: 'main' })
+    expect(hidden.result!.structuredContent).toMatchObject({ error: 'E_NOT_FOUND' })
+    const bad = await call(t.token, 'start_scan', { project: 'gamma', ref: 'main', profile: 'inconnu' })
+    expect(bad.result!.structuredContent).toMatchObject({ error: 'E_VALIDATION' })
+    await q(`INSERT INTO mcp_scan_requests (token_id) SELECT $1 FROM generate_series(1, 19)`, [t.item.id])
+    const over = await call(t.token, 'start_scan', { project: 'gamma', ref: 'main' })
+    expect(over.result!.structuredContent).toMatchObject({ error: 'E_QUOTA' })
+  })
+
+  it('wait_for_verdict : verdict d\'une analyse finie, avancement si elle tourne encore, frontière de visibilité', async () => {
+    const actor = await h.login('mcp-act2', 'operator')
+    const t = await newToken(actor, { scopes: ['read', 'scan'] })
+    const done = await call(t.token, 'wait_for_verdict', { scan_id: ids.scanAlpha })
+    expect(done.result!.structuredContent).toMatchObject({ done: true, verdict: 'failed', scan_id: ids.scanAlpha })
+    const running = (await q<{ id: string }>(
+      `INSERT INTO scans (project_id, number, trigger, priority, ref, profile_id, gate_id, status)
+       VALUES ($1, 90, 'manual', 50, 'main', (SELECT id FROM profiles WHERE slug = 'rapide'), (SELECT id FROM gates WHERE slug = 'defaut'), 'running') RETURNING id`,
+      [ids.alpha]))[0]!.id
+    const started = Date.now()
+    const wait = await call(t.token, 'wait_for_verdict', { scan_id: running, timeout_s: 1 })
+    expect(Date.now() - started).toBeLessThan(5000)
+    expect(wait.result!.structuredContent).toMatchObject({ done: false, status: 'running', verdict: null })
+    const hidden = await call(t.token, 'wait_for_verdict', { scan_id: ids.scanHidden, timeout_s: 1 })
+    expect(hidden.result!.structuredContent).toMatchObject({ error: 'E_NOT_FOUND' })
+    const tooLong = await call(t.token, 'wait_for_verdict', { scan_id: running, timeout_s: 600 })
+    expect(tooLong.result!.structuredContent).toMatchObject({ error: 'E_VALIDATION' })
+  })
+
+  it('request_exception : demande non humaine, jamais approuvable par le propriétaire du jeton', async () => {
+    const t = await newToken(admin, { scopes: ['read', 'exception:request'] })
+    const until = new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10)
+    const r = await call(t.token, 'request_exception', { finding_id: ids.fAlpha, reason: 'Requête paramétrée en amont', until })
+    expect(r.result?.isError, JSON.stringify(r.result)).toBe(false)
+    const ex = (r.result!.structuredContent as { exception: { id: string, status: string } }).exception
+    expect(ex.status).toBe('requested')
+    const row = (await q<{ requested_via: string, requester_is_human: boolean, requester_label: string, created_by: string }>(
+      'SELECT requested_via, requester_is_human, requester_label, created_by::text FROM exceptions WHERE id = $1', [ex.id]))[0]!
+    expect(row).toMatchObject({ requested_via: 'mcp', requester_is_human: false })
+    expect(row.requester_label).toMatch(/^mcp:mcp-admin:scp_/)
+    // Le propriétaire du jeton (administrateur) ne peut pas approuver la demande de son jeton.
+    const d = await h.call(`/api/exceptions/${ex.id}/decision`, { method: 'POST', client: admin, json: { decision: 'approved', reason: 'Vu en revue' } })
+    expect(d.status, JSON.stringify(d.data)).toBe(403)
+    expect(JSON.stringify(d.data)).toContain('E_DECIDER_NOT_ALLOWED')
+    expect((await q<{ status: string }>('SELECT status FROM exceptions WHERE id = $1', [ex.id]))[0]!.status).toBe('requested')
+    // Résultat d'un projet caché : introuvable ; date au-delà de 90 jours refusée.
+    const hidden = await call(t.token, 'request_exception', { finding_id: ids.fHidden, reason: 'motif', until })
+    expect(hidden.result!.structuredContent).toMatchObject({ error: 'E_NOT_FOUND' })
+    const far = new Date(Date.now() + 400 * 86_400_000).toISOString().slice(0, 10)
+    const late = await call(t.token, 'request_exception', { finding_id: ids.fAlpha, reason: 'motif', until: far })
+    expect(late.result!.structuredContent).toMatchObject({ error: 'E_VALIDATION' })
   })
 })

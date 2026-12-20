@@ -41,6 +41,8 @@ export async function recordCall(db: Queryable, c: CallRecord & { tokenId: strin
   if (Date.now() - lastPurge > 3_600_000) {
     lastPurge = Date.now()
     await db.query(`DELETE FROM mcp_calls WHERE at < now() - make_interval(days => $1::int)`, [CALLS_RETENTION_DAYS])
+    // Quota d'analyses (1.4.2) : seule la dernière heure compte.
+    await db.query(`DELETE FROM mcp_scan_requests WHERE at < now() - interval '1 day'`)
   }
 }
 
