@@ -407,6 +407,16 @@ SCANORIA_TEST_CATALOG_FLOOR=8 hx refresh-catalog '{}'
 expect "refresh-catalog : plancher non publié ignoré" "$(code)/$(jq -r .output.version <<< "$R")" OK/2
 SCANORIA_TEST_CATALOG_FLOOR=9 hx refresh-catalog '{}'
 expect "refresh-catalog : index installé plus ancien que le plancher" "$(code)/$(jq -r .output.version <<< "$R")" OK/13
+SCANORIA_TEST_CATALOG_FLOOR=9 hx refresh-catalog '{}'
+expect "refresh-catalog : index installé plus récent que le plancher gardé" "$(code)/$(jq -r .output.version <<< "$R")" OK/13
+rm -rf "$T/var/lib/scanoria/catalog"
+mkdir -p "$FIX/tag"
+printf '<title>Release [rejected] Catalogue Scanoria 13 · exemple/scanoria · GitHub</title>\n' > "$FIX/tag/catalog-v13.html"
+SCANORIA_TEST_CATALOG_FLOOR=13 hx refresh-catalog '{}'
+expect "refresh-catalog : plancher rejeté jamais installé, numéro publié précédent" "$(code)/$(jq -r .output.version <<< "$R")" OK/10
+rm "$FIX/tag/catalog-v13.html"
+SCANORIA_TEST_CATALOG_FLOOR=9 hx refresh-catalog '{}'
+expect "refresh-catalog : plancher, retour au dernier catalogue" "$(code)/$(jq -r .output.version <<< "$R")" OK/13
 for n in 3 4 5; do mv "$REL/catalog-v$n/SHA256SUMS.bak" "$REL/catalog-v$n/SHA256SUMS"; done
 for n in 14 15 16; do
 	publish $n "$ALL"

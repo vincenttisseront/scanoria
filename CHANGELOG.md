@@ -48,7 +48,7 @@ Remplace la 1.4.0, rejetée par le test de publication en VM : elle en reprend t
 
 ### Limites connues
 
-- Lancer une analyse, attendre le verdict et demander une exception arrivent en 1.4.2 ; OAuth 2.1, le pont stdio et le tunnel MCP de Claude Enterprise en 1.4.3.
+- Lancer une analyse, attendre le verdict et demander une exception arrivent en 1.4.2 ; OAuth 2.1, le pont stdio et le tunnel MCP de Claude Enterprise en 1.4.4.
 - Pas encore de filtre par zone critique dans `list_findings` ni de schéma de sortie déclaré pour les outils ; la page Veille n'est pas exposée avant la série 1.3.
 
 ## 1.3.8 — non publiée
