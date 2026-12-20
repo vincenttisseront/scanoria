@@ -42,6 +42,8 @@ const READ_ONLY: ToolAnnotations = { readOnlyHint: true, destructiveHint: false,
 
 /** Analyses lancées par jeton et par heure (M5). */
 export const SCANS_PER_HOUR = 20
+const EXCEPTION_MAX_DAYS = 90
+const EXCEPTION_PENDING_MAX = 50
 /** Attente d'un verdict : bornée sous le délai du proxy (300 s). */
 export const WAIT_MAX_S = 240
 export const WAIT_DEFAULT_S = 120
@@ -315,8 +317,8 @@ export const TOOLS: ToolDef[] = [
     name: 'start_scan',
     title: { fr: 'Lancer une analyse', en: 'Start a scan' },
     description: {
-      fr: 'Lance une analyse d\'un projet sur une branche, un tag ou un commit, avec le profil du projet ou celui indiqué. Jamais de DAST actif. Une demande identique déjà en file est réutilisée. 20 analyses par heure et par jeton au plus. Suivre ensuite avec wait_for_verdict.',
-      en: 'Starts a scan of a project on a branch, tag or commit, with the project\'s profile or the given one. Never active DAST. An identical queued request is reused. At most 20 scans per hour per token. Follow up with wait_for_verdict.',
+      fr: 'Lance une analyse d\'un projet sur une branche, un tag ou un commit, avec le profil du projet ou celui indiqué. Jamais de DAST actif : un profil qui couvre le DAST ne vise la cible déclarée du projet qu\'en mode passif. Une demande identique déjà en file est réutilisée. 20 analyses par heure et par jeton au plus. Suivre ensuite avec wait_for_verdict.',
+      en: 'Starts a scan of a project on a branch, tag or commit, with the project\'s profile or the given one. Never active DAST: a profile that covers DAST only targets the project\'s declared target in passive mode. An identical queued request is reused. At most 20 scans per hour per token. Follow up with wait_for_verdict.',
     },
     scope: 'scan',
     role: 'operator',
@@ -333,27 +335,38 @@ export const TOOLS: ToolDef[] = [
         const p = await db.query('SELECT 1 FROM profiles WHERE slug = $1', [profile])
         if (!p.rowCount) throw new McpToolError('E_VALIDATION', 'unknown profile')
       }
-      // Quota compté sous verrou par jeton : deux appels simultanés ne le dépassent pas.
-      const res = await withTransaction(db, async (c) => {
-        await c.query(`SELECT pg_advisory_xact_lock(hashtext('scanoria.mcp-scan:' || $1::text))`, [caller.tokenId])
+      // Quota réservé sous verrou par jeton, dans une transaction courte qui ne tient qu'une connexion :
+      // deux appels simultanés ne le dépassent pas, et enqueueScan prend la sienne après le COMMIT.
+      const slot = await withTransaction(db, async (c) => {
+        await c.query(`SET LOCAL lock_timeout = '5s'`)
+        try {
+          await c.query(`SELECT pg_advisory_xact_lock(hashtext('scanoria.mcp-scan:' || $1::text))`, [caller.tokenId])
+        }
+        catch (err) {
+          if ((err as { code?: unknown }).code === '55P03') throw new McpToolError('E_QUOTA', 'busy, try again')
+          throw err
+        }
         const n = await c.query<{ n: number }>(
           `SELECT count(*)::int AS n FROM mcp_scan_requests WHERE token_id = $1 AND at > now() - interval '1 hour'`, [caller.tokenId])
         if ((n.rows[0]?.n ?? 0) >= SCANS_PER_HOUR) throw new McpToolError('E_QUOTA', `at most ${SCANS_PER_HOUR} scans per hour per token`)
-        let r: { scanId: string, number: number, merged?: boolean }
-        try {
-          // Priorité G17 « manuel » ; sans champ dast, une cible déclarée n'est visée qu'en passif.
-          r = await enqueueScan(db, { projectId, ref: String(a.ref), trigger: 'manual', profileSlug: profile, requestedBy: caller.userId })
-        }
-        catch (err) {
-          const code = (err as { code?: unknown }).code
-          if (code === 'E_SCAN_PROJECT_NOT_FOUND' || code === 'E_SCAN_PROJECT_ARCHIVED') throw NOT_FOUND()
-          if (code === 'E_SCAN_REF' || code === 'E_SCAN_PROFILE') throw new McpToolError('E_VALIDATION', code === 'E_SCAN_REF' ? 'invalid ref' : 'invalid profile')
-          if (typeof code === 'string' && /^E_SCAN_[A-Z_]{1,40}$/.test(code)) throw new McpToolError('E_SCAN_REFUSED', code)
-          throw err
-        }
-        await c.query('INSERT INTO mcp_scan_requests (token_id, scan_id) VALUES ($1, $2)', [caller.tokenId, r.scanId])
-        return r
+        const ins = await c.query<{ id: string }>('INSERT INTO mcp_scan_requests (token_id) VALUES ($1) RETURNING id::text', [caller.tokenId])
+        return ins.rows[0]!.id
       })
+      let res: { scanId: string, number: number, merged?: boolean }
+      try {
+        // Priorité G17 « manuel » ; sans champ dast, une cible déclarée n'est visée qu'en passif.
+        res = await enqueueScan(db, { projectId, ref: String(a.ref), trigger: 'manual', profileSlug: profile, requestedBy: caller.userId })
+      }
+      catch (err) {
+        // Une demande refusée ne consomme pas le quota.
+        await db.query('DELETE FROM mcp_scan_requests WHERE id = $1', [slot])
+        const code = (err as { code?: unknown }).code
+        if (code === 'E_SCAN_PROJECT_NOT_FOUND' || code === 'E_SCAN_PROJECT_ARCHIVED') throw NOT_FOUND()
+        if (code === 'E_SCAN_REF' || code === 'E_SCAN_PROFILE') throw new McpToolError('E_VALIDATION', code === 'E_SCAN_REF' ? 'invalid ref' : 'invalid profile')
+        if (typeof code === 'string' && /^E_SCAN_[A-Z_]{1,40}$/.test(code)) throw new McpToolError('E_SCAN_REFUSED', code)
+        throw err
+      }
+      await db.query('UPDATE mcp_scan_requests SET scan_id = $2 WHERE id = $1', [slot, res.scanId])
       await writeAudit(db, {
         actor: { type: 'system', username: mcpLabel(caller) },
         action: 'scan.request', outcome: 'success', targetType: 'scan', targetId: res.scanId,
@@ -411,8 +424,8 @@ export const TOOLS: ToolDef[] = [
     name: 'request_exception',
     title: { fr: 'Demander une exception', en: 'Request an exception' },
     description: {
-      fr: 'Demande une exception pour un résultat, avec un motif et une date de fin (90 jours au plus). C\'est une demande non humaine : un administrateur l\'approuve ou la refuse dans la console, jamais l\'outil ni le propriétaire du jeton. Les paquets malveillants et les exigences verrouillées n\'acceptent aucune exception.',
-      en: 'Requests an exception for a finding, with a reason and an end date (90 days at most). It is a non-human request: an administrator approves or refuses it in the console, never the tool nor the token owner. Malicious packages and locked requirements accept no exception.',
+      fr: 'Demande une exception pour un résultat, avec un motif et une date de fin (90 jours au plus). 50 demandes MCP en attente par personne au plus. C\'est une demande non humaine : un administrateur l\'approuve ou la refuse dans la console, jamais l\'outil ni le propriétaire du jeton. Les paquets malveillants et les exigences verrouillées n\'acceptent aucune exception.',
+      en: 'Requests an exception for a finding, with a reason and an end date (90 days at most). At most 50 pending MCP requests per person. It is a non-human request: an administrator approves or refuses it in the console, never the tool nor the token owner. Malicious packages and locked requirements accept no exception.',
     },
     scope: 'exception:request',
     role: 'operator',
@@ -429,13 +442,23 @@ export const TOOLS: ToolDef[] = [
       if (!f.rows[0]) throw NOT_FOUND()
       const projectId = f.rows[0].project_id
       await assertVisible(db, caller, projectId)
+      const until = String(a.until)
+      const lim = await db.query<{ ok: boolean, pending: number }>(
+        `SELECT $1::date <= current_date + $2::int AS ok,
+                (SELECT count(*)::int FROM exceptions
+                  WHERE created_by = $3 AND requested_via = 'mcp' AND status = 'requested') AS pending`,
+        [until, EXCEPTION_MAX_DAYS, caller.userId])
+      if (!lim.rows[0]?.ok) throw new McpToolError('E_VALIDATION', `until: ${EXCEPTION_MAX_DAYS} days at most`)
+      if ((lim.rows[0]?.pending ?? 0) >= EXCEPTION_PENDING_MAX) {
+        throw new McpToolError('E_QUOTA', `at most ${EXCEPTION_PENDING_MAX} pending MCP exception requests per user`)
+      }
       try {
         const row = await withTransaction(db, c => requestException(c, {
           project_id: projectId,
           kind: 'finding',
           target: { finding_id: findingId },
           reason: String(a.reason),
-          expires_on: String(a.until),
+          expires_on: until,
           scan_id: typeof a.scan_id === 'string' ? a.scan_id.toLowerCase() : undefined,
           commit_authors: [],
           requested_via: 'mcp',

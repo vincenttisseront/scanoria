@@ -395,6 +395,20 @@ describe.skipIf(!DATABASE_URL)('serveur MCP (1.4.0, PostgreSQL réel)', () => {
     expect(over.result!.structuredContent).toMatchObject({ error: 'E_QUOTA' })
   })
 
+  it('start_scan : appels simultanés d\'un même jeton, quota tenu sans épuiser les connexions', async () => {
+    const actor = await h.login('mcp-act3', 'operator')
+    const t = await newToken(actor, { scopes: ['read', 'scan'] })
+    const all = await Promise.all(Array.from({ length: 26 }, (_, i) =>
+      call(t.token, 'start_scan', { project: 'gamma', ref: `release-${i}` })))
+    const ok = all.filter(r => r.result?.isError === false)
+    const errs = all.filter(r => r.result?.isError !== false).map(r => (r.result?.structuredContent as Json | undefined)?.error)
+    expect(ok.length).toBe(20)
+    expect(errs.every(e => e === 'E_QUOTA'), JSON.stringify(errs)).toBe(true)
+    const rows = await q<{ n: number, linked: number }>(
+      'SELECT count(*)::int AS n, count(scan_id)::int AS linked FROM mcp_scan_requests WHERE token_id = $1', [t.item.id])
+    expect(rows[0]).toEqual({ n: 20, linked: 20 })
+  }, 60_000)
+
   it('wait_for_verdict : verdict d\'une analyse finie, avancement si elle tourne encore, frontière de visibilité', async () => {
     const actor = await h.login('mcp-act2', 'operator')
     const t = await newToken(actor, { scopes: ['read', 'scan'] })
@@ -436,5 +450,19 @@ describe.skipIf(!DATABASE_URL)('serveur MCP (1.4.0, PostgreSQL réel)', () => {
     const far = new Date(Date.now() + 400 * 86_400_000).toISOString().slice(0, 10)
     const late = await call(t.token, 'request_exception', { finding_id: ids.fAlpha, reason: 'motif', until: far })
     expect(late.result!.structuredContent).toMatchObject({ error: 'E_VALIDATION' })
+    // 90 jours au plus, vérifié au bord ; analyse d'un autre projet : introuvable.
+    const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10)
+    const d91 = await call(t.token, 'request_exception', { finding_id: ids.fAlpha, reason: 'motif', until: day(92) })
+    expect(d91.result!.structuredContent).toMatchObject({ error: 'E_VALIDATION' })
+    const d89 = await call(t.token, 'request_exception', { finding_id: ids.fAlpha, reason: 'motif', until: day(89) })
+    expect(d89.result?.isError, JSON.stringify(d89.result)).toBe(false)
+    const other = await call(t.token, 'request_exception', { finding_id: ids.fAlpha, reason: 'motif', until, scan_id: ids.scanHidden })
+    expect(other.result!.structuredContent).toMatchObject({ error: 'E_NOT_FOUND' })
+    // 50 demandes MCP en attente par personne au plus.
+    await q(`INSERT INTO exceptions (project_id, kind, target, reason, expires_on, created_by, status, decided_at, requested_via, requester_label, requester_is_human, commit_authors)
+             SELECT $1, 'finding', jsonb_build_object('finding_id', $2::text), 'motif', current_date + 10, $3, 'requested', NULL, 'mcp', 'mcp:test', false, '{}'::text[]
+             FROM generate_series(1, 48)`, [ids.alpha, ids.fAlpha, row.created_by])
+    const full = await call(t.token, 'request_exception', { finding_id: ids.fAlpha, reason: 'motif', until })
+    expect(full.result!.structuredContent).toMatchObject({ error: 'E_QUOTA' })
   })
 })
