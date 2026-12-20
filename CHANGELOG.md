@@ -10,6 +10,15 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.4.1 — non publiée
+
+Remplace la 1.4.0, rejetée par le test de publication en VM : elle en reprend tout le contenu (serveur MCP en lecture, ci-dessous).
+
+### Corrigé
+
+- **Catalogue introuvable quand l'API GitHub est limitée.** Sans jeton, l'appliance se replie sur le flux Atom des releases quand l'API répond 403 ou 429. Ce flux ne liste que les dix dernières releases : dès que dix versions de l'appliance avaient suivi le dernier catalogue, l'actualisation échouait avec « no catalog release found ». Le helper sonde maintenant les adresses publiques des releases `catalog-v<N>` au-delà du plus grand numéro connu, par bonds puis par dichotomie, puis pas à pas jusqu’à trois numéros absents de suite ; une release marquée « [rejected] » reste écartée et l'index trouvé est toujours vérifié par la clé épinglée.
+- Le test de bout en bout en VM affiche le code et le message d'une demande en échec, au lieu de « null ».
+
 ## 1.4.0 — non publiée
 
 ### Ajouté
@@ -23,7 +32,7 @@ jamais reconstruits : une version rejetée est remplacée par la suivante.
 
 ### Limites connues
 
-- Lancer une analyse, attendre le verdict et demander une exception arrivent en 1.4.1 ; OAuth 2.1, le pont stdio et le tunnel MCP de Claude Enterprise en 1.4.2.
+- Lancer une analyse, attendre le verdict et demander une exception arrivent en 1.4.2 ; OAuth 2.1, le pont stdio et le tunnel MCP de Claude Enterprise en 1.4.3.
 - Pas encore de filtre par zone critique dans `list_findings` ni de schéma de sortie déclaré pour les outils ; la page Veille n'est pas exposée avant la série 1.3.
 
 ## 1.3.8 — non publiée
