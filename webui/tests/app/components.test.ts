@@ -153,7 +153,8 @@ describe('mise en page principale', () => {
     expect(labels).not.toContain('Utilisateurs')
     expect(labels).not.toContain('Journal d’audit')
     // Sous-catégorie sans entrée visible pour ce rôle : retirée du menu.
-    expect(labels).not.toContain('Accès')
+    // « Accès » reste, avec la seule page des jetons MCP personnels (1.4.0).
+    expect(labels).toContain('Accès MCP')
     expect(labels).not.toContain('Exploitation')
     expect(labels).not.toContain('Intégrations')
   })
@@ -209,7 +210,7 @@ describe('mise en page principale', () => {
       '# Administration',
       { Intégrations: ['Tickets', 'Notifications', 'Cibles DAST', 'Registres', 'DefectDojo', 'Émetteurs OIDC'] },
       { Plateforme: ['Système', 'Certificats TLS', 'IA', 'Hors ligne', 'Configuration', 'Mises à jour'] },
-      { Accès: ['Utilisateurs', 'Identité', 'Journal d’audit'] },
+      { Accès: ['Utilisateurs', 'Identité', 'Journal d’audit', 'Accès MCP'] },
       { Exploitation: ['Sauvegardes', 'Supervision'] },
       'Glossaire',
       'À propos',
