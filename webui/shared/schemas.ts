@@ -206,6 +206,8 @@ export const requestParamSchemas = {
       .refine(a => new Set(a).size === a.length, 'duplicate purls'),
     // 1.3.5 (W9) : signaux des registres lus dans la même réponse.
     signals: z.boolean().optional(),
+    // 1.3.8 : dernière version stable du paquet des N premiers purl (dépendances directes).
+    latest: z.number().int().min(0).max(2000).optional(),
   }),
   // 1.3.5 (W10) : flux Atom des releases de dépôts github.com (« propriétaire/nom »).
   'upstream-releases': z.strictObject({
