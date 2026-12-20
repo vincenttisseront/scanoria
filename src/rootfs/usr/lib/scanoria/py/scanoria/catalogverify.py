@@ -132,6 +132,13 @@ def _latest_from_atom(tmp, repo):
 # jusqu'à PROBE_GAPS numéros absents de suite (un trou plus large n'est pas suivi).
 PROBE_MAX = 100000
 PROBE_GAPS = 3
+# Plancher du sondage (1.4.3) : dernier catalogue publié connu à la construction
+# de cette version. Les premiers numéros ont des trous (catalog-v4 à v8 n'ont
+# jamais été publiés) : une appliance neuve, sans index installé, qui sondait
+# depuis 0 s'arrêtait sur catalog-v3. Le sondage part du plus grand de ce
+# plancher et de l'index installé ; un plancher absent (autre dépôt) est ignoré.
+# Vérifié par b11 : jamais au-delà de catalog/VERSION.
+CATALOG_FLOOR = 61
 PROBE_REJECTED = 20
 TITLE_RE = re.compile(rb"<title>([^<]{0,400})</title>", re.I)
 
@@ -171,9 +178,12 @@ def _tag_rejected(tmp, repo, n):
     return selfupdate.rejected(name.strip())
 
 
-def _latest_by_probe(tmp, repo, low):
+def _latest_by_probe(tmp, repo, low, trusted=None):
     """Plus grand N publié et non rejeté au-delà de `low` (numéro connu, 0 =
-    aucun) ; `low` lui-même s'il n'y a rien de plus récent ; None si rien."""
+    aucun) ; `low` lui-même s'il n'y a rien de plus récent ; None si rien.
+    `trusted` (défaut `low`) : numéro déjà accepté, jamais recontrôlé ; un
+    plancher au-dessus de lui est contrôlé comme les autres candidats."""
+    trusted = low if trusted is None else min(trusted, low)
     lo = low if low and _probe(tmp, repo, low) else 0
     hi, step = None, 1
     while hi is None:
@@ -198,12 +208,20 @@ def _latest_by_probe(tmp, repo, low):
             misses += 1
         k += 1
     for _ in range(PROBE_REJECTED):
-        if lo <= low or not _tag_rejected(tmp, repo, lo):
+        if lo <= trusted or not _tag_rejected(tmp, repo, lo):
             return lo or None
         lo -= 1
-        while lo > low and not _probe(tmp, repo, lo):
+        while lo > trusted and not _probe(tmp, repo, lo):
             lo -= 1
-    raise Fail("E_NOT_FOUND", "only rejected catalog releases after catalog-v%d" % low)
+    raise Fail("E_NOT_FOUND", "only rejected catalog releases after catalog-v%d" % trusted)
+
+
+def catalog_floor():
+    """Plancher du sondage ; en mode test, SCANORIA_TEST_CATALOG_FLOOR (0 par défaut)."""
+    if common.TEST_ROOT:
+        v = os.environ.get("SCANORIA_TEST_CATALOG_FLOOR", "0")
+        return int(v) if re.fullmatch(r"[0-9]{1,6}", v) else 0
+    return CATALOG_FLOOR
 
 
 def find_latest(tmp, repo):
@@ -223,7 +241,8 @@ def find_latest(tmp, repo):
         common.log("catalog: releases feed unusable (%s), probing release addresses" % e.message)
         best = None
     if best is None:
-        best = _latest_by_probe(tmp, repo, installed_number())
+        cur = installed_number()
+        best = _latest_by_probe(tmp, repo, max(cur, catalog_floor()), cur)
     else:
         try:
             best = max(best, _latest_by_probe(tmp, repo, best) or 0)

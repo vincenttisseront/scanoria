@@ -75,6 +75,11 @@ i = json.load(open(sys.argv[1]))["properties"]["packs"]["items"]
 p = json.load(open(sys.argv[2]))["properties"]["packs"]["items"]
 sys.exit(i != p)' "$ROOT/catalog/schema/index.schema.json" "$ROOT/catalog/schema/packs.schema.json"
 expect_ok "catalog/VERSION : entier positif" grep -Eqx '[1-9][0-9]{0,8}' "$ROOT/catalog/VERSION"
+floor=$(sed -nE 's/^CATALOG_FLOOR = ([0-9]+)$/\1/p' "$ROOT/src/rootfs/usr/lib/scanoria/py/scanoria/catalogverify.py")
+expect_ok "plancher du sondage (CATALOG_FLOOR) au plus catalog/VERSION" test -n "$floor" -a "$floor" -le "$(tr -d '[:space:]' < "$ROOT/catalog/VERSION")"
+expect_ok "plancher du sondage : constante hors mode test, variable de test ignorée" env -u SCANORIA_TEST_ROOT SCANORIA_TEST_CATALOG_FLOOR=5 python3 -I -c 'import sys
+sys.path.insert(0, sys.argv[1]); from scanoria import catalogverify as c
+assert c.catalog_floor() == c.CATALOG_FLOOR > 5' "$ROOT/src/rootfs/usr/lib/scanoria/py"
 expect_ok "catalog/packs.yaml conforme à packs.schema.json" python3 -I -c 'import sys
 sys.path.insert(0, sys.argv[1])
 import build

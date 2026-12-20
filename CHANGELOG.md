@@ -10,6 +10,14 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.4.3 — non publiée
+
+Remplace la 1.4.2, rejetée par le test de publication en VM : elle en reprend tout le contenu (actions MCP, ci-dessous).
+
+### Corrigé
+
+- **Appliance neuve sur un catalogue trop ancien.** Sans index installé, quand l'API GitHub est limitée et que le flux Atom ne cite plus aucun catalogue, le sondage des releases partait de zéro et s'arrêtait avant les numéros jamais publiés (catalog-v4 à v8) : l'appliance installait catalog-v3, où manquent des modules récents (bandit, shellcheck). Le sondage part maintenant du dernier catalogue publié connu à la construction de la version, ou de l'index installé s'il est plus récent.
+
 ## 1.4.2 — non publiée
 
 ### Ajouté
@@ -40,7 +48,7 @@ Remplace la 1.4.0, rejetée par le test de publication en VM : elle en reprend t
 
 ### Limites connues
 
-- Lancer une analyse, attendre le verdict et demander une exception arrivent en 1.4.2 ; OAuth 2.1, le pont stdio et le tunnel MCP de Claude Enterprise en 1.4.3.
+- Lancer une analyse, attendre le verdict et demander une exception arrivent en 1.4.2 ; OAuth 2.1, le pont stdio et le tunnel MCP de Claude Enterprise en 1.4.4.
 - Pas encore de filtre par zone critique dans `list_findings` ni de schéma de sortie déclaré pour les outils ; la page Veille n'est pas exposée avant la série 1.3.
 
 ## 1.3.8 — non publiée

@@ -32,8 +32,8 @@ Il n'y a aucun code MCP aujourd'hui (seuls K5, K7 et la zone Z8 *analysent* des 
 | M3 | **Outils en lecture** | Voir section 4. Résultats paginés et bornés, réponses structurées (`structuredContent` + schéma de sortie) | 1.4.0 |
 | M4 | **Outils d'action** | `start_scan`, `wait_for_verdict`, `request_exception`. Annotations MCP `readOnlyHint` / `destructiveHint` posées pour que le client demande confirmation | 1.4.2 |
 | M5 | **Garde-fous MCP** | Section 5 : rôle plafonné à `operator`, non humain, données hostiles délimitées, projets `ai_opt_out` invisibles, quotas | 1.4.0 et 1.4.2 |
-| M6 | **Connexion OAuth 2.1** (D1) | Petit serveur d'autorisation intégré : code + PKCE, *Client ID Metadata Documents* (dont le client de Claude), jeton à audience = `https://<appliance>/mcp` (RFC 8707), métadonnées RFC 9728 et RFC 8414. La connexion passe par l'authentification existante (locale, LDAP, OIDC), donc rien de neuf à configurer | 1.4.3 |
-| M7 | **Kit et documentation** | Configuration Claude Code et Claude Desktop dans le kit F20 (avec l'AC interne à faire confiance), petit pont stdio facultatif `scanoria-mcp` pour les clients qui ne savent pas faire de HTTP, page `docs/MCP.md` (dont le tunnel MCP de Claude Enterprise) | 1.4.0, complété en 1.4.3 |
+| M6 | **Connexion OAuth 2.1** (D1) | Petit serveur d'autorisation intégré : code + PKCE, *Client ID Metadata Documents* (dont le client de Claude), jeton à audience = `https://<appliance>/mcp` (RFC 8707), métadonnées RFC 9728 et RFC 8414. La connexion passe par l'authentification existante (locale, LDAP, OIDC), donc rien de neuf à configurer | 1.4.4 |
+| M7 | **Kit et documentation** | Configuration Claude Code et Claude Desktop dans le kit F20 (avec l'AC interne à faire confiance), petit pont stdio facultatif `scanoria-mcp` pour les clients qui ne savent pas faire de HTTP, page `docs/MCP.md` (dont le tunnel MCP de Claude Enterprise) | 1.4.0, complété en 1.4.4 |
 | M8 | **Page « Accès MCP »** dans Système | Interrupteur global (activé par défaut, inutile sans jeton), jetons de tous les utilisateurs (admin), journal des appels MCP (outil, projet, durée, taille, sans contenu), modale d'information au premier jeton : ce que Claude pourra lire, ce qui ne sort jamais | 1.4.0 |
 
 ## 4. Outils exposés
@@ -86,15 +86,15 @@ Les connecteurs de claude.ai, de Claude Desktop et de Cowork **partent des serve
 
 | Version | Contenu | Tests |
 |---|---|---|
-| 1.4.0 | M1, M2, M3, M5 (lecture), M7 (Claude Code), M8 | tests d'intégration contre un vrai PostgreSQL : jeton montré une fois, portées, `ai_opt_out` invisible, restriction par projet, données hostiles, rôle plafonné, jetons révoqués ou expirés, Origin, quotas ; client officiel du SDK vérifié à la main (initialize, tools/list, tools/call) ; batterie automatique avec ce client et **K5 (Cisco MCP Scanner) sur notre propre serveur** reportés à la 1.4.3, avec OAuth |
+| 1.4.0 | M1, M2, M3, M5 (lecture), M7 (Claude Code), M8 | tests d'intégration contre un vrai PostgreSQL : jeton montré une fois, portées, `ai_opt_out` invisible, restriction par projet, données hostiles, rôle plafonné, jetons révoqués ou expirés, Origin, quotas ; client officiel du SDK vérifié à la main (initialize, tools/list, tools/call) ; batterie automatique avec ce client et **K5 (Cisco MCP Scanner) sur notre propre serveur** reportés à la 1.4.4, avec OAuth |
 | 1.4.2 | M4 (`start_scan`, `wait_for_verdict`, `request_exception`), M5 (actions) | « non humain jamais approbateur », DAST actif refusé, quota d'analyses |
-| 1.4.3 | M6 (OAuth 2.1 intégré, D1), M7 complété (pont stdio, tunnel) | flux complet code + PKCE, audience, CIMD, jeton refusé sur une autre ressource, aucun jeton transmis à une API tierce |
+| 1.4.4 | M6 (OAuth 2.1 intégré, D1), M7 complété (pont stdio, tunnel) | flux complet code + PKCE, audience, CIMD, jeton refusé sur une autre ressource, aucun jeton transmis à une API tierce |
 
 Chaque version : une PR, une section du `CHANGELOG.md`, CI verte, fusion seulement après la dernière 1.3.x.
 
 ## 8. Décisions
 
-- **D1. Connexion de Claude** : **décidé le 2026-12-19 (Vincent) : jetons personnels en 1.4.0, puis OAuth 2.1 intégré en 1.4.3.**
+- **D1. Connexion de Claude** : **décidé le 2026-12-19 (Vincent) : jetons personnels en 1.4.0, puis OAuth 2.1 intégré en 1.4.4.**
 - **D2. Ce que Claude peut faire** : **décidé le 2026-12-19 (Vincent) : lire, lancer une analyse et demander une exception.**
 - **D3. Accès depuis claude.ai** : **décidé le 2026-12-19 (Vincent) : réseau local seulement, tunnel MCP de Claude Enterprise documenté.** Aucune option d'exposition publique.
 
@@ -130,4 +130,4 @@ Ce que fait le serveur à chaque appel :
 - `wait_for_verdict` renvoie la progression dans sa réponse, pas en notifications MCP : le serveur est sans état et répond en JSON.
 - Les outils renvoient `structuredContent` sans `outputSchema` déclaré.
 - `get_watch_feed` n'est pas encore exposé.
-- La batterie automatique avec le client officiel du SDK et le passage de K5 sur notre propre serveur sont prévus en 1.4.3.
+- La batterie automatique avec le client officiel du SDK et le passage de K5 sur notre propre serveur sont prévus en 1.4.4.
