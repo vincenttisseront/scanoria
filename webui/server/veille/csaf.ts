@@ -84,6 +84,7 @@ export async function vendorStatements(db: Queryable, findingId: string, pick?: 
     params.push(pick.vuln_id, pick.url)
     where = ' AND na.vuln_id = $2 AND na.url = $3'
   }
+  // nosemgrep: scanoria-js-sql-concat -- fragments internes, valeurs liées ($n), revu en 1.4.6
   const r = await db.query<VendorStatement>(
     `SELECT na.vuln_id, d.publisher, d.doc_id, d.title, d.url, to_char(d.released_on, 'YYYY-MM-DD') AS released_on,
             na.purl, na.justification, ${EXCEPTION_SQL} AS requested

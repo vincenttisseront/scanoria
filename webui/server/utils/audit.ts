@@ -105,8 +105,10 @@ export async function listAudit(db: Queryable, f: AuditFilter): Promise<{ items:
     where.push(`actor_username = $${params.length}`)
   }
   const clause = where.length ? `WHERE ${where.join(' AND ')}` : ''
+  // nosemgrep: scanoria-js-sql-concat -- fragments internes, valeurs liées ($n), revu en 1.4.6
   const total = await db.query<{ n: string }>(`SELECT count(*) AS n FROM audit_log ${clause}`, params)
   params.push(f.limit, f.offset)
+  // nosemgrep: scanoria-js-sql-concat -- fragments internes, valeurs liées ($n), revu en 1.4.6
   const rows = await db.query<AuditRow>(
     `SELECT id::text, to_char(occurred_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS occurred_at,
             actor_user_id::text, actor_username, actor_type, host(actor_ip) AS actor_ip, action,

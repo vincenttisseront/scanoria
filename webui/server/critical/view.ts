@@ -61,10 +61,12 @@ export async function criticalView(db: Queryable, projectId: string): Promise<Cr
     items: items.rows.filter(i => i.zone === zone).map(({ zone: _z, ...i }) => i),
   }))
   const open = `(${EFFECTIVE_STATUS}) IN ('new', 'confirmed')`
+  // nosemgrep: scanoria-js-sql-concat -- fragments internes, valeurs liées ($n), revu en 1.4.6
   const c = await db.query<{ chain: string, count: number }>(
     `SELECT cc.chain, count(*)::int AS count FROM critical_chains cc JOIN findings f ON f.id = cc.finding_id
       WHERE cc.scan_id = $1 AND f.project_id = $2 AND ${open} GROUP BY 1 ORDER BY 1`, [run.scan_id, projectId])
   // P3 : un résultat porteur d'une chaîne passe avant les autres, quel que soit son score.
+  // nosemgrep: scanoria-js-sql-concat -- fragments internes, valeurs liées ($n), revu en 1.4.6
   const f = await db.query<CriticalView['findings'][number]>(
     `SELECT f.id, f.title, f.severity, f.category, f.path, fc.score, fc.zones,
             ARRAY(SELECT cc.chain FROM critical_chains cc WHERE cc.scan_id = fc.scan_id AND cc.finding_id = f.id ORDER BY cc.chain) AS chains

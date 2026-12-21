@@ -155,6 +155,7 @@ async function latestPrScan(db: Queryable, projectId: string, number: number): P
 /** Résultat de la PR désigné par son identifiant (UUID) ou sa forme courte. */
 async function resolveFinding(db: Queryable, scanId: string, ref: string): Promise<{ id: string } | 'none' | 'ambiguous'> {
   const full = /^[0-9a-f]{8}-/.test(ref)
+  // nosemgrep: scanoria-js-sql-concat -- fragments internes, valeurs liées ($n), revu en 1.4.6
   const r = await db.query<{ id: string }>(
     `SELECT f.id FROM scan_findings sf JOIN findings f ON f.id = sf.finding_id
       WHERE sf.scan_id = $1 AND (${full ? 'f.id = $2::uuid' : `replace(f.id::text, '-', '') LIKE $2 || '%'`}) LIMIT 2`,

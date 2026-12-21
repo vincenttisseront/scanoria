@@ -116,6 +116,14 @@ rules:
   # avec un littéral ou une conversion numérique. Toute autre valeur reste signalée,
   # même mêlée à des fragments sûrs, et un nom en capitales affecté avec autre chose
   # qu'un littéral (const SORT = req.query.sort) l'est aussi.
+  # 1.4.6 : une fonction nommée appelée avec des littéraux seulement (ts('t.at'),
+  # intelJoin('f')) est un fragment interne, comme GW_OF('a') ; un nom en capitales
+  # affecté avec un nombre (MAX_ROWS = 50) ou avec un gabarit dont chaque
+  # interpolation est elle-même un fragment sûr (COLS = `id, ${ts('at')}`) aussi.
+  # Un gabarit en capitales qui interpole une valeur reçue reste signalé. Sont aussi
+  # des fragments internes : MAX_ROWS + 1, et w.length ? `WHERE ${w.join(' AND ')}` : ''.
+  # Opengrep 2 lie une interpolation complexe avec son « ${…} » : les formes sûres
+  # sont reconnues avec ou sans cette enveloppe.
   - id: scanoria-js-sql-concat
     languages: [javascript, typescript]
     severity: ERROR
@@ -138,9 +146,10 @@ rules:
               - metavariable-regex:
                   metavariable: $X
                   regex: >-
-                    (?s)^(?!\s*(?:[A-Z][A-Z0-9_]*|[A-Z][A-Z0-9_]*\((?:\s*(?:'[^']*'|"[^"]*"|\d+)\s*,?)*\)|[\w$.]+\.length|(?:Number|parseInt|parseFloat|Math\.\w+)\([^()]*(?:\([^()]*\)[^()]*)*\)|[A-Za-z_$][\w$]*(?:\.map\(.*\))?\.join\(\s*(?:'[^']*'|"[^"]*")\s*\)|\(?[^?+]+\?\s*(?:'[^']*'|"[^"]*")(?:\s*\+\s*(?:Math\.\w+\([^()]*\)|[A-Za-z_$][\w$]*\.join\(\s*(?:'[^']*'|"[^"]*")\s*\)))?\s*:\s*(?:'[^']*'|"[^"]*")\s*\)?|(?:'[^']*'|"[^"]*")(?:\s*\+\s*(?:'[^']*'|"[^"]*"|\([^()?+]+\?\s*(?:'[^']*'|"[^"]*")\s*:\s*(?:'[^']*'|"[^"]*")\s*\)))*)\s*$)
-          # Nom en capitales affecté dans la portée avec autre chose qu'un littéral
-          # (const SORT = req.query.sort) : signalé malgré la convention des constantes.
+                    (?s)^(?!\s*(?:\$\{\s*)?(?:[A-Z][A-Z0-9_]*\s*[-+*/]\s*\d+|\(?[\w$.]+\s*\?\s*`[^`$]*(?:\$\{\s*[A-Za-z_$][\w$]*\.join\(\s*(?:'[^']*'|"[^"]*")\s*\)\s*\}[^`$]*)*`\s*:\s*(?:''|""|``)\s*\)?|[A-Z][A-Z0-9_]*|[A-Za-z_$][\w$]*\((?:\s*(?:'[^']*'|"[^"]*"|\d+)\s*,?)*\)|[\w$.]+\.length|(?:Number|parseInt|parseFloat|Math\.\w+)\([^()]*(?:\([^()]*\)[^()]*)*\)|[A-Za-z_$][\w$]*(?:\.map\(.*\))?\.join\(\s*(?:'[^']*'|"[^"]*")\s*\)|\(?[^?+]+\?\s*(?:'[^']*'|"[^"]*")(?:\s*\+\s*(?:Math\.\w+\([^()]*\)|[A-Za-z_$][\w$]*\.join\(\s*(?:'[^']*'|"[^"]*")\s*\)))?\s*:\s*(?:'[^']*'|"[^"]*")\s*\)?|(?:'[^']*'|"[^"]*")(?:\s*\+\s*(?:'[^']*'|"[^"]*"|\([^()?+]+\?\s*(?:'[^']*'|"[^"]*")\s*:\s*(?:'[^']*'|"[^"]*")\s*\)))*)(?:\s*\})?\s*$)
+          # Nom en capitales affecté dans la portée avec autre chose qu'un littéral,
+          # un nombre ou un gabarit de fragments sûrs (const SORT = req.query.sort) :
+          # signalé malgré la convention des constantes.
           - patterns:
               - pattern-either:
                   - pattern: $DB.query("..." + $X, ...)
@@ -158,9 +167,19 @@ rules:
               - metavariable-pattern:
                   metavariable: $E
                   patterns:
-                    - pattern: $Z
-                    - pattern-not: '"..."'
-                    - pattern-not: '`...`'
+                    - pattern-either:
+                        - patterns:
+                            - pattern: $Z
+                            - pattern-not: '"..."'
+                            - pattern-not: '`...`'
+                            - pattern-not-inside: '`...${$W}...`'
+                            - pattern-not-regex: ^\s*\d[\d_]*(?:\.\d+)?\s*$
+                        - patterns:
+                            - pattern: '`...${$Y}...`'
+                            - metavariable-regex:
+                                metavariable: $Y
+                                regex: >-
+                                  (?s)^(?!\s*(?:\$\{\s*)?(?:[A-Z][A-Z0-9_]*\s*[-+*/]\s*\d+|\(?[\w$.]+\s*\?\s*`[^`$]*(?:\$\{\s*[A-Za-z_$][\w$]*\.join\(\s*(?:'[^']*'|"[^"]*")\s*\)\s*\}[^`$]*)*`\s*:\s*(?:''|""|``)\s*\)?|[A-Z][A-Z0-9_]*|[A-Za-z_$][\w$]*\((?:\s*(?:'[^']*'|"[^"]*"|\d+)\s*,?)*\)|[\w$.]+\.length|(?:Number|parseInt|parseFloat|Math\.\w+)\([^()]*(?:\([^()]*\)[^()]*)*\)|[A-Za-z_$][\w$]*(?:\.map\(.*\))?\.join\(\s*(?:'[^']*'|"[^"]*")\s*\)|\(?[^?+]+\?\s*(?:'[^']*'|"[^"]*")(?:\s*\+\s*(?:Math\.\w+\([^()]*\)|[A-Za-z_$][\w$]*\.join\(\s*(?:'[^']*'|"[^"]*")\s*\)))?\s*:\s*(?:'[^']*'|"[^"]*")\s*\)?|(?:'[^']*'|"[^"]*")(?:\s*\+\s*(?:'[^']*'|"[^"]*"|\([^()?+]+\?\s*(?:'[^']*'|"[^"]*")\s*:\s*(?:'[^']*'|"[^"]*")\s*\)))*)(?:\s*\})?\s*$)
       - pattern-not-inside: |
           const $X = "...";
           ...

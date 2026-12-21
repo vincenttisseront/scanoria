@@ -186,6 +186,7 @@ export async function listFindings(db: Queryable, filter: FindingFilter): Promis
     params,
   )
   params.push(filter.limit, filter.offset)
+  // nosemgrep: scanoria-js-sql-concat -- fragments internes, valeurs liées ($n), revu en 1.4.6
   const rows = await db.query<FindingRow & { sev_rank?: number, grp_rn?: number, priority?: number }>(
     `SELECT x.* FROM (
        SELECT ${LIST_COLUMNS}, ${SEV_RANK} AS sev_rank, ${PRIORITY} AS priority,
@@ -211,6 +212,7 @@ export async function countHiddenTests(db: Queryable, filter: Omit<FindingFilter
   if (filter.grouped) {
     // Un groupe recoupé n'est masqué que si aucun de ses membres n'est affiché.
     const clause = findingsWhere({ ...filter, tests: 'show' }, params)
+    // nosemgrep: scanoria-js-sql-concat -- fragments internes, valeurs liées ($n), revu en 1.4.6
     const r = await db.query<{ n: string }>(
       `SELECT count(*) AS n FROM (SELECT 1 FROM findings f JOIN projects p ON p.id = f.project_id ${intelJoin('f')} ${clause}
          GROUP BY f.project_id, COALESCE(f.correlation_key, f.id::text) HAVING bool_and(${testNoiseSql()})) g`,
@@ -219,6 +221,7 @@ export async function countHiddenTests(db: Queryable, filter: Omit<FindingFilter
     return Number(r.rows[0]?.n ?? 0)
   }
   const clause = findingsWhere({ ...filter, tests: 'only' }, params)
+  // nosemgrep: scanoria-js-sql-concat -- fragments internes, valeurs liées ($n), revu en 1.4.6
   const r = await db.query<{ n: string }>(
     `SELECT count(*) AS n FROM findings f JOIN projects p ON p.id = f.project_id ${intelJoin('f')} ${clause}`,
     params,

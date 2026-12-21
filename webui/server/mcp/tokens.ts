@@ -164,6 +164,7 @@ export async function verifyMcpToken(db: Queryable, presented: string): Promise<
   const oauth = OAUTH_ACCESS_RE.test(presented)
   if (!oauth && !MCP_TOKEN_RE.test(presented)) return { ok: false, code: 'E_TOKEN_INVALID' }
   const hash = hashMcpToken(presented)
+  // nosemgrep: scanoria-js-sql-concat -- fragments internes, valeurs liées ($n), revu en 1.4.6
   const res = await db.query<{
     id: string
     token_hash: string

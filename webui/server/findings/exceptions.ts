@@ -136,6 +136,7 @@ const FROM = `FROM exceptions e JOIN projects p ON p.id = e.project_id
 
 /** Exceptions d'un projet : en cours (demandées ou approuvées, non révoquées, non échues) ou toutes. */
 export async function listExceptions(db: Queryable, projectId: string, includeInactive: boolean): Promise<ExceptionRow[]> {
+  // nosemgrep: scanoria-js-sql-concat -- fragments internes, valeurs liées ($n), revu en 1.4.6
   const r = await db.query<ExceptionRow>(
     `SELECT ${COLUMNS} ${FROM}
       WHERE e.project_id = $1
