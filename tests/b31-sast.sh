@@ -103,7 +103,9 @@ SG=$(command -v opengrep || command -v semgrep || true)
 if [[ -n "$SG" ]]; then
 	# 1.2.1 (P2) : règles de teinte, un fichier par langage (le mode --test n'en prend qu'un).
 	for fx in sql-concat.ts taint.py taint.js; do
-		"$SG" --metrics=off --test --config "$SAST/rules/opengrep/scanoria-base.yaml" "$ROOT/tests/fixtures/opengrep/$fx" > "$TMP/sg-test.log" 2>&1 \
+		# 1.4.6 : Opengrep 2 n'a plus --metrics ni --test (sous-commande « test »).
+		if [[ $(basename "$SG") == opengrep ]]; then sgtest=("$SG" test); else sgtest=("$SG" --metrics=off --test); fi
+		"${sgtest[@]}" --config "$SAST/rules/opengrep/scanoria-base.yaml" "$ROOT/tests/fixtures/opengrep/$fx" > "$TMP/sg-test.log" 2>&1 \
 			&& ok "règles maison : cas annotés $fx vérifiés par $(basename "$SG")" || ko "règles maison : cas annotés $fx en échec ($(grep -iE 'missed|incorrect' "$TMP/sg-test.log" | head -2 | tr '\n' ' '))"
 	done
 else

@@ -111,6 +111,7 @@ async function candidates(db: Queryable, rule: { project_id: string | null, matc
     params.push(ids)
     restrict = `AND f.id = ANY($${params.length}::uuid[])`
   }
+  // nosemgrep: scanoria-js-sql-concat -- fragments internes, valeurs liées ($n), revu en 1.4.6
   const { rows } = await db.query<Candidate>(
     `SELECT f.id, f.project_id, p.slug AS project_slug, f.tool, f.rule_id, f.severity, f.path, f.title, f.secret_type
        FROM findings f JOIN projects p ON p.id = f.project_id

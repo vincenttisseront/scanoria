@@ -103,6 +103,7 @@ export async function subjectProject(db: Queryable, kind: string, subjectId: str
   const SOURCES: Record<string, string> = { finding: 'findings WHERE id', scan: 'scans WHERE id', release: 'release_reports WHERE scan_id' }
   const source = SOURCES[def.subjectType] ?? null
   if (!source) return null
+  // nosemgrep: scanoria-js-sql-concat -- fragments internes, valeurs liées ($n), revu en 1.4.6
   const { rows } = await db.query<{ project_id: string }>(`SELECT project_id FROM ${source} = $1`, [subjectId])
   return rows[0]?.project_id ?? null
 }

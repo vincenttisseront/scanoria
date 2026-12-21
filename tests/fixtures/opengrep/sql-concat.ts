@@ -12,6 +12,12 @@ const SILENCED_SQL = `exists (select 1 from silences s where s.rule = e.rule)`
 const histCols = 'h.id, h.at'
 const TABLES = ['a', 'b']
 function GW_OF(a: string) { return a + '.gw' }
+function ts(col: string) { return `to_char(${col}, 'YYYY')` }
+// 1.4.6 : nombre et gabarit de fragments sûrs en capitales.
+const MAX_ROWS = 50
+const MAX_IDS = 10_000
+const LIST_COLS = `id, name,
+  ${ts('created_at')}, ${COLS}`
 
 export async function fragments(c: any, w: string[], p: unknown[], spaceId: number, s: any, opts: any, resolved: boolean) {
   // ok: scanoria-js-sql-concat
@@ -39,6 +45,14 @@ export async function fragments(c: any, w: string[], p: unknown[], spaceId: numb
   await query(`select * from t limit ${limit}`)
   // ok: scanoria-js-sql-concat
   await pool.query(`select ${COLS} from t`)
+  // ok: scanoria-js-sql-concat
+  await c.db.query(`select ${ts('t.at')}, ${LIST_COLS} from t limit ${MAX_ROWS}`)
+  // ok: scanoria-js-sql-concat
+  await pool.query(`select * from t where n < ${MAX_IDS}`)
+  // ok: scanoria-js-sql-concat
+  await pool.query(`select * from t limit ${MAX_ROWS + 1}`)
+  // ok: scanoria-js-sql-concat
+  await pool.query(`select * from t ${w.length ? `WHERE ${w.join(' AND ')}` : ''} limit 5`, p)
 }
 
 export async function values(c: any, req: any, ok: boolean) {
@@ -68,4 +82,15 @@ export async function values(c: any, req: any, ok: boolean) {
   await query(`select * from t where ${req.body.evil + (ok ? 'a' : 'b')}`)
   // ruleid: scanoria-js-sql-concat
   await query(`select * from t limit ${Number(req.query.a) + String(req.body.x)}`)
+  const BAD_COLS = `id, ${req.query.col}`
+  // ruleid: scanoria-js-sql-concat
+  await pool.query(`select ${BAD_COLS} from t`)
+  // ruleid: scanoria-js-sql-concat
+  await pool.query(`select ${ts(req.query.col)} from t`)
+  // ruleid: scanoria-js-sql-concat
+  await pool.query(`select * from t where id = ${c.req.query('id')}`)
+  // ruleid: scanoria-js-sql-concat
+  await pool.query(`select * from t ${ok ? `WHERE n = '${req.query.n}'` : ''}`)
+  // ruleid: scanoria-js-sql-concat
+  await pool.query(`select * from t limit ${MAX_ROWS + req.query.n}`)
 }

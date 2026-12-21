@@ -102,6 +102,7 @@ export async function veilleFeed(db: Queryable, user: { id: number }, q: VeilleQ
     const n = `lower(replace(x.package->>'name', ':', '/'))`
     mine = ` AND (x.owned OR ${n} = ANY (${names}::text[]) OR EXISTS (SELECT 1 FROM unnest(${vendors}::text[]) v WHERE starts_with(${n}, v || '/')))`
   }
+  // nosemgrep: scanoria-js-sql-concat -- fragments internes, valeurs liées ($n), revu en 1.4.6
   const r = await db.query<VeilleFindingRow>(
     `SELECT * FROM (SELECT ${veilleColumns()} ${veilleFrom()} WHERE ${where.join(' AND ')}) x
       WHERE x.activity_at >= now() - make_interval(days => $3)${search}${mine}

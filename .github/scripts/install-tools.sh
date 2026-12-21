@@ -3,7 +3,7 @@
 # Copyright (C) 2026 Vincent Tisseront
 #
 # Installe les outils de la CI demandés (gitleaks, actionlint, osv-scanner,
-# ShellCheck, zizmor) dans un répertoire, après vérification de l'empreinte épinglée
+# ShellCheck, zizmor, Opengrep) dans un répertoire, après vérification de l'empreinte épinglée
 # dans .github/tools.env. Usage : install-tools.sh RÉPERTOIRE OUTIL…
 set -euo pipefail
 
@@ -58,6 +58,13 @@ for tool in "$@"; do
 			"$dest/.venv-zizmor/bin/pip" install --quiet --disable-pip-version-check \
 				"zizmor==$(get ZIZMOR_VERSION)"
 			ln -sf "$dest/.venv-zizmor/bin/zizmor" "$dest/zizmor" ;;
+		opengrep)
+			# 1.4.6 : même binaire que l'image du module (modules/opengrep/image/Containerfile),
+			# pour que b31 vérifie les cas annotés des règles maison.
+			v=$(get OPENGREP_VERSION)
+			fetch "https://github.com/opengrep/opengrep/releases/download/v$v/opengrep_linux_x86" \
+				"$dl/opengrep" "$(get OPENGREP_SHA256)"
+			install -m 0755 "$dl/opengrep" "$dest/opengrep" ;;
 		*) echo "install-tools: outil inconnu : $tool" >&2; exit 2 ;;
 	esac
 	echo "install-tools: $tool installé"

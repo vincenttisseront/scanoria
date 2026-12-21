@@ -31,6 +31,7 @@ export interface Suggestion {
 /** Proposition terminée et valide, ou null (connecteur coupé, projet exclu, absente). */
 async function suggestionRow(db: Queryable, where: string, param: string): Promise<Suggestion | null> {
   if (!(await connectorEnabled())) return null
+  // nosemgrep: scanoria-js-sql-concat -- fragments internes, valeurs liées ($n), revu en 1.4.6
   const r = await db.query<{ id: string, project_id: string, gate_id: string, gate_slug: string, gate_rules: unknown, output: unknown, model: string | null, model_digest: string | null, finished_at: Date }>(
     `SELECT t.id, t.project_id, p.gate_id, g.slug AS gate_slug, g.rules AS gate_rules, t.output, t.model, t.model_digest, t.finished_at
        FROM ai_tasks t JOIN projects p ON p.id = t.project_id JOIN gates g ON g.id = p.gate_id

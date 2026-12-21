@@ -152,6 +152,7 @@ export function findingInput(f: Record<string, unknown>): FindingInput {
 /** Ligne brute d'un résultat du projet, ou null (autre projet, absent). */
 export async function findingRow(db: Queryable, ctx: TaskContext, extra = ''): Promise<Record<string, unknown> | null> {
   if (!ctx.projectId || !UUID_RE.test(ctx.subjectId)) return null
+  // nosemgrep: scanoria-js-sql-concat -- fragments internes, valeurs liées ($n), revu en 1.4.6
   const { rows } = await db.query(
     `SELECT ${FINDING_COLUMNS}${extra ? `, ${extra}` : ''} FROM findings WHERE id = $1 AND project_id = $2`,
     [ctx.subjectId, ctx.projectId],

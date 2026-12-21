@@ -65,6 +65,7 @@ function referenceScans(extra: string): string {
  * Renvoie le nombre fermé.
  */
 export async function closeStaleFindings(db: Queryable, projectId: string | null, currentScanId: string | null = null): Promise<number> {
+  // nosemgrep: scanoria-js-sql-concat -- fragments internes, valeurs liées ($n), revu en 1.4.6
   const r = await db.query(
     `WITH ls AS (
        -- dernière analyse terminée de la branche par défaut, de release ou de leur

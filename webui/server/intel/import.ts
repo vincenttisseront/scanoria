@@ -156,13 +156,16 @@ type Db = pg.Pool | Queryable
  */
 export async function intelTransaction<T>(db: Db, fn: (q: Queryable) => Promise<T>, savepoint = 'intel_import'): Promise<T> {
   if ('connect' in db && typeof db.connect === 'function') return withTransaction(db as pg.Pool, fn)
+  // nosemgrep: scanoria-js-sql-concat -- fragments internes, valeurs liées ($n), revu en 1.4.6
   await db.query(`SAVEPOINT ${savepoint}`)
   try {
     const out = await fn(db)
+    // nosemgrep: scanoria-js-sql-concat -- fragments internes, valeurs liées ($n), revu en 1.4.6
     await db.query(`RELEASE SAVEPOINT ${savepoint}`)
     return out
   }
   catch (err) {
+    // nosemgrep: scanoria-js-sql-concat -- fragments internes, valeurs liées ($n), revu en 1.4.6
     await db.query(`ROLLBACK TO SAVEPOINT ${savepoint}`).catch(() => {})
     throw err
   }

@@ -185,7 +185,7 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends \
             jq zstd xorriso gnupg openssl python3-yaml python3-jsonschema python3-numpy
-          .github/scripts/install-tools.sh "$RUNNER_TEMP/tools" shellcheck actionlint zizmor gitleaks
+          .github/scripts/install-tools.sh "$RUNNER_TEMP/tools" shellcheck actionlint zizmor gitleaks opengrep
           echo "$RUNNER_TEMP/tools" >> "$GITHUB_PATH"
           # 1.1 (contrat 60) : courtier du navigateur confiné (b61), avec le Chrome du runner.
           mkdir -p "$RUNNER_TEMP/pw" && cp tests/lib/browser/package.json tests/lib/browser/package-lock.json "$RUNNER_TEMP/pw/"

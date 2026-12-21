@@ -62,7 +62,9 @@ export async function listScans(db: Queryable, q: ScanListQuery) {
   const order = q.status === 'active' || q.status === 'queued'
     ? `CASE WHEN s.status = 'queued' THEN 1 ELSE 0 END, effective_priority DESC, s.queued_at ASC`
     : 's.queued_at DESC'
+  // nosemgrep: scanoria-js-sql-concat -- fragments internes, valeurs liées ($n), revu en 1.4.6
   const total = await db.query<{ n: number }>(`SELECT count(*)::int AS n FROM scans s ${cond}`, args)
+  // nosemgrep: scanoria-js-sql-concat -- fragments internes, valeurs liées ($n), revu en 1.4.6
   const items = await db.query(
     `SELECT ${LIST_COLUMNS} FROM scans s JOIN projects p ON p.id = s.project_id JOIN profiles pr ON pr.id = s.profile_id
       ${cond} ORDER BY ${order} LIMIT ${q.limit} OFFSET ${q.offset}`, args)

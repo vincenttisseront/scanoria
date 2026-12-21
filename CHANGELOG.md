@@ -10,6 +10,14 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.4.6 — non publiée
+
+### Corrigé
+
+- **Règle maison `scanoria-js-sql-concat` : 140 faux positifs « high » sur la console.** Opengrep 2 lie une interpolation complexe d'un gabarit avec son enveloppe `${…}` ; les formes sûres prévues en 1.1.13 (ternaire entre littéraux, `join` d'un tableau local, appel en capitales) n'étaient donc plus reconnues dans un gabarit, et les cas « ok » du jeu d'essai échouaient sans que la CI le voie (Opengrep n'y est pas installé). Elles sont reconnues avec ou sans cette enveloppe.
+- **Fragments internes reconnus** : une fonction nommée appelée avec des littéraux seulement (`ts('t.created_at')`), un nom en capitales affecté avec un nombre (`MAX_ROWS = 50`) ou avec un gabarit dont chaque interpolation est un fragment sûr, `MAX_ROWS + 1`, et ``w.length ? `WHERE ${w.join(' AND ')}` : ''``. Une valeur reçue reste signalée, même dans un gabarit en capitales, dans l'argument d'une fonction ou mêlée à une constante ; nouveaux cas « ruleid » au jeu d'essai.
+- **Les 27 requêtes restantes de la console relues une à une** : fragments construits dans le code, valeurs toujours liées par `$n`, clés de tri et de regroupement validées par zod. Aucune injection trouvée ; chaque requête porte `nosemgrep: scanoria-js-sql-concat` avec ce motif.
+
 ## 1.4.5 — non publiée
 
 ### Ajouté

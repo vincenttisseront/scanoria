@@ -313,6 +313,7 @@ export async function recordForgeAlertCoverage(db: Queryable, args: { scanId: st
     await mergeCoverageGaps(db, args.scanId, [], ['forge-only'])
     return 0
   }
+  // nosemgrep: scanoria-js-sql-concat -- fragments internes, valeurs liées ($n), revu en 1.4.6
   const r = await db.query<{ source: AlertSource, id: string, package: string }>(
     `SELECT a.source, a.ids[1] AS id, a.package FROM forge_alerts a
       WHERE a.project_id = $1
@@ -341,6 +342,7 @@ export async function projectForgeAlerts(db: Queryable, projectId: string): Prom
     `SELECT s.state, s.detail, s.checked_at, s.truncated, f.kind AS forge FROM projects p
        LEFT JOIN forge_alert_state s ON s.project_id = p.id LEFT JOIN forges f ON f.id = p.forge_id WHERE p.id = $1`, [projectId])
   const row = st.rows[0]
+  // nosemgrep: scanoria-js-sql-concat -- fragments internes, valeurs liées ($n), revu en 1.4.6
   const alerts = await db.query<ProjectForgeAlerts['alerts'][number] & { created_on: Date | null }>(
     `SELECT a.source, a.alert_key AS key, a.ids, a.ecosystem, a.package, a.manifest, a.severity, a.summary, a.url, a.created_on,
             ${SEEN_SQL(`f.project_id = a.project_id AND f.status <> 'fixed'`)} AS seen

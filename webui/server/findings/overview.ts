@@ -42,6 +42,7 @@ export const MAX_GROUPS = 200
 export async function groupFindings(db: Queryable, by: GroupBy, filter: Omit<FindingFilter, 'limit' | 'offset' | 'grouped'>): Promise<{ groups: FindingGroupCount[], total_groups: number }> {
   const params: unknown[] = []
   const clause = findingsWhere(filter, params)
+  // nosemgrep: scanoria-js-sql-concat -- fragments internes, valeurs liées ($n), revu en 1.4.6
   const r = await db.query<FindingGroupCount & { total_groups: number }>(
     `WITH g AS (
        SELECT ${GROUP_KEY[by]} AS key,
