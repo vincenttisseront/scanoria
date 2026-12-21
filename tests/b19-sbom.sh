@@ -666,7 +666,7 @@ for mid in ("grype", "dtrack-upload", "osv-scanner", "trivy", "syft"):
 print(" ".join(out))' "$PYLIB" "$ROOT")
 expect "contrat 14 : seuls Grype et dtrack-upload lisent le SBOM de l'analyse" "$R" "grype=11 dtrack-upload=10 osv-scanner=00 trivy=00 syft=00"
 
-# 1.4.6 : dépendances directes npm marquées par le runner (package.json voisin du verrou).
+# 1.4.7 : dépendances directes npm marquées par le runner (package.json voisin du verrou).
 mkdir -p "$TMP/md/src/app" "$TMP/md/src/lien"
 cat > "$TMP/md/src/app/package.json" <<'JSON'
 {"name": "app", "dependencies": {"a": "^1"}, "devDependencies": {"@s/t": "^2"}}
@@ -691,7 +691,32 @@ R=$(python3 - "$PYLIB" "$TMP/md/src" <<-'PY'
 	print(n, " ".join(val(x) for x in doc["components"]))
 	PY
 )
-expect "SBOM : dépendances directes npm marquées, lien jamais suivi, autres écosystèmes intacts (1.4.6)" "$R" "4 true false true false - -"
+expect "SBOM : dépendances directes npm marquées, lien jamais suivi, autres écosystèmes intacts (1.4.7)" "$R" "4 true false true false - -"
+mkdir -p "$TMP/md/src/ws/packages/x" "$TMP/md/src/vrai"
+cat > "$TMP/md/src/ws/package.json" <<'JSON'
+{"name": "ws", "workspaces": ["packages/*"]}
+JSON
+cat > "$TMP/md/src/ws/package-lock.json" <<'JSON'
+{"lockfileVersion": 3, "packages": {"": {"name": "ws", "workspaces": ["packages/*"]},
+ "packages/x": {"name": "x", "dependencies": {"a": "^1"}}, "node_modules/a": {"version": "1.2.0"}, "node_modules/c": {"version": "3.0.0"}}}
+JSON
+cp "$TMP/md/src/app/package.json" "$TMP/md/src/app/package-lock.json" "$TMP/md/src/vrai/"
+ln -s vrai "$TMP/md/src/dirlien"
+R=$(python3 - "$PYLIB" "$TMP/md/src" <<-'PY'
+	import sys
+	sys.path.insert(0, sys.argv[1])
+	from scanoria import sbom
+	loc = lambda p: [{"name": "syft:location:0:path", "value": p}]
+	c = lambda n, v, p: {"name": n, "version": v, "purl": "pkg:npm/%s@%s" % (n, v), "properties": loc(p)}
+	doc = {"components": [c("a", "1.2.0", "/ws/package-lock.json"), c("c", "3.0.0", "/ws/package-lock.json"),
+	  c("a", "1.2.0", "/dirlien/package-lock.json"), {"name": ["a"], "version": "1", "purl": "pkg:npm/a@1", "properties": 5},
+	  {"name": "a", "version": "1.2.0", "purl": "pkg:npm/a@1.2.0", "properties": 5}]}
+	n = sbom.mark_direct(doc, sys.argv[2])
+	val = lambda x: next((p["value"] for p in x["properties"] if p["name"] == sbom.DIRECT_PROP), "-") if isinstance(x["properties"], list) else "x"
+	print(n, " ".join(val(x) for x in doc["components"]))
+	PY
+)
+expect "SBOM : espace de travail npm, dossier lié jamais suivi, composant mal formé ignoré (1.4.7)" "$R" "2 true false - x x"
 
 echo
 echo "b19-sbom : $PASS réussis, $FAIL échoués"

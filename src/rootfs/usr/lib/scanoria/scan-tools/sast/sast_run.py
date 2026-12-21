@@ -356,7 +356,7 @@ CHECKOV_WORK = os.path.join(tempfile.gettempdir(), "checkov-rules")
 
 
 def checkov_rooted_uris(doc):
-    """1.4.6 : avec --directory /src, Checkov écrit « src/infra/main.tf » (chemin
+    """1.4.7 : avec --directory /src, Checkov écrit « src/infra/main.tf » (chemin
     absolu sans sa barre initiale) ; remis sous /src pour rel_uri. Sans cela, le
     chemin rangé gardait « src/ » : lien de fichier faux, recoupement avec KICS
     manqué, règles de tri par chemin (modules/*/testbed/**) sans effet."""

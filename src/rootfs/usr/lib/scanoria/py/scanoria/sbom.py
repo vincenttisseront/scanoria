@@ -125,7 +125,7 @@ def ref_label(source):
 
 
 # --------------------------------------------------------------------------
-# 1.4.6 : dépendances directes déclarées (npm)
+# 1.4.7 : dépendances directes déclarées (npm)
 # --------------------------------------------------------------------------
 # Syft ne relie pas la racine du SBOM aux paquets, et range les dépendances de
 # développement hors du graphe : la console ne savait pas quelles dépendances
@@ -142,60 +142,92 @@ MAX_MANIFEST = 1 << 20
 MAX_LOCK = 32 << 20
 
 
+MAX_LOCKS = 64
+MAX_LOCK_BYTES = 128 << 20
+
+
 def _read_tree_json(src, rel, limit):
-    """JSON d'un fichier de l'arbre analysé, sans suivre aucun lien ; None sinon."""
+    """JSON d'un fichier de l'arbre analysé, ouvert composant par composant sans
+    suivre aucun lien (O_NOFOLLOW à chaque niveau) ; (doc, taille) ou (None, 0)."""
     parts = [x for x in rel.split("/") if x]
-    if not parts or ".." in parts or "\0" in rel:
-        return None
-    cur = src
+    if not parts or ".." in parts or "." in parts or "\0" in rel:
+        return None, 0
+    fds = []
     try:
+        fds.append(os.open(src, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW))
         for part in parts[:-1]:
-            cur = os.path.join(cur, part)
-            if not stat.S_ISDIR(os.lstat(cur).st_mode):
-                return None
-        fd = os.open(os.path.join(cur, parts[-1]), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            fds.append(os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fds[-1]))
+        fd = os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fds[-1])
     except OSError:
-        return None
+        return None, 0
+    finally:
+        for d in fds:
+            os.close(d)
     try:
         with os.fdopen(fd, "rb") as f:
             if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
-                return None
+                return None, 0
             data = f.read(limit + 1)
     except OSError:
-        return None
+        return None, 0
     if len(data) > limit:
-        return None
+        return None, len(data)
     try:
         doc = loads_strict(data)
     except JsonError:
-        return None
-    return doc if isinstance(doc, dict) else None
+        return None, len(data)
+    return (doc if isinstance(doc, dict) else None), len(data)
 
 
-def declared_npm(src, lock_rel):
-    """{nom: version installée au premier niveau} des dépendances déclarées par le
-    package.json voisin de lock_rel ; None si l'un des deux fichiers est illisible."""
+def _decl_names(obj, names):
+    for key in _DECL_KEYS:
+        if isinstance(obj, dict) and isinstance(obj.get(key), dict):
+            names.update(k for k in obj[key] if isinstance(k, str))
+
+
+def declared_npm(src, lock_rel, budget=None):
+    """{(nom, version)} installés pour une dépendance déclarée par le package.json
+    voisin de lock_rel ou par un paquet d'espace de travail du verrou ; None si
+    l'un des deux fichiers est illisible ou si le budget de lecture est épuisé."""
+    budget = budget if budget is not None else [MAX_LOCK_BYTES]
     base = posixpath.dirname(lock_rel)
-    manifest = _read_tree_json(src, posixpath.join(base, "package.json") if base else "package.json", MAX_MANIFEST)
-    lock = _read_tree_json(src, lock_rel, MAX_LOCK)
-    if manifest is None or lock is None:
+    manifest, n1 = _read_tree_json(src, posixpath.join(base, "package.json") if base else "package.json", MAX_MANIFEST)
+    budget[0] -= n1
+    if manifest is None or budget[0] <= 0:
+        return None
+    lock, n2 = _read_tree_json(src, lock_rel, min(MAX_LOCK, budget[0]))
+    budget[0] -= n2
+    if lock is None:
         return None
     names = set()
-    for key in _DECL_KEYS:
-        if isinstance(manifest.get(key), dict):
-            names.update(k for k in manifest[key] if isinstance(k, str))
+    _decl_names(manifest, names)
     pkgs = lock.get("packages") if isinstance(lock.get("packages"), dict) else None
     old = lock.get("dependencies") if isinstance(lock.get("dependencies"), dict) else {}
-    out = {}
+    # Espaces de travail (lock v2/v3) : racine et paquets hors node_modules déclarent aussi.
+    roots = [""]
+    if pkgs is not None:
+        for key, e in pkgs.items():
+            if isinstance(key, str) and "node_modules/" not in key and not key.startswith("node_modules"):
+                _decl_names(e, names)
+                if key:
+                    roots.append(key)
+    out = set()
     for name in names:
-        e = pkgs.get("node_modules/" + name) if pkgs is not None else old.get(name)
-        if isinstance(e, dict) and isinstance(e.get("version"), str):
-            out[name] = e["version"]
+        if pkgs is not None:
+            for r in roots:
+                e = pkgs.get((r + "/" if r else "") + "node_modules/" + name)
+                if isinstance(e, dict) and isinstance(e.get("version"), str):
+                    out.add((name, e["version"]))
+        else:
+            e = old.get(name)
+            if isinstance(e, dict) and isinstance(e.get("version"), str):
+                out.add((name, e["version"]))
     return out
 
 
 def _location(c):
-    for prop in c.get("properties") or []:
+    props = c.get("properties")
+    for prop in props if isinstance(props, list) else []:
         if isinstance(prop, dict) and prop.get("name") == "syft:location:0:path" and isinstance(prop.get("value"), str):
             return prop["value"].lstrip("/")
     return None
@@ -203,25 +235,27 @@ def _location(c):
 
 def mark_direct(doc, src):
     """Marque les composants npm d'un SBOM CycloneDX (dict modifié en place) ;
-    rend le nombre de composants marqués."""
+    rend le nombre de composants marqués. Un composant mal formé est laissé tel quel."""
     comps = doc.get("components") if isinstance(doc, dict) else None
     if not isinstance(comps, list) or not os.path.isdir(src):
         return 0
-    cache, marked = {}, 0
+    cache, marked, budget = {}, 0, [MAX_LOCK_BYTES]
     for c in comps:
-        if not isinstance(c, dict) or not str(c.get("purl") or "").startswith("pkg:npm/"):
+        if not isinstance(c, dict) or not isinstance(c.get("purl"), str) or not c["purl"].startswith("pkg:npm/"):
+            continue
+        name, version = c.get("name"), c.get("version")
+        if not isinstance(name, str) or not isinstance(version, str) or not isinstance(c.get("properties", []), list):
             continue
         loc = _location(c)
         if not loc or posixpath.basename(loc) not in _LOCKS:
             continue
         if loc not in cache:
-            cache[loc] = declared_npm(src, loc)
+            cache[loc] = declared_npm(src, loc, budget) if len(cache) < MAX_LOCKS else None
         decl = cache[loc]
         if decl is None:
             continue
-        props = [p for p in (c.get("properties") or []) if not (isinstance(p, dict) and p.get("name") == DIRECT_PROP)]
-        direct = decl.get(c.get("name")) == c.get("version") and c.get("version") is not None
-        props.append({"name": DIRECT_PROP, "value": "true" if direct else "false"})
+        props = [p for p in c.get("properties", []) if not (isinstance(p, dict) and p.get("name") == DIRECT_PROP)]
+        props.append({"name": DIRECT_PROP, "value": "true" if (name, version) in decl else "false"})
         c["properties"] = props
         marked += 1
     return marked

@@ -8,7 +8,7 @@
  * - retard de version (package_latest, dépendances directes) : une version
  *   majeure de retard ou plus (`low`), ou une version mineure (`info`) ; un
  *   simple correctif de retard n'est pas signalé ; quand le SBOM ne dit pas
- *   quelles dépendances sont directes, seul le retard majeur l'est (1.4.6 :
+ *   quelles dépendances sont directes, seul le retard majeur l'est (1.4.7 :
  *   jugé par écosystème ; le runner marque les dépendances npm déclarées) ;
  * - signaux des registres (W9, package_signals) : version retirée (`medium`),
  *   paquet déprécié ou abandonné, dépôt archivé (`low`), pour toutes les
@@ -110,7 +110,7 @@ function base(c: OutdatedComponent, rule: string, severity: string, nativeSeveri
 
 /** Résultats « paquets obsolètes » d'un SBOM ; pur, testé sans base. */
 export function buildOutdatedFindings(components: OutdatedComponent[]): SyntheticFinding[] {
-  // 1.4.6 : connu par écosystème (le runner ne marque que npm).
+  // 1.4.7 : connu par écosystème (le runner ne marque que npm).
   const knownIn = new Set(components.filter(c => c.direct !== null).map(c => c.ecosystem))
   const out = new Map<string, SyntheticFinding>()
   const add = (f: SyntheticFinding) => {

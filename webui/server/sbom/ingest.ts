@@ -212,7 +212,7 @@ function directRefs(doc: Record<string, unknown>): Set<string> | null {
   return new Set(entry.dependsOn.filter((x): x is string => typeof x === 'string'))
 }
 
-/** 1.4.6 : propriété « scanoria:direct » posée par le runner (sbom.mark_direct), ou null. */
+/** 1.4.7 : propriété « scanoria:direct » posée par le runner (sbom.mark_direct), ou null ; jamais lue sur un SBOM téléversé (J6). */
 function directProp(c: Record<string, unknown>): boolean | null {
   if (!Array.isArray(c.properties)) return null
   for (const p of c.properties as unknown[]) {
@@ -254,7 +254,7 @@ function edgesOf(doc: Record<string, unknown>, refToPurl: Map<string, string>): 
 }
 
 /** Lecture complète d'un document CycloneDX ; lève SbomError sans rien ranger. */
-export function parseSbom(doc: unknown): { components: SbomComponent[], edges: SbomEdge[], coverage: SbomCoverage } {
+export function parseSbom(doc: unknown, opts: { trustMarks?: boolean } = {}): { components: SbomComponent[], edges: SbomEdge[], coverage: SbomCoverage } {
   if (!doc || typeof doc !== 'object' || Array.isArray(doc)) throw new SbomError('not-cyclonedx', 'not a JSON object')
   const d = doc as Record<string, unknown>
   if (d.bomFormat !== 'CycloneDX') throw new SbomError('not-cyclonedx', 'bomFormat is not CycloneDX')
@@ -291,8 +291,8 @@ export function parseSbom(doc: unknown): { components: SbomComponent[], edges: S
         else {
           const ref = typeof c['bom-ref'] === 'string' ? c['bom-ref'] : null
           if (ref !== null) refToPurl.set(ref, p.purl)
-          // 1.4.6 : marque du runner (package.json lu à côté du fichier de verrouillage) d'abord.
-          const isDirect = directProp(c) ?? (direct ? (ref !== null && direct.has(ref)) : null)
+          // 1.4.7 : marque du runner (package.json lu à côté du fichier de verrouillage) d'abord.
+          const isDirect = (opts.trustMarks === false ? null : directProp(c)) ?? (direct ? (ref !== null && direct.has(ref)) : null)
           if (isDirect !== null) markedDirect = true
           const name = displayName(p).slice(0, 512)
           const prev = byPurl.get(p.purl)
@@ -335,8 +335,8 @@ const EDGE_BATCH = 10_000
  * précédent de la même analyse) et la couverture scans.coverage.sbom, en une
  * transaction. Lève SbomError pour un document invalide ou trop grand.
  */
-export async function ingestSbom(db: pg.Pool, args: { scanId: string, projectId: string, doc: unknown, moduleId?: string }): Promise<SbomCoverage> {
-  const { components, edges, coverage } = parseSbom(args.doc)
+export async function ingestSbom(db: pg.Pool, args: { scanId: string, projectId: string, doc: unknown, moduleId?: string, external?: boolean }): Promise<SbomCoverage> {
+  const { components, edges, coverage } = parseSbom(args.doc, { trustMarks: args.external !== true })
   await withTransaction(db, async (c) => {
     await c.query('DELETE FROM sbom_components WHERE scan_id = $1', [args.scanId])
     await c.query('DELETE FROM sbom_edges WHERE scan_id = $1', [args.scanId])

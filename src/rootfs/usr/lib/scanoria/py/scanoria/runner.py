@@ -855,14 +855,20 @@ def annotate_history(path, src):
 
 
 def mark_sbom_direct(path, src):
-    """1.4.6 : dépendances directes npm marquées dans le SBOM produit (sbom.mark_direct),
+    """1.4.7 : dépendances directes npm marquées dans le SBOM produit (sbom.mark_direct),
     avant l'attestation (V4) et le partage (V3). Rend le nombre de composants marqués."""
     try:
         with open(path, "rb") as f:
             doc = common.loads_strict(f.read(testbed.MAX_OUTPUT + 1))
     except (OSError, common.JsonError):
         return 0
-    marked = sbom.mark_direct(doc, src)
+    if not isinstance(doc, dict):
+        return 0
+    try:
+        marked = sbom.mark_direct(doc, src)
+    except (TypeError, ValueError, AttributeError, RecursionError) as e:
+        common.log("runner: SBOM direct dependencies not marked: %s" % str(e)[:200])
+        return 0
     if marked:
         write_result_file(path, common.dumps(doc).encode("utf-8"))
     return marked
