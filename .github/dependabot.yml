@@ -4,7 +4,8 @@
 # Mises à jour Dependabot : dépendances npm de la console et actions GitHub
 # (épinglées par SHA ; Dependabot met à jour le SHA et le commentaire de
 # version). Les outils de .github/tools.env et les empreintes de src/iso/*.env
-# sont suivis à la main.
+# sont suivis à la main. 1.4.6 : délai de 7 jours avant toute mise à jour de
+# version (même quarantaine que H5) ; les mises à jour de sécurité n'attendent pas.
 version: 2
 updates:
   - package-ecosystem: npm
@@ -12,6 +13,8 @@ updates:
     schedule:
       interval: weekly
       day: monday
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 10
     commit-message:
       # Préfixes de commit du dépôt (CLAUDE.md § 16) : « fix(deps): … ».
@@ -28,6 +31,8 @@ updates:
     schedule:
       interval: weekly
       day: monday
+    cooldown:
+      default-days: 7
     commit-message:
       prefix: "ci"
       include: scope
@@ -41,6 +46,8 @@ updates:
     directories: ["/modules/*/testbed"]
     schedule:
       interval: monthly
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 0
     ignore:
       - dependency-name: "*"

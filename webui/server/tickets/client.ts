@@ -64,7 +64,7 @@ export function ticketTitle(text: string): string {
   let s = text.replace(/[\u0000-\u001F\u007F-\u009F\u061C\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g, ' ').replace(/\s+/g, ' ').trim()
   if (s.length > MAX_TITLE) s = `${s.slice(0, MAX_TITLE - 1)}…`
   // Colonne tickets.title : 300 caractères au plus, gluons compris.
-  return s ? s.replace(/[@#!~]/g, c => `${c}⁠`).slice(0, 290) : '-'
+  return s ? s.replace(/[@#!~]/g, c => `${c}\u2060`).slice(0, 290) : '-'
 }
 
 /** Tickets lisibles d'une liste renvoyée par un gestionnaire ; les éléments invalides sont écartés. */

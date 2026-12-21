@@ -116,7 +116,7 @@ def _mkdir_private(path):
 
 def _new_work(tag):
     _mkdir_private(BUNDLES)
-    os.chmod(BUNDLES, 0o750)
+    os.chmod(BUNDLES, 0o750)  # nosec B103  # répertoire, sans droit pour les autres
     if not common.TEST_ROOT:
         os.chown(BUNDLES, 0, common.scanoria_ids()[1])
     _mkdir_private(WORK)

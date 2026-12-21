@@ -102,7 +102,7 @@ def confined_args(manifest, mounts=(), name=None):
     args = ["run", "--rm", "--network=none", "--read-only", "--cap-drop=ALL",
             "--security-opt=no-new-privileges", "--user", "%d:%d" % (NOBODY, NOBODY),
             "--memory", "%dm" % mem, "--memory-swap", "%dm" % mem, "--cpus", str(cpu),
-            "--pids-limit", "512", "--tmpfs", "/tmp:rw,nosuid,nodev,size=256m,mode=1777",
+            "--pids-limit", "512", "--tmpfs", "/tmp:rw,nosuid,nodev,size=256m,mode=1777",  # nosec B108  # /tmp du conteneur (tmpfs), pas de l'hôte
             "--pull=never", "--log-driver=none",
             # Utilisateur 65534 sans répertoire personnel dans la plupart des
             # images : sans HOME, certains outils (OSV-Scanner) s'arrêtent en
@@ -154,7 +154,7 @@ def run_confined(manifest, command, mounts=(), timeout=DEFAULT_TIMEOUT, env=None
         from . import svcnet
         args = svcnet.network_args(args, network)
     if tmp_size:
-        args = ["/tmp:rw,nosuid,nodev,size=%s,mode=1777" % tmp_size if a.startswith("/tmp:rw,") else a for a in args]
+        args = ["/tmp:rw,nosuid,nodev,size=%s,mode=1777" % tmp_size if a.startswith("/tmp:rw,") else a for a in args]  # nosec B108  # /tmp du conteneur (tmpfs), pas de l'hôte
     # Délai appliqué par podman lui-même, et conteneur nommé retiré quoi qu'il arrive.
     args += ["--timeout", str(int(timeout))]
     for k in sorted(env or {}):

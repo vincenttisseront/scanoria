@@ -8,7 +8,8 @@
  * - retard de version (package_latest, dépendances directes) : une version
  *   majeure de retard ou plus (`low`), ou une version mineure (`info`) ; un
  *   simple correctif de retard n'est pas signalé ; quand le SBOM ne dit pas
- *   quelles dépendances sont directes, seul le retard majeur l'est ;
+ *   quelles dépendances sont directes, seul le retard majeur l'est (1.4.6 :
+ *   jugé par écosystème ; le runner marque les dépendances npm déclarées) ;
  * - signaux des registres (W9, package_signals) : version retirée (`medium`),
  *   paquet déprécié ou abandonné, dépôt archivé (`low`), pour toutes les
  *   dépendances.
@@ -109,7 +110,8 @@ function base(c: OutdatedComponent, rule: string, severity: string, nativeSeveri
 
 /** Résultats « paquets obsolètes » d'un SBOM ; pur, testé sans base. */
 export function buildOutdatedFindings(components: OutdatedComponent[]): SyntheticFinding[] {
-  const directKnown = components.some(c => c.direct !== null)
+  // 1.4.6 : connu par écosystème (le runner ne marque que npm).
+  const knownIn = new Set(components.filter(c => c.direct !== null).map(c => c.ecosystem))
   const out = new Map<string, SyntheticFinding>()
   const add = (f: SyntheticFinding) => {
     const prev = out.get(f.fingerprint)
@@ -139,6 +141,7 @@ export function buildOutdatedFindings(components: OutdatedComponent[]): Syntheti
         `The source repository of ${label} is archived${s.archived.source === 'pypi' ? ' on PyPI' : ''}: the project is no longer maintained. Plan a replacement.`,
         fp('archived', pkg)))
     }
+    const directKnown = knownIn.has(c.ecosystem)
     if (c.direct === true || !directKnown) {
       const lag = lagOf(c.version, c.latest_version)
       if (lag === 'major' || (lag === 'minor' && directKnown)) {
@@ -206,8 +209,8 @@ export async function recordOutdatedFindings(q: Queryable, scanId: string, inges
   const produced = new Set(findings.map(f => f.fingerprint))
 
   // Composants pas encore regardés : leurs résultats ouverts sont repris.
-  const directKnown = comps.rows.some(c => c.direct !== null)
-  const unseen = comps.rows.filter(c => !c.signals_known || (!c.latest_known && (c.direct === true || !directKnown)))
+  const knownIn = new Set(comps.rows.filter(c => c.direct !== null).map(c => c.ecosystem))
+  const unseen = comps.rows.filter(c => !c.signals_known || (!c.latest_known && (c.direct === true || !knownIn.has(c.ecosystem))))
   if (unseen.length) {
     const open = await q.query<StoredFinding>(
       `SELECT f.fingerprint, f.rule_id, f.category, f.severity, f.native_severity, f.title, f.message, f.path, f.cwe, f.package

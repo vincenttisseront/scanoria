@@ -179,7 +179,7 @@ class Companion:
         args = [a for a in args if a != "--rm"]
         args.insert(1, "--detach")
         args = svcnet.network_args(args, self.network)
-        args = ["/tmp:rw,nosuid,nodev,size=%s,mode=1777" % TMP_SIZE if a.startswith("/tmp:rw,") else a
+        args = ["/tmp:rw,nosuid,nodev,size=%s,mode=1777" % TMP_SIZE if a.startswith("/tmp:rw,") else a  # nosec B108  # /tmp du conteneur (tmpfs), pas de l'hôte
                 for a in args]
         args += ["--timeout", str(self.budget_s), "--env", "SCANORIA_BROWSER_DIR=" + DIR_MOUNT,
                  "--env", "SCANORIA_BROWSER_LOG_DIR=" + LOG_MOUNT]

@@ -17,12 +17,14 @@ l'analyse (supprimé à la fin) et donnée à l'utilisateur des conteneurs.
 """
 
 import os
+import posixpath
 import re
 import shutil
+import stat
 import threading
 
 from . import testbed
-from .common import Fail
+from .common import Fail, JsonError, loads_strict
 
 MOUNT = "/sbom"
 FILE = "sbom.cdx.json"
@@ -120,3 +122,106 @@ def ref_label(source):
             ref = ref[len(prefix):]
     ref = ref.strip("/")
     return ref if REF_LABEL_RE.match(ref) and ".." not in ref else "unknown"
+
+
+# --------------------------------------------------------------------------
+# 1.4.6 : dépendances directes déclarées (npm)
+# --------------------------------------------------------------------------
+# Syft ne relie pas la racine du SBOM aux paquets, et range les dépendances de
+# développement hors du graphe : la console ne savait pas quelles dépendances
+# sont directes et signalait le retard de version de tout le fichier de
+# verrouillage (scanoria-outdated). Le runner lit, sans rien exécuter ni suivre
+# de lien, le package.json voisin de chaque package-lock.json et marque chaque
+# composant npm de ce fichier : propriété « scanoria:direct » à « true » pour la
+# version installée au premier niveau d'une dépendance déclarée, « false »
+# sinon. Un fichier illisible laisse ses composants sans marque (inconnu).
+DIRECT_PROP = "scanoria:direct"
+_LOCKS = ("package-lock.json", "npm-shrinkwrap.json")
+_DECL_KEYS = ("dependencies", "devDependencies", "optionalDependencies", "peerDependencies")
+MAX_MANIFEST = 1 << 20
+MAX_LOCK = 32 << 20
+
+
+def _read_tree_json(src, rel, limit):
+    """JSON d'un fichier de l'arbre analysé, sans suivre aucun lien ; None sinon."""
+    parts = [x for x in rel.split("/") if x]
+    if not parts or ".." in parts or "\0" in rel:
+        return None
+    cur = src
+    try:
+        for part in parts[:-1]:
+            cur = os.path.join(cur, part)
+            if not stat.S_ISDIR(os.lstat(cur).st_mode):
+                return None
+        fd = os.open(os.path.join(cur, parts[-1]), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return None
+    try:
+        with os.fdopen(fd, "rb") as f:
+            if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+                return None
+            data = f.read(limit + 1)
+    except OSError:
+        return None
+    if len(data) > limit:
+        return None
+    try:
+        doc = loads_strict(data)
+    except JsonError:
+        return None
+    return doc if isinstance(doc, dict) else None
+
+
+def declared_npm(src, lock_rel):
+    """{nom: version installée au premier niveau} des dépendances déclarées par le
+    package.json voisin de lock_rel ; None si l'un des deux fichiers est illisible."""
+    base = posixpath.dirname(lock_rel)
+    manifest = _read_tree_json(src, posixpath.join(base, "package.json") if base else "package.json", MAX_MANIFEST)
+    lock = _read_tree_json(src, lock_rel, MAX_LOCK)
+    if manifest is None or lock is None:
+        return None
+    names = set()
+    for key in _DECL_KEYS:
+        if isinstance(manifest.get(key), dict):
+            names.update(k for k in manifest[key] if isinstance(k, str))
+    pkgs = lock.get("packages") if isinstance(lock.get("packages"), dict) else None
+    old = lock.get("dependencies") if isinstance(lock.get("dependencies"), dict) else {}
+    out = {}
+    for name in names:
+        e = pkgs.get("node_modules/" + name) if pkgs is not None else old.get(name)
+        if isinstance(e, dict) and isinstance(e.get("version"), str):
+            out[name] = e["version"]
+    return out
+
+
+def _location(c):
+    for prop in c.get("properties") or []:
+        if isinstance(prop, dict) and prop.get("name") == "syft:location:0:path" and isinstance(prop.get("value"), str):
+            return prop["value"].lstrip("/")
+    return None
+
+
+def mark_direct(doc, src):
+    """Marque les composants npm d'un SBOM CycloneDX (dict modifié en place) ;
+    rend le nombre de composants marqués."""
+    comps = doc.get("components") if isinstance(doc, dict) else None
+    if not isinstance(comps, list) or not os.path.isdir(src):
+        return 0
+    cache, marked = {}, 0
+    for c in comps:
+        if not isinstance(c, dict) or not str(c.get("purl") or "").startswith("pkg:npm/"):
+            continue
+        loc = _location(c)
+        if not loc or posixpath.basename(loc) not in _LOCKS:
+            continue
+        if loc not in cache:
+            cache[loc] = declared_npm(src, loc)
+        decl = cache[loc]
+        if decl is None:
+            continue
+        props = [p for p in (c.get("properties") or []) if not (isinstance(p, dict) and p.get("name") == DIRECT_PROP)]
+        direct = decl.get(c.get("name")) == c.get("version") and c.get("version") is not None
+        props.append({"name": DIRECT_PROP, "value": "true" if direct else "false"})
+        c["properties"] = props
+        marked += 1
+    return marked

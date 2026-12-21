@@ -167,6 +167,14 @@ print(json.dumps([
   "valeur-piege" in json.dumps(out), "fixes" in r[0], r[0]["message"]["text"], r[2]["message"]["text"],
   "originalUriBaseIds" in out["runs"][0], out["runs"][0]["properties"]["scanoria"]["wrapper"]]))
 ')
+RCK=$(st '
+doc = {"version": "2.1.0", "runs": [{"tool": {"driver": {"name": "Checkov"}}, "results": [
+  {"ruleId": "CKV_DOCKER_2", "locations": [{"physicalLocation": {"artifactLocation": {"uri": s.SRC.lstrip("/") + "/modules/x/Dockerfile"}}}]},
+  {"ruleId": "CKV_DOCKER_3", "locations": [{"physicalLocation": {"artifactLocation": {"uri": "src/app.tf"}}}]}]}]}
+r = s.tidy_sarif(s.checkov_rooted_uris(doc), "checkov")["runs"][0]["results"]
+print(json.dumps([x["locations"][0]["physicalLocation"]["artifactLocation"]["uri"] for x in r]))
+')
+expect "checkov : chemin « src/… » de Checkov remis relatif à /src (1.4.6)" "$RCK" '["modules/x/Dockerfile", "src/app.tf"]'
 expect "SARIF : chemin relatif à /src, uriBaseId retiré" "$(jq -c '.[0]' <<< "$R")" '{"uri":"app/conf.py"}'
 expect "SARIF : chemin « /src/./ » normalisé" "$(jq -r '.[1]' <<< "$R")" app/x.py
 expect "SARIF : extrait borné à 400 caractères" "$(jq -r '.[2]' <<< "$R")" 400

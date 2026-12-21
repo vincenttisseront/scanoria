@@ -10,6 +10,19 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.4.7 — non publiée
+
+### Corrigé
+
+- **Paquets obsolètes : seules les dépendances directes.** Syft ne relie pas la racine du SBOM aux paquets : la console ne savait pas quelles dépendances sont directes et signalait le retard de version majeur de tout le fichier de verrouillage (374 résultats sur l'analyse de Scanoria elle-même, presque tous des dépendances indirectes : liaisons esbuild et rollup par plateforme, babel…). Le runner lit maintenant, sans rien exécuter ni suivre de lien, le `package.json` voisin de chaque `package-lock.json` et marque dans le SBOM (propriété `scanoria:direct`) la version installée au premier niveau de chaque dépendance déclarée. La console juge « directe connue » par écosystème : un SBOM qui mêle npm et PyPI garde l'ancien comportement pour PyPI (retard majeur seulement). Les résultats déjà ouverts sur des dépendances indirectes sont fermés à l'analyse suivante.
+- **Checkov : chemin des résultats.** Avec `--directory /src`, Checkov écrit `src/infra/main.tf` (chemin absolu sans sa barre initiale) ; le chemin rangé gardait ce `src/`. Lien de fichier faux, recoupement avec KICS manqué (F16) et règles de tri par chemin (`modules/*/testbed/**`) sans effet. Le chemin est remis relatif à `/src`.
+- **Caractères invisibles écrits en clair dans le code** (`cicd-check/invisible-unicode`) : l'espace sans chasse et le gluon de mots qui neutralisent les mentions dans les textes publiés vers une forge ou un gestionnaire de tickets sont écrits en séquence d'échappement (`\u200B`, `\u2060`), sans changement de comportement.
+- **Bandit : faux positifs relus et annotés à la source** (`# nosec` avec motif) : `ET.fromstring` derrière un refus de `DOCTYPE` et `ENTITY` (B314), `/tmp` du conteneur passé à `--tmpfs` (B108), répertoires en `0o750` (B103).
+
+### Modifié
+
+- **Dependabot : délai de 7 jours** avant une mise à jour de version (`cooldown`), comme la quarantaine des nouvelles versions (H5) ; les mises à jour de sécurité n'attendent pas (zizmor `dependabot-cooldown`).
+
 ## 1.4.6 — non publiée
 
 ### Corrigé

@@ -212,6 +212,16 @@ function directRefs(doc: Record<string, unknown>): Set<string> | null {
   return new Set(entry.dependsOn.filter((x): x is string => typeof x === 'string'))
 }
 
+/** 1.4.6 : propriété « scanoria:direct » posée par le runner (sbom.mark_direct), ou null. */
+function directProp(c: Record<string, unknown>): boolean | null {
+  if (!Array.isArray(c.properties)) return null
+  for (const p of c.properties as unknown[]) {
+    const q = p as { name?: unknown, value?: unknown } | null
+    if (q?.name === 'scanoria:direct' && (q.value === 'true' || q.value === 'false')) return q.value === 'true'
+  }
+  return null
+}
+
 /**
  * Graphe de dépendances : liens entre composants connus (bom-ref → purl
  * normalisé), sans la racine ni les boucles sur soi, dédoublonnés et triés.
@@ -251,6 +261,7 @@ export function parseSbom(doc: unknown): { components: SbomComponent[], edges: S
   if (typeof d.specVersion !== 'string' || !SPEC_RE.test(d.specVersion)) throw new SbomError('unsupported-version', `specVersion ${String(d.specVersion)}`)
   if (d.components !== undefined && !Array.isArray(d.components)) throw new SbomError('malformed', 'components is not an array')
   const direct = directRefs(d)
+  let markedDirect = false
   const byPurl = new Map<string, SbomComponent>()
   const refToPurl = new Map<string, string>()
   let seen = 0
@@ -280,7 +291,9 @@ export function parseSbom(doc: unknown): { components: SbomComponent[], edges: S
         else {
           const ref = typeof c['bom-ref'] === 'string' ? c['bom-ref'] : null
           if (ref !== null) refToPurl.set(ref, p.purl)
-          const isDirect = direct ? (ref !== null && direct.has(ref)) : null
+          // 1.4.6 : marque du runner (package.json lu à côté du fichier de verrouillage) d'abord.
+          const isDirect = directProp(c) ?? (direct ? (ref !== null && direct.has(ref)) : null)
+          if (isDirect !== null) markedDirect = true
           const name = displayName(p).slice(0, 512)
           const prev = byPurl.get(p.purl)
           if (prev) {
@@ -303,7 +316,7 @@ export function parseSbom(doc: unknown): { components: SbomComponent[], edges: S
   const graph = edgesOf(d, refToPurl)
   return { components, edges: graph.edges, coverage: { components: components.length, ignored_no_purl: noPurl, ignored_invalid_purl: badPurl,
     ...(fromCpe ? { from_cpe: fromCpe } : {}),
-    direct_known: direct !== null, spec_version: d.specVersion, edges: graph.edges.length, ...(graph.truncated ? { edges_truncated: true } : {}) } }
+    direct_known: direct !== null || markedDirect, spec_version: d.specVersion, edges: graph.edges.length, ...(graph.truncated ? { edges_truncated: true } : {}) } }
 }
 
 /** Identifiant du projet Dependency-Track porté par la sortie de dtrack-upload, ou null. */

@@ -666,6 +666,33 @@ for mid in ("grype", "dtrack-upload", "osv-scanner", "trivy", "syft"):
 print(" ".join(out))' "$PYLIB" "$ROOT")
 expect "contrat 14 : seuls Grype et dtrack-upload lisent le SBOM de l'analyse" "$R" "grype=11 dtrack-upload=10 osv-scanner=00 trivy=00 syft=00"
 
+# 1.4.6 : dépendances directes npm marquées par le runner (package.json voisin du verrou).
+mkdir -p "$TMP/md/src/app" "$TMP/md/src/lien"
+cat > "$TMP/md/src/app/package.json" <<'JSON'
+{"name": "app", "dependencies": {"a": "^1"}, "devDependencies": {"@s/t": "^2"}}
+JSON
+cat > "$TMP/md/src/app/package-lock.json" <<'JSON'
+{"lockfileVersion": 3, "packages": {"": {"name": "app"}, "node_modules/a": {"version": "1.2.0"},
+ "node_modules/b/node_modules/a": {"version": "0.9.0"}, "node_modules/@s/t": {"version": "2.0.0"}, "node_modules/b": {"version": "5.0.0"}}}
+JSON
+cp "$TMP/md/src/app/package-lock.json" "$TMP/md/src/lien/package-lock.json"
+ln -s ../app/package.json "$TMP/md/src/lien/package.json"
+R=$(python3 - "$PYLIB" "$TMP/md/src" <<-'PY'
+	import json, sys
+	sys.path.insert(0, sys.argv[1])
+	from scanoria import sbom
+	loc = lambda p: [{"name": "syft:location:0:path", "value": p}]
+	c = lambda n, v, p: {"name": n, "version": v, "purl": "pkg:npm/%s@%s" % (n, v), "properties": loc(p)}
+	doc = {"components": [c("a", "1.2.0", "/app/package-lock.json"), c("a", "0.9.0", "/app/package-lock.json"),
+	  c("@s/t", "2.0.0", "/app/package-lock.json"), c("b", "5.0.0", "/app/package-lock.json"),
+	  c("a", "1.2.0", "/lien/package-lock.json"), {"name": "six", "version": "1", "purl": "pkg:pypi/six@1"}]}
+	n = sbom.mark_direct(doc, sys.argv[2])
+	val = lambda x: next((p["value"] for p in x.get("properties", []) if p["name"] == sbom.DIRECT_PROP), "-")
+	print(n, " ".join(val(x) for x in doc["components"]))
+	PY
+)
+expect "SBOM : dépendances directes npm marquées, lien jamais suivi, autres écosystèmes intacts (1.4.6)" "$R" "4 true false true false - -"
+
 echo
 echo "b19-sbom : $PASS réussis, $FAIL échoués"
 [[ $FAIL -eq 0 ]]

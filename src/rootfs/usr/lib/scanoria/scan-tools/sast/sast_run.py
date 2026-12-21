@@ -355,6 +355,21 @@ def checkov_external_dirs(work):
 CHECKOV_WORK = os.path.join(tempfile.gettempdir(), "checkov-rules")
 
 
+def checkov_rooted_uris(doc):
+    """1.4.6 : avec --directory /src, Checkov écrit « src/infra/main.tf » (chemin
+    absolu sans sa barre initiale) ; remis sous /src pour rel_uri. Sans cela, le
+    chemin rangé gardait « src/ » : lien de fichier faux, recoupement avec KICS
+    manqué, règles de tri par chemin (modules/*/testbed/**) sans effet."""
+    prefix = SRC.lstrip("/") + "/"
+    for run_ in doc.get("runs") or [] if isinstance(doc, dict) else []:
+        for res in (run_ or {}).get("results") or [] if isinstance(run_, dict) else []:
+            for loc in (res or {}).get("locations") or [] if isinstance(res, dict) else []:
+                art = ((loc or {}).get("physicalLocation") or {}).get("artifactLocation") if isinstance(loc, dict) else None
+                if isinstance(art, dict) and isinstance(art.get("uri"), str) and art["uri"].startswith(prefix):
+                    art["uri"] = "/" + art["uri"]
+    return doc
+
+
 def run_checkov(args):
     work = CHECKOV_WORK
     shutil.rmtree(work, ignore_errors=True)
@@ -377,7 +392,7 @@ def run_checkov(args):
     native = os.path.join(odir, "results_sarif.sarif")
     if rc != 0 or not os.path.isfile(native):
         raise ToolError(RC_RULESET if ext and rc != 0 else RC_TOOL, "checkov exited with code %d" % rc)
-    doc = tidy_sarif(read_json(native), "checkov")
+    doc = tidy_sarif(checkov_rooted_uris(read_json(native)), "checkov")
     shutil.rmtree(odir, ignore_errors=True)
     write_json(os.path.join(OUT, "checkov.sarif"), doc)
 
