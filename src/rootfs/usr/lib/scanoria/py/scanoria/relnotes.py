@@ -122,7 +122,7 @@ def parse_feed(data, owner, name):
     if b"\x00" in data or data.startswith((b"\xff\xfe", b"\xfe\xff")):
         raise Invalid("encoding")
     try:
-        root = ET.fromstring(data)
+        root = ET.fromstring(data)  # nosec B314  # DOCTYPE et ENTITY refusés avant l'analyse
     except (ET.ParseError, ValueError, RecursionError):
         raise Invalid("xml") from None
     if root.tag != ATOM + "feed":

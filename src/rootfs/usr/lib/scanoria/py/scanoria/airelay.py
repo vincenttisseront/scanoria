@@ -150,7 +150,7 @@ def ensure_token_dir():
             if st.st_uid != 0:
                 raise Fail("E_INTERNAL", "relay token directory not owned by root")
             os.chown(d, 0, gid)
-        os.chmod(d, 0o750)
+        os.chmod(d, 0o750)  # nosec B103  # répertoire, sans droit pour les autres
     return gid
 
 

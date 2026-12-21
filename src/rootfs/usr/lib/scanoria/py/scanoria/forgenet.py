@@ -236,8 +236,8 @@ class Lease:
         for a in args:
             if a == "--network=none":
                 continue
-            if a.startswith("/tmp:rw,"):
-                a = "/tmp:rw,nosuid,nodev,size=%s,mode=1777" % TMP_SIZE
+            if a.startswith("/tmp:rw,"):  # nosec B108  # /tmp du conteneur (tmpfs), pas de l'hôte
+                a = "/tmp:rw,nosuid,nodev,size=%s,mode=1777" % TMP_SIZE  # nosec B108  # /tmp du conteneur (tmpfs), pas de l'hôte
             out.append(a)
         out += ["--network", fetch.NETWORK, "--ip", self.ip, "--dns=none",
                 "--volume", "%s:%s:ro" % (self.config_dir, CONFIG_MOUNT)]

@@ -21,7 +21,7 @@ export interface SanitizeOptions {
 }
 
 export const MAX_FORGE_TEXT = 60_000
-const ZWSP = '​'
+const ZWSP = '\u200B'
 
 /** Références connues acceptées comme liens (§ 3.5) : CWE, CVE, OSV. */
 const REFERENCE_LINK_RES: RegExp[] = [

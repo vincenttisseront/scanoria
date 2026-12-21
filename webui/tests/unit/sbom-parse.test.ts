@@ -65,6 +65,20 @@ describe('parseSbom', () => {
     expect(coverage).toMatchObject({ components: 3, ignored_no_purl: 1, ignored_invalid_purl: 1, direct_known: true })
   })
 
+  it('1.4.7 : marque scanoria:direct du runner prioritaire sur le graphe', () => {
+    const mark = (v: string) => [{ name: 'scanoria:direct', value: v }]
+    const doc = bom([
+      { 'bom-ref': 'a', 'name': 'a', 'purl': 'pkg:npm/a@1', 'properties': mark('true') },
+      { 'bom-ref': 'b', 'name': 'b', 'purl': 'pkg:npm/b@2', 'properties': mark('false') },
+      { 'bom-ref': 'c', 'name': 'c', 'purl': 'pkg:pypi/c@3', 'properties': mark('peut-être') },
+    ])
+    const { components, coverage } = parseSbom(doc)
+    expect(components.map(c => [c.name, c.direct])).toEqual([['a', true], ['b', false], ['c', null]])
+    expect(coverage.direct_known).toBe(true)
+    // SBOM téléversé (J6) : la marque n'est jamais crue.
+    expect(parseSbom(doc, { trustMarks: false }).components.map(c => c.direct)).toEqual([null, null, null])
+  })
+
   it('refuse un document invalide ou trop grand, sans résultat partiel', () => {
     const cases: [unknown, string][] = [
       [null, 'not-cyclonedx'], [[], 'not-cyclonedx'], [{ bomFormat: 'SPDX' }, 'not-cyclonedx'],

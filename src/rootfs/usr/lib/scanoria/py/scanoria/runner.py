@@ -854,6 +854,26 @@ def annotate_history(path, src):
     return marked
 
 
+def mark_sbom_direct(path, src):
+    """1.4.7 : dépendances directes npm marquées dans le SBOM produit (sbom.mark_direct),
+    avant l'attestation (V4) et le partage (V3). Rend le nombre de composants marqués."""
+    try:
+        with open(path, "rb") as f:
+            doc = common.loads_strict(f.read(testbed.MAX_OUTPUT + 1))
+    except (OSError, common.JsonError):
+        return 0
+    if not isinstance(doc, dict):
+        return 0
+    try:
+        marked = sbom.mark_direct(doc, src)
+    except (TypeError, ValueError, AttributeError, RecursionError) as e:
+        common.log("runner: SBOM direct dependencies not marked: %s" % str(e)[:200])
+        return 0
+    if marked:
+        write_result_file(path, common.dumps(doc).encode("utf-8"))
+    return marked
+
+
 def _check_output(data, declared, kind, version):
     """Contrat de sortie (G2) : JSON strict, SARIF 2.1.0 ou CycloneDX ; lève Fail sinon.
     Rend le nombre de résultats SARIF (0 pour un SBOM), affiché en direct (1.0.8)."""
@@ -1338,6 +1358,8 @@ def run_module(job, entry, spec, ws, rdir, reg, secrets, ctx=None):
                 annotate_history(os.path.join(mdir, fname), os.path.join(ws, "src"))
     except Fail as f:
         return finish("invalid-output", _err("E_INVALID_OUTPUT", "tool", f.message), rc)
+    if "cyclonedx" in outputs and not sbom.consumes(m) and not use_sbom:
+        mark_sbom_direct(os.path.join(mdir, os.path.basename(outputs["cyclonedx"])), os.path.join(ws, "src"))
     entry["outputs"] = outputs
     if isinstance(ctx.get("live"), dict) and "sarif" in outputs:
         ctx["live"].setdefault(mid, {})["results"] = found

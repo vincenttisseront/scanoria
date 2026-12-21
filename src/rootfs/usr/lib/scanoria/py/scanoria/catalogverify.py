@@ -108,7 +108,7 @@ def _latest_from_atom(tmp, repo):
         raise Fail("E_NETWORK", "unexpected releases feed")
     ns = "{http://www.w3.org/2005/Atom}"
     try:
-        root = ET.fromstring(data)
+        root = ET.fromstring(data)  # nosec B314  # DOCTYPE et ENTITY refusés avant l'analyse
     except ET.ParseError:
         raise Fail("E_NETWORK", "unreadable releases feed")
     best = None

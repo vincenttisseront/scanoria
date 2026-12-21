@@ -266,7 +266,7 @@ def _xml(data):
     if b"<!DOCTYPE" in data or b"<!ENTITY" in data:
         raise S3Error("http", "unexpected XML")
     try:
-        return ET.fromstring(data)
+        return ET.fromstring(data)  # nosec B314  # DOCTYPE et ENTITY refusés avant l'analyse
     except ET.ParseError as e:
         raise S3Error("http", "unreadable S3 XML") from e
 

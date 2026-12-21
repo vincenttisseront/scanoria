@@ -263,7 +263,7 @@ export async function ingestExternal(db: pg.Pool, input: ExternalInput): Promise
       `UPDATE findings f SET origin = 'external'
          FROM scan_findings sf WHERE sf.scan_id = $1 AND sf.finding_id = f.id AND f.tool = $2 AND f.origin <> 'external'`,
       [scanId, moduleId])
-    if (components !== null) await ingestSbom(db, { scanId, projectId: input.projectId, doc: input.doc, moduleId })
+    if (components !== null) await ingestSbom(db, { scanId, projectId: input.projectId, doc: input.doc, moduleId, external: true })
     await db.query(
       `UPDATE scan_modules SET status = 'ok', results_count = $3, finished_at = now(),
               duration_ms = GREATEST(0, (extract(epoch FROM now() - started_at) * 1000)::int)

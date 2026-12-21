@@ -349,7 +349,7 @@ def shared_dir(path):
     try:
         st = os.fstat(fd)
         if stat.S_IMODE(st.st_mode) != 0o750:
-            os.fchmod(fd, 0o750)
+            os.fchmod(fd, 0o750)  # nosec B103  # répertoire, sans droit pour les autres
         if not TEST_ROOT:
             gid = scanoria_ids()[1]
             if st.st_uid != 0 or st.st_gid != gid:

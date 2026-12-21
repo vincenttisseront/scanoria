@@ -241,7 +241,7 @@ def write_check(conf, man, error):
 def _stage_dir():
     # Traversable par le seul client du miroir (groupe scanoria-mirror).
     os.makedirs(STAGE, mode=0o710, exist_ok=True)
-    os.chmod(STAGE, 0o710)
+    os.chmod(STAGE, 0o710)  # nosec B103  # répertoire, sans droit pour les autres
     if not common.TEST_ROOT:
         os.chown(STAGE, 0, mirror_gid())
     d = os.path.join(STAGE, secrets.token_hex(8))

@@ -344,7 +344,7 @@ def write_oneshot(request_id, value):
     os.makedirs(ONESHOT, mode=0o750, exist_ok=True)
     if not common.TEST_ROOT:
         os.chown(ONESHOT, 0, common.scanoria_ids()[1])
-        os.chmod(ONESHOT, 0o750)
+        os.chmod(ONESHOT, 0o750)  # nosec B103  # répertoire, sans droit pour les autres
     path = os.path.join(ONESHOT, request_id + ".json")
     common.write_json(path, {"password": value}, 0o640)
     if common.TEST_ROOT:

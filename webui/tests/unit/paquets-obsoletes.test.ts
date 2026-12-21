@@ -89,6 +89,16 @@ describe('résultats scanoria-outdated', () => {
     expect(f.map(x => x.package!.name)).toEqual(['a'])
   })
 
+  it('1.4.7 : dépendances directes connues par écosystème (npm marqué, PyPI inconnu)', () => {
+    const f = buildOutdatedFindings([
+      comp('pkg:npm/direct@1.0.0', { direct: true, latest_version: '2.0.0' }),
+      comp('pkg:npm/indirect@1.0.0', { direct: false, latest_version: '3.0.0' }),
+      comp('pkg:pypi/django@4.0.0', { direct: null, latest_version: '5.0.0' }),
+      comp('pkg:pypi/six@1.0.0', { direct: null, latest_version: '1.5.0' }),
+    ])
+    expect(f.map(x => x.package!.name).sort()).toEqual(['direct', 'django'])
+  })
+
   it('signaux hostiles ignorés', () => {
     expect(buildOutdatedFindings([comp('pkg:npm/x@1.0.0', { signals: { evil: {} } as never, latest_version: '<b>2</b>' })])).toEqual([])
   })

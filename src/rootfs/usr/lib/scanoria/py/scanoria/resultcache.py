@@ -173,6 +173,11 @@ def key_for(job, m, spec, feeds, tree, sbom_file, sbom_mounted):
     if spec.get("rulesets"):
         # 0.7 (A, contrat 34) : les jeux de règles montés font partie de la configuration.
         opts = dict(opts, **{"__rulesets": [[r["slug"], r["version"], r["sha256"]] for r in spec["rulesets"]]})
+    outputs = m.get("outputs") if isinstance(m.get("outputs"), dict) else {}
+    if "cyclonedx" in outputs and "sbom" not in (scan.get("inputs") or []):
+        # 1.4.7 : SBOM marqué par le runner (dépendances directes npm) ; une sortie
+        # attestée avant ce marquage n'est pas reprise.
+        opts = dict(opts, __sbom_direct=1)
     return compute_key(m["id"], digest, input_, fv,
                        options_sha256(opts, cmd, scan.get("env"), tool_sha))
 
