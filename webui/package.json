@@ -26,7 +26,7 @@
     "test:e2e": "vitest run --config vitest.e2e.config.ts"
   },
   "dependencies": {
-    "@astryxdesign/core": "0.7.23",
+    "@astryxdesign/core": "0.7.24",
     "@astryxdesign/theme-neutral": "0.7.23",
     "@iconify-json/lucide": "1.2.158",
     "@nuxt/ui": "4.13.0",
