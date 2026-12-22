@@ -29,7 +29,7 @@ import revokeRoute from '../../server/routes/oauth/revoke.post'
 import wellKnown from '../../server/middleware/mcp-wellknown'
 import { authorizeLimiter, registerLimiter, revokeLimiter, tokenLimiter } from '../../server/mcp/oauth-http'
 import { CLAUDE_CODE_CLIENT_ID, purgeOAuth, setCimdFetcher } from '../../server/mcp/oauth'
-import { LATEST_PROTOCOL } from '../../server/mcp/protocol'
+import { LEGACY_VERSIONS } from '../../server/mcp/protocol'
 
 const BASE = 'https://analyse.exemple.test'
 const ENDPOINT = `${BASE}/mcp`
@@ -204,7 +204,7 @@ describe.skipIf(!DATABASE_URL)('serveur d\'autorisation OAuth du point MCP (1.4.
     expect(tokens.expires_in).toBeGreaterThan(3500)
     expect(tokens.expires_in).toBeLessThanOrEqual(3600)
 
-    const init = await mcp(tokens.access_token, { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: LATEST_PROTOCOL, capabilities: {}, clientInfo: { name: 'test', version: '1' } } })
+    const init = await mcp(tokens.access_token, { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: LEGACY_VERSIONS[0], capabilities: {}, clientInfo: { name: 'test', version: '1' } } })
     expect(init.status).toBe(200)
     const list = await mcp(tokens.access_token, { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'list_projects', arguments: {} } })
     expect(list.status).toBe(200)

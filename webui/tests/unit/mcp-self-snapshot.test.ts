@@ -9,6 +9,8 @@
 // zéro constat. Ce test garantit que l'enregistrement est exactement la
 // réponse du serveur : un outil ajouté ou une description changée sans
 // mettre l'enregistrement à jour fait échouer la CI.
+// 1.4.13 : server/discover et tools/list en 2026-07-28 annoncent le même texte,
+// donc le même enregistrement couvre les deux époques.
 // Mise à jour : SCANORIA_UPDATE_MCP_SELF=1 npx vitest run tests/unit/mcp-self-snapshot.test.ts
 
 import { readFileSync, writeFileSync } from 'node:fs'
@@ -28,14 +30,17 @@ const noDb = new Proxy({}, {
   },
 }) as unknown as pg.Pool
 
-async function announced(locale: 'fr' | 'en') {
-  // Appelant le plus large possible : toutes les portées, rôle operator (plafond MCP).
-  const caller: McpCaller = {
+/** Appelant le plus large possible : toutes les portées, rôle operator (plafond MCP). */
+function caller(locale: 'fr' | 'en'): McpCaller {
+  return {
     tokenId: '00000000-0000-0000-0000-000000000000', prefix: 'scp_test', userId: 1, username: 'enregistrement',
     role: 'operator', locale, scopes: [...MCP_SCOPES], projectIds: null,
   }
-  const init = await handleMessage(noDb, caller, { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'enregistrement', version: '0' } } }, '0.0.0')
-  const list = await handleMessage(noDb, caller, { jsonrpc: '2.0', id: 2, method: 'tools/list' }, '0.0.0')
+}
+
+async function announced(locale: 'fr' | 'en') {
+  const init = await handleMessage(noDb, caller(locale), { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'enregistrement', version: '0' } } }, '0.0.0')
+  const list = await handleMessage(noDb, caller(locale), { jsonrpc: '2.0', id: 2, method: 'tools/list' }, '0.0.0')
   const i = (init.response as { result: { serverInfo: { name: string, title: string }, instructions: string } }).result
   const t = (list.response as { result: { tools: unknown[] } }).result
   // Réponses initialize et tools/list réunies, sans la version (elle change à chaque publication).
@@ -44,6 +49,19 @@ async function announced(locale: 'fr' | 'en') {
     instructions: i.instructions,
     tools: t.tools,
   }
+}
+
+/** La même annonce, demandée en 2026-07-28. */
+async function discovered(locale: 'fr' | 'en') {
+  const _meta = { 'io.modelcontextprotocol/protocolVersion': '2026-07-28', 'io.modelcontextprotocol/clientCapabilities': {} }
+  const ask = async <T>(method: string) => {
+    const out = await handleMessage(noDb, caller(locale), { jsonrpc: '2.0', id: 1, method, params: { _meta } }, '0.0.0', { protocolVersion: '2026-07-28', method })
+    return (out.response as { result: T }).result
+  }
+  const d = await ask<{ instructions: string, _meta: Record<string, { name: string, title: string }> }>('server/discover')
+  const t = await ask<{ tools: unknown[] }>('tools/list')
+  const info = d._meta['io.modelcontextprotocol/serverInfo']!
+  return { serverInfo: { name: info.name, title: info.title }, instructions: d.instructions, tools: t.tools }
 }
 
 describe('serveur MCP : enregistrement analysé par Cisco MCP Scanner (1.4.5)', () => {
@@ -55,6 +73,10 @@ describe('serveur MCP : enregistrement analysé par Cisco MCP Scanner (1.4.5)', 
       const file = join(DIR, `mcp-server.${locale}.json`)
       if (process.env.SCANORIA_UPDATE_MCP_SELF === '1') writeFileSync(file, text)
       expect(readFileSync(file, 'utf8'), `${file} périmé : relancer avec SCANORIA_UPDATE_MCP_SELF=1`).toBe(text)
+    })
+
+    it(`l'annonce ${locale} en 2026-07-28 est la même`, async () => {
+      expect(await discovered(locale)).toEqual(await announced(locale))
     })
   }
 })

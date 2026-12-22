@@ -27,7 +27,7 @@ Il n'y a aucun code MCP aujourd'hui (seuls K5, K7 et la zone Z8 *analysent* des 
 
 | # | Nouveauté | Ce qu'elle doit faire | Version |
 |---|---|---|---|
-| M1 | **Point MCP de l'appliance** | Transport *Streamable HTTP* (spécification MCP 2026-07-28) servi par Nitro sur `https://<appliance>/mcp`, derrière nginx et nftables comme le reste de la console. Pas de nouveau nom DNS, pas de nouveau certificat. Protocole écrit dans la console (mode sans état, réponses JSON, méthodes `initialize`, `ping`, `tools/list`, `tools/call`) plutôt que le SDK officiel `@modelcontextprotocol/sdk`, qui apporterait express, hono et cors pour quatre méthodes ; l'interopérabilité est vérifiée avec le client du SDK | 1.4.0 |
+| M1 | **Point MCP de l'appliance** | Transport *Streamable HTTP* (spécification MCP 2026-07-28) servi par Nitro sur `https://<appliance>/mcp`, derrière nginx et nftables comme le reste de la console. Pas de nouveau nom DNS, pas de nouveau certificat. Protocole écrit dans la console (mode sans état, réponses JSON ; `server/discover`, `tools/list`, `tools/call`, plus `initialize` et `ping` pour les révisions antérieures) plutôt que le SDK officiel `@modelcontextprotocol/sdk`, qui apporterait express, hono et cors pour quatre méthodes ; l'interopérabilité est vérifiée avec le client du SDK | 1.4.0 |
 | M2 | **Jetons MCP personnels** | Préfixe distinct (`scp_`), rattachés à un utilisateur, stockés par empreinte, **expiration obligatoire** (30 jours par défaut, 90 au plus), portées, restriction facultative à des projets, révocables, dernier usage affiché. Créés depuis « Mon compte » en un clic, avec la ligne `claude mcp add …` prête à coller | 1.4.0 |
 | M3 | **Outils en lecture** | Voir section 4. Résultats paginés et bornés, réponses structurées (`structuredContent` + schéma de sortie) | 1.4.0 |
 | M4 | **Outils d'action** | `start_scan`, `wait_for_verdict`, `request_exception`. Annotations MCP `readOnlyHint` / `destructiveHint` posées pour que le client demande confirmation | 1.4.2 |
@@ -90,6 +90,7 @@ Les connecteurs de claude.ai, de Claude Desktop et de Cowork **partent des serve
 | 1.4.2 | M4 (`start_scan`, `wait_for_verdict`, `request_exception`), M5 (actions) | « non humain jamais approbateur », DAST actif refusé, quota d'analyses |
 | 1.4.4 | M6 (OAuth 2.1 intégré, D1), M7 complété (pont stdio, tunnel) | flux complet code + PKCE, audience, CIMD, enregistrement dynamique, code rejoué, jeton de rafraîchissement réutilisé, jeton refusé sur une autre ressource ; **batterie du SDK officiel** (`@modelcontextprotocol/client`) en HTTPS : découverte, enregistrement, consentement, `iss`, rafraîchissement automatique, pont stdio |
 | 1.4.5 | K5 (Cisco MCP Scanner) lancé sur le serveur MCP de l'appliance en CI | annonce du serveur (`initialize` et `tools/list`, français et anglais, réunies dans `webui/tests/mcp-self/` et vérifiées identiques à ce que rend le gestionnaire du protocole) passée dans l'image du module, confinée comme sur l'appliance : **zéro constat** exigé ; la même annonce aux instructions piégées doit être signalée (témoin) |
+| 1.4.13 | Mise en conformité 2026-07-28 (M1), annoncée depuis la 1.4.0 mais non servie : `server/discover`, en-têtes `Mcp-Method` et `Mcp-Name`, codes `-32020` et `-32022`, `resultType` ; les révisions 2025 restent servies | unitaires sans base ; intégration HTTP ; client officiel du SDK épinglé en 2026-07-28, en HTTPS et par le pont stdio |
 
 Chaque version : une PR, une section du `CHANGELOG.md`, CI verte, fusion seulement après la dernière 1.3.x.
 
@@ -151,6 +152,8 @@ Pour un client qui ne sait lancer qu'un programme local, le pont `scanoria-mcp` 
 }
 ```
 
+Pour une requête 2026-07-28, le pont pose lui-même les en-têtes HTTP que stdio n'a pas (1.4.13). Un pont téléchargé avant la 1.4.13 ne sert que les révisions 2025 : le remplacer pour un client en 2026-07-28.
+
 HTTPS seulement, certificat toujours vérifié (AC interne par `SCANORIA_CA_FILE` ou `NODE_EXTRA_CA_CERTS`), jeton jamais journalisé ; un jeton refusé revient comme erreur JSON-RPC (`-32001`), un serveur injoignable aussi (`-32000`).
 
 ### claude.ai, Claude Desktop et Cowork : tunnel MCP de Claude Enterprise
@@ -162,6 +165,19 @@ Ces connecteurs partent des serveurs d'Anthropic ; l'appliance n'est jamais expo
 3. Dans claude.ai (paramètres de l'organisation, connecteurs), le propriétaire ajoute le connecteur avec la configuration OAuth du tunnel, valeurs affichées par la console : URL du connecteur ; *Issuer* `https://<appliance>` ; *Authorization endpoint* `https://<appliance>/oauth/authorize` (le navigateur de la personne est sur le réseau de l'entreprise et joint l'appliance directement) ; *Token endpoint* et *Registration endpoint* sous le nom du tunnel (`https://scanoria.<domaine du tunnel>/oauth/token`, `/oauth/register`). Adresse de retour de claude.ai enregistrée par l'enregistrement dynamique.
 
 Limites connues : ce parcours est écrit d'après la documentation des tunnels (décembre 2026) et vérifié par les tests avec une adresse de tunnel d'exemple, pas encore sur un tunnel réel. nginx ne répond qu'au nom de l'appliance : si `mcp-proxy` transmettait le nom du tunnel dans l'en-tête `Host`, la requête serait refusée (`444`) ; il faut alors que la route présente le nom de l'appliance.
+
+### Révisions du protocole
+
+Le serveur sert deux époques sur le même point `/mcp`, choisies requête par requête ([versioning](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning), [transport](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http)) :
+
+| | 2026-07-28 | 2025-11-25, 2025-06-18, 2025-03-26 |
+|---|---|---|
+| Reconnue à | une version dans `params._meta` | la poignée de main `initialize` |
+| Méthodes | `server/discover`, `tools/list`, `tools/call` | `initialize`, `ping`, `tools/list`, `tools/call` |
+| En-têtes exigés | `MCP-Protocol-Version`, `Mcp-Method`, `Mcp-Name` (appel d'outil), identiques au corps | `MCP-Protocol-Version` seulement s'il est présent |
+| Méthode inconnue | `404`, `-32601` | `200`, `-32601` |
+
+En 2026-07-28, un en-tête absent ou différent du corps rend `400` / `-32020`, un `_meta` incomplet `400` / `-32602`, et une version non prise en charge `400` / `-32022` avec la liste `supported` (aussi pour une version inconnue dans le seul en-tête). `initialize` ne négocie jamais 2026-07-28. Chaque résultat porte `resultType` et `io.modelcontextprotocol/serverInfo` ; `server/discover` et `tools/list` annoncent un cache privé de 5 minutes.
 
 Ce que fait le serveur à chaque appel :
 
