@@ -1,0 +1,8 @@
+name: agent
+on: workflow_dispatch
+permissions: {}
+jobs:
+  revue:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: claude -p "Relis ce dépôt" --dangerously-skip-permissions

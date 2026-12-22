@@ -15,7 +15,7 @@
 // request_exception), portées d'action réservées aux opérateurs, quota de
 // 20 analyses par heure, demande non humaine jamais approuvable par le
 // propriétaire du jeton.
-// 1.4.14 : profils, journal d'un module (masqué, borné), relance et annulation,
+// 1.4.15 : profils, journal d'un module (masqué, borné), relance et annulation,
 // lecture du correctif proposé et des avis, sans jamais demander de correctif.
 
 import { randomBytes } from 'node:crypto'

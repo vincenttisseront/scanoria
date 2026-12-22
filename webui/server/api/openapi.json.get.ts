@@ -169,6 +169,7 @@ const OPS: Record<string, Record<string, Op>> = {
   '/api/scans/{id}/report': {
     get: { summary: 'Scan report (§ 6.3): plain-language summary for non-technical readers (no AI), verdict, open problems of the consolidated view (F16), coverage, tools; optional AI summary (I5) marked; ?format=html (printable page, default) | pdf, ?locale=fr|en, ?download=true; never a secret value or code excerpt; audited', role: 'viewer' },
   },
+  '/api/scans/{id}/fix-prompt': { get: { summary: 'Fix prompt of the problems to fix of a scan (1.4.14), highest priority first: { text, included, total } (at most 40 problems, the rest is counted; empty text when nothing is left to fix); same rules as /api/findings/{id}/fix-prompt; unconfirmed AI findings are left out', role: 'viewer' } },
   '/api/badges/{name}': { get: { summary: 'Latest verdict badge (appliance scans only, never an external upload), /api/badges/<project slug>.svg (404 unless enabled for the project)', role: 'public' } },
   '/api/badges/projects/{id}': { put: { summary: 'Enable or disable the public badge of a project (disabled by default)', role: 'operator', body: 'BadgeUpdate' } },
   ...PROJECT_OPS,
@@ -218,6 +219,7 @@ const OPS: Record<string, Record<string, Op>> = {
   '/api/dashboard/health': { get: { summary: 'Overall health of the dashboard: level (good, warning, critical), score out of 100 and reasons ranked by weight (code, level, weight, params, to), from the published state, modules and feeds, open findings, last verdict of each active project and last successful backup. Counts and service, module or feed names only; indicative, never part of a verdict', role: 'viewer' } },
   '/api/findings/trend': { get: { summary: 'Open findings per project at the end of each day over days=7..90 (default 30): all severities but info, and critical or high (1.1)', role: 'viewer' } },
   '/api/findings/{id}': { get: { summary: 'Finding detail (masked snippet, scans where it appears); never a secret value', role: 'viewer' } },
+  '/api/findings/{id}/fix-prompt': { get: { summary: 'Fix prompt of a finding (1.4.14), to paste into a coding agent; written without AI, nothing is sent: { text, included, total }; ?locale=fr|en; repository data delimited by a random tag, secrets masked, no message or excerpt for a secret; 403 E_AI_OPT_OUT for a project marked no data sent to AI; audited', role: 'viewer' } },
   '/api/findings/{id}/status': { post: { summary: 'Triage a finding. accepted (reason and end date) files an exception request for admin approval and answers 202 with exception_request; false-positive refused 403 E_TRIAGE_NOT_ALLOWED to non-human accounts and commit authors; 409 E_MALICIOUS for a malicious package', role: 'operator', body: 'FindingStatus' } },
   '/api/findings/{id}/secret': { post: { summary: 'Secret follow-up (to-revoke, revoked, false-positive) with date and author', role: 'operator', body: 'SecretState' } },
   '/api/findings/{id}/ai': { get: { summary: 'Origin of an AI module finding (contract 32): confirmed or not (out of the verdict until confirmed), model and digest', role: 'viewer' } },

@@ -14,11 +14,11 @@ packs:
     technologies: []
   - id: node
     name: Node.js
-    modules: [gitleaks, osv-scanner, trivy, syft, grype, supply-check]
+    modules: [gitleaks, osv-scanner, trivy, syft, grype, supply-check, agent-check]
     technologies: [javascript, typescript, npm]
   - id: python
     name: Python
-    modules: [gitleaks, osv-scanner, trivy, syft, grype, supply-check]
+    modules: [gitleaks, osv-scanner, trivy, syft, grype, supply-check, agent-check]
     technologies: [python, pip, poetry]
   - id: java
     name: Java

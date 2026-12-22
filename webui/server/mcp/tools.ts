@@ -8,7 +8,7 @@
 // lancer une analyse (jamais de DAST actif), attendre son verdict, demander une
 // exception (demande non humaine, circuit F5). Aucun outil n'approuve, ne trie
 // ni ne règle quoi que ce soit (J15).
-// 1.4.14 : profils, journal d'un module, relance et annulation d'une analyse,
+// 1.4.15 : profils, journal d'un module, relance et annulation d'une analyse,
 // lecture du correctif déjà proposé et de l'historique des avis. Aucun outil ne
 // demande de correctif : un correctif vérifié ouvre une PR sur la forge (I4).
 

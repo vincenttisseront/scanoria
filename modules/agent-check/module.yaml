@@ -1,0 +1,87 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Vincent Tisseront
+#
+# Module agent-check (1.4.14) : audit, SANS RIEN EXÉCUTER, des réglages
+# d'agents de codage et de serveurs MCP versionnés dans le dépôt (Claude Code,
+# Codex, Cursor, Gemini CLI, VS Code, OpenCode…) et des travaux de CI qui
+# lancent un agent : confirmations désactivées, permissions trop larges,
+# commandes destructrices, envoi de secrets, scripts téléchargés puis exécutés,
+# paquets sans version, serveurs MCP distants. Complète mcp-scanner (texte des
+# outils MCP), skill-scanner (skills) et cicd-check (caractères cachés).
+# Outil de l'appliance (scan-tools/agent-check, bibliothèque standard), monté
+# en lecture seule sur /scanoria et lancé par le python3 de l'image officielle
+# python, la même que cicd-check.
+#
+# Gravités ≤ medium : avec le gate par défaut (sast_block_from: high), aucun
+# verdict ne change.
+id: agent-check
+name: Audit des agents IA et MCP
+description:
+  fr: Audite sans rien exécuter les réglages d'agents de codage et de serveurs MCP du dépôt (permissions trop larges, commandes destructrices, envoi de secrets, paquets sans version, serveurs distants).
+  en: Audits, without running anything, the coding agent and MCP server settings of the repository (over-broad permissions, destructive commands, secret transfers, unpinned packages, remote servers).
+type: scanner
+categories: [sast]
+license:
+  spdx: AGPL-3.0-or-later
+  url: https://spdx.org/licenses/AGPL-3.0-or-later.html
+  restrictions: none
+  verified_at: "2026-12-22"
+# Outil livré avec l'appliance (src/rootfs/usr/lib/scanoria/scan-tools/agent-check, AGPL-3.0-or-later) ;
+# l'amont ci-dessous est celui de l'image qui l'exécute.
+upstream:
+  homepage: https://www.python.org/
+  source: https://github.com/docker-library/python
+image: docker.io/library/python@sha256:7249d5587b78209a006dc4a3b5340678f84ea729239193aa559962cd8c1fce50
+version: "1.0.0"
+resources: { min_ram_mb: 256, min_cpu: 1, disk_mb: 200 }
+hostname: null
+requires: { modules: [git-fetch], feeds: [], appliance: ">=1.4.14" }
+conflicts: []
+needs: { sysctl: {}, postgres: false }
+options:
+  type: object
+  additionalProperties: false
+  properties: {}
+scan:
+  inputs: [repo, archive]
+  command: ["python3", "-I", "/scanoria/agent_check.py", "/src", "/out/agents.sarif"]
+  tool: agent-check
+  # V6 : réglages d'agents et travaux de CI (un agent peut y être lancé sans confirmation).
+  applies_to:
+    detect: [ci]
+    paths:
+      - "**/.claude/**"
+      - "**/.codex/config.toml"
+      - "**/.grok/config.toml"
+      - "**/.cursor/**"
+      - "**/.gemini/settings.json"
+      - "**/.vscode/settings.json"
+      - "**/hooks/hooks.json"
+      - "{.mcp.json,mcp.json,mcp_config.json,mcp-config.json,mcp_settings.json}"
+      - "{claude_desktop_config.json,cline_mcp_settings.json}"
+      - "{opencode.json,opencode.jsonc}"
+      - "SKILL.md"
+      - "{action.yml,action.yaml}"
+  timeout_s: 300
+  network: none
+  exit_codes_ok: [0]
+outputs:
+  sarif: { path: /out/agents.sarif, version: "2.1.0" }
+testbed:
+  path: testbed/
+  expect:
+    # Claude Code, Codex, travail de CI.
+    - { rule: agent-check/approval-bypass, min: 3 }
+    - { rule: agent-check/broad-permission, min: 4 }
+    - { rule: agent-check/interpreter-permission, min: 1 }
+    - { rule: agent-check/destructive-command, min: 1 }
+    - { rule: agent-check/remote-code, min: 1 }
+    - { rule: agent-check/secret-access, min: 1 }
+    - { rule: agent-check/secret-transfer, min: 1 }
+    - { rule: agent-check/inline-secret, min: 1 }
+    - { rule: agent-check/endpoint-override, min: 1 }
+    - { rule: agent-check/mcp-cleartext, min: 1 }
+    - { rule: agent-check/mcp-remote-server, min: 1 }
+    - { rule: agent-check/unpinned-package, min: 2 }
+health: { command: ["python3", "--version"] }
+upgrade: { policy: on-demand }

@@ -1,6 +1,6 @@
 {
   "name": "scanoria-console",
-  "version": "1.4.14",
+  "version": "1.4.15",
   "private": true,
   "description": "Scanoria appliance web console",
   "license": "AGPL-3.0-or-later",
@@ -82,6 +82,9 @@
     "js-beautify": {
       "glob": "14.0.6",
       "editorconfig": "4.0.1"
+    },
+    "linkedom": {
+      "htmlparser2": "12.0.0"
     }
   }
 }

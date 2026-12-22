@@ -269,6 +269,7 @@ const reasonText = (m: PlanModule) => (m.reason === 'included'
         />
         <FindingsExportMenu :query="{ scan_id: scan.id, grouped: 'true' }" />
         <ScansReportMenu :scan-id="scan.id" />
+        <FindingsFixPrompt :url="`/api/scans/${scan.id}/fix-prompt`" />
       </template>
       <template v-if="scan && canAct">
         <UButton

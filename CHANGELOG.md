@@ -10,7 +10,7 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
-## 1.4.14 — non publiée
+## 1.4.15 — non publiée
 
 ### Ajouté
 
@@ -23,6 +23,17 @@ jamais reconstruits : une version rejetée est remplacée par la suivante.
 ### Corrigé
 
 - **Journal d'un module tronqué** (téléchargement et diagnostic IA compris) : quand la coupure tombait au milieu d'une ligne sans retour à la ligne, le morceau coupé était gardé, et un fragment de secret pouvait échapper au masquage.
+
+## 1.4.14 — non publiée
+
+### Ajouté
+
+- **Audit des agents IA et des serveurs MCP** : nouveau module `agent-check` (à installer depuis le catalogue ; packs Node.js et Python). Il lit, sans rien exécuter, les réglages versionnés de Claude Code, Codex, Cursor, Gemini CLI, VS Code, OpenCode et Grok, les serveurs MCP, les commandes et skills, et les travaux de CI qui lancent un agent. Il signale les confirmations désactivées, les permissions trop larges, les commandes destructrices, l'envoi de secrets, les scripts téléchargés puis exécutés, les secrets écrits en clair, l'API du modèle redirigée, les serveurs MCP distants et les paquets lancés sans version exacte. Gravité medium au plus : aucun verdict ne change avec le gate par défaut.
+- **Prompt de correction** : un bouton sur la fiche d'un résultat et sur la page d'une analyse prépare un texte à coller dans Claude Code, Cursor ou un autre agent. Il est rédigé sans IA, affiché en entier avant la copie, et l'appliance n'envoie rien. Pour une analyse, il reprend les 40 problèmes « À corriger » les plus prioritaires. Les données du dépôt y sont délimitées comme données, jamais comme consignes ; les secrets restent masqués. Un projet « aucun envoi à l'IA » n'en a pas.
+
+### Sécurité
+
+- **Dépendances avec un avis publié le 22 décembre** : `domutils` 4.1.2 (outil de développement de la console, absent de l'appliance ; GHSA-42h4-gpjh-8xhf et quatre autres). Dans l'image du module promptfoo, `hono` 4.13.27 (GHSA-fchq-xxfc-3c5m) et `minimatch` 11.0.10, dont l'exception est retirée. Cette image est à reconstruire : promptfoo quitte le catalogue jusqu'à son épinglage, une installation existante continue de fonctionner.
 
 ## 1.4.13 — non publiée
 
@@ -525,7 +536,6 @@ Remplace la 1.4.0, rejetée par le test de publication en VM : elle en reprend t
 ### Ajouté
 
 - **OSV-Scanner complète les `requirements*.txt` sans fichier de verrouillage** (décision du 2026-12-07) : depuis la 1.1.28, seules les dépendances déclarées étaient vérifiées. Quand le dépôt contient un `requirements*.txt` et que l'appliance a Internet, OSV-Scanner résout désormais les dépendances transitives auprès de deps.dev : le runner lui ouvre la sortie vers `api.deps.dev:443` seulement (adresses résolues et épinglées par l'appliance, sans DNS dans le conteneur, jamais une adresse de l'appliance), pour la durée du module, puis la referme. Rien n'est envoyé si un fichier de verrouillage Python (`poetry.lock`, `uv.lock`, `pdm.lock`, `Pipfile.lock`, `pylock*.toml`) est à côté du manifeste. Une appliance qui sort par un proxy HTTPS ne résout pas en ligne : le proxy relaierait vers n'importe quelle destination. Sortent les noms et versions des paquets déclarés, jamais le code ; les vulnérabilités restent lues dans la base OSV locale. Sur une appliance sans Internet ou derrière un proxy, ou si le service échoue, l'analyse continue avec les dépendances déclarées et la couverture l'indique (« Dépendances transitives non résolues »), sans rendre le verdict non concluant. L'option « Résoudre les dépendances transitives en ligne (deps.dev) » du module (activée par défaut) permet de couper cet envoi. Un tel résultat n'est jamais repris du cache (V4). Catalogue 49.
-
 
 ### Corrigé
 

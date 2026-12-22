@@ -134,6 +134,14 @@ When AI is enabled, a finding may carry an explanation, a triage suggestion
 or a verified fix, always marked "suggested by AI". They are only
 suggestions: the status only changes when you click.
 
+To fix with your own coding agent (Claude Code, Cursor…), the **Fix prompt**
+button of the sheet prepares a text to paste into the agent, opened on the
+repository; the one on a scan page covers the 40 highest-priority problems "To
+fix". The whole text is shown before you copy it: the appliance sends nothing,
+but what you paste reaches your agent's AI. Secrets are masked in it. A project
+marked "no data sent to AI" has no prompt. Run a new scan after the fix to
+confirm it.
+
 ## 5. Triage
 
 Each finding has a status: `new`, `confirmed`, `false positive`, `accepted
