@@ -87,10 +87,11 @@ const ANSI_RE = /\u001B(?:\[[0-9;?]{0,32}[ -/]{0,8}[@-~]|\][^\u0007\u001B]{0,256
  * puis masqué de nouveau (un caractère invisible ne doit pas couper un secret
  * devant le masquage). Garde la fin, là où se trouve l'erreur.
  */
-export function cleanLog(input: string, max: number): CleanText {
+export function cleanLog(input: string, max: number): { text: CleanText, cut: boolean } {
   const bare = input.replace(ANSI_RE, '').replace(/\r\n?/g, '\n').replace(CONTROL_RE, '')
   const masked = maskLog(bare, { aggressive: true })
-  return new CleanText(masked.length > max ? `…${masked.slice(masked.length - max + 1)}` : masked)
+  const cut = masked.length > max
+  return { text: new CleanText(cut ? `…${masked.slice(masked.length - max + 1)}` : masked), cut }
 }
 
 /**

@@ -79,6 +79,18 @@ export interface ModuleLog {
 const OMITTED = '\n[…]\n'
 
 /**
+ * Retire le fragment coupé en tête de fenêtre : la ligne entière, ou, sans
+ * retour à la ligne utile, jusqu'au premier délimiteur (un secret n'en contient
+ * pas : aucun morceau de secret ne reste devant le masquage).
+ */
+function dropPartialHead(text: string): string {
+  const nl = text.indexOf('\n')
+  if (nl >= 0 && nl < text.length - 1) return text.slice(nl + 1)
+  const cut = text.search(CUT_RE)
+  return cut >= 0 ? text.slice(cut + 1) : ''
+}
+
+/**
  * Lit un journal copié par le worker (chemin relatif validé), borné puis masqué ;
  * null s'il n'existe pas. Au-delà de la borne : début et fin (l'erreur est
  * souvent à la fin), ou la fin seule avec `tail`.
@@ -109,14 +121,13 @@ export async function readModuleLog(logsDir: string, rel: string | null, opts: {
     }
     else if (opts.tail) {
       // Fin de journal : la première ligne, sans doute coupée, est retirée.
-      text = await read(st.size - max, max)
-      text = text.slice(text.indexOf('\n') + 1)
+      text = dropPartialHead(await read(st.size - max, max))
     }
     else {
       const half = Math.floor(max / 2)
       const head = await read(0, half)
       const tail = await read(st.size - half, half)
-      text = head.slice(0, head.lastIndexOf('\n') + 1) + OMITTED + tail.slice(tail.indexOf('\n') + 1)
+      text = head.slice(0, head.lastIndexOf('\n') + 1) + OMITTED + dropPartialHead(tail)
     }
     return { text: maskLog(text, { aggressive: opts.aggressive }), truncated }
   }

@@ -723,7 +723,7 @@ export default {
     allProjects: 'Tous les projets visibles',
     projectsCount: '{n} projet(s)',
     scopeRead: 'Lecture toujours permise : projets, analyses, verdicts, résultats, chemin critique, rapports de release.',
-    scopeScan: 'Lancer, relancer et annuler des analyses, attendre leur verdict et lire les journaux des outils (jamais de DAST actif, 20 lancements par heure au plus)',
+    scopeScan: 'Lancer une analyse et attendre son verdict, relancer ou annuler une analyse, lire les journaux des outils (jamais de DAST actif, 20 lancements par heure au plus)',
     scopeException: 'Demander une exception pour un résultat (un administrateur l’approuve ou la refuse dans la console, jamais vous pour une demande de votre jeton)',
     scopeViewer: 'Lancer une analyse et demander une exception demandent le rôle opérateur.',
     oauthBadge: 'OAuth',

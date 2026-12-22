@@ -519,8 +519,9 @@ export const TOOLS: ToolDef[] = [
         { maxBytes: max, tail: true, aggressive: true })
       if (!log) throw new McpToolError('E_SCAN_LOG', 'no log for this module of this scan')
       await auditScan(db, caller, 'scan.log-download', id, 'success', { module: a.module, truncated: log.truncated })
+      const clean = cleanLog(log.text, max)
       return {
-        data: { scan_id: id, module: a.module, truncated: log.truncated, log: cleanLog(log.text, max) },
+        data: { scan_id: id, module: a.module, truncated: log.truncated || clean.cut, log: clean.text },
         projectId: scan.project_id,
       }
     },
@@ -569,8 +570,8 @@ export const TOOLS: ToolDef[] = [
     name: 'get_fix',
     title: { fr: 'Lire le correctif proposé', en: 'Read the proposed fix' },
     description: {
-      fr: 'Correctif déjà proposé par l\'IA de l\'appliance pour un résultat, s\'il existe : diff, état, vérification. Cet outil ne demande aucun correctif et n\'ouvre aucune PR. Seul un diff marqué verified a été vérifié par le scanner ; si diff_modified est vrai, des passages ont été masqués et le diff ne s\'applique pas tel quel. Un diff reste une proposition à relire.',
-      en: 'Fix already proposed by the appliance\'s AI for a finding, if any: diff, state, verification. This tool requests no fix and opens no PR. Only a diff marked verified was checked by the scanner; when diff_modified is true, parts were masked and the diff does not apply as is. A diff is always a proposal to review.',
+      fr: 'Correctif déjà proposé par l\'IA de l\'appliance pour un résultat, s\'il existe : diff, état, vérification. Cet outil ne demande aucun correctif et n\'ouvre aucune PR. Seul un diff marqué verified a été vérifié par le scanner ; si diff_modified est vrai, des passages ont été masqués ou coupés et le diff ne s\'applique pas tel quel. Les fins de ligne sont rendues en LF. Un diff reste une proposition à relire.',
+      en: 'Fix already proposed by the appliance\'s AI for a finding, if any: diff, state, verification. This tool requests no fix and opens no PR. Only a diff marked verified was checked by the scanner; when diff_modified is true, parts were masked or cut off and the diff does not apply as is. Line endings are returned as LF. A diff is always a proposal to review.',
     },
     scope: 'read',
     role: 'viewer',
@@ -579,7 +580,9 @@ export const TOOLS: ToolDef[] = [
       const id = String(a.finding_id).toLowerCase()
       const projectId = await visibleFinding(db, caller, id)
       const { remediation: r, task } = await findingFix(db, id)
-      // Ni adresse de la forge (pr_url) ni identifiant : le numéro et la branche suffisent.
+      // Sans adresse de la forge (pr_url) : le numéro et la branche suffisent.
+      // diff_modified : masquage, caractères retirés ou troncature, pas les seules fins de ligne.
+      const diff = r?.diff == null ? null : r.diff.replace(/\r\n?/g, '\n').normalize('NFC')
       const fix = r && {
         proposed_by_ai: true,
         state: r.state,
@@ -589,8 +592,8 @@ export const TOOLS: ToolDef[] = [
         model: r.model,
         model_digest: r.model_digest,
         summary: r.summary === null ? null : hostileText(r.summary),
-        diff: r.diff === null ? null : cleanText(r.diff, DIFF_MAX),
-        diff_modified: r.diff !== null && hostileText(r.diff, DIFF_MAX) !== r.diff,
+        diff: diff === null ? null : cleanText(diff, DIFF_MAX),
+        diff_modified: diff !== null && hostileText(diff, DIFF_MAX) !== diff,
         evidence: r.verification,
         error: r.error === null ? null : hostileText(r.error),
         branch: r.branch,

@@ -577,7 +577,7 @@
     {
       "name": "get_fix",
       "title": "Read the proposed fix",
-      "description": "Fix already proposed by the appliance's AI for a finding, if any: diff, state, verification. This tool requests no fix and opens no PR. Only a diff marked verified was checked by the scanner; when diff_modified is true, parts were masked and the diff does not apply as is. A diff is always a proposal to review.",
+      "description": "Fix already proposed by the appliance's AI for a finding, if any: diff, state, verification. This tool requests no fix and opens no PR. Only a diff marked verified was checked by the scanner; when diff_modified is true, parts were masked or cut off and the diff does not apply as is. Line endings are returned as LF. A diff is always a proposal to review.",
       "inputSchema": {
         "type": "object",
         "properties": {

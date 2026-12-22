@@ -20,6 +20,10 @@ jamais reconstruits : une version rejetée est remplacée par la suivante.
 
 - **La portée `scan` couvre davantage** : les jetons et les connexions OAuth qui l'ont déjà peuvent maintenant relancer et **annuler** des analyses des projets qu'ils voient (y compris lancées par une CI ou un planning) et lire les journaux des outils. Pour l'éviter, révoquer le jeton et en créer un en lecture seule.
 
+### Corrigé
+
+- **Journal d'un module tronqué** (téléchargement et diagnostic IA compris) : quand la coupure tombait au milieu d'une ligne sans retour à la ligne, le morceau coupé était gardé, et un fragment de secret pouvait échapper au masquage.
+
 ## 1.4.13 — non publiée
 
 ### Corrigé

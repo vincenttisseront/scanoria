@@ -577,7 +577,7 @@
     {
       "name": "get_fix",
       "title": "Lire le correctif proposé",
-      "description": "Correctif déjà proposé par l'IA de l'appliance pour un résultat, s'il existe : diff, état, vérification. Cet outil ne demande aucun correctif et n'ouvre aucune PR. Seul un diff marqué verified a été vérifié par le scanner ; si diff_modified est vrai, des passages ont été masqués et le diff ne s'applique pas tel quel. Un diff reste une proposition à relire.",
+      "description": "Correctif déjà proposé par l'IA de l'appliance pour un résultat, s'il existe : diff, état, vérification. Cet outil ne demande aucun correctif et n'ouvre aucune PR. Seul un diff marqué verified a été vérifié par le scanner ; si diff_modified est vrai, des passages ont été masqués ou coupés et le diff ne s'applique pas tel quel. Les fins de ligne sont rendues en LF. Un diff reste une proposition à relire.",
       "inputSchema": {
         "type": "object",
         "properties": {
