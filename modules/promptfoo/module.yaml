@@ -43,7 +43,7 @@ upstream:
 # Reconstruite le 2026-12-02 : « overrides » (cross-spawn 7.1.2, ws 8.23.1) pour les avis
 # GHSA-ghv9-86vm-4v8m et ws 8.21.x figés par l'amont ; nouvelle étiquette, pas de remplacement.
 # Reconstruite le 2026-12-22 : hono 4.13.27 (GHSA-fchq-xxfc-3c5m) et minimatch 11.0.10 (GHSA-3924-r96c-gp9w).
-image_pending: true
+image: ghcr.io/vincenttisseront/scanoria-promptfoo@sha256:b5f36156e2c708e90447998055c19e5391c26e15b3dbe64b93f553c935fdbc81
 version: "0.126.0+scanoria.2"
 resources: { min_ram_mb: 1536, min_cpu: 1, disk_mb: 2000 }
 hostname: null
