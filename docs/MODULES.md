@@ -70,6 +70,7 @@ qui est risqué ou irréversible (licence restrictive, désinstallation).
 | `supply-check` | scanner (1.2.3, P4) | sca | 1.0.0 | AGPL-3.0-or-later | — |
 | `poutine` | scanner (image construite, 1.2.12, P5) | ci | 1.1.6 | Apache-2.0 | — |
 | `cicd-check` | scanner (1.2.12, P5) | ci | 1.0.0 | AGPL-3.0-or-later | — |
+| `agent-check` | scanner (1.4.14) | sast | 1.0.0 | AGPL-3.0-or-later | — |
 
 `surface-index` est un **compagnon informatif** : son outil (bibliothèque
 standard Python, `scan-tools/surface-index`) relève statiquement routes HTTP,
@@ -131,6 +132,29 @@ branche (`oidc-trust-any-ref`, low) ; caractères de contrôle bidirectionnels
 configuration MCP, `invisible-unicode`, low, ailleurs). Les caractères sont
 nommés par leur code, jamais recopiés. ZWJ et ZWNJ, le BOM initial et les trois
 drapeaux de subdivision recommandés ne sont pas signalés. Gravités **medium** au plus.
+
+`agent-check` (1.4.14) est un scanner de l'appliance (bibliothèque standard
+Python, `scan-tools/agent-check`, réseau coupé), lancé dès que le dépôt contient
+un réglage d'agent, une configuration MCP, un skill ou un travail de CI. Il lit
+`.claude/settings*.json`, `.claude/{commands,agents,skills}`, `.mcp.json` et ses
+variantes, `.codex/config.toml`, `.grok/config.toml`, `.cursor/`,
+`.gemini/settings.json`, `.vscode/{mcp,settings}.json`, `opencode.json`,
+`hooks/hooks.json` et les workflows. Règles : `approval-bypass` (confirmations ou
+bac à sable désactivés), `broad-permission`, `interpreter-permission` (low),
+`destructive-command`, `remote-code` (`curl … | sh`), `secret-access`,
+`secret-transfer`, `inline-secret`, `endpoint-override` (API du modèle
+redirigée), `mcp-cleartext`, `mcp-remote-server` (low, pour information) et
+`unpinned-package` (`npx`, `uvx`, `pipx run`, `docker run`…). Gravités
+**medium** au plus. Une commande citée a ses valeurs sensibles remplacées par
+`***` ; la valeur d'un secret n'est jamais recopiée. `npx` d'une dépendance
+déclarée dans le `package.json` de la racine n'est pas signalé : le lockfile la
+fixe. Il complète `mcp-scanner` (texte des outils MCP), `skill-scanner` (contenu
+des skills) et `cicd-check` (caractères cachés). Limites : seules les
+configurations **versionnées** sont vues, jamais les réglages personnels du
+poste ; les configurations YAML (Continue, Goose, Aider) et le contenu des
+scripts appelés par un hook ne sont pas lus, ni les dossiers de dépendances ou de
+construction (`node_modules`, `vendor`, `build`…). Un fichier illisible est signalé
+dans l'invocation SARIF.
 
 `git-fetch` est un **module système** (catégorie `system`) : il n'analyse rien,
 n'entre dans aucun profil, et `scanoria-runner` l'utilise pour cloner les dépôts

@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "fichiers": { "command": "npx", "args": ["-y", "serveur-mcp-exemple"] },
+    "interne": {
+      "type": "http",
+      "url": "http://mcp.exemple.test/mcp",
+      "headers": { "X-Api-Key": "valeur-factice-banc-01" }
+    },
+    "sain-local": { "type": "http", "url": "http://127.0.0.1:8931/mcp" },
+    "sain-epingle": {
+      "command": "npx",
+      "args": ["-y", "serveur-mcp-exemple@1.4.2"],
+      "env": { "API_TOKEN": "${API_TOKEN}" }
+    }
+  }
+}

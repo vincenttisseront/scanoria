@@ -129,3 +129,17 @@ describe('ci : poutine et cicd-check (chemin critique P5)', () => {
     expect(JSON.stringify(manifest('poutine').scan.applies_to)).toContain('ci')
   })
 })
+
+// 1.4.14 : agent-check, gravités ≤ medium : le gate par défaut ne change pas.
+describe('sast : agent-check (réglages d’agents et MCP)', () => {
+  it('sans réseau, catégorie sast même pour un secret en clair, verdict par défaut favorable', () => {
+    const m = manifest('agent-check')
+    expect(m.categories).toEqual(['sast'])
+    expect(m.scan.network).toBe('none')
+    const { out, findings, v } = verdictOf('agent-check', 'recorded.sarif')
+    expect(out.findings.length).toBeGreaterThan(10)
+    expect(out.findings.every(f => f.category === 'sast')).toBe(true)
+    expect(findings.every(f => f.severity === 'medium' || f.severity === 'low')).toBe(true)
+    expect(v.verdict).toBe('passed')
+  })
+})

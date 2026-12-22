@@ -1,0 +1,5 @@
+{
+  "mcpServers": {
+    "tickets": { "httpUrl": "https://tickets.exemple.test/mcp", "trust": true }
+  }
+}

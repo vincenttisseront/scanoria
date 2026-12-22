@@ -1209,6 +1209,11 @@ const setSecret = (state: 'to-revoke' | 'false-positive') => post('secret', { st
             :kev="detail.kev"
             @jump="jump"
           />
+          <FindingsFixPrompt
+            v-if="['new', 'confirmed'].includes(detail.status)"
+            :key="detail.id"
+            :url="`/api/findings/${detail.id}/fix-prompt`"
+          />
           <FindingsCorrelationGroup
             v-model:apply-to-group="applyToGroup"
             :finding-id="detail.id"

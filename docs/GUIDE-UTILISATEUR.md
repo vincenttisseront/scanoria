@@ -158,6 +158,15 @@ suggestion de tri ou un correctif vérifié, toujours marqués « proposé par
 IA ». Ce ne sont que des propositions : le statut ne change que par votre
 clic.
 
+Pour corriger avec votre propre agent de codage (Claude Code, Cursor…), le
+bouton **Prompt de correction** de la fiche prépare un texte à coller dans
+l'agent, ouvert sur le dépôt ; celui de la page d'une analyse reprend les 40
+problèmes « À corriger » les plus prioritaires. Le texte s'affiche en entier
+avant la copie : l'appliance n'envoie rien, mais ce que vous collez part chez
+l'IA de votre agent. Les secrets y sont masqués. Un projet « aucun envoi à
+l'IA » n'a pas de prompt. Relancez une analyse après la correction pour la
+confirmer.
+
 ## 5. Trier
 
 Chaque résultat a un statut : `nouveau`, `confirmé`, `faux positif`,

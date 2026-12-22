@@ -89,7 +89,8 @@ EOF
 		check "$id : licence vérifiée en amont (date)" jq -e '.license.verified_at | test("^2026-")' "$TMP/m.json"
 	fi
 done
-leak=$(grep -rlE 'claude|/home/|/Users/' "$ROOT"/modules/*/tests/ 2> /dev/null || true)
+# « .claude/ » est un nom de fichier analysé par agent-check : seuls les chemins de la machine d'enregistrement comptent.
+leak=$(grep -rlE '/tmp/|claude\.ai|/home/|/Users/' "$ROOT"/modules/*/tests/ 2> /dev/null || true)
 [[ -z "$leak" ]] && ok "sorties enregistrées sans chemin local" || ko "chemins locaux dans : $leak"
 
 # Options de ligne de commande relevées par sous-commande (tests/cli-flags.json, 1.1.27) :

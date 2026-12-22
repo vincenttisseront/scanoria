@@ -1,0 +1,6 @@
+approval_policy = "never"
+sandbox_mode = "danger-full-access"
+
+[mcp_servers.recherche]
+command = "uvx"
+args = ["serveur-recherche-exemple"]
