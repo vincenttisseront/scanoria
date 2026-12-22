@@ -52,11 +52,19 @@ Les noms sont en anglais (convention MCP). Les descriptions sont dans la langue 
 | `search_components` : « qui utilise tel composant ou tel CVE ? » (F3) | `read` | viewer | `GET /api/components` |
 | `get_release_report` : rapport de release signé | `read` | viewer | `GET /api/releases/:id/report.json` |
 | `get_watch_feed` : page Veille W12 (après la 1.3) | `read` | viewer | `GET /api/veille` |
+| `list_profiles` `{project?}` : profils ; avec un projet, le profil effectif de chaque déclencheur (1.4.15) | `read` | viewer | `GET /api/profiles`, `/api/projects/:id/profiles` |
+| `get_fix` `{finding}` : correctif **déjà** proposé (I4), diff, état, vérification ; ne demande rien, sans adresse de forge (1.4.15) | `read` | viewer | `GET /api/findings/:id/fix` |
+| `get_advisories` `{finding}` : identifiants d'avis, retrait, historique (W15, 1.4.15) | `read` | viewer | `GET /api/findings/:id/advisories` |
 | `start_scan` `{project, ref, profile}` | `scan` | operator | `POST /api/projects/:id/scans`. **Jamais de DAST actif** par MCP (admin et modale de la console seulement) ; 20 analyses par heure et par jeton |
 | `wait_for_verdict` `{scan, timeout ≤ 240 s}` : progression des outils, puis le verdict ; à rappeler tant que `done` est faux | `scan` | operator | lecture de la file |
+| `get_scan_log` `{scan, module}` : fin du journal d'un outil, secrets masqués (mode IA), séquences de terminal retirées, 20 Ko par défaut, 60 Ko au plus ; audité (1.4.15) | `scan` | operator | `GET /api/scans/:id/modules/:module/log` |
+| `retry_scan` `{scan}` : même projet, même référence, même profil ; même quota que `start_scan`, DAST passif seulement (1.4.15) | `scan` | operator | `POST /api/scans/:id/retry` |
+| `cancel_scan` `{scan}` : analyse en file ou en cours, même lancée par une CI (1.4.15) | `scan` | operator | `POST /api/scans/:id/cancel` |
 | `request_exception` `{finding, reason, until}` | `exception:request` | operator | `POST /api/projects/:id/exception-requests`, `requested_via: mcp`, `requester_is_human: false` |
 
-**Volontairement absents** : approuver ou refuser une exception, changer un statut de tri, confirmer un résultat IA, toucher un réglage, un profil, un gate, un module, une cible DAST, déclencher un déploiement (J11–J13), lire un secret ou un jeton. Ces décisions restent des clics humains dans la console (section 3.5 de CLAUDE.md).
+`retry_scan` et `cancel_scan` refusent les analyses internes de l'appliance (essai d'outil, vérification d'un correctif, remédiation, résultat externe).
+
+**Volontairement absents** : demander un correctif à l'IA (`POST /api/findings/:id/fix`, décision du 2026-12-22 : un correctif vérifié ouvre une PR brouillon sur la forge), approuver ou refuser une exception, changer un statut de tri, confirmer un résultat IA, toucher un réglage, un profil, un gate, un module, une cible DAST, déclencher un déploiement (J11–J13), lire un secret ou un jeton. Ces décisions restent des clics humains dans la console (section 3.5 de CLAUDE.md).
 
 L'assistant I21 n'est pas exposé : Claude fait déjà ce travail lui-même, et ce serait un double appel à l'IA.
 
@@ -91,6 +99,7 @@ Les connecteurs de claude.ai, de Claude Desktop et de Cowork **partent des serve
 | 1.4.4 | M6 (OAuth 2.1 intégré, D1), M7 complété (pont stdio, tunnel) | flux complet code + PKCE, audience, CIMD, enregistrement dynamique, code rejoué, jeton de rafraîchissement réutilisé, jeton refusé sur une autre ressource ; **batterie du SDK officiel** (`@modelcontextprotocol/client`) en HTTPS : découverte, enregistrement, consentement, `iss`, rafraîchissement automatique, pont stdio |
 | 1.4.5 | K5 (Cisco MCP Scanner) lancé sur le serveur MCP de l'appliance en CI | annonce du serveur (`initialize` et `tools/list`, français et anglais, réunies dans `webui/tests/mcp-self/` et vérifiées identiques à ce que rend le gestionnaire du protocole) passée dans l'image du module, confinée comme sur l'appliance : **zéro constat** exigé ; la même annonce aux instructions piégées doit être signalée (témoin) |
 | 1.4.13 | Mise en conformité 2026-07-28 (M1), annoncée depuis la 1.4.0 mais non servie : `server/discover`, en-têtes `Mcp-Method` et `Mcp-Name`, codes `-32020` et `-32022`, `resultType` ; les révisions 2025 restent servies | unitaires sans base ; intégration HTTP ; client officiel du SDK épinglé en 2026-07-28, en HTTPS et par le pont stdio |
+| 1.4.15 | Boucle « analyser, corriger, relancer » : `list_profiles`, `get_scan_log`, `retry_scan`, `cancel_scan`, `get_fix`, `get_advisories` ; aucun outil qui demande un correctif | intégration : portées, projets `ai_opt_out`, masquage et bornes du journal, quota, analyses internes refusées, aucune tâche IA ni remédiation créée |
 
 Chaque version : une PR, une section du `CHANGELOG.md`, CI verte, fusion seulement après la dernière 1.3.x.
 
@@ -105,7 +114,7 @@ Décidé d'office, car cela découle des principes : projets `ai_opt_out` invisi
 ## 9. Utilisation (1.4.0, actions en 1.4.2, OAuth en 1.4.4)
 
 1. Dans la console, **Administration › Accès › Accès MCP** (`/system/mcp`) : « Nouveau jeton MCP ». Au premier jeton, une modale rappelle ce que Claude lira et que ces données quittent le réseau depuis le poste. Le jeton (`scp_…`, 30 jours par défaut, 90 au plus) n'est affiché qu'une fois ; seule son empreinte est gardée en base.
-   Le jeton lit toujours. Depuis la 1.4.2, un opérateur ou un administrateur peut y ajouter deux droits, chacun par une case : **lancer une analyse** (portée `scan` : `start_scan`, `wait_for_verdict`) et **demander une exception** (portée `exception:request` : `request_exception`). Un lecteur ne les voit pas, et l'API les refuse (`E_MCP_SCOPE`).
+   Le jeton lit toujours. Depuis la 1.4.2, un opérateur ou un administrateur peut y ajouter deux droits, chacun par une case : **lancer une analyse** (portée `scan` : `start_scan`, `wait_for_verdict` et, depuis la 1.4.15, `get_scan_log`, `retry_scan`, `cancel_scan`) et **demander une exception** (portée `exception:request` : `request_exception`). Un lecteur ne les voit pas, et l'API les refuse (`E_MCP_SCOPE`).
 2. Sur le poste, ajouter le serveur à Claude Code avec la commande proposée :
 
    ```sh

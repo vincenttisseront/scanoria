@@ -15,9 +15,11 @@
 // request_exception), portées d'action réservées aux opérateurs, quota de
 // 20 analyses par heure, demande non humaine jamais approuvable par le
 // propriétaire du jeton.
+// 1.4.15 : profils, journal d'un module (masqué, borné), relance et annulation,
+// lecture du correctif proposé et des avis, sans jamais demander de correctif.
 
 import { randomBytes } from 'node:crypto'
-import { writeFile } from 'node:fs/promises'
+import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { createApp, createRouter, defineEventHandler, getHeader, toWebHandler } from 'h3'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
@@ -209,7 +211,7 @@ describe.skipIf(!DATABASE_URL)('serveur MCP (1.4.0, PostgreSQL réel)', () => {
     const t = await newToken(operator)
     const r = await mcp(rpc('tools/list'), { token: t.token })
     const tools = r.data.result.tools as { name: string, inputSchema: Json, annotations: Json }[]
-    expect(tools.map(x => x.name).sort()).toEqual(['get_critical_path', 'get_finding', 'get_project', 'get_release_report', 'get_scan', 'get_verdict', 'list_findings', 'list_projects', 'list_scans', 'search_components'])
+    expect(tools.map(x => x.name).sort()).toEqual(['get_advisories', 'get_critical_path', 'get_finding', 'get_fix', 'get_project', 'get_release_report', 'get_scan', 'get_verdict', 'list_findings', 'list_profiles', 'list_projects', 'list_scans', 'search_components'])
     for (const tool of tools) {
       expect(tool.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false })
       expect(tool.inputSchema.type).toBe('object')
@@ -319,7 +321,7 @@ describe.skipIf(!DATABASE_URL)('serveur MCP (1.4.0, PostgreSQL réel)', () => {
     const list = await h.call('/api/account/mcp-tokens', { client: admin })
     expect(list.data.effective_role).toBe('operator')
     const r = await mcp(rpc('tools/list'), { token: t.token })
-    expect(r.data.result.tools).toHaveLength(10)
+    expect(r.data.result.tools).toHaveLength(13)
   })
 
   it('jeton révoqué, expiré, compte désactivé : 401 ; un autre ne peut pas révoquer mon jeton', async () => {
@@ -505,5 +507,122 @@ describe.skipIf(!DATABASE_URL)('serveur MCP (1.4.0, PostgreSQL réel)', () => {
              FROM generate_series(1, 48)`, [ids.alpha, ids.fAlpha, row.created_by])
     const full = await call(t.token, 'request_exception', { finding_id: ids.fAlpha, reason: 'motif', until })
     expect(full.result!.structuredContent).toMatchObject({ error: 'E_QUOTA' })
+  })
+
+  const readToken = async (name: string) => (await newToken(await h.login(name, 'operator'))).token
+  const actionToken = async (name: string) => (await newToken(await h.login(name, 'operator'), { scopes: ['read', 'scan'] })).token
+  const out = (r: Awaited<ReturnType<typeof call>>) => r.result!.structuredContent as Json
+  const insertScan = async (project: string, number: number, trigger: string, status: string, ref = 'main') => (await q<{ id: string }>(
+    `INSERT INTO scans (project_id, number, trigger, priority, ref, profile_id, gate_id, status)
+     VALUES ($1, $2, $3, 50, $4, (SELECT id FROM profiles WHERE slug = 'rapide'), (SELECT id FROM gates WHERE slug = 'defaut'), $5) RETURNING id`,
+    [project, number, trigger, ref, status]))[0]!.id
+
+  it('list_profiles : profils, et profil de chaque déclencheur d\'un projet visible', async () => {
+    const t = { token: await readToken('mcp-profils') }
+    const all = out(await call(t.token, 'list_profiles'))
+    expect((all.items as { slug: string }[]).map(p => p.slug)).toContain('rapide')
+    expect(all.project_triggers).toBeUndefined()
+    const one = out(await call(t.token, 'list_profiles', { project: 'alpha' }))
+    expect(JSON.stringify(one.project_triggers)).toContain('"profile":"rapide"')
+    expect(out(await call(t.token, 'list_profiles', { project: 'cache' }))).toMatchObject({ error: 'E_NOT_FOUND' })
+  })
+
+  it('get_scan_log : portée scan, secrets masqués, séquences de terminal retirées, fin gardée, projet caché introuvable', async () => {
+    const logs = join(h.root, 'scan-logs')
+    process.env.SCANORIA_SCAN_LOGS_DIR = logs
+    const scan = await insertScan(ids.alpha!, 200, 'manual', 'error')
+    const hiddenScan = await insertScan(ids.hidden!, 200, 'manual', 'error')
+    for (const id of [scan, hiddenScan]) {
+      await mkdir(join(logs, id), { recursive: true })
+      // Secret coupé par un caractère invisible : le masquage passe après le retrait.
+      const split = `${secretValue.slice(0, 10)}\u200B${secretValue.slice(10)}`
+      await writeFile(join(logs, id, 'gitleaks.log'),
+        `${'ligne ancienne\n'.repeat(500)}\u001B[31merreur\u001B[0m token=${secretValue}\nautre ${split}\nfatal: fin du journal\n`)
+      await q(`INSERT INTO scan_modules (scan_id, module_id, module_version, status, log_path) VALUES ($1, 'gitleaks', '8.0.0', 'error', $2)`,
+        [id, `${id}/gitleaks.log`])
+    }
+    const ro = { token: await readToken('mcp-log-ro') }
+    expect((await call(ro.token, 'get_scan_log', { scan_id: scan, module: 'gitleaks' })).error?.code).toBe(-32602)
+    const token = await actionToken('mcp-log')
+    const res = out(await call(token, 'get_scan_log', { scan_id: scan, module: 'gitleaks', max_bytes: 1000 }))
+    expect(res).toMatchObject({ truncated: true, module: 'gitleaks' })
+    const text = res.log as string
+    expect(text).toContain('fatal: fin du journal')
+    expect(text).toContain('erreur')
+    expect(text).not.toContain('\u001B')
+    expect(text).not.toContain('[31m')
+    expect(text).not.toContain(secretValue)
+    expect(text).not.toContain(secretValue.slice(10))
+    expect(text.length).toBeLessThanOrEqual(1000)
+    const audit = await q<{ actor_type: string, details: Json }>(`SELECT actor_type, details FROM audit_log WHERE action = 'scan.log-download' AND target_id = $1`, [scan])
+    expect(audit[0]).toMatchObject({ actor_type: 'system', details: { via: 'mcp', module: 'gitleaks' } })
+    // Journal d'une seule ligne : le fragment coupé en tête de fenêtre n'est pas rendu.
+    await writeFile(join(logs, scan, 'gitleaks.log'), `${secretValue},`.repeat(100) + ' fin')
+    const line = out(await call(token, 'get_scan_log', { scan_id: scan, module: 'gitleaks', max_bytes: 1010 }))
+    expect(line.log).toContain('fin')
+    expect(line.log).not.toContain(secretValue.slice(-12))
+    expect(out(await call(token, 'get_scan_log', { scan_id: scan, module: 'trivy' }))).toMatchObject({ error: 'E_SCAN_LOG' })
+    expect(out(await call(token, 'get_scan_log', { scan_id: hiddenScan, module: 'gitleaks' }))).toMatchObject({ error: 'E_NOT_FOUND' })
+    expect(out(await call(token, 'get_scan_log', { scan_id: scan, module: '../x' }))).toMatchObject({ error: 'E_VALIDATION' })
+    delete process.env.SCANORIA_SCAN_LOGS_DIR
+  })
+
+  it('retry_scan et cancel_scan : audit non humain, même quota, analyses internes et projets cachés refusés', async () => {
+    const project = (await q<{ id: string }>(
+      `INSERT INTO projects (slug, name, source_kind, repo_url, profile_id, gate_id, default_branch)
+       VALUES ('delta', 'delta', 'git', 'https://git.exemple.test/acme/delta.git', (SELECT id FROM profiles WHERE slug = 'rapide'),
+               (SELECT id FROM gates WHERE slug = 'defaut'), 'main') RETURNING id`))[0]!.id
+    const failed = await insertScan(project, 1, 'webhook', 'error', 'feature/x')
+    const internal = await insertScan(project, 2, 'remediation', 'running')
+    const hidden = await insertScan(ids.hidden!, 201, 'manual', 'running')
+    const token = await actionToken('mcp-retry')
+
+    const retried = out(await call(token, 'retry_scan', { scan_id: failed }))
+    const row = (await q<{ status: string, trigger: string, ref: string }>('SELECT status, trigger, ref FROM scans WHERE id = $1', [retried.scan_id]))[0]!
+    expect(row).toEqual({ status: 'queued', trigger: 'manual', ref: 'feature/x' })
+    expect((await q<{ n: number }>('SELECT count(*)::int AS n FROM mcp_scan_requests WHERE scan_id = $1', [retried.scan_id]))[0]!.n).toBe(1)
+    const audit = await q<{ details: Json }>(`SELECT details FROM audit_log WHERE action = 'scan.retry' AND target_id = $1`, [retried.scan_id])
+    expect(audit[0]!.details).toMatchObject({ via: 'mcp', retry_of: failed })
+
+    expect(out(await call(token, 'cancel_scan', { scan_id: retried.scan_id }))).toMatchObject({ status: 'cancelled' })
+    expect(out(await call(token, 'cancel_scan', { scan_id: retried.scan_id }))).toMatchObject({ error: 'E_SCAN_STATE' })
+    const cancels = await q<{ outcome: string }>(`SELECT outcome FROM audit_log WHERE action = 'scan.cancel' AND target_id = $1 ORDER BY id`, [retried.scan_id])
+    expect(cancels.map(c => c.outcome)).toEqual(['success', 'failure'])
+
+    for (const tool of ['cancel_scan', 'retry_scan']) {
+      expect(out(await call(token, tool, { scan_id: internal }))).toMatchObject({ error: 'E_SCAN_STATE' })
+      expect(out(await call(token, tool, { scan_id: hidden }))).toMatchObject({ error: 'E_NOT_FOUND' })
+    }
+    expect((await q<{ status: string }>('SELECT status FROM scans WHERE id = ANY($1::uuid[])', [[internal, hidden]])).map(s => s.status)).toEqual(['running', 'running'])
+    const ro = { token: await readToken('mcp-retry-ro') }
+    expect((await call(ro.token, 'cancel_scan', { scan_id: internal })).error?.code).toBe(-32602)
+    const tools = (await mcp(rpc('tools/list'), { token })).data.result.tools as { name: string, annotations: Json }[]
+    expect(tools.find(x => x.name === 'cancel_scan')!.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: true })
+    expect(tools.find(x => x.name === 'retry_scan')!.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false, idempotentHint: false })
+  })
+
+  it('get_fix et get_advisories : lecture seule, diff masqué et signalé, ni adresse de forge ni demande de correctif', async () => {
+    const t = { token: await readToken('mcp-fix') }
+    const count = async () => (await q<{ n: number }>(`SELECT (SELECT count(*) FROM ai_tasks)::int + (SELECT count(*) FROM remediations)::int AS n`))[0]!.n
+    expect(out(await call(t.token, 'get_fix', { finding_id: ids.fAlpha }))).toMatchObject({ fix: null, ai_task: null })
+    await q(`INSERT INTO remediations (project_id, source, finding_id, state, source_scan_id, diff, diff_sha256, verified_at, branch, pr_url)
+             VALUES ($1, 'ai-fix', $2, 'verified', $3, $4::text, encode(sha256(convert_to($4::text, 'UTF8')), 'hex'), now(), 'scanoria/fix-1', 'https://git.exemple.test/acme/alpha/pulls/1')`,
+    [ids.alpha, ids.fAlpha, ids.scanAlpha, `--- a/app/views.py\n+++ b/app/views.py\n@@ -3 +3 @@\n-token=${secretValue}\n+token = os.environ["T"]\n${'+ligne\n'.repeat(900)}`])
+    const before = await count()
+    const res = out(await call(t.token, 'get_fix', { finding_id: ids.fAlpha }))
+    const fix = res.fix as Json
+    expect(fix).toMatchObject({ proposed_by_ai: true, verified: true, state: 'verified', diff_modified: true, branch: 'scanoria/fix-1' })
+    expect((fix.diff as string).length).toBeGreaterThan(4000)
+    expect(JSON.stringify(res)).not.toContain(secretValue)
+    expect(JSON.stringify(res)).not.toContain('git.exemple.test')
+    expect(await count()).toBe(before)
+    // Fins de ligne CRLF seules : le diff n'est pas signalé comme modifié.
+    await q(`UPDATE remediations SET diff = $2::text, diff_sha256 = encode(sha256(convert_to($2::text, 'UTF8')), 'hex') WHERE finding_id = $1`, [ids.fAlpha, '--- a/x\r\n+++ b/x\r\n@@ -1 +1 @@\r\n-a\r\n+b\r\n'])
+    const crlf = out(await call(t.token, 'get_fix', { finding_id: ids.fAlpha })).fix as Json
+    expect(crlf).toMatchObject({ diff_modified: false, diff: '--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n' })
+    expect(out(await call(t.token, 'get_advisories', { finding_id: ids.fAlpha }))).toMatchObject({ ids: ['python.sqli'], withdrawn: null, events: [] })
+    for (const tool of ['get_fix', 'get_advisories']) {
+      expect(out(await call(t.token, tool, { finding_id: ids.fHidden }))).toMatchObject({ error: 'E_NOT_FOUND' })
+    }
   })
 })

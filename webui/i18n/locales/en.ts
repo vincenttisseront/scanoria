@@ -724,7 +724,7 @@ export default {
     allProjects: 'All visible projects',
     projectsCount: '{n} project(s)',
     scopeRead: 'Reading is always allowed: projects, scans, verdicts, findings, critical path, release reports.',
-    scopeScan: 'Start a scan and wait for its verdict (never active DAST, at most 20 scans per hour)',
+    scopeScan: 'Start a scan and wait for its verdict, retry or cancel a scan, read tool logs (never active DAST, at most 20 starts per hour)',
     scopeException: 'Request an exception for a finding (an administrator approves or refuses it in the console, never you for a request made with your token)',
     scopeViewer: 'Starting a scan and requesting an exception require the operator role.',
     oauthBadge: 'OAuth',

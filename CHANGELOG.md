@@ -10,6 +10,20 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.4.15 — non publiée
+
+### Ajouté
+
+- **Serveur MCP, boucle « analyser, corriger, relancer »** : `list_profiles` (profils et profil de chaque déclencheur), `get_scan_log` (fin du journal d'un outil, secrets masqués), `retry_scan`, `cancel_scan`, `get_fix` (correctif déjà proposé par l'IA de l'appliance) et `get_advisories` (historique des avis). Aucun outil ne demande de correctif ni n'ouvre de PR.
+
+### Modifié
+
+- **La portée `scan` couvre davantage** : les jetons et les connexions OAuth qui l'ont déjà peuvent maintenant relancer et **annuler** des analyses des projets qu'ils voient (y compris lancées par une CI ou un planning) et lire les journaux des outils. Pour l'éviter, révoquer le jeton et en créer un en lecture seule.
+
+### Corrigé
+
+- **Journal d'un module tronqué** (téléchargement et diagnostic IA compris) : quand la coupure tombait au milieu d'une ligne sans retour à la ligne, le morceau coupé était gardé, et un fragment de secret pouvait échapper au masquage.
+
 ## 1.4.14 — non publiée
 
 ### Ajouté
@@ -522,7 +536,6 @@ Remplace la 1.4.0, rejetée par le test de publication en VM : elle en reprend t
 ### Ajouté
 
 - **OSV-Scanner complète les `requirements*.txt` sans fichier de verrouillage** (décision du 2026-12-07) : depuis la 1.1.28, seules les dépendances déclarées étaient vérifiées. Quand le dépôt contient un `requirements*.txt` et que l'appliance a Internet, OSV-Scanner résout désormais les dépendances transitives auprès de deps.dev : le runner lui ouvre la sortie vers `api.deps.dev:443` seulement (adresses résolues et épinglées par l'appliance, sans DNS dans le conteneur, jamais une adresse de l'appliance), pour la durée du module, puis la referme. Rien n'est envoyé si un fichier de verrouillage Python (`poetry.lock`, `uv.lock`, `pdm.lock`, `Pipfile.lock`, `pylock*.toml`) est à côté du manifeste. Une appliance qui sort par un proxy HTTPS ne résout pas en ligne : le proxy relaierait vers n'importe quelle destination. Sortent les noms et versions des paquets déclarés, jamais le code ; les vulnérabilités restent lues dans la base OSV locale. Sur une appliance sans Internet ou derrière un proxy, ou si le service échoue, l'analyse continue avec les dépendances déclarées et la couverture l'indique (« Dépendances transitives non résolues »), sans rendre le verdict non concluant. L'option « Résoudre les dépendances transitives en ligne (deps.dev) » du module (activée par défaut) permet de couper cet envoi. Un tel résultat n'est jamais repris du cache (V4). Catalogue 49.
-
 
 ### Corrigé
 
