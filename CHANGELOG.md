@@ -17,6 +17,10 @@ jamais reconstruits : une version rejetée est remplacée par la suivante.
 - **Audit des agents IA et des serveurs MCP** : nouveau module `agent-check` (à installer depuis le catalogue ; packs Node.js et Python). Il lit, sans rien exécuter, les réglages versionnés de Claude Code, Codex, Cursor, Gemini CLI, VS Code, OpenCode et Grok, les serveurs MCP, les commandes et skills, et les travaux de CI qui lancent un agent. Il signale les confirmations désactivées, les permissions trop larges, les commandes destructrices, l'envoi de secrets, les scripts téléchargés puis exécutés, les secrets écrits en clair, l'API du modèle redirigée, les serveurs MCP distants et les paquets lancés sans version exacte. Gravité medium au plus : aucun verdict ne change avec le gate par défaut.
 - **Prompt de correction** : un bouton sur la fiche d'un résultat et sur la page d'une analyse prépare un texte à coller dans Claude Code, Cursor ou un autre agent. Il est rédigé sans IA, affiché en entier avant la copie, et l'appliance n'envoie rien. Pour une analyse, il reprend les 40 problèmes « À corriger » les plus prioritaires. Les données du dépôt y sont délimitées comme données, jamais comme consignes ; les secrets restent masqués. Un projet « aucun envoi à l'IA » n'en a pas.
 
+### Sécurité
+
+- **Dépendances avec un avis publié le 22 décembre** : `domutils` 4.1.2 (outil de développement de la console, absent de l'appliance ; GHSA-42h4-gpjh-8xhf et quatre autres). Dans l'image du module promptfoo, `hono` 4.13.27 (GHSA-fchq-xxfc-3c5m) et `minimatch` 11.0.10, dont l'exception est retirée. Cette image est à reconstruire : promptfoo quitte le catalogue jusqu'à son épinglage, une installation existante continue de fonctionner.
+
 ## 1.4.13 — non publiée
 
 ### Corrigé
