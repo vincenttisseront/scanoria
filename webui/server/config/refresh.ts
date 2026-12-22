@@ -137,7 +137,7 @@ export async function prepareRepoConfigs(pool: Pick<pg.Pool, 'query'>, opts: { l
   const rows = await pool.query<{ scan_id: string, project_id: string, key: string, forge_id: string, repo_full_name: string }>(
     `SELECT DISTINCT ON (s.project_id) s.id::text AS scan_id, s.project_id::text, COALESCE(s.commit_sha, s.ref) AS key, p.forge_id::text, p.repo_full_name
        FROM scans s JOIN projects p ON p.id = s.project_id
-      WHERE s.status = 'queued' AND s.plan IS NULL AND s.trigger NOT IN ('replay', 'trial', 'recorrelate')
+      WHERE s.status = 'queued' AND s.plan IS NULL AND s.trigger NOT IN ('replay', 'trial', 'recorrelate', 'local')
         AND p.source_kind = 'git' AND p.forge_id IS NOT NULL AND p.repo_full_name IS NOT NULL AND p.archived_at IS NULL
         AND NOT (p.config_state IS NOT NULL AND p.config_state->>'read_key' = COALESCE(s.commit_sha, s.ref)
                  AND (s.commit_sha IS NOT NULL OR (p.config_state->>'read_at')::timestamptz > $2::timestamptz - make_interval(secs => $3)))

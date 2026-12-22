@@ -86,7 +86,7 @@ export async function nightlyFullScans(db: Db, now = new Date()): Promise<{ enqu
     `SELECT p.id::text, p.default_branch, (SELECT slug FROM profiles WHERE id = p.profile_nightly_id) AS profile FROM projects p
       WHERE p.archived_at IS NULL AND p.suspended_at IS NULL AND p.default_branch IS NOT NULL
         AND EXISTS (SELECT 1 FROM scans s WHERE s.project_id = p.id AND s.incremental AND s.queued_at > $1::timestamptz - interval '1 day')
-        AND NOT EXISTS (SELECT 1 FROM scans s WHERE s.project_id = p.id AND NOT s.incremental AND s.pull_request IS NULL
+        AND NOT EXISTS (SELECT 1 FROM scans s WHERE s.project_id = p.id AND NOT s.incremental AND s.pull_request IS NULL AND s.trigger <> 'local'
                           AND s.ref = p.default_branch AND s.queued_at > $1::timestamptz - interval '20 hours')
       LIMIT 100`, [now.toISOString()])
   // G9 : profil nocturne du projet (migration 014), sinon son profil par défaut.

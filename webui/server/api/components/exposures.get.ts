@@ -29,7 +29,7 @@ export default defineEventHandler(async (event) => {
         AND a.occurred_at > now() - make_interval(hours => CASE
               WHEN jsonb_typeof(a.details -> 'malicious') = 'number' AND a.details -> 'malicious' > '0'::jsonb THEN $3 ELSE $2 END)
         AND NOT EXISTS (SELECT 1 FROM scans s
-              WHERE s.project_id = p.id AND s.status = 'done' AND s.trigger <> 'recorrelate'
+              WHERE s.project_id = p.id AND s.status = 'done' AND s.trigger NOT IN ('recorrelate', 'local')
                 AND s.finished_at > a.occurred_at)
         AND (jsonb_typeof(a.details -> 'finding_ids') IS DISTINCT FROM 'array'
           OR jsonb_array_length(a.details -> 'finding_ids') = 0

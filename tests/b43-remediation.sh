@@ -265,9 +265,9 @@ if grep -nE '\b(enableAutoMerge|mergePullRequest|/merge\b)' "$W/forges/remediati
 else
 	ok "aucune fusion dans le code de remédiation (écrivain de forge et passe)"
 fi
-grep -q "trigger NOT IN ('trial', 'external', 'recorrelate', 'replay', 'verify', 'remediation')\|\['trial', 'external', 'recorrelate', 'replay', 'verify', 'remediation'\]" "$W/forges/publish.ts" \
+grep -q "trigger NOT IN ('trial', 'external', 'recorrelate', 'replay', 'verify', 'remediation', 'local')\|\['trial', 'external', 'recorrelate', 'replay', 'verify', 'remediation', 'local'\]" "$W/forges/publish.ts" \
 	&& ok "aucun statut de commit publié pour une vérification ou une exécution Renovate" || ko "statut de commit possible pour verify ou remediation"
-grep -q "'verify', 'remediation'\].includes(trigger)" "$W/scans/orchestration.ts" \
+grep -q "'verify', 'remediation', 'local'\].includes(trigger)" "$W/scans/orchestration.ts" \
 	&& ok "sortie sur code corrigé jamais rangée dans le cache V4" || ko "cache V4 non exclu pour verify"
 
 PASS=$(grep -c '+' "$TMP/tally" 2> /dev/null || true)

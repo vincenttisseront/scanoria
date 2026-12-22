@@ -433,6 +433,75 @@
       }
     },
     {
+      "name": "prepare_local_scan",
+      "title": "Préparer l'analyse de code local",
+      "description": "Analyser le code du poste, pas encore poussé. Rend un ticket d'envoi à usage unique (15 minutes) et les commandes à lancer : archive des fichiers suivis et non ignorés, puis envoi par curl. L'envoi crée une analyse isolée : ses résultats se lisent avec get_local_findings et ne touchent ni les résultats, ni le verdict, ni les statuts du projet. Seuls les scanners sans réseau sont lancés (ni DAST, ni IA, ni SonarQube) ; l'archive est supprimée après l'analyse. 100 Mio au plus, compte dans les 20 analyses par heure et par jeton.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "Project slug or id (see list_projects)"
+          }
+        },
+        "required": [
+          "project"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Préparer l'analyse de code local",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "get_local_findings",
+      "title": "Lire les résultats du code local",
+      "description": "Résultats d'une analyse de code local (prepare_local_scan), les plus graves d'abord. « known » désigne le résultat identique déjà suivi dans le projet, avec son statut ; null = nouveau. Lisibles par la seule personne qui a envoyé le code, pendant 7 jours ; 2000 résultats gardés au plus. complete: false = un outil n'a pas abouti, l'absence de résultat ne prouve rien.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "scan_id": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+          },
+          "only_new": {
+            "default": false,
+            "description": "Only findings not already tracked in the project",
+            "type": "boolean"
+          },
+          "limit": {
+            "default": 50,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "offset": {
+            "default": 0,
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2000
+          }
+        },
+        "required": [
+          "scan_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Lire les résultats du code local",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
       "name": "wait_for_verdict",
       "title": "Attendre le verdict",
       "description": "Attend la fin d'une analyse (240 s au plus par appel), puis rend son verdict comme get_verdict. Un verdict défavorable peut arriver avant la fin (outils rapides d'abord). Si l'analyse n'est pas finie, rend done: false et l'avancement : rappeler l'outil.",

@@ -99,7 +99,7 @@ async function projectSource(db: Queryable, p: ProjectRow): Promise<Omit<Source,
     db.query<{ severity: string, n: string }>(
       `SELECT f.severity, count(*) AS n FROM findings f WHERE f.project_id = $1 AND f.status IN ${OPEN} GROUP BY 1 ORDER BY 1`, [p.id]),
     db.query<{ id: string, number: number, ref: string | null, status: string, verdict: string | null, queued_at: Date }>(
-      `SELECT id, number, ref, status, verdict, queued_at FROM scans WHERE project_id = $1 ORDER BY number DESC LIMIT 5`, [p.id]),
+      `SELECT id, number, ref, status, verdict, queued_at FROM scans WHERE project_id = $1 AND trigger <> 'local' ORDER BY number DESC LIMIT 5`, [p.id]),
   ])
   const lines = [
     `project: ${p.name} (${p.slug})`,

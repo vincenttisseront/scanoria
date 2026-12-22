@@ -149,7 +149,7 @@ async function sampleScans(db: Queryable, moduleId: string, limit: number) {
     `SELECT s.id::text, s.project_id::text, s.ref, s.commit_sha, s.upload_id::text, s.profile_id::text, s.gate_id::text, s.plan
        FROM scans s JOIN projects p ON p.id = s.project_id
        JOIN scan_modules sm ON sm.scan_id = s.id AND sm.module_id = $1 AND sm.status = 'ok'
-      WHERE s.status = 'done' AND s.trigger NOT IN ('trial', 'recorrelate') AND s.plan IS NOT NULL
+      WHERE s.status = 'done' AND s.trigger NOT IN ('trial', 'recorrelate', 'local') AND s.plan IS NOT NULL
         AND p.archived_at IS NULL
       ORDER BY s.finished_at DESC NULLS LAST LIMIT $2`, [moduleId, limit])
   return r.rows

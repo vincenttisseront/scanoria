@@ -37,6 +37,8 @@ import { isRecorrelation, recorrelationPlan, recorrelationSource, reportRecorrel
 import { loadPins } from '../vigilance/pins'
 import { readVigilanceState } from '../vigilance/state'
 import { TRIAL_TRIGGER, concludeTrial, isTrialScan, recordTrialModule } from '../vigilance/trials'
+import { LOCAL_RESULTS_DAYS, LOCAL_TRIGGER, concludeLocal, isLocalScan, isolatedModule, recordLocalModule } from './local'
+import { removeUpload } from '../projects/uploads'
 import { needsPrefetch, requestPrefetch } from './execution'
 import { infraErrorOf } from './infra'
 import { loadDurations, orderModules } from './order'
@@ -314,13 +316,15 @@ export class ScanWorker {
     if (catalog.size === 0 && state.modules.length > 0) throw new Deferred(err('E_CATALOG', 'infra', 'catalog index is unavailable'))
     // 0.5 (B, contrat 16) : une re-corrélation ne lance que les modules SCA qui lisent un SBOM.
     const recorrelate = scan.trigger === 'recorrelate'
+    // 1.4.15 : code local non poussé, lu comme une archive, par les seuls modules sans réseau.
+    const local = scan.trigger === LOCAL_TRIGGER
     const resolved = recorrelate
       ? recorrelationPlan({ installed: state.modules, catalog })
       : resolveProfile({
           profile,
-          sourceKind: scan.registry_image_id ? 'image' : project.source_kind,
+          sourceKind: local ? 'archive' : scan.registry_image_id ? 'image' : project.source_kind,
           projectLicense: project.spdx_license,
-          installed: state.modules,
+          installed: local ? state.modules.filter(m => isolatedModule(catalog, m)) : state.modules,
           catalog,
           timeoutOverrides: await loadTimeoutOverrides(client),
           // 0.6 (B, contrat 24) : versions figées du projet (G6).
@@ -337,9 +341,9 @@ export class ScanWorker {
       version: PLAN_VERSION,
       created_at: new Date().toISOString(),
       source: {
-        kind: recorrelate ? 'sbom' : scan.registry_image_id ? 'image' : project.source_kind, ref: scan.ref,
+        kind: recorrelate ? 'sbom' : local ? 'archive' : scan.registry_image_id ? 'image' : project.source_kind, ref: scan.ref,
         // 0.10 (B, H10) : empreinte de l'image figée dans le plan (G11).
-        ...(scan.registry_image_id && scan.image_digest && !recorrelate ? { image_digest: scan.image_digest } : {}), commit: scan.commit_sha, history: recorrelate ? 'shallow' : planHistory(modules),
+        ...(scan.registry_image_id && scan.image_digest && !recorrelate ? { image_digest: scan.image_digest } : {}), commit: scan.commit_sha, history: recorrelate || local ? 'shallow' : planHistory(modules),
         // 0.7 (D, contrat 33) : fichiers modifiés d'une PR, figés dans le plan (G11, G18).
         ...(incrementalFiles(scan) && !recorrelate ? { changed_files: incrementalFiles(scan) } : {}),
         ...(prBase(scan) && !recorrelate ? { pr_base: prBase(scan) } : {}),
@@ -419,7 +423,7 @@ export class ScanWorker {
         // 0.7 (A, contrat 34) : jeux de règles du plan, contenus déposés dans jobs/rulesets/<sha256>.
         ...(m.rulesets?.length ? { rulesets: m.rulesets } : {}) })),
       ...(scan.trigger === TRIAL_TRIGGER ? { trial: true } : {}),
-      cache: scan.trigger !== TRIAL_TRIGGER && !verify && !remediation,
+      cache: scan.trigger !== TRIAL_TRIGGER && scan.trigger !== LOCAL_TRIGGER && !verify && !remediation,
       ...(patch ? { verify: true, patch } : {}),
       ...(remediation ? { remediation } : {}),
       // 0.7 (D, contrat 33) : le runner les passe aux modules scan.incremental (G18).
@@ -624,6 +628,8 @@ export class ScanWorker {
     // 0.9 (C) : vérification d'un correctif (contrat 46) et exécution Renovate (H8) n'ingèrent rien non plus.
     const verify = !trial && await isVerifyScan(this.pool, scan.id)
     const remediation = !trial && !verify && await isRemediationScan(this.pool, scan.id)
+    // 1.4.15 : analyse du code local, résultats rangés à part.
+    const local = !trial && !verify && !remediation && await isLocalScan(this.pool, scan.id)
     for (const row of rows.rows) {
       const m = result.modules.find(x => x.id === row.module_id)
       if (!m) {
@@ -655,6 +661,20 @@ export class ScanWorker {
           .catch((e: unknown) => {
             this.log(`scan ${scan.id} module ${m.id}: ${verify ? 'verification' : 'remediation'} failed: ${(e as Error).message}`)
             rejected.push(`output rejected: ${verify ? 'verification' : 'remediation'} could not read the output`)
+            return null
+          })
+        if (out === null) {
+          status = 'invalid-output'
+          errorClass = 'tool'
+        }
+        else count = out
+      }
+      else if (m.status === 'ok' && local) {
+        const outputs = Object.fromEntries(Object.entries(m.outputs).filter((e): e is [string, string] => typeof e[1] === 'string'))
+        const out = await recordLocalModule(this.pool, { scanId: scan.id, moduleId: m.id, resultDir: resultDir(this.cfg.scansDir, scan.job_id), outputs })
+          .catch((e: unknown) => {
+            this.log(`scan ${scan.id} module ${m.id}: local recording failed: ${(e as Error).message}`)
+            rejected.push('output rejected: the output could not be read')
             return null
           })
         if (out === null) {
@@ -872,6 +892,11 @@ export class ScanWorker {
       await concludeTrial(this.pool, scanId, outcome).catch((e: unknown) => this.log(`scan ${scanId}: trial: ${(e as Error).message}`))
       return
     }
+    // 1.4.15 : code local, ni résultats du projet, ni verdict, ni IA, ni statut, ni notification.
+    if (await isLocalScan(this.pool, scanId)) {
+      await concludeLocal(this.pool, scanId, outcome).catch((e: unknown) => this.log(`scan ${scanId}: local: ${(e as Error).message}`))
+      return
+    }
     // 0.9 (C) : vérification de correctif et exécution Renovate, ni verdict, ni IA, ni statut.
     if (await isVerifyScan(this.pool, scanId)) {
       await concludeVerify(this.pool, scanId, outcome).catch((e: unknown) => this.log(`scan ${scanId}: verify: ${(e as Error).message}`))
@@ -1028,7 +1053,10 @@ export class ScanWorker {
     await purgeBrowserTraces(this.cfg.scanLogsDir).catch(() => 0)
     const ids = names.filter(n => UUID_V4_RE.test(n))
     if (!ids.length) return 0
-    const r = await this.pool.query<{ id: string }>('SELECT id FROM scans WHERE id = ANY($1::uuid[])', [ids])
+    // 1.4.16 : les journaux d'une analyse de code local ne durent pas plus que ses résultats.
+    const r = await this.pool.query<{ id: string }>(
+      `SELECT id FROM scans WHERE id = ANY($1::uuid[]) AND NOT (trigger = 'local' AND queued_at < now() - make_interval(days => $2))`,
+      [ids, LOCAL_RESULTS_DAYS])
     const alive = new Set(r.rows.map(x => x.id))
     let purged = 0
     for (const id of ids) {
@@ -1046,10 +1074,12 @@ export class ScanWorker {
  * va à son terme et son résultat est ignoré.
  */
 export async function cancelScan(db: Pick<pg.Pool, 'query'>, scanId: string): Promise<boolean> {
-  const r = await db.query(
+  const r = await db.query<{ upload_id: string | null, trigger: string }>(
     `UPDATE scans SET status = 'cancelled', finished_at = now()
-      WHERE id = $1 AND status IN ('queued', 'dispatched', 'running')`, [scanId])
+      WHERE id = $1 AND status IN ('queued', 'dispatched', 'running') RETURNING upload_id::text, trigger`, [scanId])
   if (!r.rowCount) return false
+  // 1.4.16 : le code local envoyé ne reste pas après l'annulation.
+  if (r.rows[0]?.trigger === LOCAL_TRIGGER) await removeUpload(r.rows[0].upload_id)
   await db.query(`UPDATE scan_modules SET status = 'skipped' WHERE scan_id = $1 AND status IN ('pending', 'running')`, [scanId])
   return true
 }

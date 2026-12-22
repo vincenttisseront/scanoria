@@ -85,7 +85,7 @@ export async function closeStaleFindings(db: Queryable, projectId: string | null
          CROSS JOIN LATERAL (
            SELECT s1.* FROM scan_findings sf1 JOIN scans s1 ON s1.id = sf1.scan_id
             WHERE sf1.finding_id = f.id AND s1.status = 'done' AND s1.pull_request IS NULL
-              AND s1.trigger NOT IN ('trial', 'external', 'replay', 'verify', 'remediation', 'dast')
+              AND s1.trigger NOT IN ('trial', 'external', 'replay', 'verify', 'remediation', 'dast', 'local')
             ORDER BY s1.queued_at DESC LIMIT 1) s
          LEFT JOIN scans src ON s.trigger = 'recorrelate' AND src.id = s.sbom_source
         WHERE ($1::uuid IS NULL OR f.project_id = $1)

@@ -433,6 +433,75 @@
       }
     },
     {
+      "name": "prepare_local_scan",
+      "title": "Prepare a scan of local code",
+      "description": "Scan the code on the workstation that is not pushed yet. Returns a single-use upload ticket (15 minutes) and the commands to run: archive of the tracked and not-ignored files, then upload with curl. The upload creates an isolated scan: read its results with get_local_findings; they never change the project's findings, verdict or statuses. Only scanners without network access are used: no DAST, no AI, no SonarQube; the archive is deleted after the scan. 100 MiB at most, counts in the 20 scans per hour per token.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "Project slug or id (see list_projects)"
+          }
+        },
+        "required": [
+          "project"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Prepare a scan of local code",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "get_local_findings",
+      "title": "Get local scan findings",
+      "description": "Findings of a local code scan (prepare_local_scan), most severe first. \"known\" is the identical finding already tracked in the project, with its status; null = new. Readable only by the person who sent the code, for 7 days; at most 2000 findings kept. complete: false = a tool did not finish, so no finding proves nothing.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "scan_id": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+          },
+          "only_new": {
+            "default": false,
+            "description": "Only findings not already tracked in the project",
+            "type": "boolean"
+          },
+          "limit": {
+            "default": 50,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "offset": {
+            "default": 0,
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2000
+          }
+        },
+        "required": [
+          "scan_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Get local scan findings",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
       "name": "wait_for_verdict",
       "title": "Wait for the verdict",
       "description": "Waits for a scan to finish (240 s at most per call), then returns its verdict like get_verdict. An unfavourable verdict may come before the end (fast tools first). If the scan is not finished, returns done: false and the progress: call the tool again.",

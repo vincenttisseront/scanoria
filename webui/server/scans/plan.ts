@@ -25,6 +25,8 @@ export const SYSTEM_CATEGORY = 'system'
 /** Ce que le plan retient du manifeste d'un scanner (champ scan de l'index). */
 const scanSpecSchema = z.object({
   inputs: z.array(z.string()).max(8).default([]),
+  /** Réseau du conteneur ; une analyse locale (1.4.15) ne lance que les modules « none ». */
+  network: z.string().max(80).optional(),
   timeout_s: z.number().int().min(1).max(86_400).default(900),
   history: z.enum(['shallow', 'full']).optional(),
   /**

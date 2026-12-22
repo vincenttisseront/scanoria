@@ -7,6 +7,7 @@
 import { readdir, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { applyMigrations, type Migration } from '../../migrate.mjs'
+import { purgeLocal } from '../scans/local'
 import { getConfig } from './config'
 import { getPool } from './db'
 import { consumeBootstrapAdmin } from './bootstrap'
@@ -115,6 +116,8 @@ async function ingestPassBody(): Promise<void> {
       // 0.9 (E, I21) : conversations de l'assistant effacées après la rétention (30 jours par défaut).
       await purgeConversations(pool).catch((e: unknown) => console.error('[assistant] purge error:', (e as Error).message))
       await purgeOldUploads(cfg.uploadsDir, await referencedUploads(pool))
+      // 1.4.15 : résultats d'analyses locales (7 jours) et tickets d'envoi échus.
+      await purgeLocal(pool).catch((e: unknown) => console.error('[local] purge error:', (e as Error).message))
     }
   }
   catch (err) {

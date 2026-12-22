@@ -202,7 +202,7 @@ const OPS: Record<string, Record<string, Op>> = {
   },
   '/api/scans/{id}': { get: { summary: 'Scan detail: status, frozen plan (G11), modules, coverage (G15), queue position, raw verdict; 1.0.8: live (runner progress while it runs: phase, module states, start and end, duration, error code, result count) and gap_hints (catalog modules that would cover each uncovered category)', role: 'viewer' } },
   '/api/scans/{id}/cancel': { post: { summary: 'Cancel a queued, dispatched or running scan (409 E_SCAN_STATE when finished)', role: 'operator' } },
-  '/api/scans/{id}/retry': { post: { summary: 'Queue a new scan of the same project, ref and profile', role: 'operator', status: 202 } },
+  '/api/scans/{id}/retry': { post: { summary: 'Queue a new scan of the same project, ref and profile; 409 E_SCAN_SOURCE for a local code scan (its archive is deleted)', role: 'operator', status: 202 } },
   '/api/scans/{id}/replay': { post: { summary: 'Replay identically (G11): same commit and frozen plan', role: 'operator', status: 202 } },
   '/api/scans/{id}/browser': { get: { summary: '1.1.43: step log of the confined-browser modules of the scan (browser agent): time, action, success, page path, origin (explore, probe, model), screenshot name, and since 1.1.44 the step detail (element, value sent, URL, status, dialog, probe kind, model reason), masked by the broker; since 1.1.45, while the scan runs, the live log published by the runner (live: true); access audited once the scan is over → {live, modules: [{module_id, steps}]}', role: 'operator' } },
   '/api/scans/{id}/modules/{module}/shots/{shot}': { get: { summary: '1.1.43: screenshot of a confined-browser step (image/jpeg, taken by the broker, every input field masked)', role: 'operator' } },

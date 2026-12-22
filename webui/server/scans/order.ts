@@ -82,7 +82,7 @@ export async function loadDurations(db: Queryable, projectId: string, moduleIds:
               row_number() OVER (PARTITION BY sm.module_id, s.project_id = $1 ORDER BY sm.finished_at DESC) AS n
          FROM scan_modules sm JOIN scans s ON s.id = sm.scan_id
         WHERE sm.module_id = ANY($2::text[]) AND sm.status = 'ok' AND sm.duration_ms IS NOT NULL
-          AND sm.reused_from IS NULL AND s.trigger <> 'trial'
+          AND sm.reused_from IS NULL AND s.trigger NOT IN ('trial', 'local')
           AND sm.finished_at > now() - interval '60 days')
      SELECT module_id, own, round(avg(duration_ms))::int AS ms FROM recent WHERE n <= $3 GROUP BY module_id, own`,
     [projectId, moduleIds, DURATION_SAMPLE])

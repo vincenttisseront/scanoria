@@ -97,7 +97,7 @@ export default defineEventHandler(async (event) => {
     protocolVersion: getHeader(event, 'mcp-protocol-version'),
     method: getHeader(event, 'mcp-method'),
     name: getHeader(event, 'mcp-name'),
-  })
+  }, () => oauthIssuer(event))
   if (record) {
     await recordCall(db, { ...record, tokenId: caller.tokenId, userId: caller.userId, durationMs: performance.now() - started })
       .catch(e => console.error('mcp: call journal failed:', e instanceof Error ? e.message : e))
