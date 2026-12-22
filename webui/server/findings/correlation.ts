@@ -5,7 +5,9 @@
 // par plusieurs outils partage une clé de recoupement :
 // - vulnérabilité de dépendance : SHA-256 de « vuln:<id canonique>|<purl sans
 //   version> », l'id canonique étant le CVE quand l'un des alias en est un
-//   (GHSA, OSV… ramenés au CVE), sinon le GHSA, sinon le premier avis trié ;
+//   (GHSA, OSV… ramenés au CVE), y compris
+//   quand l'outil ne donne que le GHSA et qu'un autre résultat du projet ou la
+//   base OSV connaît son CVE (1.4.11), sinon le GHSA, sinon le premier avis trié ;
 // - SAST et IaC : SHA-256 de « cwe:<n>|<chemin>|<empreinte de contexte> »,
 //   l'empreinte de contexte étant celle de G19 sans l'outil ni la règle
 //   (texte autour du résultat, espaces repliés), ou la ligne quand l'outil ne
@@ -89,11 +91,40 @@ export function correlationKey(f: CorrelationInput): string | null {
   return null
 }
 
-const SELECT_INPUT = `id, category, cwe, vuln_ids, package, path, snippet, start_line, secret_type, correlation_key`
-type Row = CorrelationInput & { id: string, correlation_key: string | null }
+const SELECT_INPUT = `id, project_id, category, cwe, vuln_ids, package, path, snippet, start_line, secret_type, correlation_key`
+type Row = CorrelationInput & { id: string, project_id: string, correlation_key: string | null }
+
+const hasCve = (ids: readonly string[] | null) => !!ids?.some(i => /^CVE-/i.test(i))
+
+/**
+ * 1.4.11 : Grype et Dependency-Track ne donnent que le GHSA, Trivy que le CVE :
+ * la même faille avait deux clés. Le CVE manquant est lu dans les autres
+ * résultats du projet qui portent les deux identifiants (OSV-Scanner), sinon
+ * dans les avis de la base OSV. Un avis qui couvre plusieurs CVE n'est pas
+ * rapproché : on ne saurait pas lequel.
+ */
+async function resolveAliases(db: Queryable, rows: Row[]): Promise<Map<string, string>> {
+  const todo = rows.filter(r => r.vuln_ids?.length && !hasCve(r.vuln_ids) && r.package?.name)
+  const out = new Map<string, string>()
+  if (!todo.length) return out
+  const r = await db.query<{ id: string, cve: string }>(
+    `WITH t AS (SELECT * FROM unnest($1::uuid[]) AS t(id)),
+          x AS (SELECT f.id, f.project_id, f.vuln_ids FROM t JOIN findings f ON f.id = t.id),
+          own AS (SELECT DISTINCT x.id, upper(c) AS cve FROM x JOIN findings o ON o.project_id = x.project_id AND o.vuln_ids && x.vuln_ids
+                    CROSS JOIN LATERAL unnest(o.vuln_ids) c WHERE c ~* '^CVE-'),
+          osv AS (SELECT DISTINCT x.id, upper(c) AS cve FROM x JOIN advisory_events e ON e.advisory_id = ANY(x.vuln_ids)
+                    CROSS JOIN LATERAL unnest(e.aliases) c WHERE c ~* '^CVE-' AND NOT EXISTS (SELECT 1 FROM own WHERE own.id = x.id))
+     SELECT id, min(cve) AS cve FROM (SELECT * FROM own UNION SELECT * FROM osv) a GROUP BY id HAVING count(*) = 1`,
+    [todo.map(x => x.id)],
+  )
+  for (const x of r.rows) out.set(x.id, x.cve)
+  return out
+}
 
 async function updateKeys(db: Queryable, rows: Row[]): Promise<number> {
-  const changed = rows.map(r => ({ id: r.id, key: correlationKey(r), old: r.correlation_key })).filter(r => r.key !== r.old)
+  const cves = await resolveAliases(db, rows)
+  const withAlias = (r: Row): Row => (cves.has(r.id) ? { ...r, vuln_ids: [...(r.vuln_ids ?? []), cves.get(r.id)!] } : r)
+  const changed = rows.map(r => ({ id: r.id, key: correlationKey(withAlias(r)), old: r.correlation_key })).filter(r => r.key !== r.old)
   if (!changed.length) return 0
   await db.query(
     `UPDATE findings f SET correlation_key = x.key
@@ -110,13 +141,23 @@ export async function assignCorrelationKeys(db: Queryable, ids: string[]): Promi
   for (let i = 0; i < ids.length; i += 1000) {
     const r = await db.query<Row>(`SELECT ${SELECT_INPUT} FROM findings WHERE id = ANY($1::uuid[])`, [ids.slice(i, i + 1000)])
     n += await updateKeys(db, r.rows)
+    // Un avis qui vient d'apprendre son CVE rapproche les résultats déjà en base qui n'ont que le GHSA.
+    const linked = r.rows.filter(x => hasCve(x.vuln_ids) && (x.vuln_ids?.length ?? 0) > 1)
+    if (linked.length) {
+      const late = await db.query<Row>(
+        `SELECT ${SELECT_INPUT} FROM findings f
+          WHERE f.project_id = ANY($1::uuid[]) AND f.vuln_ids && $2::text[] AND f.id <> ALL($3::uuid[])
+            AND f.status <> 'fixed' AND NOT EXISTS (SELECT 1 FROM unnest(f.vuln_ids) v WHERE v ~* '^CVE-')`,
+        [[...new Set(linked.map(x => x.project_id))], [...new Set(linked.flatMap(x => x.vuln_ids!.filter(v => !/^CVE-/i.test(v))))], linked.map(x => x.id)])
+      n += await updateKeys(db, late.rows)
+    }
   }
   return n
 }
 
 export const BACKFILL_SETTING = 'findings.correlation_backfill'
 /** À changer si la définition de la clé change : la reprise recalcule alors tout. */
-export const CORRELATION_VERSION = 1
+export const CORRELATION_VERSION = 2
 
 /**
  * Reprise idempotente des résultats d'avant la 0.5, par lots, au démarrage de la

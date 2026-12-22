@@ -7,10 +7,14 @@
 // jamais un secret, une dépendance ni un paquet malveillant. Il est masqué par
 // défaut de la liste, des exports et des compteurs, sauf pour un projet dont le
 // gate compte les tests (count_test_paths) : même règle que le verdict.
+// 1.4.11 : une règle de qualité (« test sans assertion »…) dans un test est masquée
+// quelle que soit sa gravité : ce n'est pas une faille. Elle reste affichée si elle bloque le
+// dernier verdict (criticité P1), si elle porte un CWE ou vient d'un document externe.
 // Mêmes motifs que isTestPath : les expressions JavaScript sont aussi des
 // expressions régulières avancées de PostgreSQL (aucune assertion arrière).
 
 import { DECLASSABLE_CATEGORIES, DECLASSABLE_TEST_SEVERITIES, TEST_DIR_RE, TEST_FILE_RE } from '#shared/test-paths'
+import { blockingSql, plainQualitySql } from './todo-view'
 
 export type TestsFilter = 'hide' | 'show' | 'only'
 
@@ -31,7 +35,7 @@ export function projectCountsTestsSql(projectAlias = 'p'): string {
 /** Résultat masqué comme bruit de tests (f = findings, p = projects). */
 export function testNoiseSql(f = 'f', p = 'p'): string {
   return `(${testPathSql(`${f}.path`)} AND ${f}.category = ANY(${arr(DECLASSABLE_CATEGORIES)})
-    AND ${f}.severity = ANY(${arr(DECLASSABLE_TEST_SEVERITIES)}) AND NULLIF(${f}.secret_type, '') IS NULL AND NOT ${f}.malicious
+    AND (${f}.severity = ANY(${arr(DECLASSABLE_TEST_SEVERITIES)}) OR (${plainQualitySql(f)} AND NOT COALESCE(${blockingSql(f)}, false))) AND NULLIF(${f}.secret_type, '') IS NULL AND NOT ${f}.malicious
     AND NOT ${projectCountsTestsSql(p)})`
 }
 

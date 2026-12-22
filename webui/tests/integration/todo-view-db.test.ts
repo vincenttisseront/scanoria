@@ -19,7 +19,8 @@ import { findingsSummary, listFindings } from '../../server/findings/triage'
 import { findingTrends, groupFindings } from '../../server/findings/overview'
 import { finalizeScanFindings, ingestModuleOutputs } from '../../server/findings/ingest'
 import { closeStaleFindings } from '../../server/findings/stale-findings'
-import { collectExport, findingsJson } from '../../server/findings/export'
+import { collectExport, findingsCsv, findingsJson, withMessages } from '../../server/findings/export'
+import { assignCorrelationKeys } from '../../server/findings/correlation'
 import { defaultView, noMasked } from '../../server/findings/todo-view'
 
 describe.skipIf(!DATABASE_URL)('vue « À corriger » (PostgreSQL réel)', () => {
@@ -127,7 +128,7 @@ describe.skipIf(!DATABASE_URL)('vue « À corriger » (PostgreSQL réel)', () =>
     const visible = Object.values(expected).filter(r => r === null).length
     expect(todo.total).toBe(visible)
     expect(todo.items.every(i => i.mask_reason === null)).toBe(true)
-    expect(todo.masked).toEqual({ 'closed': 4, 'annotated': 1, 'awaiting-fix': 1, 'minor': 2 })
+    expect(todo.masked).toEqual({ ...noMasked(), 'closed': 4, 'annotated': 1, 'awaiting-fix': 1, 'minor': 2 })
     expect((await listFindings(db.pool, { project_id: p, view: 'annotated', limit: 100, offset: 0 })).total).toBe(1)
     // Filtre explicite sur une gravité faible : affichée.
     const low = await listFindings(db.pool, { project_id: p, view: 'todo', severity: ['low'], limit: 100, offset: 0 })
@@ -160,6 +161,114 @@ describe.skipIf(!DATABASE_URL)('vue « À corriger » (PostgreSQL réel)', () =>
     expect(await shown()).toEqual([medium])
     await verdict('epss', 'high')
     expect(await shown()).toEqual([high, medium].sort())
+  })
+
+  it('1.4.11 : qualité et bonnes pratiques hors de « À corriger », sauf critique, bloquant ou filtre « qualité »', async () => {
+    const p = await project()
+    const quality = await finding(p, { tool: 'sonar-scanner', category: 'quality', severity: 'high', rule_id: 'typescript:S2871' })
+    const critical = await finding(p, { tool: 'sonar-scanner', category: 'quality', severity: 'critical' })
+    const health = await finding(p, { tool: 'checkov', category: 'iac', rule_id: 'CKV_DOCKER_2' })
+    const cert = await finding(p, { tool: 'checkov', category: 'iac', rule_id: 'CKV_ANSIBLE_1' })
+    // Règle de qualité critique dans un test : bruit des tests ; une faille élevée y reste.
+    await finding(p, { tool: 'sonar-scanner', category: 'quality', severity: 'critical', path: 'tests/a.test.ts', rule_id: 'typescript:S2699' })
+    const testFlaw = await finding(p, { severity: 'high', path: 'tests/a.test.ts' })
+    // Document externe rangé en « qualité » par défaut, règle rattachée à un CWE, test qui bloque le verdict : affichés.
+    const external = await finding(p, { tool: 'autre', category: 'quality', severity: 'high', origin: 'external' })
+    const withCwe = await finding(p, { tool: 'sonar-scanner', category: 'quality', severity: 'high', cwe: ['CWE-89'] })
+    const s = await scan(p)
+    const blocking = await finding(p, { tool: 'sonar-scanner', category: 'quality', severity: 'critical', path: 'tests/b.test.ts', last_scan_id: s.id })
+    await db.pool.query(`UPDATE scans SET verdict = 'failed', verdict_details = $2 WHERE id = $1`, [s.id, JSON.stringify({ reasons: [{ code: 'critical-score', severity: 'critical', count: 1, blocking: true, finding_ids: [blocking] }] })])
+    const all = await listFindings(db.pool, { project_id: p, view: 'all', limit: 50, offset: 0 })
+    expect(Object.fromEntries(all.items.map(i => [i.id, i.mask_reason]))).toEqual({
+      [quality]: 'practice', [critical]: null, [health]: 'practice', [cert]: null, [testFlaw]: null, [external]: null, [withCwe]: null, [blocking]: null,
+    })
+    expect(all.tests_hidden).toBe(1)
+    const todo = await listFindings(db.pool, { project_id: p, view: 'todo', limit: 50, offset: 0 })
+    expect([todo.total, todo.masked.practice]).toEqual([6, 2])
+    expect((await listFindings(db.pool, { project_id: p, view: 'todo', category: 'quality', limit: 50, offset: 0 })).total).toBe(5)
+    // Les compteurs de la synthèse gardent la qualité.
+    expect((await findingsSummary(db.pool)).find(x => x.project_id === p)!.open).toBe(8)
+  })
+
+  it('1.4.11 : avis déjà corrigé dans la version installée, seulement si un autre outil a regardé sans rien voir', async () => {
+    const p = await project()
+    const seen = await scan(p, { modules: ['osv-scanner', 'trivy'] })
+    const alone = await scan(p, { modules: ['osv-scanner'] })
+    let k = 0
+    const add = async (version: string, fixed: string[], extra: Record<string, unknown> = {}) => {
+      const id = `CVE-2026-95${String(++k).padStart(2, '0')}`
+      const f = await finding(p, { ...vuln(id, []), package: JSON.stringify({ ecosystem: 'npm', name: 'cadre', version, fixed }), last_scan_id: seen.id, ...extra })
+      await assignCorrelationKeys(db.pool, [f])
+      return f
+    }
+    const expected = {
+      [await add('4.7.1', ['4.6.2'])]: 'already-fixed',
+      [await add('4.7.1', ['3.21.7', '4.6.2'])]: 'already-fixed',
+      [await add('4.6.2', ['4.6.2'])]: 'already-fixed',
+      [await add('4.7.1', ['4.6.2', '4.8.0'])]: null, // réintroduite, corrigée plus tard dans la même branche
+      [await add('4.7.1', ['3.21.7'])]: null, // branche 4 jamais corrigée
+      [await add('10.5.0', ['13.0.7', '14.0.2'])]: null,
+      [await add('0.18.2', ['0.17.3'])]: null, // branche 0.x : chaque mineure peut rompre
+      [await add('4.7.1-rc.1', ['4.6.2'])]: null,
+      [await add('4.7.1', ['4.6.2'], { last_scan_id: alone.id })]: null, // personne pour contredire
+      [await add('4.7.1', ['4.6.2'], { severity: 'critical' })]: null,
+    }
+    // Trivy signale aussi la faille : elle reste affichée.
+    const both = await add('4.7.1', ['4.6.2'])
+    const trivy = await finding(p, { ...vuln(`CVE-2026-95${k}`, []), tool: 'trivy', package: JSON.stringify({ ecosystem: 'npm', name: 'cadre', version: '4.7.1', fixed: ['4.6.2'] }), last_scan_id: seen.id })
+    await assignCorrelationKeys(db.pool, [trivy])
+    const all = await listFindings(db.pool, { project_id: p, view: 'all', limit: 50, offset: 0 })
+    expect(Object.fromEntries(all.items.map(i => [i.id, i.mask_reason]))).toEqual({ ...expected, [both]: null, [trivy]: null })
+  })
+
+  it('1.4.11 : CVE et GHSA d’une même faille recoupés, une ligne par composant avec la version qui corrige tout', async () => {
+    const p = await project()
+    const pkg = (fixed: string[], version = '7.5.24') => JSON.stringify({ ecosystem: 'npm', name: 'archive', version, fixed })
+    const add = (tool: string, ids: string[], fixed: string[], extra: Record<string, unknown> = {}) =>
+      finding(p, { tool, category: 'sca', severity: 'high', path: 'pnpm-lock.yaml', vuln_ids: ids, rule_id: ids[0], package: pkg(fixed), ...extra })
+    // Grype est lu avant OSV-Scanner : il ne connaît que le GHSA.
+    const grype = await add('grype', ['GHSA-aaaa-aaaa-aaaa'], ['8.0.0'])
+    await assignCorrelationKeys(db.pool, [grype])
+    const trivy = await add('trivy', ['CVE-2026-9601'], ['8.0.0'])
+    await assignCorrelationKeys(db.pool, [trivy])
+    const osv = await add('osv-scanner', ['CVE-2026-9601', 'GHSA-aaaa-aaaa-aaaa'], ['8.0.0'])
+    await assignCorrelationKeys(db.pool, [osv])
+    const keys = (await db.pool.query<{ correlation_key: string }>('SELECT DISTINCT correlation_key FROM findings WHERE id = ANY($1::uuid[])', [[grype, trivy, osv]])).rows
+    expect(keys).toHaveLength(1)
+    // CVE connu par la base OSV seulement ; un avis qui couvre deux CVE n'est pas rapproché.
+    await db.pool.query(`INSERT INTO advisory_events (source, ecosystem, advisory_id, change, aliases, seen_at) VALUES
+      ('osv', 'npm', 'GHSA-bbbb-bbbb-bbbb', 'new', '{CVE-2026-9602}', now()), ('osv', 'npm', 'GHSA-cccc-cccc-cccc', 'new', '{CVE-2026-9603,CVE-2026-9604}', now())`)
+    const viaOsv = await add('grype', ['GHSA-bbbb-bbbb-bbbb'], ['7.6.0', '8.0.2'], { severity: 'medium' })
+    const cve = await add('trivy', ['CVE-2026-9602'], ['8.0.2'], { severity: 'medium' })
+    const two = await add('grype', ['GHSA-cccc-cccc-cccc'], ['8.0.1'], { severity: 'medium' })
+    const alone = await add('trivy', ['CVE-2026-9603'], ['8.0.1'], { severity: 'medium' })
+    await assignCorrelationKeys(db.pool, [viaOsv, cve, two, alone])
+    // Autre version installée, et paquet malveillant : leur propre ligne.
+    await add('trivy', ['CVE-2026-9601'], ['8.0.0'], { package: pkg(['8.0.0'], '6.0.0') })
+    await add('osv-scanner', ['MAL-2026-1'], [], { malicious: true })
+
+    const q = { project_id: p, view: 'todo' as const, grouped: true, limit: 50, offset: 0 }
+    expect((await listFindings(db.pool, q)).total).toBe(6)
+    const res = await listFindings(db.pool, { ...q, by_package: true })
+    expect(res.total).toBe(3)
+    const row = res.items.find(i => i.component && i.component.vulnerabilities > 1)!
+    expect(row.severity).toBe('high')
+    expect(row.component).toEqual({
+      vulnerabilities: 4, tools: ['grype', 'osv-scanner', 'trivy'], fix_version: '8.0.1',
+      vuln_ids: ['CVE-2026-9601', 'CVE-2026-9602', 'CVE-2026-9603', 'GHSA-aaaa-aaaa-aaaa', 'GHSA-bbbb-bbbb-bbbb', 'GHSA-cccc-cccc-cccc'],
+    })
+    expect(res.items.find(i => i.malicious)!.component).toBeUndefined()
+
+    // Une vulnérabilité exploitée représente toujours la ligne, même moins grave.
+    const kev = await add('trivy', ['CVE-2026-9003'], [], { severity: 'medium' })
+    const again = await listFindings(db.pool, { ...q, by_package: true })
+    const top = again.items.find(i => i.id === kev)!
+    expect(top.component).toMatchObject({ vulnerabilities: 5, fix_version: null })
+
+    const exp = await withMessages(db.pool, await collectExport(db.pool, { project_id: p, view: 'todo', grouped: true, by_package: true }))
+    const json = findingsJson(exp, { grouped: true, scan: null, generatedAt: new Date(), view: 'todo' }) as { items: { component?: unknown, vulnerabilities: string[] }[] }
+    expect(json.items.find(i => i.vulnerabilities.includes('CVE-2026-9003'))).toMatchObject({ component: { vulnerabilities: 5, fix_version: null }, message: null })
+    expect(findingsCsv(exp.items).split('\r\n')[0]).toContain('"fix_version","vulnerability_count"')
   })
 
   it('un groupe recoupé n’est masqué que si tous ses membres le sont', async () => {

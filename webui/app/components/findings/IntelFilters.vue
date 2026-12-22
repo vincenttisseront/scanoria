@@ -11,6 +11,7 @@ Affiche aussi la date des bases EPSS et KEV importées, ou comment les obtenir.
 const epssMin = defineModel<string>('epssMin', { default: 'all' })
 const kev = defineModel<boolean>('kev', { default: false })
 const grouped = defineModel<boolean>('grouped', { default: true })
+const byPackage = defineModel<boolean>('byPackage', { default: true })
 const { t } = useI18n()
 const { api } = useApi()
 const fmt = useFormat()
@@ -55,6 +56,13 @@ const oldest = computed(() => imported.value.map(f => f.source_updated_at ?? f.i
       :label="t('intel.filters.grouped')"
       :title="t('intel.filters.groupedHelp')"
       data-testid="filter-grouped"
+    />
+    <UCheckbox
+      v-if="grouped"
+      v-model="byPackage"
+      :label="t('intel.filters.byPackage')"
+      :title="t('intel.filters.byPackageHelp')"
+      data-testid="filter-by-package"
     />
     <span
       v-if="feeds && imported.length"

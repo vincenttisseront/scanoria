@@ -115,7 +115,14 @@ s'ouvre d'un clic :
   (`nosemgrep`, `checkov:skip`…) ;
 - **En attente d'un correctif** : aucune version corrigée n'est connue ; le
   résultat revient de lui-même dès qu'il en existe une ;
+- **Déjà corrigés** : la version installée contient le correctif, l'avis d'OSV
+  est mal borné et aucun autre outil ne signale la faille ;
+- **Qualité et bonnes pratiques** : qualité du code, versions de paquets non
+  figées, HEALTHCHECK absent… ; le filtre « qualité » affiche aussi la qualité ;
 - **Faibles et informatifs** : un filtre sur ces gravités les affiche aussi.
+
+Les vulnérabilités d'une même version d'un composant tiennent sur **une ligne**,
+avec la version qui les corrige toutes ; un clic les affiche une par une.
 
 Tant qu'ils sont ouverts, un résultat critique, une vulnérabilité exploitée, un
 secret, un paquet malveillant et ce qui bloque le dernier verdict restent

@@ -10,6 +10,21 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.4.11 — non publiée
+
+### Ajouté
+
+- **Une ligne par composant à mettre à jour** dans Résultats et dans l'export de la console : toutes les vulnérabilités d'une même version d'un paquet sont réunies, avec leur nombre et la plus petite version qui les corrige toutes. Un clic les affiche une par une. L'API garde son comportement (`grouped=true&by_package=true` pour l'obtenir) ; un paquet malveillant garde toujours sa propre ligne.
+- **Raison « Déjà corrigés »** hors de « À corriger » : un avis qu'OSV-Scanner est seul à signaler alors que la version installée contient déjà le correctif de sa branche (plage « introduit en 3.0.0 » jamais fermée). Il faut que Trivy ou Grype ait tourné dans la même analyse sans rien signaler ; au moindre doute, le résultat reste affiché.
+- **Raison « Qualité et bonnes pratiques »** : qualité du code, et cinq règles Checkov et KICS qui signalent un réglage conseillé et non une faille (versions apt ou npm non figées, HEALTHCHECK absent, bloc Ansible sans `rescue`, port inférieur à 1024). Un résultat critique ou qui bloque le verdict reste affiché.
+- **Export JSON : message de chaque résultat** (jamais pour un secret), pour comprendre une règle dont le titre n'est que l'identifiant.
+
+### Corrigé
+
+- **Même vulnérabilité comptée deux fois** : Grype et Dependency-Track ne donnent que l'identifiant GHSA, Trivy que le CVE. Le CVE est maintenant retrouvé dans les autres résultats du projet ou dans la base OSV, et les quatre outils se confirment sur une seule ligne. Les résultats déjà en base sont repris au démarrage ; le quality gate ne compte plus ces doublons.
+- **Règle de qualité critique dans un test** (« test sans assertion »…) : masquée avec le bruit des tests. Une faille critique ou élevée dans un test reste affichée.
+- **Alphabet d'un générateur de mots de passe pris pour une clé d'API** : écarté de la seule règle générique de gitleaks.
+
 ## 1.4.10 — non publiée
 
 ### Modifié

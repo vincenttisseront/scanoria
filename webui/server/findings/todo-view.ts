@@ -8,21 +8,25 @@
 //   checkov:skip…), lu dans la sortie de l'outil ;
 // - awaiting-fix : vulnérabilité de dépendance sans version corrigée connue ;
 //   elle revient d'elle-même dès qu'un outil annonce un correctif ;
+// - already-fixed (1.4.11) : avis qu'OSV-Scanner est seul à signaler alors que la
+//   version installée contient déjà son correctif (plage d'avis mal bornée) ;
 // - minor : gravité faible ou informative (liste seulement : jamais quand on
-//   filtre sur ces gravités, ni dans les compteurs de la synthèse).
+//   filtre sur ces gravités, ni dans les compteurs de la synthèse) ;
+// - practice (1.4.11) : qualité du code et bonnes pratiques d'infrastructure sans
+//   faille (liste seulement, comme minor ; jamais quand on filtre sur « qualité »).
 // Un secret retiré du code reste à corriger tant qu'il n'est pas révoqué (F7).
 // Jamais masqué tant qu'il est ouvert : un paquet malveillant, un secret, une
 // vulnérabilité exploitée, un résultat critique, ni un résultat qui bloque le
 // verdict de la dernière analyse qui l'a vu. Affichage seulement : le quality
 // gate ne lit rien d'ici.
 
-export const MASK_REASONS = ['closed', 'annotated', 'awaiting-fix', 'minor'] as const
+export const MASK_REASONS = ['closed', 'annotated', 'already-fixed', 'awaiting-fix', 'minor', 'practice'] as const
 export type MaskReason = typeof MASK_REASONS[number]
 export const FINDING_VIEWS = ['todo', 'all', ...MASK_REASONS] as const
 export type FindingView = typeof FINDING_VIEWS[number]
 export type MaskedCounts = Record<MaskReason, number>
 
-export const noMasked = (): MaskedCounts => ({ 'closed': 0, 'annotated': 0, 'awaiting-fix': 0, 'minor': 0 })
+export const noMasked = (): MaskedCounts => ({ 'closed': 0, 'annotated': 0, 'already-fixed': 0, 'awaiting-fix': 0, 'minor': 0, 'practice': 0 })
 
 /**
  * Outils dont la sortie donne la version corrigée quand elle existe : pour les
@@ -49,7 +53,7 @@ const PER_SEVERITY_REASONS = ['vuln', 'sast', 'iac', 'other']
  * elles coûtaient 15 s sur 20 000 résultats. Le bool_or empêche le planificateur
  * de refaire du IN une jointure par ligne.
  */
-function blockingSql(f: string): string {
+export function blockingSql(f: string): string {
   const reasons = `scans bs
       CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(bs.verdict_details->'reasons') = 'array' THEN bs.verdict_details->'reasons' ELSE '[]'::jsonb END) br`
   const where = `bs.verdict = 'failed' AND br->>'blocking' = 'true' AND bs.id IN (SELECT ls.last_scan_id FROM findings ls)`
@@ -73,32 +77,86 @@ function awaitingFixSql(f: string): string {
 }
 
 /**
+ * 1.4.11 : l'avis donne une version corrigée de la même branche majeure, déjà
+ * atteinte par la version installée, et aucune plus récente dans cette branche.
+ * OSV-Scanner l'écrit quand une plage de l'avis n'a pas de fin (« introduit en
+ * 3.0.0 », jamais fermée). Retenu seulement si Trivy ou Grype a tourné dans la
+ * même analyse et qu'aucun autre outil ne signale la faille. Versions
+ * numériques simples seulement, jamais la branche 0.x : dans le doute, affiché.
+ */
+function alreadyFixedSql(f: string): string {
+  const num = (v: string) => `(CASE WHEN ${v} ~ '^[1-9][0-9]{0,8}([.][0-9]{1,9}){1,3}$' THEN string_to_array(${v}, '.')::bigint[] END)`
+  const installed = num(`(${f}.package->>'version')`)
+  return `(${f}.tool = 'osv-scanner' AND ${hasFix(f)}
+      AND COALESCE((SELECT bool_and(x.v <= ${installed}) FROM (
+            SELECT ${num('e')} AS v, split_part(e, '.', 1) AS major FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(${f}.package->'fixed') = 'array' THEN ${f}.package->'fixed' ELSE '[]'::jsonb END) e) x
+          WHERE x.major = split_part(${f}.package->>'version', '.', 1)), false)
+      AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(${f}.package->'fixed') = 'array' THEN ${f}.package->'fixed' ELSE '[]'::jsonb END) e WHERE ${num('e')} IS NULL)
+      AND COALESCE(${f}.last_scan_id IN (SELECT sm.scan_id FROM scan_modules sm WHERE sm.module_id IN ('trivy', 'grype') AND sm.status = 'ok'), false)
+      AND ${f}.correlation_key IS NOT NULL
+      AND NOT COALESCE((${f}.project_id, ${f}.correlation_key) IN (
+            SELECT fo.project_id, fo.correlation_key FROM findings fo
+             WHERE fo.tool <> 'osv-scanner' AND fo.status <> 'fixed' AND fo.correlation_key IS NOT NULL AND cardinality(fo.vuln_ids) > 0), false))`
+}
+
+/**
+ * 1.4.11 : règles d'infrastructure qui signalent une bonne pratique absente, pas
+ * une faille : versions de paquets système ou npm non figées, HEALTHCHECK absent,
+ * bloc Ansible sans « rescue », port inférieur à 1024 publié. Liste courte et
+ * relue : une règle absente d'ici reste affichée.
+ */
+export const PRACTICE_RULES: Record<string, readonly string[]> = {
+  checkov: ['CKV2_ANSIBLE_3', 'CKV_DOCKER_2'],
+  kics: ['965a08d7-ef86-4f14-8792-4a3b2098937e', 'e36d8880-3f78-4546-b9a1-12f0745ca0d5', 'bc2908f3-f73c-40a9-8793-c1b7d5544f79'],
+}
+
+/**
+ * Règle de qualité d'un module de l'appliance. Un document externe sans catégorie
+ * connue est rangé en « qualité » par défaut, et une règle rattachée à un CWE peut
+ * décrire une faille : ni l'un ni l'autre n'est écarté.
+ */
+export function plainQualitySql(f: string): string {
+  return `(${f}.category = 'quality' AND ${f}.origin = 'module' AND cardinality(${f}.cwe) = 0)`
+}
+
+function practiceSql(f: string): string {
+  const rules = Object.entries(PRACTICE_RULES).map(([tool, ids]) => `(${f}.tool = '${tool}' AND ${f}.rule_id IN (${ids.map(r => `'${r}'`).join(', ')}))`)
+  return `(${plainQualitySql(f)} OR ${rules.join(' OR ')})`
+}
+
+/** Raisons propres à la liste, que certains filtres ou la synthèse n'appliquent pas. */
+export interface ListReasons { minor: boolean, practice: boolean }
+/** Synthèse, tendance : tout ce qui est ouvert reste compté, sauf annoté, déjà corrigé ou sans correctif. */
+export const COUNTERS: ListReasons = { minor: false, practice: false }
+
+/**
  * Raison qui masque la ligne, NULL si elle est à corriger. Demande la jointure
  * intelJoin(f) sous l'alias « intel » ; un CASE s'arrête à la première branche
- * vraie : les sous-requêtes ne sont faites que pour les résultats ouverts.
- * minor faux : les gravités faibles et informatives restent à corriger.
+ * vraie.
  */
-export function maskReasonSql(minor = true, f = 'f', intel = 'intel'): string {
+export function maskReasonSql(list: ListReasons = { minor: true, practice: true }, f = 'f', intel = 'intel'): string {
   return `(CASE
     WHEN ${f}.status = 'fixed' AND COALESCE(${f}.secret_state = 'to-revoke', false) THEN NULL
     WHEN ${f}.status IN ('false-positive', 'fixed') OR (${f}.status = 'accepted' AND NOT COALESCE(${f}.status_until < current_date, false)) THEN 'closed'
     WHEN ${f}.malicious OR ${f}.secret_type IS NOT NULL OR ${f}.severity = 'critical' OR COALESCE(${intel}.exploited, false) THEN NULL
-    WHEN NOT ${f}.suppressed ${minor ? `AND ${f}.severity NOT IN ('low', 'info') ` : ''}AND NOT ${awaitingFixSql(f)} THEN NULL
     WHEN ${blockingSql(f)} THEN NULL
     WHEN ${f}.suppressed THEN 'annotated'
+    WHEN ${alreadyFixedSql(f)} THEN 'already-fixed'
     WHEN ${awaitingFixSql(f)} THEN 'awaiting-fix'
-    ${minor ? `ELSE 'minor' ` : ''}END)`
+    ${list.minor ? `WHEN ${f}.severity IN ('low', 'info') THEN 'minor' ` : ''}
+    ${list.practice ? `WHEN ${practiceSql(f)} THEN 'practice' ` : ''}END)`
 }
 
-/** Un filtre sur une gravité faible ou informative la demande : elle n'est plus masquée. */
-export function masksMinor(severity: string[] | undefined): boolean {
-  return !severity?.some(s => s === 'low' || s === 'info')
+/** Un filtre sur une gravité faible ou informative, ou sur la qualité, demande ces résultats : ils ne sont plus masqués. */
+export function listReasons(filter: { severity?: string[], category?: string }): ListReasons {
+  const low = !!filter.severity?.some(s => s === 'low' || s === 'info')
+  return { minor: !low, practice: !low && filter.category !== 'quality' }
 }
 
 /** Clause de filtre d'une vue ; null : tout est gardé. */
-export function viewClause(view: FindingView | undefined, severity?: string[]): string | null {
+export function viewClause(view: FindingView | undefined, filter: { severity?: string[], category?: string } = {}): string | null {
   if (view === undefined || view === 'all') return null
-  if (view === 'todo') return `${maskReasonSql(masksMinor(severity))} IS NULL`
+  if (view === 'todo') return `${maskReasonSql(listReasons(filter))} IS NULL`
   return `${maskReasonSql()} = '${view}'`
 }
 

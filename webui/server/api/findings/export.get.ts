@@ -16,7 +16,7 @@ import { writeAudit } from '../../utils/audit'
 import { findingQuerySchema } from '../../findings/schemas'
 import { defaultView } from '../../findings/todo-view'
 import { ownerAliases } from '../../findings/owners'
-import { collectExport, EXPORT_FORMATS, findingsCsv, findingsJson, findingsSarif, type ExportScan } from '../../findings/export'
+import { collectExport, EXPORT_FORMATS, findingsCsv, findingsJson, withMessages, findingsSarif, type ExportScan } from '../../findings/export'
 
 const exportQuerySchema = findingQuerySchema.omit({ limit: true, offset: true }).extend({
   format: z.enum(EXPORT_FORMATS).default('csv'),
@@ -51,7 +51,7 @@ export default defineEventHandler(async (event) => {
   const now = new Date()
   let body: string
   if (format === 'csv') body = findingsCsv(exp.items, delimiter === 'semicolon' ? ';' : ',')
-  else if (format === 'json') body = JSON.stringify(findingsJson(exp, { grouped: consolidated, scan, generatedAt: now, view }), null, 2)
+  else if (format === 'json') body = JSON.stringify(findingsJson(await withMessages(pool, exp), { grouped: consolidated, scan, generatedAt: now, view }), null, 2)
   else body = JSON.stringify(await findingsSarif(pool, exp, scan?.id ?? null), null, 2)
   await writeAudit(pool, {
     actor: { type: 'user', userId: auth.user.id, username: auth.user.username, ip: clientAddress(event) },

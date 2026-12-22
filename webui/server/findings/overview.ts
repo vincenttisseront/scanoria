@@ -11,7 +11,7 @@ import type { Queryable } from '../utils/db'
 import { intelJoin } from '../intel/lookup'
 import { findingsWhere, type FindingFilter } from './triage'
 import { testNoiseSql } from './test-noise'
-import { maskReasonSql } from './todo-view'
+import { COUNTERS, maskReasonSql } from './todo-view'
 
 export const GROUP_BY = ['file', 'tool', 'severity'] as const
 export type GroupBy = typeof GROUP_BY[number]
@@ -89,7 +89,7 @@ export async function findingTrends(db: Queryable, days: number): Promise<{ days
     `WITH masked AS MATERIALIZED (
        -- 1.4.9 : ouverts mais masqués de « À corriger », lus une fois et non pour chaque jour
        SELECT f.id FROM findings f ${intelJoin('f')}
-        WHERE f.status IN ('new', 'confirmed') AND ${maskReasonSql(false)} IS NOT NULL),
+        WHERE f.status IN ('new', 'confirmed') AND ${maskReasonSql(COUNTERS)} IS NOT NULL),
      d AS (SELECT generate_series(current_date - ($1::int - 1), current_date, interval '1 day')::date AS day)
      SELECT p.id AS project_id, p.name AS project_name, to_char(d.day, 'YYYY-MM-DD') AS day,
             count(f.id)::int AS open,
