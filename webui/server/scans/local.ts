@@ -64,6 +64,14 @@ export async function createTicket(db: Queryable, input: { projectId: string, to
   return { secret, expiresAt: r.rows[0]!.expires_at.toISOString() }
 }
 
+/**
+ * Commande à lancer à la racine du dépôt : fichiers suivis et nouveaux, sans
+ * ceux que .gitignore écarte (dépendances, fichiers .env), puis envoi.
+ */
+export function uploadCommand(secret: string, url: string): string {
+  return `f=$(mktemp) && git ls-files -z --cached --others --exclude-standard | tar --null -T - -czf "$f" && curl --fail-with-body -sS -H 'Authorization: Upload ${secret}' --upload-file "$f" '${url}'; rm -f "$f"`
+}
+
 /** Consomme un ticket valide (une seule fois, même en concurrence) ; null sinon. */
 export async function redeemTicket(db: Queryable, secret: string): Promise<{ projectId: string, tokenId: string } | null> {
   if (!LOCAL_TICKET_RE.test(secret)) return null

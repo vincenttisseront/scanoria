@@ -26,7 +26,7 @@ import { enqueueScan } from '../../server/scans/enqueue'
 import { defaultIntegrations, type Integrations } from '../../server/scans/integrations'
 import { ScanWorker } from '../../server/scans/worker'
 import type { ScanJob } from '../../server/scans/contract'
-import { LOCAL_MAX_BYTES } from '../../server/scans/local'
+import { LOCAL_MAX_BYTES, createTicket, uploadCommand } from '../../server/scans/local'
 
 const run = promisify(execFile)
 const DIGEST = `sha256:${'a'.repeat(64)}`
@@ -167,8 +167,7 @@ describe.skipIf(!DATABASE_URL)('MCP : analyse du code local (PostgreSQL réel)',
     const t = await prepare()
     expect(t.authorization).toMatch(/^Upload scu_[A-Za-z0-9_-]{43}$/)
     expect(t.upload_url).toMatch(/^https:\/\/[^/]+\/mcp\/upload$/)
-    expect(t.command).toContain(t.authorization)
-    expect(t.command).toContain('--exclude-standard')
+    expect(t.command).toBe(uploadCommand(t.authorization.slice('Upload '.length), t.upload_url))
     expect(t.command).not.toContain(tokens.owner!)
     expect(t.max_bytes).toBe(LOCAL_MAX_BYTES)
     const rows = JSON.stringify(await q('SELECT * FROM local_upload_tickets'))
@@ -281,8 +280,12 @@ describe.skipIf(!DATABASE_URL)('MCP : analyse du code local (PostgreSQL réel)',
     await run('git', ['add', '.'], { cwd: repo })
     await writeFile(join(repo, 'nouveau module.py'), 'print(2)\n')
     await writeFile(join(repo, '.env'), 'CLE=factice\n')
-    const t = await prepare()
-    const { stdout } = await run('bash', ['-c', t.command.replace(t.upload_url, `${base}/mcp/upload`)], { cwd: repo })
+    // La commande est reconstruite ici (ticket créé en base, adresse du serveur d'essai) :
+    // son texte, comparé plus haut à celui que rend l'outil, ne vient pas d'une réponse HTTP.
+    const [token] = await q<{ id: string }>(
+      `SELECT t.id::text FROM mcp_tokens t JOIN users u ON u.id = t.user_id WHERE u.username = 'local-owner' AND t.revoked_at IS NULL LIMIT 1`)
+    const { secret } = await createTicket(h.db.pool, { projectId: project, tokenId: token!.id })
+    const { stdout } = await run('bash', ['-c', uploadCommand(secret, `${base}/mcp/upload`)], { cwd: repo })
     const sent = JSON.parse(stdout) as { scan_id: string }
     const [row] = await q<{ upload_id: string }>('SELECT upload_id::text FROM scans WHERE id = $1', [sent.scan_id])
     const list = await run('tar', ['-tzf', join(h.root, 'uploads', row!.upload_id, 'source.tar.gz')])

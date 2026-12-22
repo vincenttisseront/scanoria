@@ -435,7 +435,7 @@
     {
       "name": "prepare_local_scan",
       "title": "Prepare a scan of local code",
-      "description": "Scan the code on the workstation that is not pushed yet. Returns a single-use upload ticket (15 minutes) and the commands to run: archive of the tracked and not-ignored files, then upload with curl. The upload creates an isolated scan: read its results with get_local_findings; they never change the project's findings, verdict or statuses. Only scanners without network access run (no DAST, no AI, no SonarQube); the archive is deleted after the scan. 100 MiB at most, counts in the 20 scans per hour per token.",
+      "description": "Scan the code on the workstation that is not pushed yet. Returns a single-use upload ticket (15 minutes) and the commands to run: archive of the tracked and not-ignored files, then upload with curl. The upload creates an isolated scan: read its results with get_local_findings; they never change the project's findings, verdict or statuses. Only scanners without network access are used: no DAST, no AI, no SonarQube; the archive is deleted after the scan. 100 MiB at most, counts in the 20 scans per hour per token.",
       "inputSchema": {
         "type": "object",
         "properties": {

@@ -43,7 +43,7 @@ import { ExceptionError, isValidDay, requestException } from '../findings/except
 import { NOT_FOUND, McpToolError, assertVisible, cleanLog, cleanText, hostileText, resolveProject, visibleProjectIds } from './access'
 import { mcpLabel, type McpCaller, type McpScope } from './tokens'
 import { SCANS_PER_HOUR, reserveScanSlot } from './quota'
-import { LOCAL_MAX_BYTES, LOCAL_MAX_FINDINGS, LOCAL_RESULTS_DAYS, LOCAL_TICKETS_OPEN_MAX, LOCAL_TRIGGER, createTicket, openTickets } from '../scans/local'
+import { LOCAL_MAX_BYTES, LOCAL_MAX_FINDINGS, LOCAL_RESULTS_DAYS, LOCAL_TICKETS_OPEN_MAX, LOCAL_TRIGGER, createTicket, openTickets, uploadCommand } from '../scans/local'
 
 export interface ToolContext {
   db: pg.Pool
@@ -436,7 +436,7 @@ export const TOOLS: ToolDef[] = [
     title: { fr: 'Préparer l\'analyse de code local', en: 'Prepare a scan of local code' },
     description: {
       fr: `Analyser le code du poste, pas encore poussé. Rend un ticket d'envoi à usage unique (15 minutes) et les commandes à lancer : archive des fichiers suivis et non ignorés, puis envoi par curl. L'envoi crée une analyse isolée : ses résultats se lisent avec get_local_findings et ne touchent ni les résultats, ni le verdict, ni les statuts du projet. Seuls les scanners sans réseau sont lancés (ni DAST, ni IA, ni SonarQube) ; l'archive est supprimée après l'analyse. ${LOCAL_MAX_BYTES >> 20} Mio au plus, compte dans les ${SCANS_PER_HOUR} analyses par heure et par jeton.`,
-      en: `Scan the code on the workstation that is not pushed yet. Returns a single-use upload ticket (15 minutes) and the commands to run: archive of the tracked and not-ignored files, then upload with curl. The upload creates an isolated scan: read its results with get_local_findings; they never change the project's findings, verdict or statuses. Only scanners without network access run (no DAST, no AI, no SonarQube); the archive is deleted after the scan. ${LOCAL_MAX_BYTES >> 20} MiB at most, counts in the ${SCANS_PER_HOUR} scans per hour per token.`,
+      en: `Scan the code on the workstation that is not pushed yet. Returns a single-use upload ticket (15 minutes) and the commands to run: archive of the tracked and not-ignored files, then upload with curl. The upload creates an isolated scan: read its results with get_local_findings; they never change the project's findings, verdict or statuses. Only scanners without network access are used: no DAST, no AI, no SonarQube; the archive is deleted after the scan. ${LOCAL_MAX_BYTES >> 20} MiB at most, counts in the ${SCANS_PER_HOUR} scans per hour per token.`,
     },
     scope: 'scan',
     role: 'operator',
@@ -460,8 +460,7 @@ export const TOOLS: ToolDef[] = [
           authorization: `Upload ${secret}`,
           expires_at: expiresAt,
           max_bytes: LOCAL_MAX_BYTES,
-          // Fichiers suivis et nouveaux, sans ceux que .gitignore écarte (dépendances, fichiers .env).
-          command: `f=$(mktemp) && git ls-files -z --cached --others --exclude-standard | tar --null -T - -czf "$f" && curl --fail-with-body -sS -H 'Authorization: Upload ${secret}' --upload-file "$f" '${url}'; rm -f "$f"`,
+          command: uploadCommand(secret, url),
           notes: [
             'Run the command from the root of the repository (bash). It prints the scan_id.',
             'If curl rejects the certificate, pass the appliance CA with --cacert (downloadable at /scanoria-ca.crt). Never disable verification.',
