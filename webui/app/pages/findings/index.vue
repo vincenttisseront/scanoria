@@ -15,7 +15,10 @@ import { h, resolveComponent } from 'vue'
 import { CATEGORIES, FINDING_STATUSES, SEVERITIES } from '#shared/analysis'
 
 // 1.4.9 : raisons qui masquent un résultat de la vue « À corriger » (server/findings/todo-view.ts).
-const MASK_REASONS = ['awaiting-fix', 'annotated', 'minor', 'closed'] as const
+const MASK_REASONS = ['awaiting-fix', 'annotated', 'already-fixed', 'practice', 'minor', 'closed'] as const
+// Raisons montrées sur la ligne : les autres se lisent déjà dans le statut, la gravité ou la catégorie.
+const SHOWN_REASONS = ['awaiting-fix', 'annotated', 'already-fixed', 'practice'] as const
+const shownReason = (r: string | null | undefined) => SHOWN_REASONS.find(v => v === r) ?? null
 type MaskReason = typeof MASK_REASONS[number]
 
 const { t, te } = useI18n()
@@ -74,6 +77,8 @@ interface FindingRow {
   historical?: boolean
   origin_commit?: string | null
   mask_reason?: MaskReason | null
+  // 1.4.11 : vulnérabilités réunies sur la ligne d'un composant.
+  component?: { vulnerabilities: number, vuln_ids: string[], tools: string[], fix_version: string | null }
 }
 interface FindingDetail extends FindingRow {
   message: string | null
@@ -124,6 +129,8 @@ const filters = reactive({
   epss_min: ['0.01', '0.1', '0.5'].includes(str(q.epss_min)) ? str(q.epss_min) : 'all',
   kev: q.kev === 'true',
   grouped: q.grouped !== 'false',
+  // 1.4.11 : une ligne par composant à mettre à jour.
+  by_package: q.by_package !== 'false',
   origin: ['module', 'external', 'ai'].includes(str(q.origin)) ? str(q.origin) : 'all',
   // F6 (0.7) : « Mes résultats » et responsable CODEOWNERS.
   mine: q.mine === 'true',
@@ -136,7 +143,7 @@ type GroupBy = 'none' | 'file' | 'tool' | 'severity'
 const groupBy = ref<GroupBy>((['file', 'tool', 'severity'] as const).find(v => v === q.group_by) ?? 'none')
 const groupByItems = computed(() => (['none', 'file', 'tool', 'severity'] as const).map(v => ({ label: t(`findings.groups.by.${v}`), value: v })))
 const groupQuery = computed<Record<string, unknown>>(() => {
-  const { limit: _l, offset: _o, grouped: _g, ...rest } = query()
+  const { limit: _l, offset: _o, grouped: _g, by_package: _p, ...rest } = query()
   return rest
 })
 function pickGroup(by: Exclude<GroupBy, 'none'>, key: string) {
@@ -187,6 +194,7 @@ function query(): Record<string, unknown> {
   if (filters.epss_min !== 'all') out.epss_min = filters.epss_min
   if (filters.kev) out.kev = 'true'
   if (filters.grouped) out.grouped = 'true'
+  if (filters.grouped && filters.by_package) out.by_package = 'true'
   if (filters.origin !== 'all') out.origin = filters.origin
   if (filters.mine) out.mine = 'true'
   if (filters.owner.trim()) out.owner = filters.owner.trim()
@@ -256,7 +264,7 @@ watch(filters, () => {
 onBeforeUnmount(() => clearTimeout(debounce))
 
 function resetFilters() {
-  Object.assign(filters, { project_id: 'all', scan_id: '', tool: '', severity: 'all', category: 'all', status: 'todo', q: '', is_new: false, secret: false, malicious: false, epss_min: 'all', kev: false, grouped: true, origin: 'all', mine: false, owner: '', tests: 'hide' })
+  Object.assign(filters, { project_id: 'all', scan_id: '', tool: '', severity: 'all', category: 'all', status: 'todo', q: '', is_new: false, secret: false, malicious: false, epss_min: 'all', kev: false, grouped: true, by_package: true, origin: 'all', mine: false, owner: '', tests: 'hide' })
 }
 
 /**
@@ -337,6 +345,22 @@ const meta = (icon: string, text: string, mono = false) => h('span', { class: 'i
   h(UIcon, { 'name': icon, 'class': 'size-3.5 shrink-0 text-dimmed', 'aria-hidden': 'true' }),
   h('span', { class: mono ? 'truncate font-mono' : 'truncate' }, text),
 ])
+// 1.4.11 : « 22 vulnérabilités, corrigées en 8.0.2 » ; un clic les affiche une par une.
+const componentBadge = (r: FindingRow) => {
+  const c = r.component
+  if (!c || c.vulnerabilities < 2) return null
+  return h(UBadge, {
+    'as': 'button', 'type': 'button', 'color': 'primary', 'variant': 'soft', 'size': 'sm', 'icon': 'i-lucide-layers', 'class': 'cursor-pointer',
+    'label': c.fix_version ? t('findings.component.fixed', { count: c.vulnerabilities, version: c.fix_version }) : t('findings.component.count', { count: c.vulnerabilities }),
+    'title': t('findings.component.help'), 'data-testid': 'component-badge',
+    'onClick': (e: Event) => {
+      e.stopPropagation()
+      filters.by_package = false
+      filters.project_id = r.project_id
+      filters.q = r.package!.name.slice(0, 200)
+    },
+  })
+}
 // 1.1.7 : colonnes alignées. Le titre tient sur deux lignes (texte entier en
 // info-bulle) ; projet et emplacement passent dessous, en texte secondaire.
 // Le titre est un bouton : le détail s'ouvre aussi au clavier (Entrée, Espace) ;
@@ -369,6 +393,7 @@ const columns = computed<TableColumn<FindingRow>[]>(() => [
         }, r.title),
         h('div', { class: 'flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted' }, [
           ...flags,
+          componentBadge(r),
           filters.project_id === 'all' ? meta('i-lucide-folder-git-2', r.project_name) : null,
           meta(r.package ? 'i-lucide-package' : 'i-lucide-file-code', location(r), true),
         ]),
@@ -398,7 +423,7 @@ const columns = computed<TableColumn<FindingRow>[]>(() => [
     meta: { class: { td: 'align-top' } },
     cell: ({ row }) => {
       const status = h(UBadge, { color: statusColor(row.original.status), variant: 'soft', label: t(`findings.status.${row.original.status}`) })
-      const why = row.original.mask_reason === 'annotated' || row.original.mask_reason === 'awaiting-fix' ? row.original.mask_reason : null
+      const why = shownReason(row.original.mask_reason)
       if (why) {
         return h('div', { class: 'flex flex-col items-start gap-1' }, [
           status,
@@ -423,10 +448,10 @@ const severityCounts = computed(() => {
   const rows = filters.project_id === 'all' ? summary.value : summary.value.filter(p => p.project_id === filters.project_id)
   return Object.fromEntries(SEVERITIES.map(s => [s, rows.reduce((n, p) => n + p[s], 0)])) as Record<(typeof SEVERITIES)[number], number>
 })
-const ADVANCED = ['category', 'origin', 'tool', 'is_new', 'secret', 'malicious', 'mine', 'epss_min', 'kev', 'grouped'] as const
+const ADVANCED = ['category', 'origin', 'tool', 'is_new', 'secret', 'malicious', 'mine', 'epss_min', 'kev', 'grouped', 'by_package'] as const
 const isActive = (k: (typeof ADVANCED)[number]) => {
   const v = filters[k]
-  return k === 'grouped' ? v === false : typeof v === 'boolean' ? v : k === 'tool' ? TOOL_ID.test(String(v).trim()) : v !== 'all'
+  return k === 'grouped' || k === 'by_package' ? v === false : typeof v === 'boolean' ? v : k === 'tool' ? TOOL_ID.test(String(v).trim()) : v !== 'all'
 }
 const advancedCount = computed(() => ADVANCED.filter(isActive).length)
 const moreOpen = ref(advancedCount.value > 0)
@@ -459,6 +484,7 @@ const chips = computed<Chip[]>(() => {
   if (filters.epss_min !== 'all') add('epss_min', `${t('intel.epss')} ${t('intel.filters.epssFrom', { pct: `${Number(filters.epss_min) * 100} %` })}`, () => (filters.epss_min = 'all'))
   if (filters.kev) add('kev', t('intel.kev'), () => (filters.kev = false))
   if (!filters.grouped) add('grouped', t('findings.chips.ungrouped'), () => (filters.grouped = true))
+  if (filters.grouped && !filters.by_package) add('by_package', t('findings.chips.byVulnerability'), () => (filters.by_package = true))
   if (filters.tests !== 'hide') add('tests', t(`findings.tests.chip.${filters.tests}`), () => (filters.tests = 'hide'))
   return out
 })
@@ -860,6 +886,7 @@ const setSecret = (state: 'to-revoke' | 'false-positive') => post('secret', { st
           v-model:epss-min="filters.epss_min"
           v-model:kev="filters.kev"
           v-model:grouped="filters.grouped"
+          v-model:by-package="filters.by_package"
         />
       </div>
 
@@ -1147,7 +1174,7 @@ const setSecret = (state: 'to-revoke' | 'false-positive') => post('secret', { st
               :label="t('findings.badges.new')"
             />
             <UBadge
-              v-if="detail.mask_reason === 'annotated' || detail.mask_reason === 'awaiting-fix'"
+              v-if="shownReason(detail.mask_reason)"
               color="neutral"
               variant="outline"
               :label="t(`findings.view.${detail.mask_reason}`)"

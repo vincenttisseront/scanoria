@@ -69,6 +69,25 @@ function listRoutes(details: Record<string, ReturnType<typeof detailOf>> = {}) {
 }
 
 describe('page Résultats', () => {
+  it('1.4.11 : une ligne par composant, un clic affiche ses vulnérabilités une par une', async () => {
+    setUser('viewer')
+    listRoutes()
+    route('GET', '/api/findings', () => ({ items: [{ ...ROWS[2], mask_reason: 'practice', component: { vulnerabilities: 22, vuln_ids: [], tools: ['trivy'], fix_version: '8.0.2' } }], total: 1 }))
+    await mountIn(FindingsPage)
+    await settle()
+    expect(callsTo('GET', '/api/findings').at(-1)!.query).toMatchObject({ grouped: 'true', by_package: 'true' })
+    expect(document.body.querySelector('[data-testid="mask-reason"]')!.textContent).toContain('Qualité et bonnes pratiques')
+    const badge = document.body.querySelector<HTMLElement>('[data-testid="component-badge"]')!
+    expect(badge.textContent).toContain('22 vulnérabilités, corrigées en 8.0.2')
+    await click(badge)
+    await vi.waitFor(() => {
+      const q = callsTo('GET', '/api/findings').at(-1)!.query
+      expect(q).toMatchObject({ grouped: 'true', q: 'minimist', project_id: P1 })
+      expect(q).not.toHaveProperty('by_package')
+    })
+    expect(callsTo('GET', `/api/findings/${F3}`)).toHaveLength(0)
+  })
+
   it('liste, alertes H4 et F7, vue par projet, textes jamais interprétés', async () => {
     setUser('viewer')
     listRoutes()

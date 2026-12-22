@@ -95,7 +95,14 @@ The list and the exports open on **To fix**: only what needs action. The
   (`nosemgrep`, `checkov:skip`…);
 - **Waiting for a fix**: no fixed version is known; the finding comes back by
   itself as soon as there is one;
+- **Already fixed**: the installed version contains the fix, the OSV advisory
+  range is wrong and no other tool reports the vulnerability;
+- **Quality and good practices**: code quality, unpinned package versions,
+  missing HEALTHCHECK…; the "quality" filter shows quality findings too;
 - **Low and informational**: filtering on these severities shows them too.
+
+All vulnerabilities of one version of a component take **one row**, with the
+version that fixes them all; one click shows them one by one.
 
 While open, a critical finding, an exploited vulnerability, a secret, a
 malicious package and whatever blocks the last verdict are always shown. Hiding

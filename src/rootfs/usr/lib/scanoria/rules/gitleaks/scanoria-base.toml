@@ -26,6 +26,8 @@ regexes = [
     '''(?i)(?:change[-_.]?(?:me|it)|placeholder|example|sample|dummy|fake|demo|redacted|mock|lorem|not[-_.]?a[-_.]?real|replace[-_.]?me)''',
     # « your-api-key », « insert_token_here »…
     '''(?i)^(?:your|insert|replace|enter|put)[-_.]''',
+    # Alphabet d'un générateur (« ABCDEFGHJKLMN… ») : onze lettres de suite, avec ou sans I et L.
+    '''(?i)abcdefgh(?:ijk|jkm|jkl)''',
     # Remplissage : xxxxx, *****.
     '''(?i)x{5,}|\*{4,}''',
 ]

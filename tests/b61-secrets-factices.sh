@@ -104,6 +104,7 @@ if command -v gitleaks > /dev/null && command -v jq > /dev/null; then
 	fake "$TMP/scan/.env.example" <<-'EOF'
 	API_KEY=xxxxxxxxxxxxxxxxxxxx
 	STRIPE_SECRET_KEY=sk_example_changeme1234567
+	SECRET_KEY_ALPHABET=ABCDEFGHJKLM@@NPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789
 	SERVICE_TOKEN=Qm9zP3kL@@8vN2xR7tZ4wJ6yB1
 	EOF
 	run() { gitleaks dir "$TMP/scan" --no-banner --redact --exit-code 0 --report-format json --report-path "$1" > /dev/null 2>&1; }
@@ -113,7 +114,7 @@ if command -v gitleaks > /dev/null && command -v jq > /dev/null; then
 	if [[ $(jq length "$TMP/default.json") -ge 6 ]]; then ok "gitleaks par défaut : les valeurs de démo sont signalées (point de départ)"
 	else ko "gitleaks par défaut : $(key "$TMP/default.json")"; fi
 	got=$(key "$TMP/base.json")
-	want="curl-auth-header README.md:2,curl-auth-header README.md:4,curl-auth-header scripts/demo.sh:1,generic-api-key .env.example:3,github-pat scripts/demo.sh:1"
+	want="curl-auth-header README.md:2,curl-auth-header README.md:4,curl-auth-header scripts/demo.sh:1,generic-api-key .env.example:4,github-pat scripts/demo.sh:1"
 	if [[ $got == "$want" ]]; then ok "scanoria-base : démo, exemple et remplissage écartés ; jeton aléatoire, jeton de mots et jeton GitHub trouvés"
 	else ko "scanoria-base : attendu $want, obtenu $got"; fi
 	if jq -e 'all(.[]; .Secret == "REDACTED")' "$TMP/base.json" > /dev/null; then ok "sortie --redact : aucune valeur"; else ko "valeur présente dans la sortie"; fi

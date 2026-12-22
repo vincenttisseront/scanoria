@@ -119,7 +119,7 @@ describe('page Résultats (1.1.7)', () => {
     await click(q('[data-testid="filter-owner"] button')!)
     await waitDebounce()
     expect(q('[data-testid="active-filters"]')).toBeNull()
-    expect(callsTo('GET', '/api/findings').at(-1)!.query).toEqual({ limit: '50', offset: '0', view: 'todo', grouped: 'true' })
+    expect(callsTo('GET', '/api/findings').at(-1)!.query).toEqual({ limit: '50', offset: '0', view: 'todo', grouped: 'true', by_package: 'true' })
   })
 
   it('tableau : titre entier en info-bulle, emplacement sous le titre, recoupement compact, ouverture au clavier', async () => {

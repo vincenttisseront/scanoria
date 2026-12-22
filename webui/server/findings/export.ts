@@ -33,6 +33,8 @@ export interface FindingsExport {
   tests_hidden?: number
   /** 1.4.9 : résultats masqués de la vue « À corriger » (non exportés), par raison. */
   masked?: MaskedCounts
+  /** 1.4.11 : message de chaque résultat (déjà masqué à l'ingestion), pour l'export JSON. */
+  messages?: Map<string, string>
 }
 
 export async function collectExport(db: Queryable, filter: Omit<FindingFilter, 'limit' | 'offset'>, max = MAX_EXPORT_ROWS): Promise<FindingsExport> {
@@ -42,12 +44,13 @@ export async function collectExport(db: Queryable, filter: Omit<FindingFilter, '
 
 /** Outils d'une ligne : ceux du groupe recoupé en vue consolidée, sinon l'outil lui-même. */
 export function toolsOf(row: FindingRow): string[] {
+  if (row.component) return row.component.tools
   return row.group?.tools?.length ? [...row.group.tools].sort((a, b) => a.localeCompare(b)) : [row.tool]
 }
 
 const CSV_COLUMNS = [
   'project', 'severity', 'status', 'status_until', 'category', 'tools', 'confirmations', 'rule_id', 'title',
-  'path', 'line', 'vulnerabilities', 'package', 'package_version', 'fixed_versions', 'epss', 'kev', 'malicious',
+  'path', 'line', 'vulnerabilities', 'package', 'package_version', 'fixed_versions', 'fix_version', 'vulnerability_count', 'epss', 'kev', 'malicious',
   'secret_type', 'origin', 'owners', 'is_new', 'first_seen_at', 'mask_reason', 'id',
 ] as const
 
@@ -78,10 +81,12 @@ export function findingsCsv(rows: FindingRow[], delimiter: ',' | ';' = ','): str
       title: r.title,
       path: r.path,
       line: r.start_line,
-      vulnerabilities: r.vuln_ids.join(' '),
+      vulnerabilities: (r.component?.vuln_ids ?? r.vuln_ids).join(' '),
       package: r.package?.name ?? null,
       package_version: r.package?.version ?? null,
       fixed_versions: r.package?.fixed?.join(' ') ?? null,
+      fix_version: r.component?.fix_version ?? null,
+      vulnerability_count: r.component?.vulnerabilities ?? null,
       epss: r.epss,
       kev: r.kev,
       malicious: r.malicious,
@@ -97,6 +102,14 @@ export function findingsCsv(rows: FindingRow[], delimiter: ',' | ';' = ','): str
   }
   // BOM : un tableur ouvre le fichier en UTF-8 (accents des titres).
   return `\uFEFF${lines.join('\r\n')}\r\n`
+}
+
+/** Messages des lignes exportées, jamais pour un secret ni un identifiant codé en dur (l'outil peut citer la valeur) : sans eux, une règle dont le titre est son identifiant ne s'explique pas. */
+export async function withMessages(db: Queryable, exp: FindingsExport): Promise<FindingsExport> {
+  const r = await db.query<{ id: string, message: string }>(
+    `SELECT id, left(message, 600) AS message FROM findings WHERE id = ANY($1::uuid[]) AND message IS NOT NULL
+        AND NULLIF(secret_type, '') IS NULL AND category <> 'secrets' AND NOT cwe && ARRAY['CWE-259', 'CWE-321', 'CWE-798']::text[]`, [exp.items.map(i => i.id)])
+  return { ...exp, messages: new Map(r.rows.map(x => [x.id, x.message])) }
 }
 
 export function findingsJson(exp: FindingsExport, ctx: { grouped: boolean, scan: ExportScan | null, generatedAt: Date, view?: FindingView }): Record<string, unknown> {
@@ -123,10 +136,13 @@ export function findingsJson(exp: FindingsExport, ctx: { grouped: boolean, scan:
       confirmations: r.group?.confirmations ?? 1,
       rule_id: r.rule_id,
       title: r.title,
+      ...(exp.messages ? { message: exp.messages.get(r.id) ?? null } : {}),
       path: r.path,
       line: r.start_line,
       fingerprint: r.fingerprint,
-      vulnerabilities: r.vuln_ids,
+      vulnerabilities: r.component?.vuln_ids ?? r.vuln_ids,
+      // 1.4.11 : toutes les failles de cette version du paquet, et la version qui les corrige.
+      ...(r.component ? { component: { vulnerabilities: r.component.vulnerabilities, fix_version: r.component.fix_version } } : {}),
       package: r.package,
       epss: r.epss,
       kev: r.kev,

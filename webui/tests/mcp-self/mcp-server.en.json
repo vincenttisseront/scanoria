@@ -229,8 +229,10 @@
               "all",
               "closed",
               "annotated",
+              "already-fixed",
               "awaiting-fix",
-              "minor"
+              "minor",
+              "practice"
             ]
           },
           "limit": {

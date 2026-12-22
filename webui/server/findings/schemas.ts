@@ -35,6 +35,8 @@ export const findingQuerySchema = z.strictObject({
   epss_min: z.coerce.number().min(0).max(1).optional(),
   kev: bool.optional(),
   grouped: bool.optional(),
+  // 1.4.11 : avec grouped, une ligne par composant à mettre à jour.
+  by_package: bool.optional(),
   // 0.6 (J6) : origine du résultat, module de l'appliance ou outil externe ; 0.7 (contrat 32) : module d'analyse par IA.
   origin: z.enum(['module', 'external', 'ai']).optional(),
   // 0.7 (F6) : responsable CODEOWNERS, et « Mes résultats ».
@@ -47,7 +49,7 @@ export const findingQuerySchema = z.strictObject({
 })
 
 // 1.1 : regroupement (fichier, module, gravité) sous les filtres de la liste.
-export const findingGroupQuerySchema = findingQuerySchema.omit({ limit: true, offset: true, grouped: true }).extend({
+export const findingGroupQuerySchema = findingQuerySchema.omit({ limit: true, offset: true, grouped: true, by_package: true }).extend({
   by: z.enum(['file', 'tool', 'severity']),
 })
 
