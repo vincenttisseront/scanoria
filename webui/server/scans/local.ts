@@ -22,6 +22,7 @@ import { removeUpload } from '../projects/uploads'
 import type { Queryable } from '../utils/db'
 import type { PlanCatalogEntry } from './plan'
 
+/** Hors SCAN_TRIGGERS, comme trial ou verify : jamais demandé par l'API de la console. */
 export const LOCAL_TRIGGER = 'local'
 /** « ref » affichée d'une analyse locale : aucune référence du dépôt. */
 export const LOCAL_REF = 'local'
@@ -86,7 +87,7 @@ export async function enqueueLocalScan(db: Queryable, input: { projectId: string
                 $2, $3, $4, $5, p.profile_id, p.gate_id, $6
            FROM projects p WHERE p.id = $1 AND p.archived_at IS NULL AND NOT p.ai_opt_out
          RETURNING id, number`,
-        [input.projectId, LOCAL_TRIGGER, SCAN_PRIORITY[LOCAL_TRIGGER], LOCAL_REF, input.uploadId, input.requestedBy])
+        [input.projectId, LOCAL_TRIGGER, SCAN_PRIORITY.manual, LOCAL_REF, input.uploadId, input.requestedBy])
       if (!r.rows[0]) throw Object.assign(new Error('project not found'), { code: 'E_SCAN_PROJECT_NOT_FOUND' })
       return { scanId: r.rows[0].id, number: r.rows[0].number }
     }

@@ -9,10 +9,12 @@
 // - rien n'est écrit dans les résultats, le verdict ni l'activité du projet ;
 // - résultats lisibles par la seule personne qui a envoyé le code.
 
+import { execFile } from 'node:child_process'
 import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
+import { promisify } from 'node:util'
 import { createApp, createRouter, defineEventHandler, getHeader, toNodeListener } from 'h3'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { DATABASE_URL } from '../helpers/db'
@@ -26,6 +28,7 @@ import { ScanWorker } from '../../server/scans/worker'
 import type { ScanJob } from '../../server/scans/contract'
 import { LOCAL_MAX_BYTES } from '../../server/scans/local'
 
+const run = promisify(execFile)
 const DIGEST = `sha256:${'a'.repeat(64)}`
 // En-tête gzip : la console ne lit que lui, le runner seul extrait.
 const ARCHIVE = Buffer.concat([Buffer.from([0x1f, 0x8b, 0x08, 0x00]), Buffer.alloc(64)])
@@ -257,12 +260,40 @@ describe.skipIf(!DATABASE_URL)('MCP : analyse du code local (PostgreSQL réel)',
     const normal = await enqueueScan(h.db.pool, { projectId: project, ref: 'main', trigger: 'manual' })
     expect(normal.merged).toBe(false)
     expect(normal.scanId).not.toBe(sent.data.scan_id)
+    expect(await uploads()).toBe(1)
     const cancelled = await call(tokens.owner!, 'cancel_scan', { scan_id: sent.data.scan_id as string })
     expect(cancelled.isError, cancelled.text).toBe(false)
+    // Annulée : le code envoyé est supprimé tout de suite.
+    expect(await uploads()).toBe(0)
     expect(await worker().dispatch()).toBe(1)
     const job = await runJob()
     expect(job.scan_id).toBe(normal.scanId)
     expect(job.modules.map(m => m.id).sort()).toEqual(['bavard', 'gitleaks'])
     await worker().collect()
+  }, 60_000)
+
+  it('la commande rendue envoie les fichiers suivis et nouveaux, jamais les fichiers ignorés', async () => {
+    const repo = join(h.root, 'depot')
+    await mkdir(repo)
+    await run('git', ['init', '-q'], { cwd: repo })
+    await writeFile(join(repo, '.gitignore'), '.env\n')
+    await writeFile(join(repo, 'app.py'), 'print(1)\n')
+    await run('git', ['add', '.'], { cwd: repo })
+    await writeFile(join(repo, 'nouveau module.py'), 'print(2)\n')
+    await writeFile(join(repo, '.env'), 'CLE=factice\n')
+    const t = await prepare()
+    const { stdout } = await run('bash', ['-c', t.command.replace(t.upload_url, `${base}/mcp/upload`)], { cwd: repo })
+    const sent = JSON.parse(stdout) as { scan_id: string }
+    const [row] = await q<{ upload_id: string }>('SELECT upload_id::text FROM scans WHERE id = $1', [sent.scan_id])
+    const list = await run('tar', ['-tzf', join(h.root, 'uploads', row!.upload_id, 'source.tar.gz')])
+    expect(list.stdout.split('\n').filter(Boolean).sort()).toEqual(['.gitignore', 'app.py', 'nouveau module.py'])
+
+    // Au-delà de la durée de garde, les journaux partent avec les résultats.
+    await mkdir(join(cfg.scanLogsDir, sent.scan_id), { recursive: true })
+    await worker().purgeOrphanLogs()
+    expect(await readdir(cfg.scanLogsDir)).toContain(sent.scan_id)
+    await q(`UPDATE scans SET queued_at = now() - interval '8 days' WHERE id = $1`, [sent.scan_id])
+    await worker().purgeOrphanLogs()
+    expect(await readdir(cfg.scanLogsDir)).not.toContain(sent.scan_id)
   }, 60_000)
 })

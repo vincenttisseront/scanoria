@@ -37,7 +37,8 @@ import { isRecorrelation, recorrelationPlan, recorrelationSource, reportRecorrel
 import { loadPins } from '../vigilance/pins'
 import { readVigilanceState } from '../vigilance/state'
 import { TRIAL_TRIGGER, concludeTrial, isTrialScan, recordTrialModule } from '../vigilance/trials'
-import { LOCAL_TRIGGER, concludeLocal, isLocalScan, isolatedModule, recordLocalModule } from './local'
+import { LOCAL_RESULTS_DAYS, LOCAL_TRIGGER, concludeLocal, isLocalScan, isolatedModule, recordLocalModule } from './local'
+import { removeUpload } from '../projects/uploads'
 import { needsPrefetch, requestPrefetch } from './execution'
 import { infraErrorOf } from './infra'
 import { loadDurations, orderModules } from './order'
@@ -1052,7 +1053,10 @@ export class ScanWorker {
     await purgeBrowserTraces(this.cfg.scanLogsDir).catch(() => 0)
     const ids = names.filter(n => UUID_V4_RE.test(n))
     if (!ids.length) return 0
-    const r = await this.pool.query<{ id: string }>('SELECT id FROM scans WHERE id = ANY($1::uuid[])', [ids])
+    // 1.4.16 : les journaux d'une analyse de code local ne durent pas plus que ses résultats.
+    const r = await this.pool.query<{ id: string }>(
+      `SELECT id FROM scans WHERE id = ANY($1::uuid[]) AND NOT (trigger = 'local' AND queued_at < now() - make_interval(days => $2))`,
+      [ids, LOCAL_RESULTS_DAYS])
     const alive = new Set(r.rows.map(x => x.id))
     let purged = 0
     for (const id of ids) {
@@ -1070,10 +1074,12 @@ export class ScanWorker {
  * va à son terme et son résultat est ignoré.
  */
 export async function cancelScan(db: Pick<pg.Pool, 'query'>, scanId: string): Promise<boolean> {
-  const r = await db.query(
+  const r = await db.query<{ upload_id: string | null, trigger: string }>(
     `UPDATE scans SET status = 'cancelled', finished_at = now()
-      WHERE id = $1 AND status IN ('queued', 'dispatched', 'running')`, [scanId])
+      WHERE id = $1 AND status IN ('queued', 'dispatched', 'running') RETURNING upload_id::text, trigger`, [scanId])
   if (!r.rowCount) return false
+  // 1.4.16 : le code local envoyé ne reste pas après l'annulation.
+  if (r.rows[0]?.trigger === LOCAL_TRIGGER) await removeUpload(r.rows[0].upload_id)
   await db.query(`UPDATE scan_modules SET status = 'skipped' WHERE scan_id = $1 AND status IN ('pending', 'running')`, [scanId])
   return true
 }

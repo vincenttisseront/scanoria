@@ -13,6 +13,9 @@ export const MCP_OPS: Record<string, Record<string, Op>> = {
     get: { summary: '405: no server-initiated SSE stream', role: 'public' },
     delete: { summary: '405: no MCP session to close', role: 'public' },
   },
+  '/mcp/upload': {
+    put: { summary: '1.4.16: source archive of code that is not pushed yet (raw zip, tar or tar.gz, 100 MiB at most). Authorization: Upload scu_… — the single-use ticket of the MCP tool prepare_local_scan (15 minutes, one project); token, account, scope and project visibility are rechecked. Queues an isolated scan → 201 {scan_id, number}; 401 E_TICKET_INVALID, 413 E_TOO_LARGE, 400 E_ARCHIVE_FORMAT, 429 E_QUOTA. Not under /api: no session', role: 'public', status: 201 },
+  },
   '/api/account/mcp-tokens': {
     get: { summary: 'My MCP tokens (never their value), MCP endpoint address, global switch, my last calls, effective role through MCP (never admin)', role: 'viewer' },
     post: { summary: 'New personal MCP token {name, expires_in_days? (1–90, default 30), scopes? (read always, plus scan and exception:request for an operator), project_ids?} → 201 {token, item, endpoint}; the value is returned only here, only its SHA-256 is kept; 10 active tokens at most', role: 'viewer', status: 201 },

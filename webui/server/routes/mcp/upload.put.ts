@@ -59,10 +59,13 @@ export default defineEventHandler(async (event) => {
   if (!slot) return json(event, 429, { error: 'E_QUOTA' })
 
   let uploadId: string | null = null
+  // Une fois l'analyse en file, l'archive et la place du quota lui appartiennent.
+  let queued = false
   try {
     const up = await receiveArchive(event.node.req, length, LOCAL_MAX_BYTES)
     uploadId = up.upload_id
     const scan = await enqueueLocalScan(db, { projectId: ticket.projectId, uploadId, requestedBy: caller.userId })
+    queued = true
     await slot.use(scan.scanId)
     await writeAudit(db, {
       actor: { type: 'system', username: mcpLabel(caller) },
@@ -72,8 +75,10 @@ export default defineEventHandler(async (event) => {
     return json(event, 201, { scan_id: scan.scanId, number: scan.number, next: 'wait_for_verdict (no verdict for a local scan), then get_local_findings' })
   }
   catch (err) {
-    await removeUpload(uploadId)
-    await slot.release()
+    if (!queued) {
+      await removeUpload(uploadId)
+      await slot.release()
+    }
     if (err instanceof ArchiveError) return json(event, err.code === 'E_TOO_LARGE' ? 413 : 400, { error: err.code })
     if ((err as { code?: unknown }).code === 'E_SCAN_PROJECT_NOT_FOUND') return json(event, 404, { error: 'E_NOT_FOUND' })
     throw err
