@@ -39,7 +39,7 @@ export class RepoConfigPending extends Error {
 
 /** Déclencheurs qui ne lisent pas .scanoria.yml (mêmes que config/refresh.ts). */
 // 0.10 (B, H10) : une image de registre n'a pas de .scanoria.yml ; son profil est « conteneur », sans plancher.
-const NO_CONFIG_TRIGGERS = new Set(['replay', 'trial', 'recorrelate', 'registry'])
+const NO_CONFIG_TRIGGERS = new Set(['replay', 'trial', 'recorrelate', 'registry', 'local'])
 
 /** Profil effectif de l'analyse, configuration du dépôt comprise ; scans.profile_id suit un profil demandé par le dépôt. */
 export async function planProfile(db: Queryable, scan: ScanRef): Promise<{ profile: PlanProfile, config: AppliedConfig['coverage'] }> {
@@ -61,7 +61,7 @@ export async function planProfile(db: Queryable, scan: ScanRef): Promise<{ profi
   const bySlot = profileForSlot(project, slot)
   let profileId = scan.profile_id
   let source: 'explicit' | 'config' = 'explicit'
-  const applied = scan.trigger === 'trial' ? { profileSlug: null, coverage: null } : appliedConfig(project.config_state, slot)
+  const applied = scan.trigger === 'trial' || scan.trigger === 'local' ? { profileSlug: null, coverage: null } : appliedConfig(project.config_state, slot)
   // J8 : le dépôt choisit le profil de l'emplacement, sauf profil demandé explicitement (API, console).
   if (applied.profileSlug && scan.profile_id === bySlot) {
     const c = await db.query<{ id: string }>('SELECT id::text FROM profiles WHERE slug = $1 AND archived_at IS NULL', [applied.profileSlug])

@@ -215,6 +215,33 @@ export async function verifyMcpToken(db: Queryable, presented: string): Promise<
   }
 }
 
+/**
+ * Appelant d'un jeton désigné par son identifiant (ticket d'envoi, 1.4.15) :
+ * mêmes refus qu'à la présentation du jeton (révoqué, échu, compte inutilisable).
+ */
+export async function callerOfToken(db: Queryable, tokenId: string): Promise<McpCaller | null> {
+  const res = await db.query<{ prefix: string, scopes: string[], project_ids: string[] | null, user_id: string, username: string, role: Role, locale: 'fr' | 'en' }>(
+    `SELECT t.prefix, t.scopes, (SELECT array_agg(x::text) FROM unnest(t.project_ids) x) AS project_ids,
+            u.id::text AS user_id, u.username, u.role, u.locale
+       FROM mcp_tokens t JOIN users u ON u.id = t.user_id
+      WHERE t.id = $1 AND t.revoked_at IS NULL AND t.expires_at > now()
+        AND u.is_active AND NOT u.must_change_password AND (u.locked_until IS NULL OR u.locked_until <= now())`,
+    [tokenId],
+  )
+  const row = res.rows[0]
+  if (!row) return null
+  return {
+    tokenId,
+    prefix: row.prefix,
+    userId: Number(row.user_id),
+    username: row.username,
+    role: row.role === 'admin' ? 'operator' : row.role,
+    locale: row.locale,
+    scopes: row.scopes.filter((s): s is McpScope => s === 'read' || s === 'scan' || s === 'exception:request'),
+    projectIds: row.project_ids,
+  }
+}
+
 /** Libellé d'acteur dans l'audit et les demandes : toujours non humain. */
 export function mcpLabel(c: Pick<McpCaller, 'username' | 'prefix'>): string {
   return `mcp:${c.username}:${c.prefix}`

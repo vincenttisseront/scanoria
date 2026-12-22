@@ -35,8 +35,8 @@ export function sniffFormat(head: Buffer): ArchiveFormat | null {
   return null
 }
 
-export async function receiveArchive(body: Readable, declaredLength: number): Promise<{ upload_id: string, format: ArchiveFormat, size: number }> {
-  if (declaredLength > ARCHIVE_MAX_BYTES) throw new ArchiveError('E_TOO_LARGE')
+export async function receiveArchive(body: Readable, declaredLength: number, maxBytes = ARCHIVE_MAX_BYTES): Promise<{ upload_id: string, format: ArchiveFormat, size: number }> {
+  if (declaredLength > maxBytes) throw new ArchiveError('E_TOO_LARGE')
   const id = randomUUID()
   const dir = join(getConfig().uploadsDir, id)
   await mkdir(dir, { recursive: false, mode: 0o700 }).catch(async (err: NodeJS.ErrnoException) => {
@@ -51,7 +51,7 @@ export async function receiveArchive(body: Readable, declaredLength: number): Pr
     transform(chunk: Buffer, _enc, callback) {
       received += chunk.length
       if (head.length < 262) head = Buffer.concat([head, chunk.subarray(0, 262 - head.length)])
-      if (received > ARCHIVE_MAX_BYTES) callback(new Error('too large'))
+      if (received > maxBytes) callback(new Error('too large'))
       else callback(null, chunk)
     },
   })
@@ -65,7 +65,7 @@ export async function receiveArchive(body: Readable, declaredLength: number): Pr
   catch (err) {
     await rm(dir, { recursive: true, force: true }).catch(() => {})
     if (err instanceof ArchiveError) throw err
-    throw new ArchiveError(received > ARCHIVE_MAX_BYTES ? 'E_TOO_LARGE' : 'E_UPLOAD')
+    throw new ArchiveError(received > maxBytes ? 'E_TOO_LARGE' : 'E_UPLOAD')
   }
 }
 

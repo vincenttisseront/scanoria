@@ -19,7 +19,7 @@ import type pg from 'pg'
 import { z } from 'zod'
 import { hasRole } from '#shared/schemas'
 import { McpToolError, sanitizeOutput } from './access'
-import { TOOLS, TOOL_BY_NAME, type ToolDef } from './tools'
+import { assertOwnLocal, TOOLS, TOOL_BY_NAME, type ToolDef } from './tools'
 import type { McpCaller } from './tokens'
 
 /** Révision sans état : version et capacités portées par chaque requête. */
@@ -134,7 +134,7 @@ function listTools(caller: McpCaller) {
   return toolsFor(caller).map(t => describeTool(t, caller.locale))
 }
 
-export async function handleMessage(db: pg.Pool, caller: McpCaller, body: unknown, version: string, headers: TransportHeaders = {}): Promise<HandleResult> {
+export async function handleMessage(db: pg.Pool, caller: McpCaller, body: unknown, version: string, headers: TransportHeaders = {}, origin: () => Promise<string> = async () => ''): Promise<HandleResult> {
   if (Array.isArray(body)) return reply(err(null, RPC.invalidRequest, 'batching is not supported'))
   const parsed = requestSchema.safeParse(body)
   if (!parsed.success) return reply(err(null, RPC.invalidRequest, 'invalid JSON-RPC request'))
@@ -153,7 +153,7 @@ export async function handleMessage(db: pg.Pool, caller: McpCaller, body: unknow
   if (msg.id === undefined) return { status: 202, response: null, record: null }
   const id = msg.id
 
-  if (modern) return handleModern(db, caller, { id, method: msg.method, params, meta }, version, headers)
+  if (modern) return handleModern(db, caller, { id, method: msg.method, params, meta }, version, headers, origin)
 
   switch (msg.method) {
     case 'initialize': {
@@ -168,7 +168,7 @@ export async function handleMessage(db: pg.Pool, caller: McpCaller, body: unknow
     case 'tools/list':
       return reply({ jsonrpc: '2.0', id, result: { tools: listTools(caller) } })
     case 'tools/call':
-      return callTool(db, caller, id, msg.params)
+      return callTool(db, caller, id, msg.params, origin)
     default:
       return reply(err(id, RPC.methodNotFound, `method not found: ${msg.method.slice(0, 60)}`))
   }
@@ -185,7 +185,7 @@ interface ModernRequest {
  * Requête 2026-07-28 : en-têtes et _meta contrôlés avant toute exécution (un
  * intermédiaire peut router sur les en-têtes, le serveur exécute le corps).
  */
-async function handleModern(db: pg.Pool, caller: McpCaller, req: ModernRequest, version: string, headers: TransportHeaders): Promise<HandleResult> {
+async function handleModern(db: pg.Pool, caller: McpCaller, req: ModernRequest, version: string, headers: TransportHeaders, origin: () => Promise<string>): Promise<HandleResult> {
   const { id, method, params, meta } = req
   // Un tools/call refusé ici est journalisé comme les autres, sans le nom d'outil annoncé.
   const refused = (errorCode: string): CallRecord | null => method === 'tools/call'
@@ -214,7 +214,7 @@ async function handleModern(db: pg.Pool, caller: McpCaller, req: ModernRequest, 
     case 'tools/list':
       return reply(complete({ tools: listTools(caller), ...CACHE_HINT }))
     case 'tools/call': {
-      const out = await callTool(db, caller, id, params)
+      const out = await callTool(db, caller, id, params, origin)
       return out.response && 'result' in out.response ? { ...out, response: complete(out.response.result as object) } : out
     }
     default:
@@ -224,7 +224,7 @@ async function handleModern(db: pg.Pool, caller: McpCaller, req: ModernRequest, 
 
 const callParams = z.object({ name: z.string().min(1).max(100), arguments: z.record(z.string(), z.unknown()).optional() })
 
-async function callTool(db: pg.Pool, caller: McpCaller, id: Id, params: unknown): Promise<HandleResult> {
+async function callTool(db: pg.Pool, caller: McpCaller, id: Id, params: unknown, origin: () => Promise<string>): Promise<HandleResult> {
   const p = callParams.safeParse(params)
   if (!p.success) return reply(err(id, RPC.invalidParams, 'invalid tools/call parameters'))
   const name = /^[a-z][a-z0-9_]{0,63}$/.test(p.data.name) ? p.data.name : null
@@ -241,7 +241,10 @@ async function callTool(db: pg.Pool, caller: McpCaller, id: Id, params: unknown)
     return reply(toolError(id, 'E_VALIDATION', 'invalid arguments', issues), { ...base, outcome: 'error', errorCode: 'E_VALIDATION', bytes: 0 })
   }
   try {
-    const res = await tool.run({ db, caller }, args.data as Record<string, unknown>)
+    const input = args.data as Record<string, unknown>
+    // 1.4.15 : une analyse de code local n'est lue, par aucun outil, que par la personne qui l'a envoyée.
+    if (typeof input.scan_id === 'string') await assertOwnLocal(db, caller, input.scan_id.toLowerCase())
+    const res = await tool.run({ db, caller, origin }, input)
     const data = sanitizeOutput(res.data)
     const text = JSON.stringify(data)
     const bytes = Buffer.byteLength(text, 'utf8')

@@ -145,16 +145,16 @@ export async function buildMonthlyData(db: Queryable, period: string, projectId:
     `SELECT count(*)::int AS total, count(*) FILTER (WHERE s.status = 'done')::int AS done,
             count(*) FILTER (WHERE s.status = 'error')::int AS error, count(*) FILTER (WHERE s.status = 'cancelled')::int AS cancelled,
             round(avg(extract(epoch FROM s.finished_at - s.started_at)) FILTER (WHERE s.status = 'done' AND s.started_at IS NOT NULL))::int AS avg
-       FROM scans s WHERE ${sscope} AND s.trigger <> 'trial' AND s.queued_at >= $2 AND s.queued_at < $3`))[0]!
+       FROM scans s WHERE ${sscope} AND s.trigger NOT IN ('trial', 'local') AND s.queued_at >= $2 AND s.queued_at < $3`))[0]!
   const failedModules = await q<{ module: string, count: number }>(
     `SELECT m.module_id AS module, count(*)::int AS count FROM scan_modules m JOIN scans s ON s.id = m.scan_id
-      WHERE ${sscope} AND s.trigger <> 'trial' AND s.queued_at >= $2 AND s.queued_at < $3
+      WHERE ${sscope} AND s.trigger NOT IN ('trial', 'local') AND s.queued_at >= $2 AND s.queued_at < $3
         AND m.status IN ('error', 'timeout', 'oom', 'invalid-output', 'missing')
       GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 10`)
   const gaps = await q<{ kind: string, n: number, scans: number }>(
     `WITH last AS (
        SELECT DISTINCT ON (s.project_id) s.id, s.coverage FROM scans s
-        WHERE ${sscope} AND s.trigger <> 'trial' AND s.status = 'done' AND s.queued_at < $3
+        WHERE ${sscope} AND s.trigger NOT IN ('trial', 'local') AND s.status = 'done' AND s.queued_at < $3
         ORDER BY s.project_id, s.queued_at DESC)
      SELECT g->>'kind' AS kind, count(*)::int AS n, (SELECT count(*)::int FROM last
               WHERE jsonb_typeof(last.coverage->'gaps') = 'array' AND jsonb_array_length(last.coverage->'gaps') > 0) AS scans
@@ -164,7 +164,7 @@ export async function buildMonthlyData(db: Queryable, period: string, projectId:
   const withGaps = (await q<{ n: number }>(
     `SELECT count(*)::int AS n FROM (
        SELECT DISTINCT ON (s.project_id) s.coverage FROM scans s
-        WHERE ${sscope} AND s.trigger <> 'trial' AND s.status = 'done' AND s.queued_at < $3
+        WHERE ${sscope} AND s.trigger NOT IN ('trial', 'local') AND s.status = 'done' AND s.queued_at < $3
         ORDER BY s.project_id, s.queued_at DESC) last
       WHERE jsonb_typeof(last.coverage->'gaps') = 'array' AND jsonb_array_length(last.coverage->'gaps') > 0`))[0]?.n ?? 0
   const projects = projectId

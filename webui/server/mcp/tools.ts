@@ -8,6 +8,7 @@
 // lancer une analyse (jamais de DAST actif), attendre son verdict, demander une
 // exception (demande non humaine, circuit F5). Aucun outil n'approuve, ne trie
 // ni ne règle quoi que ce soit (J15).
+// 1.4.16 : analyse du code local (prepare_local_scan, get_local_findings).
 // 1.4.15 : profils, journal d'un module, relance et annulation d'une analyse,
 // lecture du correctif déjà proposé et de l'historique des avis. Aucun outil ne
 // demande de correctif : un correctif vérifié ouvre une PR sur la forge (I4).
@@ -41,18 +42,21 @@ import { findingAdvisories } from '../findings/advisories'
 import { ExceptionError, isValidDay, requestException } from '../findings/exceptions'
 import { NOT_FOUND, McpToolError, assertVisible, cleanLog, cleanText, hostileText, resolveProject, visibleProjectIds } from './access'
 import { mcpLabel, type McpCaller, type McpScope } from './tokens'
+import { SCANS_PER_HOUR, reserveScanSlot } from './quota'
+import { LOCAL_MAX_BYTES, LOCAL_MAX_FINDINGS, LOCAL_RESULTS_DAYS, LOCAL_TICKETS_OPEN_MAX, LOCAL_TRIGGER, createTicket, openTickets } from '../scans/local'
 
 export interface ToolContext {
   db: pg.Pool
   caller: McpCaller
+  /** Adresse https de l'appliance, pour l'envoi d'une archive (1.4.15). */
+  origin: () => Promise<string>
 }
 
 /** Annotations MCP : un outil qui écrit le dit, pour que le client demande confirmation. */
 export interface ToolAnnotations { readOnlyHint: boolean, destructiveHint: boolean, idempotentHint: boolean }
 const READ_ONLY: ToolAnnotations = { readOnlyHint: true, destructiveHint: false, idempotentHint: true }
 
-/** Analyses lancées par jeton et par heure (M5). */
-export const SCANS_PER_HOUR = 20
+export { SCANS_PER_HOUR }
 const EXCEPTION_MAX_DAYS = 90
 const EXCEPTION_PENDING_MAX = 50
 /** Attente d'un verdict : bornée sous le délai du proxy (300 s). */
@@ -101,6 +105,16 @@ async function visibleFinding(db: Queryable, caller: McpCaller, findingId: strin
   return r.rows[0].project_id
 }
 
+/**
+ * Une analyse de code local (1.4.15) porte du code que personne n'a poussé :
+ * seule la personne qui l'a envoyé la lit par MCP.
+ */
+export async function assertOwnLocal(db: Queryable, caller: McpCaller, scanId: string): Promise<void> {
+  const r = await db.query(
+    'SELECT 1 FROM scans WHERE id = $1 AND trigger = $2 AND requested_by IS DISTINCT FROM $3', [scanId, LOCAL_TRIGGER, caller.userId])
+  if (r.rows.length) throw NOT_FOUND()
+}
+
 function assertActionable(trigger: string): void {
   if (!ACTIONABLE_TRIGGERS.has(trigger)) {
     throw new McpToolError('E_SCAN_STATE', 'internal scan of the appliance (trial, verification, remediation or external result): not retried or cancelled through MCP')
@@ -122,18 +136,8 @@ async function launchScan(
   audit: { action: 'scan.request' | 'scan.retry', details?: Record<string, unknown> },
 ): Promise<ToolResult> {
   const { projectId, ref, profile } = input
-  // Quota réservé sous verrou par jeton, dans une transaction courte qui ne tient qu'une connexion :
-  // deux appels simultanés ne le dépassent pas, et enqueueScan prend la sienne après le COMMIT.
-  const slot = await withTransaction(db, async (c) => {
-    // Attente bornée : au-delà, l'appel échoue (E_INTERNAL) plutôt que de tenir la connexion.
-    await c.query(`SET LOCAL lock_timeout = '5s'`)
-    await c.query(`SELECT pg_advisory_xact_lock(hashtext('scanoria.mcp-scan:' || $1::text))`, [caller.tokenId])
-    const n = await c.query<{ n: number }>(
-      `SELECT count(*)::int AS n FROM mcp_scan_requests WHERE token_id = $1 AND at > now() - interval '1 hour'`, [caller.tokenId])
-    if ((n.rows[0]?.n ?? 0) >= SCANS_PER_HOUR) throw new McpToolError('E_QUOTA', `at most ${SCANS_PER_HOUR} scans per hour per token`)
-    const ins = await c.query<{ id: string }>('INSERT INTO mcp_scan_requests (token_id) VALUES ($1) RETURNING id::text', [caller.tokenId])
-    return ins.rows[0]!.id
-  })
+  const slot = await reserveScanSlot(db, caller.tokenId)
+  if (!slot) throw new McpToolError('E_QUOTA', `at most ${SCANS_PER_HOUR} scans per hour per token`)
   let res: { scanId: string, number: number, merged?: boolean }
   try {
     // Priorité G17 « manuel » ; sans champ dast, une cible déclarée n'est visée qu'en passif.
@@ -141,14 +145,14 @@ async function launchScan(
   }
   catch (err) {
     // Une demande refusée ne consomme pas le quota.
-    await db.query('DELETE FROM mcp_scan_requests WHERE id = $1', [slot])
+    await slot.release()
     const code = (err as { code?: unknown }).code
     if (code === 'E_SCAN_PROJECT_NOT_FOUND' || code === 'E_SCAN_PROJECT_ARCHIVED') throw NOT_FOUND()
     if (code === 'E_SCAN_REF' || code === 'E_SCAN_PROFILE') throw new McpToolError('E_VALIDATION', code === 'E_SCAN_REF' ? 'invalid ref' : 'invalid profile')
     if (typeof code === 'string' && /^E_SCAN_[A-Z_]{1,40}$/.test(code)) throw new McpToolError('E_SCAN_REFUSED', code)
     throw err
   }
-  await db.query('UPDATE mcp_scan_requests SET scan_id = $2 WHERE id = $1', [slot, res.scanId])
+  await slot.use(res.scanId)
   await auditScan(db, caller, audit.action, res.scanId, 'success',
     { project_id: projectId, ref, profile: profile ?? null, number: res.number, ...audit.details })
   return { data: { scan_id: res.scanId, number: res.number, merged: res.merged ?? false, url: `/scans/${res.scanId}` }, projectId }
@@ -428,6 +432,104 @@ export const TOOLS: ToolDef[] = [
     },
   },
   {
+    name: 'prepare_local_scan',
+    title: { fr: 'Préparer l\'analyse de code local', en: 'Prepare a scan of local code' },
+    description: {
+      fr: `Analyser le code du poste, pas encore poussé. Rend un ticket d'envoi à usage unique (15 minutes) et les commandes à lancer : archive des fichiers suivis et non ignorés, puis envoi par curl. L'envoi crée une analyse isolée : ses résultats se lisent avec get_local_findings et ne touchent ni les résultats, ni le verdict, ni les statuts du projet. Seuls les scanners sans réseau sont lancés (ni DAST, ni IA, ni SonarQube) ; l'archive est supprimée après l'analyse. ${LOCAL_MAX_BYTES >> 20} Mio au plus, compte dans les ${SCANS_PER_HOUR} analyses par heure et par jeton.`,
+      en: `Scan the code on the workstation that is not pushed yet. Returns a single-use upload ticket (15 minutes) and the commands to run: archive of the tracked and not-ignored files, then upload with curl. The upload creates an isolated scan: read its results with get_local_findings; they never change the project's findings, verdict or statuses. Only scanners without network access run (no DAST, no AI, no SonarQube); the archive is deleted after the scan. ${LOCAL_MAX_BYTES >> 20} MiB at most, counts in the ${SCANS_PER_HOUR} scans per hour per token.`,
+    },
+    scope: 'scan',
+    role: 'operator',
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+    input: z.strictObject({ project: projectArg }),
+    async run({ db, caller, origin }, a) {
+      const projectId = await resolveProject(db, caller, String(a.project))
+      const p = await db.query<{ source_kind: string }>('SELECT source_kind FROM projects WHERE id = $1', [projectId])
+      if (p.rows[0]?.source_kind === 'image') throw new McpToolError('E_SCAN_REFUSED', 'this project scans container images, not source code')
+      if (await openTickets(db, caller.tokenId) >= LOCAL_TICKETS_OPEN_MAX) throw new McpToolError('E_QUOTA', `at most ${LOCAL_TICKETS_OPEN_MAX} unused upload tickets per token; they expire after 15 minutes`)
+      const { secret, expiresAt } = await createTicket(db, { projectId, tokenId: caller.tokenId })
+      await writeAudit(db, {
+        actor: { type: 'system', username: mcpLabel(caller) },
+        action: 'scan.prepare-local', outcome: 'success', targetType: 'project', targetId: projectId,
+        details: { via: 'mcp', user: caller.username },
+      })
+      const url = `${await origin()}/mcp/upload`
+      return {
+        data: {
+          upload_url: url,
+          authorization: `Upload ${secret}`,
+          expires_at: expiresAt,
+          max_bytes: LOCAL_MAX_BYTES,
+          // Fichiers suivis et nouveaux, sans ceux que .gitignore écarte (dépendances, fichiers .env).
+          command: `f=$(mktemp) && git ls-files -z --cached --others --exclude-standard | tar --null -T - -czf "$f" && curl --fail-with-body -sS -H 'Authorization: Upload ${secret}' --upload-file "$f" '${url}'; rm -f "$f"`,
+          notes: [
+            'Run the command from the root of the repository (bash). It prints the scan_id.',
+            'If curl rejects the certificate, pass the appliance CA with --cacert (downloadable at /scanoria-ca.crt). Never disable verification.',
+            'Then call wait_for_verdict with the scan_id until done is true, and get_local_findings.',
+          ],
+        },
+        projectId,
+      }
+    },
+  },
+  {
+    name: 'get_local_findings',
+    title: { fr: 'Lire les résultats du code local', en: 'Get local scan findings' },
+    description: {
+      fr: `Résultats d'une analyse de code local (prepare_local_scan), les plus graves d'abord. « known » désigne le résultat identique déjà suivi dans le projet, avec son statut ; null = nouveau. Lisibles par la seule personne qui a envoyé le code, pendant ${LOCAL_RESULTS_DAYS} jours ; ${LOCAL_MAX_FINDINGS} résultats gardés au plus. complete: false = un outil n'a pas abouti, l'absence de résultat ne prouve rien.`,
+      en: `Findings of a local code scan (prepare_local_scan), most severe first. "known" is the identical finding already tracked in the project, with its status; null = new. Readable only by the person who sent the code, for ${LOCAL_RESULTS_DAYS} days; at most ${LOCAL_MAX_FINDINGS} findings kept. complete: false = a tool did not finish, so no finding proves nothing.`,
+    },
+    scope: 'scan',
+    role: 'operator',
+    annotations: READ_ONLY,
+    input: z.strictObject({
+      scan_id: uuidArg,
+      only_new: z.boolean().default(false).describe('Only findings not already tracked in the project'),
+      limit: z.number().int().min(1).max(100).default(50),
+      offset: z.number().int().min(0).max(LOCAL_MAX_FINDINGS).default(0),
+    }),
+    async run({ db, caller }, a) {
+      const id = String(a.scan_id).toLowerCase()
+      const scan = await visibleScan(db, caller, id)
+      if (scan.trigger !== LOCAL_TRIGGER) throw new McpToolError('E_SCAN_STATE', 'not a local scan: use list_findings')
+      const st = await db.query<{ status: string, number: number, expired: boolean, error: unknown }>(
+        'SELECT status, number, queued_at < now() - make_interval(days => $2) AS expired, error FROM scans WHERE id = $1', [id, LOCAL_RESULTS_DAYS])
+      const row = st.rows[0]!
+      const modules = await db.query<{ module: string, status: string, results: number | null }>(
+        'SELECT module_id AS module, status, results_count AS results FROM scan_modules WHERE scan_id = $1 ORDER BY module_id', [id])
+      const from = 'FROM local_findings l LEFT JOIN findings f ON f.project_id = $2 AND f.fingerprint = l.fingerprint WHERE l.scan_id = $1'
+      const sums = await db.query<{ severity: string, n: number, fresh: number }>(
+        `SELECT l.severity, count(*)::int AS n, count(*) FILTER (WHERE f.id IS NULL)::int AS fresh ${from} GROUP BY l.severity`, [id, scan.project_id])
+      const items = await db.query(
+        `SELECT l.severity, l.category, l.tool, l.rule_id, l.title, l.message, l.path, l.start_line, l.end_line, l.snippet,
+                l.cwe, l.vuln_ids, l.package, l.malicious, l.secret_type, l.suppressed,
+                CASE WHEN f.id IS NULL THEN NULL ELSE jsonb_build_object('finding_id', f.id, 'status', f.status) END AS known
+           ${from} AND (NOT $3 OR f.id IS NULL)
+          ORDER BY array_position(ARRAY['critical','high','medium','low','info'], l.severity), l.path, l.start_line, l.fingerprint
+          LIMIT $4 OFFSET $5`,
+        [id, scan.project_id, a.only_new, a.limit, a.offset])
+      const total = sums.rows.reduce((t, r) => t + (a.only_new ? r.fresh : r.n), 0)
+      return {
+        data: {
+          scan_id: id,
+          number: row.number,
+          status: row.status,
+          error: row.error,
+          done: TERMINAL.has(row.status),
+          complete: row.status === 'done' && modules.rows.length > 0 && modules.rows.every(m => ['ok', 'skipped', 'not-applicable'].includes(m.status)),
+          results_expired: row.expired,
+          modules: modules.rows,
+          by_severity: Object.fromEntries(sums.rows.map(r => [r.severity, r.n])),
+          new: sums.rows.reduce((t, r) => t + r.fresh, 0),
+          total,
+          offset: a.offset,
+          items: items.rows,
+        },
+        projectId: scan.project_id,
+      }
+    },
+  },
+  {
     name: 'wait_for_verdict',
     title: { fr: 'Attendre le verdict', en: 'Wait for the verdict' },
     description: {
@@ -448,7 +550,7 @@ export const TOOLS: ToolDef[] = [
       await assertVisible(db, caller, first.rows[0].project_id)
       const deadline = Date.now() + Number(a.timeout_s) * 1000
       for (;;) {
-        const st = await db.query<{ status: string, verdict: string | null }>('SELECT status, verdict FROM scans WHERE id = $1', [id])
+        const st = await db.query<{ status: string, verdict: string | null, local: boolean }>(`SELECT status, verdict, trigger = 'local' AS local FROM scans WHERE id = $1`, [id])
         const row = st.rows[0]
         if (!row) throw NOT_FOUND()
         const done = TERMINAL.has(row.status)
@@ -461,6 +563,7 @@ export const TOOLS: ToolDef[] = [
           return {
             data: {
               done,
+              ...(row.local ? { note: 'local scan: no verdict; read get_local_findings' } : {}),
               progress: Object.fromEntries(progress.rows.map(r => [r.status, r.n])),
               ...rest,
               explained: done || row.verdict !== null ? await explanation(db, 'explain-verdict', id, caller.locale) : null,
@@ -540,6 +643,7 @@ export const TOOLS: ToolDef[] = [
     async run(ctx, a) {
       const id = String(a.scan_id).toLowerCase()
       const scan = await visibleScan(ctx.db, ctx.caller, id)
+      if (scan.trigger === LOCAL_TRIGGER) throw new McpToolError('E_SCAN_STATE', 'local scan: its code is deleted after the run; send it again with prepare_local_scan')
       assertActionable(scan.trigger)
       return launchScan(ctx, { projectId: scan.project_id, ref: scan.ref, profile: scan.profile },
         { action: 'scan.retry', details: { retry_of: id } })
@@ -559,7 +663,7 @@ export const TOOLS: ToolDef[] = [
     async run({ db, caller }, a) {
       const id = String(a.scan_id).toLowerCase()
       const scan = await visibleScan(db, caller, id)
-      assertActionable(scan.trigger)
+      if (scan.trigger !== LOCAL_TRIGGER) assertActionable(scan.trigger)
       const ok = await cancelScan(db, id)
       await auditScan(db, caller, 'scan.cancel', id, ok ? 'success' : 'failure', { project_id: scan.project_id })
       if (!ok) throw new McpToolError('E_SCAN_STATE', 'the scan is already finished')

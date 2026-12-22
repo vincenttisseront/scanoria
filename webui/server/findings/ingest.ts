@@ -424,7 +424,7 @@ export async function finalizeScanFindings(db: Db, scanId: string, opts: { compl
     // sinon un téléversement rendrait « nouveaux » tous les résultats suivants.
     const prev = await q.query<{ id: string }>(
       `SELECT s.id FROM scans s, (SELECT queued_at, trigger FROM scans WHERE id = $3) cur
-        WHERE s.project_id = $1 AND s.ref = $2 AND s.id <> $3 AND s.status = 'done' AND s.trigger <> 'trial'
+        WHERE s.project_id = $1 AND s.ref = $2 AND s.id <> $3 AND s.status = 'done' AND s.trigger NOT IN ('trial', 'local')
           AND s.queued_at <= cur.queued_at
           AND (s.trigger = 'external') = (cur.trigger = 'external')
           -- Même outil externe : comparé par module (ext-<nom normalisé>), jamais par le nom brut.
@@ -462,7 +462,7 @@ export async function finalizeScanFindings(db: Db, scanId: string, opts: { compl
               SELECT 1 FROM projects pr
                CROSS JOIN LATERAL (
                  SELECT d.id FROM scans d
-                  WHERE d.project_id = pr.id AND d.id <> $2 AND d.status = 'done' AND d.trigger NOT IN ('trial', 'external')
+                  WHERE d.project_id = pr.id AND d.id <> $2 AND d.status = 'done' AND d.trigger NOT IN ('trial', 'external', 'local')
                     AND d.ref IN (pr.default_branch, 'refs/heads/' || pr.default_branch)
                     -- dernière analyse de la branche par défaut où l'outil du résultat a tourné
                     AND EXISTS (SELECT 1 FROM scan_modules dm WHERE dm.scan_id = d.id AND dm.module_id = f.tool AND dm.status = 'ok')

@@ -315,7 +315,7 @@ async function fixedPass(db: Db, clients: Clients, report: PassReport): Promise<
       WHERE f.id = tf.finding_id AND tf.fixed_notified_at IS NOT NULL AND f.status <> 'fixed'`)
   const r = await db.query<TicketRow & { finding_id: string, scan_number: number | null }>(
     `SELECT t.id::text, t.tracker_id::text, t.project_id::text, t.external_id, t.state, t.title, f.id::text AS finding_id,
-            (SELECT s.number FROM scans s WHERE s.project_id = f.project_id AND s.status = 'done'
+            (SELECT s.number FROM scans s WHERE s.project_id = f.project_id AND s.status = 'done' AND s.trigger <> 'local'
               ORDER BY s.finished_at DESC NULLS LAST, s.number DESC LIMIT 1) AS scan_number
        FROM ticket_findings tf JOIN tickets t ON t.id = tf.ticket_id JOIN findings f ON f.id = tf.finding_id
       WHERE f.status = 'fixed' AND tf.fixed_notified_at IS NULL AND ${WRITABLE}

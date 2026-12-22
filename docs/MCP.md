@@ -60,6 +60,8 @@ Les noms sont en anglais (convention MCP). Les descriptions sont dans la langue 
 | `get_scan_log` `{scan, module}` : fin du journal d'un outil, secrets masqués (mode IA), séquences de terminal retirées, 20 Ko par défaut, 60 Ko au plus ; audité (1.4.15) | `scan` | operator | `GET /api/scans/:id/modules/:module/log` |
 | `retry_scan` `{scan}` : même projet, même référence, même profil ; même quota que `start_scan`, DAST passif seulement (1.4.15) | `scan` | operator | `POST /api/scans/:id/retry` |
 | `cancel_scan` `{scan}` : analyse en file ou en cours, même lancée par une CI (1.4.15) | `scan` | operator | `POST /api/scans/:id/cancel` |
+| `prepare_local_scan` `{project}` : ticket d'envoi à usage unique (15 min) et commande à lancer pour analyser le code pas encore poussé (1.4.16, § 4.1) | `scan` | operator | `PUT /mcp/upload` |
+| `get_local_findings` `{scan, only_new, limit, offset}` : résultats d'une analyse de code local, avec le statut du résultat identique déjà suivi ; réservé à la personne qui a envoyé le code (1.4.16) | `scan` | operator | table `local_findings` |
 | `request_exception` `{finding, reason, until}` | `exception:request` | operator | `POST /api/projects/:id/exception-requests`, `requested_via: mcp`, `requester_is_human: false` |
 
 `retry_scan` et `cancel_scan` refusent les analyses internes de l'appliance (essai d'outil, vérification d'un correctif, remédiation, résultat externe).
@@ -67,6 +69,21 @@ Les noms sont en anglais (convention MCP). Les descriptions sont dans la langue 
 **Volontairement absents** : demander un correctif à l'IA (`POST /api/findings/:id/fix`, décision du 2026-12-22 : un correctif vérifié ouvre une PR brouillon sur la forge), approuver ou refuser une exception, changer un statut de tri, confirmer un résultat IA, toucher un réglage, un profil, un gate, un module, une cible DAST, déclencher un déploiement (J11–J13), lire un secret ou un jeton. Ces décisions restent des clics humains dans la console (section 3.5 de CLAUDE.md).
 
 L'assistant I21 n'est pas exposé : Claude fait déjà ce travail lui-même, et ce serait un double appel à l'IA.
+
+### 4.1 Analyser le code pas encore poussé (1.4.16)
+
+`start_scan` part d'une référence du dépôt. Pour le code du poste :
+
+1. `prepare_local_scan` rend un **ticket d'envoi** et la commande : archive des fichiers suivis et nouveaux, sans ceux que `.gitignore` écarte (dépendances, fichiers `.env`), puis `curl` vers `PUT /mcp/upload`.
+2. L'envoi crée une analyse `local`. `wait_for_verdict` l'attend (elle n'a **pas de verdict**), puis `get_local_findings` la lit.
+
+**Pourquoi un ticket et pas le jeton MCP.** Le jeton, ou le jeton OAuth, est gardé par Claude Code et n'a jamais à passer par un shell. Le ticket (`Authorization: Upload scu_…`) sert une fois, expire en 15 minutes, ne vaut que pour un projet et qu'à cette route ; l'empreinte seule est en base. À l'envoi, le jeton qui l'a demandé (révocation, expiration, portée), le compte et la visibilité du projet sont revérifiés. 5 tickets non utilisés par jeton au plus.
+
+**Analyse isolée, comme un essai d'outil.** Ses résultats vont dans `local_findings`, jamais dans `findings` : ni verdict, ni statut de commit, ni notification, ni ticket, ni IA, ni cache, ni statistique, et elle ne déclare rien « corrigé ». Seuls les **scanners sans réseau** (`scan.network: none`) sont lancés : ni DAST, ni module relié au relais IA, ni SonarQube, ni Dependency-Track. Rien du code envoyé ne sort de l'appliance, sauf ce que Claude lit.
+
+**Bornes.** Archive zip, tar ou tar.gz de 100 Mio au plus, reconnue par son en-tête, extraite par le runner dans son conteneur confiné (bornes et refus des chemins piégés d'une archive téléversée à la console) ; supprimée dès la fin de l'analyse. Résultats gardés 7 jours, 2 000 au plus. L'envoi compte dans les 20 analyses par heure et par jeton, et il est audité (`scan.upload-local`). L'analyse n'apparaît dans la liste de la console qu'avec le filtre « Code local (MCP) », et ne se relance pas.
+
+**Limites.** Un module qui lit l'historique Git ne voit que les fichiers envoyés. Une personne ayant le rôle `operator` sur la console peut lire le journal des modules, comme pour toute analyse.
 
 ## 5. Garde-fous
 
@@ -100,6 +117,7 @@ Les connecteurs de claude.ai, de Claude Desktop et de Cowork **partent des serve
 | 1.4.5 | K5 (Cisco MCP Scanner) lancé sur le serveur MCP de l'appliance en CI | annonce du serveur (`initialize` et `tools/list`, français et anglais, réunies dans `webui/tests/mcp-self/` et vérifiées identiques à ce que rend le gestionnaire du protocole) passée dans l'image du module, confinée comme sur l'appliance : **zéro constat** exigé ; la même annonce aux instructions piégées doit être signalée (témoin) |
 | 1.4.13 | Mise en conformité 2026-07-28 (M1), annoncée depuis la 1.4.0 mais non servie : `server/discover`, en-têtes `Mcp-Method` et `Mcp-Name`, codes `-32020` et `-32022`, `resultType` ; les révisions 2025 restent servies | unitaires sans base ; intégration HTTP ; client officiel du SDK épinglé en 2026-07-28, en HTTPS et par le pont stdio |
 | 1.4.15 | Boucle « analyser, corriger, relancer » : `list_profiles`, `get_scan_log`, `retry_scan`, `cancel_scan`, `get_fix`, `get_advisories` ; aucun outil qui demande un correctif | intégration : portées, projets `ai_opt_out`, masquage et bornes du journal, quota, analyses internes refusées, aucune tâche IA ni remédiation créée |
+| 1.4.16 | Analyse du code pas encore poussé : `prepare_local_scan`, `PUT /mcp/upload`, `get_local_findings` (§ 4.1) | intégration avec faux runner : ticket à usage unique, révocation, modules sans réseau, aucun résultat ni verdict écrit dans le projet, lecture réservée à l'expéditeur, archive supprimée |
 
 Chaque version : une PR, une section du `CHANGELOG.md`, CI verte, fusion seulement après la dernière 1.3.x.
 
@@ -114,7 +132,7 @@ Décidé d'office, car cela découle des principes : projets `ai_opt_out` invisi
 ## 9. Utilisation (1.4.0, actions en 1.4.2, OAuth en 1.4.4)
 
 1. Dans la console, **Administration › Accès › Accès MCP** (`/system/mcp`) : « Nouveau jeton MCP ». Au premier jeton, une modale rappelle ce que Claude lira et que ces données quittent le réseau depuis le poste. Le jeton (`scp_…`, 30 jours par défaut, 90 au plus) n'est affiché qu'une fois ; seule son empreinte est gardée en base.
-   Le jeton lit toujours. Depuis la 1.4.2, un opérateur ou un administrateur peut y ajouter deux droits, chacun par une case : **lancer une analyse** (portée `scan` : `start_scan`, `wait_for_verdict` et, depuis la 1.4.15, `get_scan_log`, `retry_scan`, `cancel_scan`) et **demander une exception** (portée `exception:request` : `request_exception`). Un lecteur ne les voit pas, et l'API les refuse (`E_MCP_SCOPE`).
+   Le jeton lit toujours. Depuis la 1.4.2, un opérateur ou un administrateur peut y ajouter deux droits, chacun par une case : **lancer une analyse** (portée `scan` : `start_scan`, `wait_for_verdict` et, depuis la 1.4.15, `get_scan_log`, `retry_scan`, `cancel_scan` ; depuis la 1.4.16, `prepare_local_scan`, `get_local_findings`) et **demander une exception** (portée `exception:request` : `request_exception`). Un lecteur ne les voit pas, et l'API les refuse (`E_MCP_SCOPE`).
 2. Sur le poste, ajouter le serveur à Claude Code avec la commande proposée :
 
    ```sh

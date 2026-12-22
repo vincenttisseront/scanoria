@@ -10,6 +10,16 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.4.16 — non publiée
+
+### Ajouté
+
+- **Serveur MCP : analyser le code pas encore poussé.** `prepare_local_scan` rend un ticket d'envoi à usage unique et la commande qui archive les fichiers suivis et non ignorés puis les envoie ; `get_local_findings` rend les résultats, en indiquant ceux que le projet suit déjà. L'analyse est isolée : ni résultat, ni verdict, ni statut, ni notification dans le projet, scanners sans réseau seulement (ni DAST, ni IA, ni SonarQube), archive supprimée à la fin, résultats gardés 7 jours et lisibles par la seule personne qui a envoyé le code.
+
+### Modifié
+
+- **La portée `scan` permet maintenant d'envoyer du code** à l'appliance (100 Mio au plus, dans les 20 analyses par heure), pour les jetons et connexions OAuth qui l'ont déjà.
+
 ## 1.4.15 — non publiée
 
 ### Ajouté
