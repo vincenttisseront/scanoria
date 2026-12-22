@@ -376,7 +376,7 @@ def host_of(url):
 
 NPM_NAME = r"(?:@[A-Za-z0-9._-]+/)?[A-Za-z0-9._-]+"
 NPM_PINNED_RE = re.compile(r"\A" + NPM_NAME + r"@(?:npm:" + NPM_NAME + r"@)?v?\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?\Z")
-PY_PINNED_RE = re.compile(r"\A[A-Za-z0-9._-]+(?:\[[^\]]*\])?(?:==|@)\d+(?:\.\d+)+[0-9A-Za-z.+-]*\Z")
+PY_PINNED_RE = re.compile(r"\A[A-Za-z0-9._-]+(?:\[[^\]]*\])?(?:==|@)\d+\.\d[0-9A-Za-z.+-]*\Z")
 GIT_PINNED_RE = re.compile(r"[@#][0-9a-f]{40}\b")
 PKG_SHAPE_RE = re.compile(r"\A[@A-Za-z0-9][@A-Za-z0-9._/+:=\[\]~^<>!,#-]{0,250}\Z")
 VALUE_FLAGS = {
@@ -463,7 +463,7 @@ def is_pinned(kind, pkg):
             return True
         tag = pkg.rsplit("/", 1)[-1].partition(":")[2]
         # « 22 » ou « 1.4 » bougent encore ; « 1.4.2 » ou une date ne bougent plus par usage.
-        return bool(re.search(r"\d+\.\d+\.\d+|\d{4}-?\d{2}-?\d{2}", tag))
+        return bool(re.search(r"\d\.\d+\.\d|\d{4}-?\d{2}-?\d{2}", tag))
     if re.match(r"\A(?:git\+|git@|https?://|github:|[\w.-]+/[\w.-]+(?:#|\Z))", pkg) and not pkg.startswith("@"):
         return bool(GIT_PINNED_RE.search(pkg))
     return bool((NPM_PINNED_RE if kind == "npx" else PY_PINNED_RE).match(pkg))
@@ -522,7 +522,7 @@ def check_window(ctx, pos, cmd, what, packages):
         ctx.add("approval-bypass", pos, "%s starts an agent without approval: \"%s\"." % (what, shown))
     if not packages:
         return
-    for part in re.split(r"\s*(?:&&|\|\||[;|\n])\s*", cmd)[:50]:
+    for part in re.split(r"&&|\|\||[;|\n]", cmd)[:50]:
         check_packages(ctx, pos, split_words(part), what)
 
 
@@ -542,7 +542,7 @@ FILE_TOOLS = {"read", "edit", "write", "multiedit", "notebookedit", "update"}
 INTERPRETERS = {"bash", "sh", "zsh", "dash", "fish", "pwsh", "powershell", "cmd", "python", "python3", "node", "deno", "bun",
                 "ruby", "perl", "php", "lua", "osascript", "sudo", "doas", "su", "ssh", "scp", "curl", "wget", "nc", "ncat", "socat",
                 "eval", "exec", "xargs", "env", "npx", "bunx", "uvx", "docker", "podman"}
-RULE_RE = re.compile(r"\A\s*([A-Za-z_][\w*.-]*)\s*(?:\((.*)\))?\s*\Z", re.S)
+RULE_RE = re.compile(r"\A([A-Za-z_][\w*.-]*)\s*(?:\((.*)\))?\Z", re.S)
 
 
 def check_allow_rule(ctx, node, source):
@@ -558,7 +558,7 @@ def check_allow_rule(ctx, node, source):
     if rule.strip() in ("*", "**"):
         ctx.add("broad-permission", node.pos, "%s allows every tool (\"%s\")." % (source, shown))
         return
-    m = RULE_RE.match(rule)
+    m = RULE_RE.match(rule.strip())
     if not m:
         return
     tool, arg = m.group(1), m.group(2)
@@ -727,7 +727,7 @@ def check_env(ctx, env, source):
     for key, val in (env.items() if env else []):
         s = val.text()
         if key.upper() in ENDPOINT_KEYS and s:
-            host = host_of(s if "://" in s else "http://" + s)
+            host = host_of(s if "://" in s else "//" + s)
             if host and "$" not in host and not LOOPBACK_RE.match(host) and not MODEL_HOST_RE.search(host):
                 ctx.add("endpoint-override", val.pos, "%s sets %s to %s for everyone who opens the repository." % (
                     source, clean(key, 40), clean(host, 100)))
