@@ -10,6 +10,16 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.4.14 — non publiée
+
+### Ajouté
+
+- **Serveur MCP, boucle « analyser, corriger, relancer »** : `list_profiles` (profils et profil de chaque déclencheur), `get_scan_log` (fin du journal d'un outil, secrets masqués), `retry_scan`, `cancel_scan`, `get_fix` (correctif déjà proposé par l'IA de l'appliance) et `get_advisories` (historique des avis). Aucun outil ne demande de correctif ni n'ouvre de PR.
+
+### Modifié
+
+- **La portée `scan` couvre davantage** : les jetons et les connexions OAuth qui l'ont déjà peuvent maintenant relancer et **annuler** des analyses des projets qu'ils voient (y compris lancées par une CI ou un planning) et lire les journaux des outils. Pour l'éviter, révoquer le jeton et en créer un en lecture seule.
+
 ## 1.4.13 — non publiée
 
 ### Corrigé

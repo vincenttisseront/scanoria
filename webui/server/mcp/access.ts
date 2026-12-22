@@ -13,6 +13,7 @@
 
 import type { Queryable } from '../utils/db'
 import { redactText } from '../ai/redact'
+import { maskLog } from '../health/log'
 import type { McpCaller } from './tokens'
 
 export class McpToolError extends Error {
@@ -68,6 +69,30 @@ export function hostileText(input: string, max = MAX_TEXT): string {
   return s
 }
 
+/** Texte long déjà neutralisé (journal, correctif) : sanitizeOutput le rend tel quel, sans la borne MAX_TEXT. */
+class CleanText {
+  constructor(readonly value: string) {}
+}
+
+/** Texte hostile de plus de MAX_TEXT, neutralisé puis borné à `max`. */
+export function cleanText(input: string, max: number): CleanText {
+  return new CleanText(hostileText(input, max))
+}
+
+// eslint-disable-next-line no-control-regex
+const ANSI_RE = /\u001B(?:\[[0-9;?]{0,32}[ -/]{0,8}[@-~]|\][^\u0007\u001B]{0,256}(?:\u0007|\u001B\\))/g
+
+/**
+ * Journal d'un module : séquences de terminal et caractères piégés retirés,
+ * puis masqué de nouveau (un caractère invisible ne doit pas couper un secret
+ * devant le masquage). Garde la fin, là où se trouve l'erreur.
+ */
+export function cleanLog(input: string, max: number): CleanText {
+  const bare = input.replace(ANSI_RE, '').replace(/\r\n?/g, '\n').replace(CONTROL_RE, '')
+  const masked = maskLog(bare, { aggressive: true })
+  return new CleanText(masked.length > max ? `…${masked.slice(masked.length - max + 1)}` : masked)
+}
+
 /**
  * Parcourt une réponse : les champs de texte libre (HOSTILE_KEYS) passent par
  * hostileText ; toutes les autres chaînes perdent leurs caractères piégés et
@@ -76,6 +101,7 @@ export function hostileText(input: string, max = MAX_TEXT): string {
 export function sanitizeOutput<T>(value: T): T {
   const walk = (v: unknown, key: string | null, depth: number, hostile = false): unknown => {
     if (depth > 12) return null
+    if (v instanceof CleanText) return v.value
     if (typeof v === 'string') {
       if (hostile || (key && HOSTILE_KEYS.has(key))) return hostileText(v)
       const s = v.replace(CONTROL_RE, '')
