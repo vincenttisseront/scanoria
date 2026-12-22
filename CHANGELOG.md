@@ -10,6 +10,16 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.4.10 — non publiée
+
+### Modifié
+
+- **Dépendances de la console à jour (correctifs et versions mineures)** : nuxt 4.7.1, @nuxt/ui 4.13.2, @nuxtjs/i18n 10.8.0, vue 3.5.47, vue-router 5.7.1, Astryx 0.7.25, ldapts 9.3.6, nodemailer 10.6.7, vite 8.4.3, vitest 5.1.2, eslint 10.17.0, vue-tsc 3.4.1 et quelques autres, toutes publiées depuis plus de 7 jours (H5). Les versions majeures (h3 2, TypeScript 7, @types/node 26) demandent une migration et restent pour plus tard.
+
+### Ajouté
+
+- **`.scanoria.yml` du dépôt** (J8) : demandes d'exception pour les quatre avis nuxt dont la plage « introduite en 3.0.0 » sans fin couvre à tort toute la branche 4.x (corrigée en 4.6.2 ou 4.6.4), pour le pod d'exemple que la politique Kyverno doit refuser, et exclusion des dépôts témoins piégés (`tests/temoins/**`). Rien n'est appliqué sans l'approbation d'un administrateur dans la console. Les mêmes exceptions nuxt de `osv-scanner.toml` (CI) sont prolongées au 2027-03-15 avec ce motif.
+
 ## 1.4.9 — non publiée
 
 ### Ajouté

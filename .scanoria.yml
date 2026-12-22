@@ -1,0 +1,37 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Vincent Tisseront
+#
+# Configuration en code de l'analyse de Scanoria par elle-même (J8,
+# docs/CONFIGURATION.md). Rien n'est approuvé par ce fichier : chaque entrée
+# devient une demande qu'un administrateur approuve ou refuse dans la console.
+version: 1
+exceptions:
+  # nuxt / @nuxt/nitro-server 4.7.x : ces avis ont deux plages pour nuxt, l'une
+  # corrigée en 4.6.2 ou 4.6.4, l'autre « introduite en 3.0.0 » sans fin (branche 3.x
+  # encore sans correctif). La seconde couvre donc toutes les versions 4.x : la
+  # version installée est pourtant postérieure au correctif de la branche 4.x.
+  - kind: vuln
+    vuln: GHSA-vjh5-4x84-xrqp
+    reason: "Corrigé en 4.6.2 (branche 4.x) ; seule la plage 3.x ouverte de l'avis couvre la version installée"
+    until: 2027-03-15
+  - kind: vuln
+    vuln: GHSA-f3x9-2chm-73c8
+    reason: "Corrigé en 4.6.4 (branche 4.x) ; seule la plage 3.x ouverte de l'avis couvre la version installée"
+    until: 2027-03-15
+  - kind: vuln
+    vuln: GHSA-96x6-fvhx-49hg
+    reason: "Corrigé en 4.6.4 (branche 4.x) ; seule la plage 3.x ouverte de l'avis couvre la version installée"
+    until: 2027-03-15
+  - kind: vuln
+    vuln: GHSA-hf59-9xwc-2g4p
+    reason: "Corrigé en 4.6.4 (branche 4.x) ; seule la plage 3.x ouverte de l'avis couvre la version installée"
+    until: 2027-03-15
+  # Pod volontairement non conforme : la politique Kyverno d'exemple doit le refuser
+  # (docs/exemples/admission/kyverno-test.yaml).
+  - kind: path
+    path: "docs/exemples/admission/pod-hors-perimetre.yaml"
+    reason: "Ressource de test Kyverno volontairement hors périmètre"
+    until: 2027-12-01
+ignore:
+  # Dépôts témoins piégés volontairement (tests/temoins/README.md, b57-live).
+  - { path: "tests/temoins/**", reason: "Dépôts témoins piégés volontairement", until: 2027-12-01 }

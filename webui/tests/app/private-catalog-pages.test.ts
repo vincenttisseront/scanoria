@@ -214,7 +214,12 @@ describe('catalogues privés', () => {
     // Horloge simulée : la libération différée de l'URL ne court pas après le test.
     fakeClock()
     route('GET', '/api/catalog/private', () => ({ official_fingerprint: null, max: 20, catalogs: [] }))
-    const fetchMock = vi.fn(async () => new Response('#!/bin/sh\n', { status: 200 }))
+    // Seul le SDK passe par ce faux fetch : depuis nuxt 4.7, $fetch lit le fetch global à
+    // chaque appel, et la liste des catalogues doit garder ses réponses simulées.
+    const realFetch = globalThis.fetch
+    const sdkMock = vi.fn(async () => new Response('#!/bin/sh\n', { status: 200 }))
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) =>
+      String(input) === '/api/catalog/sdk' ? sdkMock() : realFetch(input, init))
     vi.stubGlobal('fetch', fetchMock)
     vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:sdk')
     vi.spyOn(URL, 'revokeObjectURL').mockReturnValue(undefined)
@@ -224,9 +229,9 @@ describe('catalogues privés', () => {
     await click(button('Télécharger le SDK'))
     expect(fetchMock).toHaveBeenCalledWith('/api/catalog/sdk', { credentials: 'same-origin' })
     expect(save).toHaveBeenCalledTimes(1)
-    fetchMock.mockImplementationOnce(async () => new Response('{"code":"E_UNAVAILABLE"}', { status: 503 }))
+    sdkMock.mockImplementationOnce(async () => new Response('{"code":"E_UNAVAILABLE"}', { status: 503 }))
     await click(button('Télécharger le SDK'))
-    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(sdkMock).toHaveBeenCalledTimes(2)
   })
 
   it('anglais', async () => {

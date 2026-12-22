@@ -13,30 +13,30 @@
 # reason = "dépendance de développement seulement, fonction vulnérable non appelée"
 #
 
-# nuxt / @nuxt/nitro-server 4.6.4 : dernière version publiée (npm, 2026-11-02).
-# OSV la signale, mais la GitHub Advisory Database (npm audit) ne marque pas
-# 4.6.4 comme affectée, et aucune version plus récente n'existe. La console
-# n'écoute que sur 127.0.0.1 derrière nginx, réseaux d'administration seulement.
-# À revoir à la prochaine version de nuxt ou à l'échéance.
+# nuxt / @nuxt/nitro-server 4.7.1 (1.4.8). Ces avis ont, pour nuxt, une plage
+# corrigée en 4.6.2 ou 4.6.4 (branche 4.x) et une plage « introduite en 3.0.0 »
+# sans fin (branche 3.x sans correctif) : OSV lit la seconde comme couvrant toute
+# la 4.x. La version installée est postérieure au correctif de la branche 4.x.
+# À revoir quand l'avis borne sa plage 3.x, ou à l'échéance.
 [[IgnoredVulns]]
 id = "GHSA-f3x9-2chm-73c8"
-ignoreUntil = 2026-12-31
-reason = "nuxt 4.6.4 = dernière version ; OSV la donne comme version corrigée ; npm audit ne la signale pas"
+ignoreUntil = 2027-03-15
+reason = "corrigé dans la branche 4.x ; seule la plage 3.x sans fin de l'avis couvre la version installée"
 
 [[IgnoredVulns]]
 id = "GHSA-hf59-9xwc-2g4p"
-ignoreUntil = 2026-12-31
-reason = "nuxt 4.6.4 = dernière version ; OSV la donne comme version corrigée ; npm audit ne la signale pas"
+ignoreUntil = 2027-03-15
+reason = "corrigé dans la branche 4.x ; seule la plage 3.x sans fin de l'avis couvre la version installée"
 
 [[IgnoredVulns]]
 id = "GHSA-96x6-fvhx-49hg"
-ignoreUntil = 2026-12-31
-reason = "nuxt 4.6.4 = dernière version ; OSV la donne comme version corrigée ; npm audit ne la signale pas"
+ignoreUntil = 2027-03-15
+reason = "corrigé dans la branche 4.x ; seule la plage 3.x sans fin de l'avis couvre la version installée"
 
 [[IgnoredVulns]]
 id = "GHSA-vjh5-4x84-xrqp"
-ignoreUntil = 2026-12-31
-reason = "nuxt 4.6.4 = dernière version publiée, aucun correctif en amont ; npm audit ne la signale pas ; console sur 127.0.0.1 derrière nginx"
+ignoreUntil = 2027-03-15
+reason = "corrigé dans la branche 4.x ; seule la plage 3.x sans fin de l'avis couvre la version installée"
 
 # vue-i18n 11.4.26 (console) : l'avis GHSA-mp7h-j8pr-w35w (2026-12-04) donne
 # 11.4.14 comme version corrigée de la branche 11 ; osv-scanner retient pourtant
