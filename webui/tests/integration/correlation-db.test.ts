@@ -158,7 +158,7 @@ describe.skipIf(!DATABASE_URL)('recoupement entre outils (PostgreSQL réel)', ()
     // Représentant : le plus grave du groupe.
     const rep = grouped.items.find(i => i.group?.tools.includes('osv-scanner'))!
     expect(rep.tool).toBe('trivy')
-    const api = await call('/api/findings?grouped=true&limit=1', 'viewer')
+    const api = await call('/api/findings?grouped=true&view=all&limit=1', 'viewer')
     expect(api.status).toBe(200)
     expect(api.data.total).toBe(3)
     expect((api.data.items as unknown[]).length).toBe(1)

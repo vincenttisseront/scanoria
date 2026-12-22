@@ -10,7 +10,7 @@ import { randomBytes } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { parseCycloneDx, parseSarif, MAX_RESULTS } from '../../server/findings/parse'
+import { parseCycloneDx, parseSarif, MAX_RESULTS, type ParseContext } from '../../server/findings/parse'
 import {
   cleanText, ecosystemFromPath, extractCwe, extractVulnIds, fingerprintOf, inferCategory, isVulnId, normalizePath,
   packageFromMessage, parsePurl, primaryVulnId,
@@ -196,6 +196,17 @@ describe('findings : documents hostiles', () => {
     expect(f.title).toContain('<script>')
     expect(f.title).not.toContain('\u0007')
     expect(f.message!.length).toBeLessThanOrEqual(4000)
+  })
+
+  it('1.4.9 : annotation du code (suppressions SARIF), jamais pour un secret, un avis malveillant ni un document externe', () => {
+    const parse = (suppressions: unknown, c: ParseContext = ctx, rule = 'r') =>
+      parseSarif(sarif([{ ...result(rule, 'a.js', 'x'), suppressions }]), c).findings.map(f => f.suppressed)
+    expect(parse([{ kind: 'inSource' }])).toEqual([true])
+    expect(parse([{ kind: 'inSource', status: 'accepted' }])).toEqual([true])
+    for (const s of [undefined, [], 'x', [null], [{ kind: 'external' }], [{ kind: 'inSource', status: 'rejected' }], [{ kind: 'inSource' }, { kind: 'external' }]]) expect(parse(s)).toEqual([undefined])
+    expect(parse([{ kind: 'inSource' }], { ...ctx, external: true })).toEqual([undefined])
+    expect(parse([{ kind: 'inSource' }], ctx, 'MAL-2026-1')).toEqual([undefined])
+    expect(parse([{ kind: 'inSource' }], { moduleId: 'gitleaks', moduleCategories: ['secrets'] })).toEqual([undefined])
   })
 
   it('trop de résultats : borné et signalé', () => {

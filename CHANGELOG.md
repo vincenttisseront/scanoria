@@ -10,6 +10,25 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.4.9 — non publiée
+
+### Ajouté
+
+- **Vue « À corriger » par défaut** dans Résultats, dans les exports et pour l'outil MCP `list_findings` : seuls les résultats qui demandent une action sont affichés. Les autres sont comptés par raison et s'ouvrent d'un clic : *traités* (faux positifs, risques acceptés, corrigés), *annotés dans le code*, *en attente d'un correctif*, *faibles et informatifs*. Tant qu'ils sont ouverts, restent toujours affichés un résultat critique, une vulnérabilité exploitée (KEV, EUVD, SSVC, alerte CERT-FR), un secret, un paquet malveillant et tout résultat qui bloque le dernier verdict. Un secret retiré du code reste affiché tant qu'il n'est pas révoqué (F7). **Le quality gate ne change pas.** Un export ou une requête qui vise un statut ou une analyse garde tous ses résultats ; le JSON porte `view`, `masked` et `mask_reason`, le CSV la colonne `mask_reason`.
+- **En attente d'un correctif** : une vulnérabilité de dépendance dont ni OSV-Scanner, ni Trivy, ni Grype, ni un autre outil ne connaît de version corrigée sort de la vue et y revient dès qu'un correctif est annoncé. Pour un outil qui ne donne pas cette information, l'absence de version corrigée reste « inconnue » et le résultat reste affiché.
+
+### Modifié
+
+- **Compteurs et synthèses alignés** : la synthèse par projet, la tendance et la santé du tableau de bord ne comptent plus les résultats annotés ou sans correctif (les faibles y restent comptés) ; la vue consolidée de la semaine liste les problèmes **à corriger**, faibles et informatifs exclus.
+- **PostgreSQL : compilation JIT coupée pour la console**, qui prenait plusieurs secondes sur les listes de résultats des gros projets.
+
+### Corrigé
+
+- **Annotations `nosemgrep` et `checkov:skip` ignorées.** Opengrep, Semgrep et Checkov écrivent quand même le résultat dans leur SARIF, marqué `suppressions` ; la console ne lisait pas ce champ et l'affichait comme les autres. L'annotation est lue sur la branche par défaut seulement : dans une PR, elle ne masque rien. Elle n'approuve rien (J15) : le verdict compte toujours le résultat.
+- **Résultats périmés jamais fermés quand un outil produit trop de résultats.** La sortie tronquée d'un seul outil (Bandit au-delà de 10 000 résultats, presque tous dans les tests) écartait toute l'analyse comme référence : une dépendance mise à jour depuis des jours restait signalée. Seules comptent maintenant la sortie de l'outil du résultat et celle du module qui produit le SBOM.
+- **Résultat déclaré « corrigé » à tort après une troncature** : un résultat absent d'une sortie tronquée n'est plus fermé.
+- **Plafond de lecture d'une sortie porté de 10 000 à 20 000 résultats**, comme l'enveloppe des analyseurs de code.
+
 ## 1.4.7 — non publiée
 
 ### Corrigé

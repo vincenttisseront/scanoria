@@ -81,7 +81,7 @@ describe('résultats regroupés', () => {
     ] }))
     const w = await mountIn(FindingsPage, { route: '/findings?group_by=file' })
     await settle()
-    expect(callsTo('GET', '/api/findings/groups')[0]!.query).toMatchObject({ by: 'file', status: 'new,confirmed' })
+    expect(callsTo('GET', '/api/findings/groups')[0]!.query).toMatchObject({ by: 'file', view: 'todo' })
     const text = document.body.querySelector('[data-testid="group-view"]')!.textContent!
     expect(text).toContain('2 groupes')
     expect(text).toContain('Critique 1')

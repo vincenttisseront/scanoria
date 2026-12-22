@@ -316,7 +316,7 @@ describe.skipIf(!DATABASE_URL)('résultats externes J6 (PostgreSQL réel)', () =
     expect(code(truncated)).toBe('E_EXTERNAL_JSON')
     const empty = await call(`/api/projects/${projectA}/results`, { method: 'POST', raw: '', bearer: token })
     expect(empty.status).toBe(400)
-    const tooMany = await upload(projectA, sarif(Array.from({ length: 10_001 }, (_, i) => result(`R${i}`, `f${i}.js`))))
+    const tooMany = await upload(projectA, sarif(Array.from({ length: 20_001 }, (_, i) => result(`R${i}`, `f${i}.js`))))
     expect(tooMany.status).toBe(413)
     expect(code(tooMany)).toBe('E_EXTERNAL_TOO_MANY')
     const badQuery = await upload(projectA, sarif([]), { query: 'category=nope' })

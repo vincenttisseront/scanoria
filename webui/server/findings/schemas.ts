@@ -6,6 +6,7 @@
 import { z } from 'zod'
 import { CATEGORIES, FINDING_STATUSES, SEVERITIES, SECRET_STATES } from '#shared/analysis'
 import { MODULE_ID_RE } from '#shared/schemas'
+import { FINDING_VIEWS } from './todo-view'
 import { isValidDay } from './exceptions'
 
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
@@ -41,6 +42,8 @@ export const findingQuerySchema = z.strictObject({
   mine: bool.optional(),
   // 1.1.26 : bruit des tests (analyse de code déclassée par le gate) : masqué par défaut.
   tests: z.enum(['hide', 'show', 'only']).optional(),
+  // 1.4.9 : vue « À corriger », une raison de masquage, ou tout (defaultView sans précision).
+  view: z.enum(FINDING_VIEWS).optional(),
 })
 
 // 1.1 : regroupement (fichier, module, gravité) sous les filtres de la liste.

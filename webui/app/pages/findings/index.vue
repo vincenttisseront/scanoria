@@ -14,6 +14,10 @@ import type { TableColumn, TableRow } from '@nuxt/ui'
 import { h, resolveComponent } from 'vue'
 import { CATEGORIES, FINDING_STATUSES, SEVERITIES } from '#shared/analysis'
 
+// 1.4.9 : raisons qui masquent un résultat de la vue « À corriger » (server/findings/todo-view.ts).
+const MASK_REASONS = ['awaiting-fix', 'annotated', 'minor', 'closed'] as const
+type MaskReason = typeof MASK_REASONS[number]
+
 const { t, te } = useI18n()
 useHead({ title: computed(() => t('findings.title')) })
 
@@ -69,6 +73,7 @@ interface FindingRow {
   // 1.1.11 : vu seulement dans l'historique Git, et commit où l'outil l'a vu.
   historical?: boolean
   origin_commit?: string | null
+  mask_reason?: MaskReason | null
 }
 interface FindingDetail extends FindingRow {
   message: string | null
@@ -110,7 +115,8 @@ const filters = reactive({
   tool: str(q.tool),
   severity: str(q.severity) || 'all',
   category: str(q.category) || 'all',
-  status: str(q.status) || 'open',
+  // 1.4.9 : « todo » (À corriger) par défaut ; une raison de masquage se choisit ici aussi.
+  status: str(q.status) || (str(q.scan_id) ? 'all' : 'todo'),
   q: str(q.q),
   is_new: q.is_new === 'true',
   secret: q.secret === 'true',
@@ -142,6 +148,10 @@ function pickGroup(by: Exclude<GroupBy, 'none'>, key: string) {
 const items = ref<FindingRow[]>([])
 const total = ref(0)
 const testsHidden = ref(0)
+const masked = ref<Partial<Record<MaskReason, number>>>({})
+const maskedList = computed(() => MASK_REASONS.filter(r => (masked.value[r] ?? 0) > 0))
+const maskedTotal = computed(() => maskedList.value.reduce((n, r) => n + masked.value[r]!, 0))
+const isView = (v: string) => v === 'todo' || (MASK_REASONS as readonly string[]).includes(v)
 const loading = ref(false)
 const summary = ref<SummaryRow[]>([])
 // Synthèse pas encore lue (squelette) ou en échec (tirets au lieu de zéros).
@@ -166,8 +176,10 @@ function query(): Record<string, unknown> {
   if (TOOL_ID.test(filters.tool.trim())) out.tool = filters.tool.trim()
   if (filters.severity !== 'all') out.severity = filters.severity
   if (filters.category !== 'all') out.category = filters.category
-  if (filters.status === 'open') out.status = 'new,confirmed'
-  else if (filters.status !== 'all') out.status = filters.status
+  if (isView(filters.status)) out.view = filters.status
+  else if (filters.status === 'open') out.status = 'new,confirmed'
+  else if (filters.status === 'all') out.view = 'all'
+  else out.status = filters.status
   if (filters.q.trim()) out.q = filters.q.trim().slice(0, 200)
   if (filters.is_new) out.is_new = 'true'
   if (filters.secret) out.secret = 'true'
@@ -188,11 +200,12 @@ async function load() {
   const seq = ++loadSeq
   loading.value = true
   try {
-    const res = await api<{ items: FindingRow[], total: number, tests_hidden?: number }>('/api/findings', { query: query() })
+    const res = await api<{ items: FindingRow[], total: number, tests_hidden?: number, masked?: Partial<Record<MaskReason, number>> }>('/api/findings', { query: query() })
     if (seq !== loadSeq) return
     items.value = res.items
     total.value = res.total
     testsHidden.value = res.tests_hidden ?? 0
+    masked.value = res.masked ?? {}
     void loadSuggestions(res.items)
   }
   catch (err) {
@@ -243,7 +256,7 @@ watch(filters, () => {
 onBeforeUnmount(() => clearTimeout(debounce))
 
 function resetFilters() {
-  Object.assign(filters, { project_id: 'all', scan_id: '', tool: '', severity: 'all', category: 'all', status: 'open', q: '', is_new: false, secret: false, malicious: false, epss_min: 'all', kev: false, grouped: true, origin: 'all', mine: false, owner: '', tests: 'hide' })
+  Object.assign(filters, { project_id: 'all', scan_id: '', tool: '', severity: 'all', category: 'all', status: 'todo', q: '', is_new: false, secret: false, malicious: false, epss_min: 'all', kev: false, grouped: true, origin: 'all', mine: false, owner: '', tests: 'hide' })
 }
 
 /**
@@ -290,10 +303,12 @@ const categoryItems = computed(() => [
   ...CATEGORIES.map(c => ({ label: t(`findings.categories.${c}`), value: c })),
 ])
 const statusItems = computed(() => [
+  { label: t('findings.view.todo'), value: 'todo' },
   { label: `${t('findings.status.new')} + ${t('findings.status.confirmed')}`, value: 'open' },
   { label: t('findings.filters.all'), value: 'all' },
   ...FINDING_STATUSES.map(s => ({ label: t(`findings.status.${s}`), value: s })),
-  ...(filters.status === 'open' ? [] : listItem(filters.status, 'findings.status')),
+  ...MASK_REASONS.map(r => ({ label: t(`findings.view.${r}`), value: r })),
+  ...(filters.status === 'open' || isView(filters.status) ? [] : listItem(filters.status, 'findings.status')),
 ])
 
 const originItems = computed(() => [
@@ -383,6 +398,13 @@ const columns = computed<TableColumn<FindingRow>[]>(() => [
     meta: { class: { td: 'align-top' } },
     cell: ({ row }) => {
       const status = h(UBadge, { color: statusColor(row.original.status), variant: 'soft', label: t(`findings.status.${row.original.status}`) })
+      const why = row.original.mask_reason === 'annotated' || row.original.mask_reason === 'awaiting-fix' ? row.original.mask_reason : null
+      if (why) {
+        return h('div', { class: 'flex flex-col items-start gap-1' }, [
+          status,
+          h(UBadge, { 'color': 'neutral', 'variant': 'outline', 'size': 'sm', 'label': t(`findings.view.${why}`), 'title': t(`findings.view.help.${why}`), 'data-testid': 'mask-reason' }),
+        ])
+      }
       const s = row.original.status === 'new' ? suggestions.value[row.original.id] : undefined
       if (!s || !SUGGESTION_COLORS[s.value]) return status
       return h('div', { class: 'flex flex-col items-start gap-1' }, [
@@ -410,6 +432,12 @@ const advancedCount = computed(() => ADVANCED.filter(isActive).length)
 const moreOpen = ref(advancedCount.value > 0)
 const byProjectOpen = ref(false)
 
+function statusText(s: string): string {
+  if (s === 'all') return t('findings.filters.all')
+  if (isView(s)) return t(`findings.view.${s}`)
+  return (s === 'open' ? 'new,confirmed' : s).split(',').map(x => t(`findings.status.${x}`)).join(', ')
+}
+
 interface Chip { key: string, label: string, clear: () => void }
 const chips = computed<Chip[]>(() => {
   const out: Chip[] = []
@@ -418,7 +446,7 @@ const chips = computed<Chip[]>(() => {
   if (filters.project_id !== 'all') add('project_id', `${t('findings.filters.project')} : ${projectName ?? filters.project_id.slice(0, 8)}`, () => (filters.project_id = 'all'))
   if (filters.scan_id) add('scan_id', t('findings.chips.scan'), () => (filters.scan_id = ''))
   if (filters.severity !== 'all') add('severity', `${t('findings.filters.severity')} : ${filters.severity.split(',').map(s => t(`findings.severity.${s}`)).join(', ')}`, () => (filters.severity = 'all'))
-  if (filters.status !== 'open') add('status', `${t('findings.filters.status')} : ${filters.status === 'all' ? t('findings.filters.all') : filters.status.split(',').map(s => t(`findings.status.${s}`)).join(', ')}`, () => (filters.status = 'open'))
+  if (filters.status !== 'todo') add('status', `${t('findings.filters.status')} : ${statusText(filters.status)}`, () => (filters.status = 'todo'))
   if (filters.q.trim()) add('q', `« ${filters.q.trim()} »`, () => (filters.q = ''))
   if (filters.category !== 'all') add('category', `${t('findings.filters.category')} : ${categoryLabel(filters.category)}`, () => (filters.category = 'all'))
   if (filters.origin !== 'all') add('origin', `${t('external.origin.label')} : ${t(`external.origin.${filters.origin}`)}`, () => (filters.origin = 'all'))
@@ -901,6 +929,34 @@ const setSecret = (state: 'to-revoke' | 'false-positive') => post('secret', { st
               @click="filters.tests = 'only'"
             />
           </template>
+          <!-- 1.4.9 : ce que « À corriger » masque, par raison ; un clic montre la raison choisie. -->
+          <template v-if="maskedTotal > 0">
+            <span class="text-muted"> · </span>
+            <span
+              class="text-muted tabular-nums"
+              :title="t('findings.view.help.todo')"
+              data-testid="masked"
+            >{{ t('findings.view.masked', { count: maskedTotal }) }}</span>
+            <UButton
+              v-for="r in maskedList"
+              :key="r"
+              size="xs"
+              variant="link"
+              color="neutral"
+              :label="`${t(`findings.view.${r}`)} (${masked[r]})`"
+              :title="t(`findings.view.help.${r}`)"
+              :data-testid="`masked-${r}`"
+              @click="filters.status = r"
+            />
+            <UButton
+              size="xs"
+              variant="link"
+              color="neutral"
+              :label="t('findings.view.showAll')"
+              data-testid="masked-all"
+              @click="filters.status = 'all'"
+            />
+          </template>
         </p>
         <div class="flex flex-wrap items-center gap-3">
           <div class="flex items-center gap-2">
@@ -1089,6 +1145,14 @@ const setSecret = (state: 'to-revoke' | 'false-positive') => post('secret', { st
               color="info"
               variant="subtle"
               :label="t('findings.badges.new')"
+            />
+            <UBadge
+              v-if="detail.mask_reason === 'annotated' || detail.mask_reason === 'awaiting-fix'"
+              color="neutral"
+              variant="outline"
+              :label="t(`findings.view.${detail.mask_reason}`)"
+              :title="t(`findings.view.help.${detail.mask_reason}`)"
+              data-testid="detail-mask-reason"
             />
           </div>
           <h3 class="text-base font-semibold break-words">

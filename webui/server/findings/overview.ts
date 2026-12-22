@@ -11,6 +11,7 @@ import type { Queryable } from '../utils/db'
 import { intelJoin } from '../intel/lookup'
 import { findingsWhere, type FindingFilter } from './triage'
 import { testNoiseSql } from './test-noise'
+import { maskReasonSql } from './todo-view'
 
 export const GROUP_BY = ['file', 'tool', 'severity'] as const
 export type GroupBy = typeof GROUP_BY[number]
@@ -79,11 +80,17 @@ export interface ProjectTrend {
  * Résultats ouverts (nouveau ou confirmé, hors « info ») à la fin de chaque
  * jour : apparus ce jour-là ou avant, et pas encore fermés (corrigé, faux
  * positif ou accepté) à cette date. La date de fermeture est celle du dernier
- * changement de statut : une réouverture compte depuis la découverte.
+ * changement de statut : une réouverture compte depuis la découverte. Un
+ * résultat masqué aujourd'hui de « À corriger » est absent de toute la courbe,
+ * comme les résultats de tests : pas de fausse marche le jour où il est masqué.
  */
 export async function findingTrends(db: Queryable, days: number): Promise<{ days: string[], projects: ProjectTrend[] }> {
   const r = await db.query<{ project_id: string, project_name: string, day: string, open: number, severe: number }>(
-    `WITH d AS (SELECT generate_series(current_date - ($1::int - 1), current_date, interval '1 day')::date AS day)
+    `WITH masked AS MATERIALIZED (
+       -- 1.4.9 : ouverts mais masqués de « À corriger », lus une fois et non pour chaque jour
+       SELECT f.id FROM findings f ${intelJoin('f')}
+        WHERE f.status IN ('new', 'confirmed') AND ${maskReasonSql(false)} IS NOT NULL),
+     d AS (SELECT generate_series(current_date - ($1::int - 1), current_date, interval '1 day')::date AS day)
      SELECT p.id AS project_id, p.name AS project_name, to_char(d.day, 'YYYY-MM-DD') AS day,
             count(f.id)::int AS open,
             count(f.id) FILTER (WHERE f.severity IN ('critical', 'high'))::int AS severe
@@ -94,6 +101,7 @@ export async function findingTrends(db: Queryable, days: number): Promise<{ days
         AND f.severity <> 'info'
         AND f.created_at < d.day + 1
         AND NOT ${testNoiseSql()}
+        AND NOT EXISTS (SELECT 1 FROM masked m WHERE m.id = f.id)
         AND (f.status IN ('new', 'confirmed')
              OR (f.status = 'accepted' AND f.status_until < current_date)
              OR COALESCE(f.status_at, f.updated_at) >= d.day + 1)

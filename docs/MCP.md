@@ -46,7 +46,7 @@ Les noms sont en anglais (convention MCP). Les descriptions sont dans la langue 
 | `get_project` : profil, gate, dernière analyse, verdict | `read` | viewer | `GET /api/projects/:id` |
 | `list_scans`, `get_scan` : état, progression, couverture G15 | `read` | viewer | `GET /api/scans`, `/api/scans/:id` |
 | `get_verdict` : verdict, raisons, explication I9 si déjà calculée | `read` | viewer | `GET /api/scans/:id/verdict` |
-| `list_findings` : filtres projet, analyse, gravité, statut, outil, nouveaux seulement, zone critique ; 50 par page | `read` | viewer | `GET /api/findings` |
+| `list_findings` : filtres projet, analyse, gravité, statut, outil, nouveaux seulement, zone critique ; seulement les résultats à corriger par défaut (`view: all` pour tous, 1.4.9) ; 50 par page | `read` | viewer | `GET /api/findings` |
 | `get_finding` : détail, explication I2 en cache, groupe F16, chemins de dépendance, chemins d'attaque P2, menace W14 (après la 1.3) | `read` | viewer | `GET /api/findings/:id`, `/group`, `/paths`, `/attack-paths` |
 | `get_critical_path` : zones Z1–Z8, chaînes toxiques C1–C6 | `read` | viewer | `GET /api/projects/:id/critical` |
 | `search_components` : « qui utilise tel composant ou tel CVE ? » (F3) | `read` | viewer | `GET /api/components` |
