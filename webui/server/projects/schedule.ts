@@ -147,6 +147,9 @@ async function runDaily(db: ScheduleDb, p: ProjectRow, now: Date, enqueue: Enque
     try {
       // Planification intelligente : une branche inchangée depuis sa dernière analyse n'est pas réanalysée.
       const state = await branchState(db, p, ref, now)
+      if (state.commit && ref === p.default_branch && state.commit !== p.last_commit) {
+        await db.query(`UPDATE projects SET last_commit = $2 WHERE id = $1`, [p.id, state.commit])
+      }
       if (state.unchanged) {
         logSkipped('daily', p.id, ref, state)
         out.skipped++

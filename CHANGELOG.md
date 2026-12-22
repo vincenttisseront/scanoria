@@ -10,6 +10,17 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.4.12 — non publiée
+
+### Corrigé
+
+- **« Dépôt ou branche introuvable sur la forge » sur un dépôt privé de github.com ajouté par son URL** : la console interrogeait l'API de GitHub sans le jeton du projet, alors que le clone, lui, l'utilisait. Le jeton sert maintenant aussi à la détection, à la liste des branches, à la reprise de l'existant et à la lecture du dernier commit. Les projets déjà enregistrés se corrigent d'eux-mêmes dans l'heure ; une branche inchangée n'est plus réanalysée chaque jour.
+- **« Dernier commit vu » vide pour une analyse quotidienne** : il est maintenant rempli par la détection et par la planification quotidienne.
+
+### Modifié
+
+- **Dépôt privé de github.com ajouté avec un jeton** : analysé à chaque commit par défaut, comme un dépôt public. Si l'API refuse le jeton, l'analyse reste quotidienne. Les projets existants gardent leur planification.
+
 ## 1.4.11 — non publiée
 
 ### Ajouté

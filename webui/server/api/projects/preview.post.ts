@@ -8,9 +8,9 @@
 import { defineEventHandler } from 'h3'
 import { getPool } from '../../utils/db'
 import { readValidated, requireRole } from '../../utils/http'
-import { forgeClient, getForge, openForge } from '../../forges'
+import { getForge, openForge } from '../../forges'
 import { mapProjectError, projectError } from '../../projects/errors'
-import { detectWithClient, githubFullName } from '../../projects/service'
+import { detectWithClient, githubComClient, githubFullName } from '../../projects/service'
 import { parseGitUrl } from '../../projects/git-url'
 import { projectPreviewSchema } from '../../projects/schemas'
 
@@ -31,7 +31,7 @@ export default defineEventHandler(async (event) => {
       parseGitUrl(body.url)
       fullName = githubFullName(body.url)
       if (!fullName) throw projectError(422, 'E_NO_FORGE_ACCESS')
-      client = forgeClient({ kind: 'github', base_url: 'https://github.com' })
+      client = githubComClient(null)
     }
     const repo = await client.repo(fullName)
     if (!repo.default_branch) throw projectError(422, 'E_FORGE_NOT_FOUND')

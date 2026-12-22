@@ -54,7 +54,7 @@ export async function lastFullScan(db: Queryable, projectId: string, ref: string
  */
 export async function branchState(
   db: Queryable,
-  p: Pick<ProjectRow, 'id' | 'forge_id' | 'repo_full_name' | 'repo_url' | 'source_kind'>,
+  p: Pick<ProjectRow, 'id' | 'forge_id' | 'repo_full_name' | 'repo_url' | 'source_kind' | 'credential_id'>,
   ref: string,
   now: Date,
 ): Promise<BranchState> {

@@ -9,7 +9,7 @@
 import type { Queryable } from '../utils/db'
 import { writeAudit, type AuditActor } from '../utils/audit'
 import { encryptSecret } from '../utils/secrets'
-import { forgeClient, getForge, openForge } from '../forges'
+import { getForge, openForge, type ForgeClient } from '../forges'
 import { cloneUrlFor } from '../forges/types'
 import { mapProjectError, projectError } from './errors'
 import { fullNameFromPath, parseGitUrl } from './git-url'
@@ -17,7 +17,7 @@ import { parseKnownHosts } from './ssh'
 import { uploadReady } from './uploads'
 import type { ProjectCreateBody } from './schemas'
 import {
-  ProjectExistsError, createProject, detectWithClient, detectionError, dropUnusedCredential, githubFullName, type DetectionError, type ProjectRow,
+  ProjectExistsError, createProject, detectWithClient, detectionError, dropUnusedCredential, githubComClient, githubFullName, type DetectionError, type ProjectRow,
 } from './service'
 import type { Detection } from './detect'
 
@@ -34,7 +34,7 @@ async function existing(db: Queryable, opts: { forgeId?: string, fullName?: stri
   return false
 }
 
-async function detect(client: ReturnType<typeof forgeClient>, fullName: string, ref: string): Promise<Detection | DetectionError> {
+async function detect(client: ForgeClient, fullName: string, ref: string): Promise<Detection | DetectionError> {
   try {
     return await detectWithClient(client, fullName, ref)
   }
@@ -89,13 +89,14 @@ export async function createFromBody(db: Queryable, body: ProjectCreateBody, act
       else if (body.auth.kind === 'token') {
         credentialId = await encryptSecret(db, { kind: 'token', value: body.auth.token, username: body.auth.username ?? null, createdBy })
       }
-      // Dépôt public de github.com : API anonyme pour la branche, la détection
-      // et l'interrogation à chaque commit, sans rien demander de plus.
-      const ghName = body.auth.kind === 'none' ? githubFullName(url.url) : null
+      // Dépôt de github.com : API avec le jeton du projet (anonyme pour un dépôt
+      // public) pour la branche, la détection et l'interrogation à chaque commit,
+      // sans rien demander de plus.
+      const ghName = githubFullName(url.url)
       let defaultBranch = body.default_branch ?? null
       let detection: Detection | DetectionError | null = null
       if (ghName) {
-        const client = forgeClient({ kind: 'github', base_url: 'https://github.com' })
+        const client = githubComClient(body.auth.kind === 'token' ? body.auth.token : null)
         try {
           defaultBranch ??= (await client.repo(ghName)).default_branch
           if (defaultBranch) detection = await detect(client, ghName, defaultBranch)
@@ -115,7 +116,8 @@ export async function createFromBody(db: Queryable, body: ProjectCreateBody, act
         defaultBranch,
         trackedBranches: body.tracked_branches ?? [defaultBranch],
         // Sans API de forge, pas d'interrogation à chaque commit : analyse quotidienne.
-        schedule: body.schedule ?? (ghName ? 'on-commit' : 'daily'),
+        // Jeton refusé par l'API : quotidienne aussi, le clone peut encore réussir.
+        schedule: body.schedule ?? (ghName && !(credentialId && detection && 'error' in detection) ? 'on-commit' : 'daily'),
         aiOptOut: body.ai_opt_out ?? false,
         spdxLicense: detection && 'license' in detection ? detection.license?.spdx ?? null : null,
         detection: detection ?? { version: 1, analyzed_at: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'), error: 'E_NO_FORGE_ACCESS' },

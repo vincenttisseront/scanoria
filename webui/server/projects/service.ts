@@ -10,7 +10,7 @@ import { syncAiOptOut } from '../profiles/service'
 import type { Queryable } from '../utils/db'
 import { getConfig } from '../utils/config'
 import { readCatalogIndex, readModulesState, latestModules } from '../utils/catalog'
-import { deleteSecret } from '../utils/secrets'
+import { decryptSecret, deleteSecret } from '../utils/secrets'
 import { ForgeError } from '../forges/http'
 import { forgeClient, getForge, openForge, type ForgeClient } from '../forges'
 import { detectRepository, suggestModules, DETECTION_VERSION, type CatalogModuleLite, type Detection, type InstalledLite } from './detect'
@@ -198,12 +198,14 @@ export interface ProjectPatch {
   default_branch?: string | null
   detection?: Detection | DetectionError | null
   spdx_license?: string | null
+  last_commit?: string | null
 }
 
 const PATCH_COLUMNS: Record<keyof ProjectPatch, string> = {
   name: 'name', tracked_branches: 'tracked_branches', schedule: 'schedule', profile_id: 'profile_id',
   gate_id: 'gate_id', ai_opt_out: 'ai_opt_out', credential_id: 'credential_id', ssh_known_hosts: 'ssh_known_hosts',
   upload_id: 'upload_id', default_branch: 'default_branch', detection: 'detection', spdx_license: 'spdx_license',
+  last_commit: 'last_commit',
 }
 
 export async function updateProject(db: Queryable, id: string, patch: ProjectPatch): Promise<ProjectRow | null> {
@@ -247,26 +249,26 @@ export async function deleteProject(db: Queryable, id: string): Promise<ProjectR
  * Client de forge d'un projet : sa forge enregistrée, ou GitHub en accès
  * anonyme pour un dépôt public de github.com ajouté par URL. null sinon.
  */
-export async function projectClient(db: Queryable, p: Pick<ProjectRow, 'forge_id' | 'repo_full_name' | 'repo_url' | 'source_kind'>): Promise<{ client: ForgeClient, fullName: string } | null> {
+export async function projectClient(db: Queryable, p: Pick<ProjectRow, 'forge_id' | 'repo_full_name' | 'repo_url' | 'source_kind' | 'credential_id'>): Promise<{ client: ForgeClient, fullName: string } | null> {
   if (p.source_kind !== 'git' || !p.repo_full_name) return null
   if (p.forge_id) {
     const forge = await getForge(db, p.forge_id)
     if (!forge) return null
     return { client: await openForge(db, forge), fullName: p.repo_full_name }
   }
-  if (p.repo_url) {
-    try {
-      const u = parseGitUrl(p.repo_url)
-      if (u.kind === 'https' && u.host === 'github.com') return { client: forgeClient({ kind: 'github', base_url: 'https://github.com' }), fullName: p.repo_full_name }
-    }
-    catch {
-      return null
-    }
-  }
-  return null
+  if (!p.repo_url || !githubFullName(p.repo_url)) return null
+  // Dépôt de github.com ajouté par son URL : le jeton du projet, celui du clone,
+  // sert aussi à l'API. Sans lui, GitHub répond 404 pour un dépôt privé.
+  const secret = p.credential_id ? await decryptSecret(db, p.credential_id) : null
+  return { client: githubComClient(secret?.kind === 'token' ? secret.value : null), fullName: p.repo_full_name }
 }
 
-/** « propriétaire/dépôt » d'une URL de github.com, pour l'accès anonyme. */
+/** API de github.com, avec un jeton ou anonyme (dépôts publics seulement). */
+export function githubComClient(token: string | null): ForgeClient {
+  return forgeClient({ kind: 'github', base_url: 'https://github.com', token })
+}
+
+/** « propriétaire/dépôt » d'une URL HTTPS de github.com, ou null. */
 export function githubFullName(repoUrl: string): string | null {
   try {
     const u = parseGitUrl(repoUrl)
@@ -338,6 +340,7 @@ export async function refreshDetection(db: Queryable, project: ProjectRow, now =
     detection = detectionError(err, now)
   }
   const patch: ProjectPatch = { detection }
+  if ('commit' in detection && detection.commit && detection.ref === project.default_branch) patch.last_commit = detection.commit
   if ('license' in detection && detection.license) patch.spdx_license = detection.license.spdx
   return (await updateProject(db, project.id, patch))!
 }
