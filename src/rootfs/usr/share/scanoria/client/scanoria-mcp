@@ -11,6 +11,9 @@
 // par POST au point MCP (transport Streamable HTTP, réponse JSON) ; chaque
 // réponse est écrite sur la sortie standard, sur une ligne. Les journaux vont
 // sur la sortie d'erreur. Aucune dépendance : Node.js 20 ou plus.
+// 1.4.13 : pour une requête 2026-07-28 (version dans params._meta), le pont pose
+// les en-têtes MCP-Protocol-Version, Mcp-Method et Mcp-Name que le transport
+// HTTP exige et que stdio n'a pas.
 //
 // Environnement :
 //   SCANORIA_MCP_URL    adresse du point MCP, https://<appliance>/mcp (obligatoire)
@@ -78,7 +81,24 @@ function rpcError(id, code, message) {
   write({ jsonrpc: '2.0', id, error: { code, message } })
 }
 
-function post(body) {
+/** Valeur d'en-tête sûre : telle quelle, sinon « =?base64?…?= » (MCP 2026-07-28). */
+function headerValue(value) {
+  if (/^[\x20-\x7e]*$/.test(value) && value === value.trim() && !(value.startsWith('=?base64?') && value.endsWith('?='))) return value
+  return `=?base64?${Buffer.from(value, 'utf8').toString('base64')}?=`
+}
+
+/** En-têtes d'un message : ceux de 2026-07-28 s'il porte sa version, sinon la version négociée. */
+function mcpHeaders(msg) {
+  const params = msg && typeof msg === 'object' ? msg.params : undefined
+  const declared = params && typeof params === 'object' && params._meta ? params._meta['io.modelcontextprotocol/protocolVersion'] : undefined
+  if (typeof declared !== 'string') return protocolVersion ? { 'mcp-protocol-version': protocolVersion } : {}
+  const headers = { 'mcp-protocol-version': headerValue(declared) }
+  if (typeof msg.method === 'string') headers['mcp-method'] = headerValue(msg.method)
+  if (msg.method === 'tools/call' && typeof params.name === 'string') headers['mcp-name'] = headerValue(params.name)
+  return headers
+}
+
+function post(body, extra) {
   return new Promise((resolve, reject) => {
     const headers = {
       'content-type': 'application/json',
@@ -86,8 +106,8 @@ function post(body) {
       'authorization': `Bearer ${token}`,
       'content-length': String(Buffer.byteLength(body, 'utf8')),
       'user-agent': 'scanoria-mcp',
+      ...extra,
     }
-    if (protocolVersion) headers['mcp-protocol-version'] = protocolVersion
     const req = https.request(url, { method: 'POST', headers, agent, timeout: TIMEOUT_MS, rejectUnauthorized: true }, (res) => {
       const chunks = []
       let size = 0
@@ -137,7 +157,7 @@ async function forward(line) {
   const id = msg && typeof msg === 'object' && !Array.isArray(msg) ? msg.id : undefined
   let res
   try {
-    res = await post(JSON.stringify(msg))
+    res = await post(JSON.stringify(msg), mcpHeaders(msg))
   }
   catch (e) {
     log(`appel impossible (request failed): ${e && e.code ? e.code : e && e.message ? e.message : 'error'}`)

@@ -6,6 +6,7 @@
 //   expirés, compte désactivé, limite par utilisateur ;
 // - point /mcp : authentification, Origin, protocole JSON-RPC (initialize,
 //   notifications, tools/list, tools/call, erreurs), interrupteur global ;
+// - 1.4.13 : requêtes 2026-07-28 sur HTTP (en-têtes, statuts, journal) ;
 // - garde-fous : projets « aucun envoi à l'IA » invisibles, restriction du jeton
 //   à des projets, rôle plafonné à operator, aucun outil d'écriture, secrets et
 //   caractères piégés retirés des textes du code analysé ;
@@ -24,7 +25,7 @@ import { DATABASE_URL } from '../helpers/db'
 import { startHarness, type Client, type Harness, type Json } from '../helpers/console-harness'
 import mcpRoute, { badMcpTokenLimiter, mcpTokenLimiter } from '../../server/routes/mcp.post'
 import mcpGet from '../../server/routes/mcp.get'
-import { LATEST_PROTOCOL } from '../../server/mcp/protocol'
+import { LATEST_PROTOCOL, LEGACY_VERSIONS } from '../../server/mcp/protocol'
 
 const BASE = 'https://analyse.exemple.test'
 
@@ -33,7 +34,7 @@ describe.skipIf(!DATABASE_URL)('serveur MCP (1.4.0, PostgreSQL réel)', () => {
   let admin: Client
   let operator: Client
   let viewer: Client
-  let mcp: (body: unknown, opts?: { token?: string | null, origin?: string, method?: string, version?: string }) => Promise<{ status: number, data: Json, headers: Headers }>
+  let mcp: (body: unknown, opts?: { token?: string | null, origin?: string, method?: string, version?: string, headers?: Record<string, string> }) => Promise<{ status: number, data: Json, headers: Headers }>
   const ids: Record<string, string> = {}
   let secretValue = ''
   let rpcId = 0
@@ -95,6 +96,7 @@ describe.skipIf(!DATABASE_URL)('serveur MCP (1.4.0, PostgreSQL réel)', () => {
       if (opts.token) headers.set('authorization', `Bearer ${opts.token}`)
       if (opts.origin) headers.set('origin', opts.origin)
       if (opts.version) headers.set('mcp-protocol-version', opts.version)
+      for (const [k, v] of Object.entries(opts.headers ?? {})) headers.set(k, v)
       const method = opts.method ?? 'POST'
       const res = await handler(new Request(`${BASE}/mcp`, { method, headers, body: method === 'POST' ? (typeof body === 'string' ? body : JSON.stringify(body)) : undefined }))
       const text = await res.text()
@@ -163,7 +165,7 @@ describe.skipIf(!DATABASE_URL)('serveur MCP (1.4.0, PostgreSQL réel)', () => {
     expect(init.data.result).toMatchObject({ protocolVersion: '2025-06-18', capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'scanoria' } })
     expect(init.data.result.instructions).toMatch(/données|data/)
     const unknownVersion = await mcp(rpc('initialize', { protocolVersion: '2099-01-01' }), { token: t.token })
-    expect(unknownVersion.data.result.protocolVersion).toBe(LATEST_PROTOCOL)
+    expect(unknownVersion.data.result.protocolVersion).toBe(LEGACY_VERSIONS[0])
     const note = await mcp({ jsonrpc: '2.0', method: 'notifications/initialized' }, { token: t.token, version: LATEST_PROTOCOL })
     expect(note.status).toBe(202)
     expect((await mcp(rpc('ping'), { token: t.token })).data.result).toEqual({})
@@ -172,6 +174,35 @@ describe.skipIf(!DATABASE_URL)('serveur MCP (1.4.0, PostgreSQL réel)', () => {
     const bad = await mcp('{not json', { token: t.token })
     expect(bad.status).toBe(400)
     expect(bad.data.error.code).toBe(-32700)
+  })
+
+  it('2026-07-28 sur HTTP : discover sans initialize, appel d\'outil journalisé, statuts des erreurs', async () => {
+    // Compte à part : l'opérateur partagé approche la limite de 10 jetons.
+    const t = await newToken(await h.login('mcp-moderne', 'operator'))
+    const send = (method: string, params: Record<string, unknown> = {}, headers: Record<string, string> = {}, version: string = LATEST_PROTOCOL) => mcp(
+      rpc(method, { ...params, _meta: { 'io.modelcontextprotocol/protocolVersion': version, 'io.modelcontextprotocol/clientCapabilities': {} } }),
+      { token: t.token, version, headers: { 'mcp-method': method, ...(typeof params.name === 'string' ? { 'mcp-name': params.name } : {}), ...headers } })
+
+    const discover = await send('server/discover')
+    expect(discover.status).toBe(200)
+    expect(discover.data.result).toMatchObject({ resultType: 'complete', supportedVersions: expect.arrayContaining([LATEST_PROTOCOL, ...LEGACY_VERSIONS]), capabilities: { tools: {} } })
+    const listed = await send('tools/call', { name: 'list_projects', arguments: {} })
+    expect(listed.status).toBe(200)
+    expect(listed.data.result).toMatchObject({ resultType: 'complete', isError: false })
+    expect(JSON.stringify(listed.data.result)).toContain('alpha')
+    const rows = await q<{ method: string, tool: string | null }>('SELECT method, tool FROM mcp_calls WHERE token_id = $1 ORDER BY id', [t.item.id])
+    expect(rows).toEqual([{ method: 'server/discover', tool: null }, { method: 'tools/call', tool: 'list_projects' }])
+
+    const mismatch = await send('tools/call', { name: 'list_projects' }, { 'mcp-name': 'get_verdict' })
+    expect([mismatch.status, mismatch.data.error.code]).toEqual([400, -32020])
+    const removed = await send('ping')
+    expect([removed.status, removed.data.error.code]).toEqual([404, -32601])
+    const future = await send('server/discover', {}, {}, '2099-01-01')
+    expect([future.status, future.data.error.code]).toEqual([400, -32022])
+    expect(future.data.error.data).toMatchObject({ requested: '2099-01-01', supported: expect.arrayContaining([LATEST_PROTOCOL]) })
+    // L'appel d'outil refusé sur ses en-têtes est au journal, les autres refus non.
+    const after = await q<{ error_code: string | null }>('SELECT error_code FROM mcp_calls WHERE token_id = $1 ORDER BY id', [t.item.id])
+    expect(after.map(r => r.error_code)).toEqual([null, null, 'E_HEADER_MISMATCH'])
   })
 
   it('tools/list : outils en lecture seulement, aucun outil d\'approbation, de tri ni de réglage', async () => {

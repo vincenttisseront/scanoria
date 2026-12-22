@@ -8,7 +8,9 @@
 //   enregistrement dynamique, PKCE, consentement, contrôle de « iss » (RFC
 //   9207), appels d'outils, rafraîchissement automatique après expiration ;
 // - pont stdio scanoria-mcp lancé par le transport stdio du SDK, avec un jeton
-//   personnel et l'AC de l'appliance ; erreurs du pont (adresse, jeton).
+//   personnel et l'AC de l'appliance ; erreurs du pont (adresse, jeton) ;
+// - 1.4.13 : les mêmes parcours avec le client en 2026-07-28, en HTTP et par le
+//   pont. Par défaut (tests ci-dessus) le client reste en 2025-11-25.
 
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
@@ -148,6 +150,7 @@ describe.skipIf(!DATABASE_URL || !hasOpenssl)('SDK MCP officiel contre le point 
 
     const client = new McpClient({ name: 'scanoria-sdk-test', version: '1.0.0' })
     await client.connect(new StreamableHTTPClientTransport(new URL(url), { authProvider: provider }))
+    expect(client.getProtocolEra()).toBe('legacy')
     const tools = await client.listTools()
     expect(tools.tools.map(x => x.name)).toEqual(expect.arrayContaining(['list_projects', 'get_verdict', 'start_scan', 'wait_for_verdict']))
     const res = await client.callTool({ name: 'list_projects', arguments: {} })
@@ -177,6 +180,36 @@ describe.skipIf(!DATABASE_URL || !hasOpenssl)('SDK MCP officiel contre le point 
     const res = await client.callTool({ name: 'list_projects', arguments: {} })
     expect(JSON.stringify(res)).toContain('alpha')
     await client.close()
+  }, 60_000)
+
+  it('client en 2026-07-28 : server/discover puis outils, en HTTP et par le pont stdio', async () => {
+    const tok = await h.call('/api/account/mcp-tokens', { method: 'POST', client: operator, json: { name: 'moderne' } })
+    expect(tok.status).toBe(201)
+    const token = tok.data.token as string
+    const transports = [
+      () => new StreamableHTTPClientTransport(new URL(url), { requestInit: { headers: { authorization: `Bearer ${token}` } } }),
+      () => new StdioClientTransport({
+        command: process.execPath,
+        args: [BRIDGE],
+        env: { SCANORIA_MCP_URL: url, SCANORIA_MCP_TOKEN: token, SCANORIA_CA_FILE: caPath, PATH: process.env.PATH ?? '' },
+        stderr: 'pipe',
+      }),
+    ]
+    for (const transport of transports) {
+      // « pin » : aucun repli possible sur initialize, contrairement à « auto ».
+      for (const mode of [{ pin: '2026-07-28' }, 'auto'] as const) {
+        const client = new McpClient({ name: 'scanoria-modern-test', version: '1.0.0' }, { versionNegotiation: { mode } })
+        await client.connect(transport())
+        expect(client.getNegotiatedProtocolVersion()).toBe('2026-07-28')
+        expect(client.getInstructions()).toMatch(/données|data/)
+        expect(client.getServerVersion()).toMatchObject({ name: 'scanoria' })
+        const tools = await client.listTools()
+        expect(tools.tools.some(x => x.name === 'get_verdict')).toBe(true)
+        const res = await client.callTool({ name: 'list_projects', arguments: {} })
+        expect(JSON.stringify(res)).toContain('alpha')
+        await client.close()
+      }
+    }
   }, 60_000)
 
   it('pont stdio : adresse, jeton et AC vérifiés ; jeton refusé rendu comme erreur JSON-RPC', async () => {

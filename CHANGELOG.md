@@ -10,6 +10,17 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.4.13 — non publiée
+
+### Corrigé
+
+- **Serveur MCP : la révision 2026-07-28 était annoncée sans être servie.** Le point `/mcp` la sert maintenant : `server/discover`, version et capacités par requête, en-têtes `MCP-Protocol-Version`, `Mcp-Method` et `Mcp-Name` contrôlés contre le corps (`-32020`), version non prise en charge signalée avec la liste des versions acceptées (`-32022`), `resultType` sur chaque résultat. Les clients 2025-11-25 et antérieurs gardent leur comportement.
+- **`initialize` ne répond plus 2026-07-28** (révision sans poignée de main) : une version demandée inconnue reçoit 2025-11-25.
+
+### Modifié
+
+- **Pont stdio `scanoria-mcp`** : il pose les en-têtes exigés par 2026-07-28. Avec un client de cette révision, le **télécharger à nouveau** depuis « Accès MCP » ; l'ancien ne sert que les révisions 2025.
+
 ## 1.4.12 — non publiée
 
 ### Corrigé

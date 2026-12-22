@@ -7,6 +7,9 @@
 // « sco_… » (M6, 1.4.4), vérifié à chaque requête.
 // - un message JSON-RPC par requête, réponse application/json (ou 202 pour
 //   une notification) ; GET et DELETE : 405 (mcp.get.ts, mcp.delete.ts).
+// - En-têtes MCP-Protocol-Version, Mcp-Method et Mcp-Name contrôlés contre le
+//   corps par le protocole (400, ou 404 pour une méthode inconnue en
+//   2026-07-28).
 // - En-tête Origin présent et étranger au nom de la console : refusé (contre
 //   le rebond DNS, exigé par la spécification).
 // - 300 requêtes par minute par jeton ; 30 jetons refusés par adresse et par
@@ -20,7 +23,7 @@ import { getConfig } from '../utils/config'
 import { getRunningVersion } from '../utils/appliance'
 import { FixedWindowLimiter } from '../utils/ratelimit'
 import { verifyMcpToken } from '../mcp/tokens'
-import { PROTOCOL_VERSIONS, RPC, handleMessage } from '../mcp/protocol'
+import { RPC, handleMessage } from '../mcp/protocol'
 import { getMcpSettings, recordCall } from '../mcp/settings'
 import { oauthIssuer } from '../mcp/http'
 
@@ -52,8 +55,6 @@ export default defineEventHandler(async (event) => {
   setHeader(event, 'x-content-type-options', 'nosniff')
   const origin = getHeader(event, 'origin')
   if (origin && !sameOrigin(origin, getRequestHost(event, { xForwardedHost: false }))) return json(event, 403, { error: 'E_ORIGIN' })
-  const pv = getHeader(event, 'mcp-protocol-version')
-  if (pv && !(PROTOCOL_VERSIONS as readonly string[]).includes(pv)) return rpcError(event, 400, RPC.invalidRequest, 'unsupported MCP-Protocol-Version')
 
   const db = getPool()
   if (!(await getMcpSettings(db)).enabled) return json(event, 403, { error: 'E_MCP_DISABLED' })
@@ -92,14 +93,18 @@ export default defineEventHandler(async (event) => {
 
   const started = performance.now()
   const version = await getRunningVersion(getConfig().versionFile).catch(() => null) ?? 'unknown'
-  const { response, record } = await handleMessage(db, caller, body, version)
+  const { status, response, record } = await handleMessage(db, caller, body, version, {
+    protocolVersion: getHeader(event, 'mcp-protocol-version'),
+    method: getHeader(event, 'mcp-method'),
+    name: getHeader(event, 'mcp-name'),
+  })
   if (record) {
     await recordCall(db, { ...record, tokenId: caller.tokenId, userId: caller.userId, durationMs: performance.now() - started })
       .catch(e => console.error('mcp: call journal failed:', e instanceof Error ? e.message : e))
   }
   if (!response) {
-    setResponseStatus(event, 202)
+    setResponseStatus(event, status)
     return ''
   }
-  return json(event, 200, response)
+  return json(event, status, response)
 })
