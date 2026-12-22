@@ -119,7 +119,7 @@ describe('page Résultats (1.1.7)', () => {
     await click(q('[data-testid="filter-owner"] button')!)
     await waitDebounce()
     expect(q('[data-testid="active-filters"]')).toBeNull()
-    expect(callsTo('GET', '/api/findings').at(-1)!.query).toEqual({ limit: '50', offset: '0', status: 'new,confirmed', grouped: 'true' })
+    expect(callsTo('GET', '/api/findings').at(-1)!.query).toEqual({ limit: '50', offset: '0', view: 'todo', grouped: 'true' })
   })
 
   it('tableau : titre entier en info-bulle, emplacement sous le titre, recoupement compact, ouverture au clavier', async () => {
@@ -166,6 +166,38 @@ describe('page Résultats (1.1.7)', () => {
     await click(autre)
     await waitDebounce()
     expect((w.vm as unknown as Vm).filters.project_id).toBe(P2)
+  })
+
+  it('1.4.9 : « À corriger » par défaut, masqués comptés par raison, chaque raison s’ouvre d’un clic', async () => {
+    setUser('viewer')
+    routes()
+    route('GET', '/api/findings', event => (getQuery(event).view === 'todo'
+      ? { items: [ROW], total: 1, masked: { 'annotated': 32, 'awaiting-fix': 2, 'minor': 0, 'closed': 5 } }
+      : { items: [{ ...ROW, mask_reason: 'annotated' }], total: 32, masked: {} }))
+    const w = await mountIn(FindingsPage)
+    await settle()
+    const last = () => callsTo('GET', '/api/findings').at(-1)!.query
+    expect(last()).toMatchObject({ view: 'todo' })
+    expect(last()).not.toHaveProperty('status')
+    expect(q('[data-testid="masked"]')!.textContent).toContain('39 masqué(s)')
+    expect(q('[data-testid="masked-minor"]')).toBeNull()
+    expect(q('[data-testid="mask-reason"]')).toBeNull()
+    await click(q('[data-testid="masked-annotated"]')!)
+    await waitDebounce()
+    expect(last()).toMatchObject({ view: 'annotated' })
+    expect(q('[data-testid="chip-status"]')!.textContent).toContain('Annotés dans le code')
+    expect(q('[data-testid="mask-reason"]')!.textContent).toContain('Annotés dans le code')
+    expect(q('[data-testid="masked"]')).toBeNull()
+    await click(q('[data-testid="chip-status"] button')!)
+    await waitDebounce()
+    expect(last()).toMatchObject({ view: 'todo' })
+    await click(q('[data-testid="masked-all"]')!)
+    await waitDebounce()
+    expect(last()).toMatchObject({ view: 'all' })
+    ;(w.vm as unknown as Vm).filters.status = 'open'
+    await waitDebounce()
+    expect(last()).toMatchObject({ status: 'new,confirmed' })
+    expect(q('[data-testid="chip-status"]')!.textContent).toContain('Nouveau, Confirmé')
   })
 
   it('1.1.26 : résultats de tests masqués comptés, affichés d’un clic, puce pour revenir', async () => {

@@ -22,7 +22,8 @@
 // dépôt sur la branche par défaut (déclencheur manuel, planifié, commit,
 // webhook, API, registre ; ni PR, ni incrémentale, ni rejeu G11), postérieures
 // à l'état vu (pour une re-corrélation : au SBOM rejoué), sans sortie illisible
-// ni tronquée, et qui ne contiennent pas le résultat :
+// ni tronquée de l'outil du résultat ou du module qui produit le SBOM (1.4.9 :
+// la sortie tronquée d'un autre outil ne bloque plus la fermeture), et qui ne contiennent pas le résultat :
 // - par le SBOM : la plus récente qui a un SBOM ne contient plus le paquet dans
 //   cette version, alors que le SBOM de l'état vu le contenait (nom rapproché
 //   sans casse ni différence -, _, . ; un nom qu'on ne sait pas rapprocher ne
@@ -40,6 +41,9 @@ import type { Queryable } from '../utils/db'
 
 const REPO_TRIGGERS = `('manual', 'schedule', 'commit', 'webhook', 'api', 'registry')`
 
+/** Module qui produit le SBOM, relu par les outils de dépendances (V3). */
+const SBOM_MODULE = 'syft'
+
 /** Référence d'analyse « complète » de la branche par défaut (ou de la même image), postérieure à $since. */
 function referenceScans(extra: string): string {
   return `SELECT d.id, d.queued_at FROM scans d
@@ -53,7 +57,8 @@ function referenceScans(extra: string): string {
               AND d.queued_at > ls.seen_queued_at
               AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(
                      CASE WHEN jsonb_typeof(d.coverage->'gaps') = 'array' THEN d.coverage->'gaps' ELSE '[]'::jsonb END) g
-                    WHERE g->>'kind' IN ('output-error', 'output-truncated'))
+                    WHERE g->>'kind' IN ('output-error', 'output-truncated')
+                      AND COALESCE(g->>'module', '${SBOM_MODULE}') IN ('${SBOM_MODULE}', f.tool))
               ${extra}
             ORDER BY (d.id = $2::uuid) IS TRUE DESC, d.queued_at DESC LIMIT 1`
 }

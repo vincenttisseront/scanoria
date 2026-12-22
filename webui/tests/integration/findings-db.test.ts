@@ -289,10 +289,10 @@ describe.skipIf(!DATABASE_URL)('résultats unifiés (PostgreSQL réel)', () => {
 
   it('sortie tronquée signalée dans la couverture ; CycloneDX', async () => {
     const s = await newScan({ modules: ['grype'] })
-    const many = { version: '2.1.0', runs: [{ tool: { driver: { name: 'g' } }, results: Array.from({ length: 10_001 }, (_, i) => ({ ruleId: 'r', message: { text: 'x' }, locations: [{ physicalLocation: { artifactLocation: { uri: `f${i}` } } }] })) }] }
+    const many = { version: '2.1.0', runs: [{ tool: { driver: { name: 'g' } }, results: Array.from({ length: 20_001 }, (_, i) => ({ ruleId: 'r', message: { text: 'x' }, locations: [{ physicalLocation: { artifactLocation: { uri: `f${i}` } } }] })) }] }
     const res = await ingest(s, 'grype', many)
-    expect(res.count).toBe(10_000)
-    expect(res.errors).toContainEqual({ code: 'truncated', output: 'sarif', detail: '10001' })
+    expect(res.count).toBe(20_000)
+    expect(res.errors).toContainEqual({ code: 'truncated', output: 'sarif', detail: '20001' })
     expect((await db.pool.query('SELECT coverage FROM scans WHERE id = $1', [s])).rows[0].coverage.gaps).toEqual([{ kind: 'output-truncated', module: 'grype' }])
     const dir = join(root, 'scans', 'results', jobs.get(s)!)
     await writeFile(join(dir, 'bom.json'), JSON.stringify({ bomFormat: 'CycloneDX', components: [{ 'bom-ref': 'a', 'purl': 'pkg:npm/evil@1.0.0' }], vulnerabilities: [{ id: 'MAL-2025-42', affects: [{ ref: 'a' }] }] }))

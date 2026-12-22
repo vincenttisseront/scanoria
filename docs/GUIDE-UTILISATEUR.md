@@ -106,6 +106,22 @@ fichier et ligne. Un même problème trouvé par plusieurs outils n'apparaît
 qu'une fois, avec un indice de confiance. Un résultat qui se déplace dans le
 code n'est pas compté comme nouveau.
 
+La liste et les exports s'ouvrent sur **À corriger** : seulement ce qui demande
+une action. Le compteur « N masqué(s) » dit ce qui n'y est pas, et chaque raison
+s'ouvre d'un clic :
+
+- **Traités** : faux positifs, risques acceptés, résultats corrigés ;
+- **Annotés dans le code** : la branche par défaut écarte le résultat
+  (`nosemgrep`, `checkov:skip`…) ;
+- **En attente d'un correctif** : aucune version corrigée n'est connue ; le
+  résultat revient de lui-même dès qu'il en existe une ;
+- **Faibles et informatifs** : un filtre sur ces gravités les affiche aussi.
+
+Tant qu'ils sont ouverts, un résultat critique, une vulnérabilité exploitée, un
+secret, un paquet malveillant et ce qui bloque le dernier verdict restent
+toujours affichés. Masquer ne change jamais le verdict : une annotation dans le
+code n'est pas une exception approuvée.
+
 La valeur d'un secret trouvé n'est **jamais** conservée : seulement son
 emplacement et son type. Un secret reste « à révoquer » tant que personne ne
 l'a marqué révoqué.

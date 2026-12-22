@@ -137,10 +137,15 @@ interface ScanRow {
   commit_sha: string | null
   /** Re-corrélation (F3) : analyse d'origine du SBOM relu. */
   sbom_source: string | null
+  /** 1.4.9 : analyse du code fusionné (branche par défaut, ou archive), seule à lire les annotations du code. */
+  merged_code: boolean
 }
 
 async function loadScan(db: Queryable, scanId: string): Promise<ScanRow> {
-  const r = await db.query<ScanRow>(`SELECT id, project_id, ref, commit_sha, CASE WHEN trigger = 'recorrelate' THEN sbom_source::text END AS sbom_source
+  const r = await db.query<ScanRow>(`SELECT id, project_id, ref, commit_sha, CASE WHEN trigger = 'recorrelate' THEN sbom_source::text END AS sbom_source,
+              pull_request IS NULL AND trigger IN ('manual', 'schedule', 'commit', 'webhook', 'api')
+                AND (ref = 'archive' OR EXISTS (SELECT 1 FROM projects p
+                       WHERE p.id = scans.project_id AND scans.ref IN (p.default_branch, 'refs/heads/' || p.default_branch))) AS merged_code
        FROM scans WHERE id = $1`, [scanId])
   const scan = r.rows[0]
   if (!scan) throw new Error(`scan not found: ${scanId}`)
@@ -219,6 +224,7 @@ async function upsert(db: Queryable, scan: ScanRow, findings: (ParsedFinding & {
       malicious: f.malicious,
       secret_type: f.secretType,
       historical: f.historical ?? false,
+      suppressed: f.suppressed ?? false,
       origin_commit: f.originCommit ?? null,
     }))
     // Réapparition : « corrigé » ou acceptation échue redevient « nouveau » (§ 12.6) ;
@@ -226,14 +232,14 @@ async function upsert(db: Queryable, scan: ScanRow, findings: (ParsedFinding & {
     const res = await db.query<UpsertRow>(
       `INSERT INTO findings AS f (project_id, fingerprint, tool, rule_id, category, severity, native_severity,
               title, message, path, start_line, end_line, snippet, cwe, vuln_ids, package, malicious,
-              secret_type, secret_state, first_scan_id, first_commit, last_scan_id, last_commit, origin, historical, origin_commit)
+              secret_type, secret_state, first_scan_id, first_commit, last_scan_id, last_commit, origin, historical, origin_commit, suppressed)
        SELECT $1, x.fingerprint, x.tool, x.rule_id, x.category, x.severity, x.native_severity,
               x.title, x.message, x.path, x.start_line, x.end_line, x.snippet, x.cwe, x.vuln_ids, x.package, x.malicious,
-              x.secret_type, CASE WHEN x.secret_type IS NOT NULL THEN 'to-revoke' END, $2, $3, $2, $3, $5, x.historical, x.origin_commit
+              x.secret_type, CASE WHEN x.secret_type IS NOT NULL THEN 'to-revoke' END, $2, $3, $2, $3, $5, x.historical, x.origin_commit, $6 AND x.suppressed
          FROM jsonb_to_recordset($4::jsonb) AS x(fingerprint text, tool text, rule_id text, category text, severity text,
               native_severity text, title text, message text, path text, start_line integer, end_line integer, snippet text,
               cwe text[], vuln_ids text[], package jsonb, malicious boolean, secret_type text,
-              historical boolean, origin_commit text)
+              historical boolean, origin_commit text, suppressed boolean)
        ON CONFLICT (project_id, fingerprint) DO UPDATE SET
               tool = EXCLUDED.tool, rule_id = EXCLUDED.rule_id, category = EXCLUDED.category,
               severity = EXCLUDED.severity, native_severity = EXCLUDED.native_severity,
@@ -246,6 +252,8 @@ async function upsert(db: Queryable, scan: ScanRow, findings: (ParsedFinding & {
               secret_type = CASE WHEN EXCLUDED.category = 'secrets' THEN COALESCE(f.secret_type, EXCLUDED.secret_type) END,
               secret_state = CASE WHEN EXCLUDED.category = 'secrets' THEN COALESCE(f.secret_state, EXCLUDED.secret_state) END,
               historical = EXCLUDED.historical, origin_commit = COALESCE(EXCLUDED.origin_commit, f.origin_commit),
+              -- 1.4.9 : une PR ou une autre branche ne change jamais l'annotation lue sur la branche par défaut.
+              suppressed = CASE WHEN $6 THEN EXCLUDED.suppressed ELSE f.suppressed END,
               status = CASE WHEN f.status = 'fixed' OR (f.status = 'accepted' AND f.status_until < current_date)
                             THEN 'new' ELSE f.status END,
               status_until = CASE WHEN f.status = 'fixed' OR (f.status = 'accepted' AND f.status_until < current_date)
@@ -258,7 +266,7 @@ async function upsert(db: Queryable, scan: ScanRow, findings: (ParsedFinding & {
               -- 0.7 (contrat 32) : un résultat repris par un module d'IA devient « IA » (jamais l'inverse).
               origin = CASE WHEN EXCLUDED.origin = 'ai' AND f.origin = 'module' THEN 'ai' ELSE f.origin END
        RETURNING id, (xmax = 0) AS inserted, severity, tool, rule_id, category, secret_type`,
-      [scan.project_id, scan.id, scan.commit_sha, JSON.stringify(batch), origin],
+      [scan.project_id, scan.id, scan.commit_sha, JSON.stringify(batch), origin, scan.merged_code],
     )
     out.push(...res.rows)
     await db.query(
@@ -442,7 +450,8 @@ export async function finalizeScanFindings(db: Db, scanId: string, opts: { compl
             AND f.tool IN (SELECT module_id FROM scan_modules WHERE scan_id = $2 AND status = 'ok')
             AND f.tool NOT IN (SELECT g->>'module' FROM scans s, jsonb_array_elements(
                   CASE WHEN jsonb_typeof(s.coverage->'gaps') = 'array' THEN s.coverage->'gaps' ELSE '[]'::jsonb END) g
-                 WHERE s.id = $2 AND g->>'kind' = 'output-error')
+                 -- 1.4.9 : une sortie tronquée non plus ne prouve pas l'absence d'un résultat.
+                 WHERE s.id = $2 AND g->>'kind' IN ('output-error', 'output-truncated') AND g->>'module' IS NOT NULL)
             AND EXISTS (SELECT 1 FROM scan_findings p WHERE p.scan_id = $3 AND p.finding_id = f.id)
             AND NOT EXISTS (SELECT 1 FROM scan_findings sf WHERE sf.scan_id = $2 AND sf.finding_id = f.id)
             -- 1.1.26 : une branche ou une PR qui ne voit plus un résultat ne le

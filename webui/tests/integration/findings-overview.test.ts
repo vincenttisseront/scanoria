@@ -97,7 +97,7 @@ describe.skipIf(!DATABASE_URL)('API des vues d’ensemble des résultats', () =>
   })
 
   it('par module et par gravité, sous les filtres de la liste', async () => {
-    const tools = (await call(`/api/findings/groups?by=tool&project_id=${projectA}`)).data.groups as { key: string, total: number }[]
+    const tools = (await call(`/api/findings/groups?by=tool&view=all&project_id=${projectA}`)).data.groups as { key: string, total: number }[]
     expect(tools).toEqual([expect.objectContaining({ key: 'opengrep', total: 2 }), expect.objectContaining({ key: 'trivy', total: 2 })])
     const sev = (await call('/api/findings/groups?by=severity&status=new')).data.groups as { key: string, total: number }[]
     expect(sev.map(x => x.key)).toEqual(['critical', 'high', 'low', 'info'])

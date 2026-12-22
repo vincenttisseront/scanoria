@@ -154,7 +154,7 @@
     {
       "name": "list_findings",
       "title": "Lister les résultats",
-      "description": "Résultats unifiés d'un projet (ou d'une analyse), triés par priorité. Filtres : gravité, statut, outil, nouveaux seulement, secrets, paquets malveillants, texte. 50 au plus par page.",
+      "description": "Résultats unifiés d'un projet (ou d'une analyse), triés par priorité. Filtres : gravité, statut, outil, nouveaux seulement, secrets, paquets malveillants, texte. Par défaut (view: todo), seuls les résultats à corriger ; les autres sont comptés dans « masked » et lisibles avec view: all. 50 au plus par page.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -220,6 +220,17 @@
               "hide",
               "show",
               "only"
+            ]
+          },
+          "view": {
+            "type": "string",
+            "enum": [
+              "todo",
+              "all",
+              "closed",
+              "annotated",
+              "awaiting-fix",
+              "minor"
             ]
           },
           "limit": {

@@ -84,7 +84,7 @@ describe('page Résultats', () => {
     expect(text).toContain('malveillant')
     expect(text).toContain('evil@1.0.0')
     expect(text).toContain('.env:15')
-    expect(callsTo('GET', '/api/findings')[0]!.query).toMatchObject({ limit: '50', offset: '0', status: 'new,confirmed' })
+    expect(callsTo('GET', '/api/findings')[0]!.query).toMatchObject({ limit: '50', offset: '0', view: 'todo' })
     expect(w.findAll('tbody tr')).toHaveLength(3)
   })
 

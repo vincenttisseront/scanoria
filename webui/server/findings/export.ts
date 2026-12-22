@@ -9,6 +9,7 @@
 
 import type { Queryable } from '../utils/db'
 import { sarifDocument, type SarifRow } from '../release/artifacts'
+import type { FindingView, MaskedCounts } from './todo-view'
 import { listFindings, type FindingFilter, type FindingRow } from './triage'
 
 /** Plafond d'un export : au-delà, le fichier le signale (truncated). */
@@ -30,11 +31,13 @@ export interface FindingsExport {
   truncated: boolean
   /** 1.1.26 : résultats de tests masqués (non exportés) sous les mêmes filtres. */
   tests_hidden?: number
+  /** 1.4.9 : résultats masqués de la vue « À corriger » (non exportés), par raison. */
+  masked?: MaskedCounts
 }
 
 export async function collectExport(db: Queryable, filter: Omit<FindingFilter, 'limit' | 'offset'>, max = MAX_EXPORT_ROWS): Promise<FindingsExport> {
   const res = await listFindings(db, { ...filter, limit: max + 1, offset: 0 })
-  return { items: res.items.slice(0, max), total: res.total, truncated: res.items.length > max, tests_hidden: res.tests_hidden }
+  return { items: res.items.slice(0, max), total: res.total, truncated: res.items.length > max, tests_hidden: res.tests_hidden, masked: res.masked }
 }
 
 /** Outils d'une ligne : ceux du groupe recoupé en vue consolidée, sinon l'outil lui-même. */
@@ -45,7 +48,7 @@ export function toolsOf(row: FindingRow): string[] {
 const CSV_COLUMNS = [
   'project', 'severity', 'status', 'status_until', 'category', 'tools', 'confirmations', 'rule_id', 'title',
   'path', 'line', 'vulnerabilities', 'package', 'package_version', 'fixed_versions', 'epss', 'kev', 'malicious',
-  'secret_type', 'origin', 'owners', 'is_new', 'first_seen_at', 'id',
+  'secret_type', 'origin', 'owners', 'is_new', 'first_seen_at', 'mask_reason', 'id',
 ] as const
 
 /**
@@ -87,6 +90,7 @@ export function findingsCsv(rows: FindingRow[], delimiter: ',' | ';' = ','): str
       owners: r.owners.join(' '),
       is_new: r.is_new,
       first_seen_at: r.first_seen_at,
+      mask_reason: r.mask_reason ?? null,
       id: r.id,
     }
     lines.push(CSV_COLUMNS.map(c => csvCell(cells[c])).join(delimiter))
@@ -95,7 +99,7 @@ export function findingsCsv(rows: FindingRow[], delimiter: ',' | ';' = ','): str
   return `\uFEFF${lines.join('\r\n')}\r\n`
 }
 
-export function findingsJson(exp: FindingsExport, ctx: { grouped: boolean, scan: ExportScan | null, generatedAt: Date }): Record<string, unknown> {
+export function findingsJson(exp: FindingsExport, ctx: { grouped: boolean, scan: ExportScan | null, generatedAt: Date, view?: FindingView }): Record<string, unknown> {
   return {
     schema: 'scanoria/findings-export/1',
     generated_at: ctx.generatedAt.toISOString(),
@@ -104,6 +108,9 @@ export function findingsJson(exp: FindingsExport, ctx: { grouped: boolean, scan:
     total: exp.total,
     truncated: exp.truncated,
     tests_hidden: exp.tests_hidden ?? 0,
+    // 1.4.9 : vue exportée (« todo » = À corriger) et résultats qu'elle masque, par raison.
+    view: ctx.view ?? 'all',
+    ...(exp.masked && ctx.view === 'todo' ? { masked: exp.masked } : {}),
     items: exp.items.map(r => ({
       id: r.id,
       project: r.project_slug,
@@ -130,6 +137,7 @@ export function findingsJson(exp: FindingsExport, ctx: { grouped: boolean, scan:
       owners: r.owners,
       is_new: r.is_new,
       first_seen_at: r.first_seen_at,
+      mask_reason: r.mask_reason ?? null,
       // Membres du groupe recoupé (F16) : les résultats fusionnés dans cette ligne.
       ...(ctx.grouped && r.group && r.group.members.length > 1
         ? { merged: r.group.members.map(m => ({ id: m.id, tool: m.tool, severity: m.severity, status: m.status })) }

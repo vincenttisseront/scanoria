@@ -129,13 +129,13 @@ describe.skipIf(!DATABASE_URL)('vue consolidée de la semaine (PostgreSQL réel)
     await drain()
     const mail = sent.find(s => s.kind === 'email')!.mail!
     expect(mail.subject).toContain('Vue consolidée de la semaine')
-    expect(mail.text).toContain('Problèmes ouverts : 3')
+    expect(mail.text).toContain('Problèmes à corriger : 2')
     expect(mail.text).toContain('[critical] portail · Injection SQL')
     const csv = mail.attachments![0]!
     expect(csv.filename).toBe('scanoria-vue-consolidee-2026-W50.csv')
     expect(csv.contentType).toContain('text/csv')
     const lines = csv.content.replace(/^\uFEFF/, '').trimEnd().split('\r\n')
-    expect(lines).toHaveLength(4) // en-tête + 3 problèmes ouverts (le corrigé n'y est pas)
+    expect(lines).toHaveLength(3) // en-tête + 2 problèmes à corriger (ni le corrigé, ni le faible)
     expect(lines[0]).toContain(';')
     // Formule de tableur neutralisée (CWE-1236).
     expect(csv.content).toContain('"Désérialisation =cmd|calc"')
@@ -143,8 +143,8 @@ describe.skipIf(!DATABASE_URL)('vue consolidée de la semaine (PostgreSQL réel)
 
     const body = JSON.parse(sent.find(s => s.kind === 'webhook')!.body!)
     expect(body.event).toBe('findings.weekly')
-    expect(body.items[0].facts).toMatchObject({ week: '2026-W50', open: 2, open_critical: 1 })
-    expect(body.items[0].items.map((i: { label: string }) => i.label)).toEqual(['Injection SQL', 'Variable inutilisée'])
+    expect(body.items[0].facts).toMatchObject({ week: '2026-W50', open: 1, open_critical: 1 })
+    expect(body.items[0].items.map((i: { label: string }) => i.label)).toEqual(['Injection SQL'])
     expect(body.items[0].url).toBe(`https://analyse.exemple.test/findings?project_id=${projectId}`)
   })
   it('nom du fichier nettoyé ; abonné inactif : aucun envoi, nouvel essai 15 min plus tard seulement', async () => {

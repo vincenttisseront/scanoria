@@ -8,6 +8,7 @@ import { getPool } from '../../utils/db'
 import { queryValidated, requireRole } from '../../utils/http'
 import { listFindings } from '../../findings/triage'
 import { findingQuerySchema } from '../../findings/schemas'
+import { defaultView } from '../../findings/todo-view'
 import { ownerAliases } from '../../findings/owners'
 
 export default defineEventHandler(async (event) => {
@@ -16,5 +17,5 @@ export default defineEventHandler(async (event) => {
   const pool = getPool()
   // F6 : « Mes résultats » = responsables reliés au compte connecté (jamais un autre compte).
   const me = mine ? { userId: auth.user.id, aliases: await ownerAliases(pool, auth.user.id) } : undefined
-  return listFindings(pool, { ...q, mine: me })
+  return listFindings(pool, { ...q, view: defaultView(q), mine: me })
 })
