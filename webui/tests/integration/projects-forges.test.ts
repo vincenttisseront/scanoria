@@ -56,6 +56,7 @@ describe.skipIf(!DATABASE_URL)('forges et projets (PostgreSQL, faux serveurs)', 
     ])
     github = newFakeForge('github', 'github.com', [
       { full_name: 'libre/outil', default_branch: 'trunk', files: { 'go.mod': '', 'go.sum': '', 'main.go': '' } },
+      { full_name: 'equipe_prive/outil', default_branch: 'main', private: true, files: { 'main.py': '' } },
     ])
     fake = await startFakeForges([forgejo, github])
   })
@@ -112,7 +113,7 @@ describe.skipIf(!DATABASE_URL)('forges et projets (PostgreSQL, faux serveurs)', 
       expect(await anon.readFile('libre/outil', 'trunk', 'go.mod')).toBe('')
       const authed = forgeClient({ kind: 'github', base_url: 'https://github.com', token: github.token })
       expect(await authed.check()).toEqual({ login: 'robot' })
-      expect(await authed.listRepos()).toHaveLength(1)
+      expect(await authed.listRepos()).toHaveLength(2)
       expect(github.requests.some(r => r.auth === `Bearer ${github.token}`)).toBe(true)
     })
 
@@ -317,6 +318,37 @@ describe.skipIf(!DATABASE_URL)('forges et projets (PostgreSQL, faux serveurs)', 
       expect((await run(new Date(at.getTime() + 600_000))).enqueued).toBe(0)
       // Créneau suivant (le lendemain) : une nouvelle analyse.
       expect((await run(new Date(at.getTime() + 86_400_000))).enqueued).toBe(1)
+    })
+
+    it('dépôt privé de github.com ajouté par son URL : le jeton du projet sert à la détection et au dernier commit', async () => {
+      await db.pool.query(`UPDATE projects SET schedule = 'none'`)
+      const credentialId = await encryptSecret(db.pool, { kind: 'token', value: github.token, createdBy: null })
+      const created = await createProject(db.pool, {
+        name: 'prive', sourceKind: 'git', repoUrl: 'https://github.com/equipe_prive/outil.git', repoFullName: 'equipe_prive/outil',
+        defaultBranch: 'main', trackedBranches: ['main'], schedule: 'daily', credentialId,
+        detection: { version: 1, analyzed_at: '2026-11-24T00:00:00Z', error: 'E_FORGE_NOT_FOUND' },
+      })
+      const repo = github.repos.find(r => r.full_name === 'equipe_prive/outil')!
+      const detected = await refreshDetection(db.pool, created)
+      expect(detected).toMatchObject({ detection: { languages: ['python'] }, last_commit: repo.branches!.main })
+
+      // Analyse quotidienne : le commit lu par l'API est transmis et affiché.
+      repo.branches!.main = fakeSha()
+      const commits: (string | null | undefined)[] = []
+      const { resetDailySlots } = await import('../../server/projects/schedule')
+      resetDailySlots()
+      await runProjectSchedules(db.pool, new Date(), async (_pool, input) => {
+        if (input.projectId === created.id) commits.push(input.commit)
+        return { scanId: '0', number: 1 }
+      })
+      expect(commits).toEqual([repo.branches!.main])
+      expect((await getProject(db.pool, created.id))!.last_commit).toBe(repo.branches!.main)
+
+      // Sans jeton, GitHub répond 404 : l'erreur est enregistrée, sans lever.
+      await db.pool.query(`UPDATE projects SET credential_id = NULL WHERE id = $1`, [created.id])
+      const anonymous = await refreshDetection(db.pool, (await getProject(db.pool, created.id))!)
+      expect(anonymous.detection).toMatchObject({ error: 'E_FORGE_NOT_FOUND' })
+      await db.pool.query(`DELETE FROM projects WHERE id = $1`, [created.id])
     })
 
     it('daily avec forge : branche inchangée sautée, nouveau commit analysé, réanalyse au bout de 7 jours, forge en panne → analyse', async () => {

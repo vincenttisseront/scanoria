@@ -66,6 +66,7 @@ describe.skipIf(!DATABASE_URL)('API des forges et des projets', () => {
   let closeHook: (() => Promise<void>) | undefined
   let fake: FakeForgeServer
   let forgejo: FakeForge
+  let github: FakeForge
   let admin: Client
   let operator: Client
   let viewer: Client
@@ -158,7 +159,12 @@ describe.skipIf(!DATABASE_URL)('API des forges et des projets', () => {
       { full_name: 'equipe/api', default_branch: 'main', files: { 'pyproject.toml': '', 'uv.lock': '', 'app/main.py': '', 'LICENSE': 'SPDX-License-Identifier: Apache-2.0' } },
       { full_name: 'equipe/web', default_branch: 'main', files: { 'package.json': '{}', 'index.js': '' } },
     ])
-    fake = await startFakeForges([forgejo, newFakeForge('github', 'github.com', [{ full_name: 'libre/outil', default_branch: 'main', files: { 'main.go': '' } }])])
+    github = newFakeForge('github', 'github.com', [
+      { full_name: 'libre/outil', default_branch: 'main', files: { 'main.go': '' } },
+      { full_name: 'equipe_prive/outil', default_branch: 'trunk', private: true, files: { 'main.py': '' } },
+      { full_name: 'equipe_prive/autre', default_branch: 'main', private: true },
+    ])
+    fake = await startFakeForges([forgejo, github])
     setKeyscan(async (host, port) => `${port === 22 ? host : `[${host}]:${port}`} ssh-ed25519 ${KEY_B64}\n`)
 
     admin = await login('admin', ADMIN_PASSWORD)
@@ -237,6 +243,20 @@ describe.skipIf(!DATABASE_URL)('API des forges et des projets', () => {
     expect(https.data.project).toMatchObject({ schedule: 'daily', credential_kind: 'token', default_branch: 'main', detection: { error: 'E_NO_FORGE_ACCESS' } })
     const gh = await call('/api/projects', { method: 'POST', client: operator, json: { source: 'git', url: 'https://github.com/libre/outil' } })
     expect(gh.data.project).toMatchObject({ schedule: 'on-commit', repo_full_name: 'libre/outil', has_credential: false, detection: { languages: ['go'] } })
+
+    // Dépôt privé de github.com : le jeton du projet sert aussi à l'API.
+    const priv = await call('/api/projects', {
+      method: 'POST', client: operator,
+      json: { source: 'git', url: 'https://github.com/equipe_prive/outil.git', auth: { kind: 'token', token: github.token } },
+    })
+    expect(priv.data.project).toMatchObject({ schedule: 'on-commit', default_branch: 'trunk', has_credential: true, detection: { languages: ['python'] } })
+    expect((await call(`/api/projects/${(priv.data.project as { id: string }).id}/branches`, { client: viewer })).data).toEqual({ live: true, items: ['trunk'] })
+    // Jeton refusé par l'API : projet créé tout de même, analyse quotidienne et erreur affichée.
+    const refused = await call('/api/projects', {
+      method: 'POST', client: operator,
+      json: { source: 'git', url: 'https://github.com/equipe_prive/autre', auth: { kind: 'token', token: forgejo.token } },
+    })
+    expect(refused.data.project).toMatchObject({ schedule: 'daily', detection: { error: 'E_FORGE_AUTH' } })
 
     const keys = await call('/api/projects/ssh-hostkeys', { method: 'POST', client: operator, json: { url: 'ssh://git@git.exemple.test:2222/equipe/ssh.git' } })
     expect(keys.status).toBe(200)
