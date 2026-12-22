@@ -19,6 +19,7 @@ import { getScan, listScans, scanListQuery } from '../scans/api'
 import { getScanVerdict } from '../gates/verdict'
 import { getFinding, listFindings } from '../findings/triage'
 import { findingQuerySchema } from '../findings/schemas'
+import { defaultView, FINDING_VIEWS } from '../findings/todo-view'
 import { groupOf } from '../findings/correlation'
 import { findingPaths } from '../sbom/paths'
 import { criticalView, findingAttackPaths } from '../critical/view'
@@ -192,8 +193,8 @@ export const TOOLS: ToolDef[] = [
     name: 'list_findings',
     title: { fr: 'Lister les résultats', en: 'List findings' },
     description: {
-      fr: 'Résultats unifiés d\'un projet (ou d\'une analyse), triés par priorité. Filtres : gravité, statut, outil, nouveaux seulement, secrets, paquets malveillants, texte. 50 au plus par page.',
-      en: 'Unified findings of a project (or of one scan), ordered by priority. Filters: severity, status, tool, new only, secrets, malicious packages, text. At most 50 per page.',
+      fr: 'Résultats unifiés d\'un projet (ou d\'une analyse), triés par priorité. Filtres : gravité, statut, outil, nouveaux seulement, secrets, paquets malveillants, texte. Par défaut (view: todo), seuls les résultats à corriger ; les autres sont comptés dans « masked » et lisibles avec view: all. 50 au plus par page.',
+      en: 'Unified findings of a project (or of one scan), ordered by priority. Filters: severity, status, tool, new only, secrets, malicious packages, text. By default (view: todo) only findings that need action; the others are counted in "masked" and readable with view: all. At most 50 per page.',
     },
     scope: 'read',
     role: 'viewer',
@@ -208,6 +209,7 @@ export const TOOLS: ToolDef[] = [
       malicious: z.boolean().optional(),
       q: z.string().trim().min(1).max(200).optional(),
       tests: z.enum(['hide', 'show', 'only']).optional(),
+      view: z.enum(FINDING_VIEWS).optional(),
       limit: z.number().int().min(1).max(50).default(20),
       offset: z.number().int().min(0).max(100_000).default(0),
     }),
@@ -215,7 +217,7 @@ export const TOOLS: ToolDef[] = [
       const id = await resolveProject(db, caller, String(a.project))
       const { project: _p, ...filters } = a
       const q = findingQuerySchema.parse({ ...filters, project_id: id })
-      return { data: await listFindings(db, { ...q, mine: undefined }), projectId: id }
+      return { data: await listFindings(db, { ...q, view: defaultView(q), mine: undefined }), projectId: id }
     },
   },
   {

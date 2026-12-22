@@ -14,6 +14,7 @@ import { clientAddress, queryValidated, requireRole } from '../../utils/http'
 import { scanError } from '../../scans/api'
 import { writeAudit } from '../../utils/audit'
 import { findingQuerySchema } from '../../findings/schemas'
+import { defaultView } from '../../findings/todo-view'
 import { ownerAliases } from '../../findings/owners'
 import { collectExport, EXPORT_FORMATS, findingsCsv, findingsJson, findingsSarif, type ExportScan } from '../../findings/export'
 
@@ -45,11 +46,12 @@ export default defineEventHandler(async (event) => {
   }
   const consolidated = grouped ?? true
   const me = mine ? { userId: auth.user.id, aliases: await ownerAliases(pool, auth.user.id) } : undefined
-  const exp = await collectExport(pool, { ...q, grouped: consolidated, mine: me })
+  const view = defaultView(q)
+  const exp = await collectExport(pool, { ...q, view, grouped: consolidated, mine: me })
   const now = new Date()
   let body: string
   if (format === 'csv') body = findingsCsv(exp.items, delimiter === 'semicolon' ? ';' : ',')
-  else if (format === 'json') body = JSON.stringify(findingsJson(exp, { grouped: consolidated, scan, generatedAt: now }), null, 2)
+  else if (format === 'json') body = JSON.stringify(findingsJson(exp, { grouped: consolidated, scan, generatedAt: now, view }), null, 2)
   else body = JSON.stringify(await findingsSarif(pool, exp, scan?.id ?? null), null, 2)
   await writeAudit(pool, {
     actor: { type: 'user', userId: auth.user.id, username: auth.user.username, ip: clientAddress(event) },
@@ -57,7 +59,7 @@ export default defineEventHandler(async (event) => {
     outcome: 'success',
     targetType: scan ? 'scan' : null,
     targetId: scan?.id ?? null,
-    details: { format, consolidated, rows: exp.items.length, truncated: exp.truncated },
+    details: { format, consolidated, view, rows: exp.items.length, truncated: exp.truncated },
   })
   const stem = scan
     ? `${safeName(scan.project_slug)}-${scan.number}-${consolidated ? 'consolide' : 'resultats'}`

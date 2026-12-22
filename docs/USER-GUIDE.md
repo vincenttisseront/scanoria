@@ -87,6 +87,21 @@ severity (`critical`, `high`, `medium`, `low`, `info`), file and line. The
 same problem found by several tools appears once, with a confidence score.
 A finding that moves in the code is not counted as new.
 
+The list and the exports open on **To fix**: only what needs action. The
+"N hidden" counter tells what is left out, and each reason opens in one click:
+
+- **Handled**: false positives, accepted risks, fixed findings;
+- **Annotated in the code**: the default branch suppresses the finding
+  (`nosemgrep`, `checkov:skip`…);
+- **Waiting for a fix**: no fixed version is known; the finding comes back by
+  itself as soon as there is one;
+- **Low and informational**: filtering on these severities shows them too.
+
+While open, a critical finding, an exploited vulnerability, a secret, a
+malicious package and whatever blocks the last verdict are always shown. Hiding
+never changes the verdict: an annotation in the code is not an approved
+exception.
+
 The value of a detected secret is **never** stored: only its location and
 type. A secret stays "to revoke" until someone marks it revoked.
 

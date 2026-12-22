@@ -10,6 +10,7 @@ import { getPool } from '../../utils/db'
 import { queryValidated, requireRole } from '../../utils/http'
 import { groupFindings } from '../../findings/overview'
 import { findingGroupQuerySchema } from '../../findings/schemas'
+import { defaultView } from '../../findings/todo-view'
 import { ownerAliases } from '../../findings/owners'
 
 export default defineEventHandler(async (event) => {
@@ -17,5 +18,5 @@ export default defineEventHandler(async (event) => {
   const { by, mine, ...q } = queryValidated(event, findingGroupQuerySchema)
   const pool = getPool()
   const me = mine ? { userId: auth.user.id, aliases: await ownerAliases(pool, auth.user.id) } : undefined
-  return { by, ...(await groupFindings(pool, by, { ...q, mine: me })) }
+  return { by, ...(await groupFindings(pool, by, { ...q, view: defaultView(q), mine: me })) }
 })

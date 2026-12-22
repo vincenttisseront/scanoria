@@ -154,7 +154,7 @@
     {
       "name": "list_findings",
       "title": "List findings",
-      "description": "Unified findings of a project (or of one scan), ordered by priority. Filters: severity, status, tool, new only, secrets, malicious packages, text. At most 50 per page.",
+      "description": "Unified findings of a project (or of one scan), ordered by priority. Filters: severity, status, tool, new only, secrets, malicious packages, text. By default (view: todo) only findings that need action; the others are counted in \"masked\" and readable with view: all. At most 50 per page.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -220,6 +220,17 @@
               "hide",
               "show",
               "only"
+            ]
+          },
+          "view": {
+            "type": "string",
+            "enum": [
+              "todo",
+              "all",
+              "closed",
+              "annotated",
+              "awaiting-fix",
+              "minor"
             ]
           },
           "limit": {

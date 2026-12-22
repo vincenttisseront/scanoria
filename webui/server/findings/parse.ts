@@ -15,7 +15,8 @@ import {
 } from './normalize'
 import { nativeKey } from './severity'
 
-export const MAX_RESULTS = 10_000
+/** Même plafond que l'enveloppe des analyseurs de code (sast_run.py) ; 10 000 avant la 1.4.9. */
+export const MAX_RESULTS = 20_000
 export const MAX_SNIPPET = 2000
 
 export interface ParsedFinding {
@@ -51,6 +52,11 @@ export interface ParsedFinding {
    * gardent seuls le pouvoir de bloquer pour un secret.
    */
   severityCap?: 'medium'
+  /**
+   * 1.4.9 : l'outil a vu le résultat mais le code l'écarte (« nosemgrep »,
+   * « checkov:skip ») : result.suppressions, § 3.27.23 et 3.35 de SARIF 2.1.0.
+   */
+  suppressed?: boolean
 }
 
 export interface ParseIssue {
@@ -111,6 +117,7 @@ function dedupe(findings: ParsedFinding[]): ParsedFinding[] {
 }
 
 interface Draft {
+  suppressed: boolean
   ruleId: string
   title: string
   message: string
@@ -188,6 +195,7 @@ function finish(ctx: ParseContext, d: Draft): ParsedFinding {
     malicious: d.vulnIds.some(i => i.startsWith('MAL-')),
     secretType: secret ? cleanText(!d.secretHint && RULE_ID_SHAPE_RE.test(ruleId) ? ruleId : redact(d.secretHint ?? ruleId, { aggressive: true }), 64) : null,
     historical: d.historical,
+    ...(d.suppressed && !ctx.external && !secret && !d.vulnIds.some(i => i.startsWith('MAL-')) ? { suppressed: true } : {}),
     originCommit: d.originCommit,
     // Seulement l'étiquette « secret » : un CWE-798 d'Opengrep ou de Semgrep garde sa gravité (1.1.11).
     ...(secretTagged && !secret ? { severityCap: 'medium' as const } : {}),
@@ -213,6 +221,16 @@ const ROOT_RELATIVE_MODULES = new Set(['grype'])
 function sampleOf(v: unknown): string {
   const s = typeof v === 'string' ? v : v === undefined ? 'undefined' : JSON.stringify(v) ?? ''
   return cleanText(redact(s.slice(0, 400), { aggressive: true }).replace(/\s+/g, ' '), 120)
+}
+
+/**
+ * Résultat écarté par une annotation du code : au moins une suppression, toutes
+ * « inSource » et en vigueur (une suppression refusée ou à l'étude ne compte
+ * pas ; « external » est une décision prise hors du code, jamais reprise).
+ */
+function suppressedInSource(v: unknown): boolean {
+  const list = arr(v)
+  return list.length > 0 && list.every(s => isObj(s) && s.kind === 'inSource' && (s.status === undefined || s.status === 'accepted'))
 }
 
 /** SARIF 2.1.0 → résultats. */
@@ -306,6 +324,7 @@ export function parseSarif(doc: unknown, ctx: ParseContext): ParseOutput {
       const level = str(res.level) ?? (isObj(rule.defaultConfiguration) ? str(rule.defaultConfiguration.level) : undefined)
       const pf = isObj(res.partialFingerprints) ? res.partialFingerprints : null
       drafts.push({
+        suppressed: suppressedInSource(res.suppressions),
         ruleId,
         title: text(rule.shortDescription) ?? str(rule.name) ?? ruleId,
         message,
@@ -371,6 +390,7 @@ export function parseCycloneDx(doc: unknown, ctx: ParseContext): ParseOutput {
         : null)
       if (!pkg) continue
       drafts.push({
+        suppressed: false,
         ruleId: v.id,
         title: str(v.description)?.split('\n')[0] ?? v.id,
         message: str(v.detail) ?? str(v.description) ?? '',

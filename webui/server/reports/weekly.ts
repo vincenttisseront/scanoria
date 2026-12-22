@@ -38,7 +38,7 @@ export function weekStart(now: Date): { at: Date, week: string } {
 
 /** Problèmes ouverts de la vue consolidée pour une portée (projet ou toute l'appliance). */
 export async function weeklyRows(db: Queryable, projectId: string | null): Promise<{ rows: FindingRow[], truncated: boolean }> {
-  const exp = await collectExport(db, { status: OPEN, grouped: true, ...(projectId ? { project_id: projectId } : {}) })
+  const exp = await collectExport(db, { status: OPEN, view: 'todo', grouped: true, ...(projectId ? { project_id: projectId } : {}) })
   const rows = await admissibleRows(db, exp.items)
   rows.sort((a, b) => (SEV_RANK[a.severity] ?? 9) - (SEV_RANK[b.severity] ?? 9) || a.project_slug.localeCompare(b.project_slug) || a.title.localeCompare(b.title))
   return { rows, truncated: exp.truncated }

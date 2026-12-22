@@ -36,6 +36,13 @@ export async function endPool(p: pg.Pool): Promise<void> {
   if (live?.size) await Promise.all([...live].map(c => new Promise<void>(resolve => c.once('end', () => resolve()))))
 }
 
+/**
+ * Compilation JIT coupée (1.4.9) : le coût estimé des listes de résultats la
+ * déclenche, et compiler prend plusieurs secondes pour des requêtes de moins
+ * d'une demi-seconde.
+ */
+export const NO_JIT = '-c jit=off'
+
 export function getPool(): pg.Pool {
   if (!pool) {
     pool = trackClients(new pg.Pool({
@@ -44,6 +51,7 @@ export function getPool(): pg.Pool {
       idleTimeoutMillis: 30_000,
       connectionTimeoutMillis: 5_000,
       application_name: 'scanoria-console',
+      options: NO_JIT,
     }))
     pool.on('error', (err) => {
       console.error('[db] idle client error:', err.message)

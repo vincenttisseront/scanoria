@@ -10,6 +10,7 @@ import { redact } from './redact'
 import { exploitPointsSql, INTEL_COLUMNS, intelJoin, threatSql } from '../intel/lookup'
 import { groupsFor, type FindingGroup } from './correlation'
 import { mineClause } from './owners'
+import { maskReasonSql, masksMinor, noMasked, viewClause, type FindingView, type MaskedCounts, type MaskReason } from './todo-view'
 import { testNoiseSql, testsClause, type TestsFilter } from './test-noise'
 
 /** Statut effectif : une acceptation échue redevient « nouveau » d'elle-même. */
@@ -42,6 +43,8 @@ export interface FindingFilter {
   mine?: { userId: number, aliases: string[] }
   /** 1.1.26 : bruit des tests (analyse de code déclassée par le gate), masqué par défaut. */
   tests?: TestsFilter
+  /** 1.4.9 : « todo » (À corriger), une raison de masquage, ou tout (défaut ici ; l'API HTTP choisit, defaultView). */
+  view?: FindingView
   limit: number
   offset: number
 }
@@ -95,6 +98,8 @@ export interface FindingRow {
   /** P1 (1.2) : score de criticité dans la dernière analyse (0–3, null indéterminé ou non calculé) et zones. */
   criticality?: number | null
   critical_zones?: string[]
+  /** 1.4.9 : raison qui le masque de la vue « À corriger » (null : à corriger). */
+  mask_reason?: MaskReason | null
 }
 
 const TS = (col: string) => `to_char(${col} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')`
@@ -126,6 +131,8 @@ export function findingsWhere(f: Omit<FindingFilter, 'limit' | 'offset'>, params
   }
   const tests = testsClause(f.tests)
   if (tests) clauses.push(tests)
+  const view = viewClause(f.view, f.severity)
+  if (view) clauses.push(view)
   if (f.q) {
     const like = `%${f.q.replace(/[\\%_]/g, m => `\\${m}`)}%`
     add('(f.title ILIKE ? OR f.rule_id ILIKE $X OR f.path ILIKE $X OR array_to_string(f.vuln_ids, \' \') ILIKE $X OR f.package->>\'name\' ILIKE $X)'.replace(/\$X/g, `$${params.length + 1}`), like)
@@ -133,13 +140,13 @@ export function findingsWhere(f: Omit<FindingFilter, 'limit' | 'offset'>, params
   return clauses.length ? `WHERE ${clauses.join(' AND ')}` : ''
 }
 
-const LIST_COLUMNS = `f.id, f.project_id, p.slug AS project_slug, p.name AS project_name, f.fingerprint, f.tool, f.rule_id,
+const listColumns = (minor = true) => `f.id, f.project_id, p.slug AS project_slug, p.name AS project_name, f.fingerprint, f.tool, f.rule_id,
   f.category, f.severity, f.native_severity, f.title, f.path, f.start_line, f.vuln_ids, f.package, f.malicious,
   f.secret_type, f.secret_state, f.historical, f.origin_commit, ${EFFECTIVE_STATUS} AS status, to_char(f.status_until, 'YYYY-MM-DD') AS status_until,
   (${IS_NEW}) AS is_new,
   ${TS('f.created_at')} AS first_seen_at, ${TS('f.updated_at')} AS updated_at,
   ${INTEL_COLUMNS}, f.correlation_key,
-  f.owners, f.triage_rule_id,
+  f.owners, f.triage_rule_id, ${maskReasonSql(minor)} AS mask_reason,
   fc.score AS criticality, COALESCE(fc.zones, '{}') AS critical_zones,
   CASE WHEN cardinality(f.vuln_ids) > 0 THEN ${threatSql('intel', 'fc.score')} END AS threat,
   f.origin, (SELECT s.external_source FROM scans s WHERE s.id = f.last_scan_id AND f.origin = 'external') AS external_source`
@@ -173,7 +180,7 @@ function orderBy(): string {
   return 'ORDER BY x.malicious DESC, x.exploited DESC, x.priority DESC, x.sev_rank DESC, x.updated_at DESC, x.id'
 }
 
-export async function listFindings(db: Queryable, filter: FindingFilter): Promise<{ items: FindingRow[], total: number, tests_hidden: number }> {
+export async function listFindings(db: Queryable, filter: FindingFilter): Promise<{ items: FindingRow[], total: number, tests_hidden: number, masked: MaskedCounts }> {
   const params: unknown[] = []
   const clause = findingsWhere(filter, params)
   const from = `FROM findings f JOIN projects p ON p.id = f.project_id ${intelJoin('f')} ${CRIT_JOIN} ${clause}`
@@ -189,7 +196,7 @@ export async function listFindings(db: Queryable, filter: FindingFilter): Promis
   // nosemgrep: scanoria-js-sql-concat -- fragments internes, valeurs liées ($n), revu en 1.4.6
   const rows = await db.query<FindingRow & { sev_rank?: number, grp_rn?: number, priority?: number }>(
     `SELECT x.* FROM (
-       SELECT ${LIST_COLUMNS}, ${SEV_RANK} AS sev_rank, ${PRIORITY} AS priority,
+       SELECT ${listColumns(masksMinor(filter.severity))}, ${SEV_RANK} AS sev_rank, ${PRIORITY} AS priority,
               row_number() OVER (${group} ORDER BY f.malicious DESC, ${SEV_RANK} DESC, f.id) AS grp_rn
          ${from}
      ) x ${filter.grouped ? 'WHERE x.grp_rn = 1' : ''}
@@ -199,7 +206,32 @@ export async function listFindings(db: Queryable, filter: FindingFilter): Promis
   )
   const items = rows.rows.map(({ sev_rank: _s, grp_rn: _g, priority: _p, ...r }) => r as FindingRow)
   await attachGroups(db, items)
-  return { items, total: Number(total.rows[0]?.n ?? 0), tests_hidden: await countHiddenTests(db, filter) }
+  return { items, total: Number(total.rows[0]?.n ?? 0), tests_hidden: await countHiddenTests(db, filter), masked: await countMasked(db, filter) }
+}
+
+/**
+ * 1.4.9 : résultats masqués de la vue « À corriger » sous les mêmes filtres, par
+ * raison (zéros dans une autre vue). Un groupe recoupé n'est masqué que si tous
+ * ses membres le sont ; il est compté sous la raison la plus proche d'une action.
+ */
+export async function countMasked(db: Queryable, filter: Omit<FindingFilter, 'limit' | 'offset'>): Promise<MaskedCounts> {
+  const out = noMasked()
+  if (filter.view !== 'todo') return out
+  const params: unknown[] = []
+  const clause = findingsWhere({ ...filter, view: 'all' }, params)
+  const key = filter.grouped ? 'COALESCE(f.correlation_key, f.id::text)' : 'f.id::text'
+  // nosemgrep: scanoria-js-sql-concat -- fragments internes, valeurs liées ($n), revu en 1.4.9
+  const r = await db.query<{ reason: MaskReason, n: number }>(
+    `SELECT m.reason, count(*)::int AS n FROM (
+       SELECT (array_agg(x.reason ORDER BY array_position(ARRAY['awaiting-fix', 'annotated', 'minor', 'closed'], x.reason)))[1] AS reason
+         FROM (SELECT f.project_id, ${key} AS key, ${maskReasonSql(masksMinor(filter.severity))} AS reason
+                 FROM findings f JOIN projects p ON p.id = f.project_id ${intelJoin('f')} ${clause}) x
+        GROUP BY x.project_id, x.key HAVING bool_and(x.reason IS NOT NULL)) m
+      GROUP BY m.reason`,
+    params,
+  )
+  for (const row of r.rows) out[row.reason] = row.n
+  return out
 }
 
 /**
@@ -255,7 +287,7 @@ export interface FindingDetail extends FindingRow {
 
 export async function getFinding(db: Queryable, id: string): Promise<FindingDetail | null> {
   const r = await db.query<FindingDetail>(
-    `SELECT ${LIST_COLUMNS}, f.message, f.end_line, f.snippet, f.cwe, f.status_reason,
+    `SELECT ${listColumns()}, f.message, f.end_line, f.snippet, f.cwe, f.status_reason,
             ub.username AS status_by, ${TS('f.status_at')} AS status_at,
             us.username AS secret_state_by, ${TS('f.secret_state_at')} AS secret_state_at,
             f.first_commit, f.last_commit,
@@ -296,6 +328,8 @@ export interface SummaryRow {
   malicious: number
   /** 1.1.26 : résultats ouverts de tests, masqués et hors des compteurs ci-dessus. */
   tests_hidden: number
+  /** 1.4.9 : résultats ouverts masqués de « À corriger » (annotés, sans correctif), hors des compteurs ci-dessus. */
+  masked: number
 }
 
 /** Synthèse par projet des résultats ouverts (nouveau ou confirmé). */
@@ -310,11 +344,14 @@ export async function findingsSummary(db: Queryable): Promise<SummaryRow[]> {
             count(f.id) FILTER (WHERE o.open AND f.severity = 'info')::int AS info,
             count(f.id) FILTER (WHERE f.secret_state = 'to-revoke')::int AS secrets_to_revoke,
             count(f.id) FILTER (WHERE f.malicious AND f.status <> 'fixed')::int AS malicious,
-            count(f.id) FILTER (WHERE o.open_all AND o.noise)::int AS tests_hidden
+            count(f.id) FILTER (WHERE o.open_all AND o.noise)::int AS tests_hidden,
+            count(f.id) FILTER (WHERE o.open_all AND NOT COALESCE(o.noise, false) AND o.reason IS NOT NULL)::int AS masked
        FROM projects p
        LEFT JOIN findings f ON f.project_id = p.id
+       ${intelJoin('f')}
        LEFT JOIN LATERAL (SELECT (${EFFECTIVE_STATUS}) IN ('new', 'confirmed') AS open_all, ${testNoiseSql()} AS noise) o0 ON true
-       LEFT JOIN LATERAL (SELECT o0.open_all, o0.noise, o0.open_all AND NOT COALESCE(o0.noise, false) AS open) o ON true
+       LEFT JOIN LATERAL (SELECT CASE WHEN o0.open_all AND NOT COALESCE(o0.noise, false) THEN ${maskReasonSql(false)} END AS reason) o1 ON true
+       LEFT JOIN LATERAL (SELECT o0.open_all, o0.noise, o1.reason, o0.open_all AND NOT COALESCE(o0.noise, false) AND o1.reason IS NULL AS open) o ON true
       WHERE p.archived_at IS NULL
       GROUP BY p.id ORDER BY p.name`,
   )

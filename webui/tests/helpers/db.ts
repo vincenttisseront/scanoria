@@ -9,7 +9,7 @@ import { randomBytes } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import pg from 'pg'
 import { applyMigrations, loadMigrationsFromDir } from '../../migrate.mjs'
-import { endPool, trackClients } from '../../server/utils/db'
+import { endPool, NO_JIT, trackClients } from '../../server/utils/db'
 
 export const DATABASE_URL = process.env.DATABASE_URL ?? ''
 export const MIGRATIONS_DIR = fileURLToPath(new URL('../../server/db/migrations', import.meta.url))
@@ -38,7 +38,7 @@ export async function createTestDatabase(opts: { migrate?: boolean } = {}): Prom
     await admin.end()
   }
   const url = withDatabase(DATABASE_URL, name)
-  const pool = trackClients(new pg.Pool({ connectionString: url, max: 5 }))
+  const pool = trackClients(new pg.Pool({ connectionString: url, max: 5, options: NO_JIT }))
   if (opts.migrate !== false) {
     const client = await pool.connect()
     try {
