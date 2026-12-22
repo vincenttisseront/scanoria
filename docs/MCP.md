@@ -179,6 +179,8 @@ Le serveur sert deux époques sur le même point `/mcp`, choisies requête par r
 
 En 2026-07-28, un en-tête absent ou différent du corps rend `400` / `-32020`, un `_meta` incomplet `400` / `-32602`, et une version non prise en charge `400` / `-32022` avec la liste `supported` (aussi pour une version inconnue dans le seul en-tête). `initialize` ne négocie jamais 2026-07-28. Chaque résultat porte `resultType` et `io.modelcontextprotocol/serverInfo` ; `server/discover` et `tools/list` annoncent un cache privé de 5 minutes.
 
+Claude Code 2.1.354 utilise 2026-07-28 (et retombait sur `initialize` face à la 1.4.12). Vérifié avec lui le 2026-12-22 : connexion par jeton personnel et par OAuth, `server/discover` et `tools/list` ; l'appel d'outil n'est vérifié qu'avec le client officiel du SDK.
+
 Ce que fait le serveur à chaque appel :
 
 - **Authentification** : jeton porteur seulement (jeton personnel `scp_…` ou jeton d'accès OAuth `sco_…`), comparé par empreinte ; compte désactivé, verrouillé ou dont le mot de passe doit changer refusé ; `401` avec `WWW-Authenticate: Bearer`. Une requête avec un en-tête `Origin` étranger est refusée (`403`), contre le rebinding DNS.

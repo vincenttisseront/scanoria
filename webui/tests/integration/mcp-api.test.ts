@@ -200,7 +200,9 @@ describe.skipIf(!DATABASE_URL)('serveur MCP (1.4.0, PostgreSQL réel)', () => {
     const future = await send('server/discover', {}, {}, '2099-01-01')
     expect([future.status, future.data.error.code]).toEqual([400, -32022])
     expect(future.data.error.data).toMatchObject({ requested: '2099-01-01', supported: expect.arrayContaining([LATEST_PROTOCOL]) })
-    expect(await q('SELECT 1 FROM mcp_calls WHERE token_id = $1', [t.item.id])).toHaveLength(2)
+    // L'appel d'outil refusé sur ses en-têtes est au journal, les autres refus non.
+    const after = await q<{ error_code: string | null }>('SELECT error_code FROM mcp_calls WHERE token_id = $1 ORDER BY id', [t.item.id])
+    expect(after.map(r => r.error_code)).toEqual([null, null, 'E_HEADER_MISMATCH'])
   })
 
   it('tools/list : outils en lecture seulement, aucun outil d\'approbation, de tri ni de réglage', async () => {

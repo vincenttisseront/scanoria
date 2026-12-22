@@ -95,7 +95,9 @@ describe('MCP 2026-07-28 : requêtes sans état', () => {
       const r = await modern(method, params, headers)
       expect([r.status, r.error?.code], `${method} ${header}`).toEqual([400, -32020])
       expect(r.error?.message).toContain(header)
-      expect(r.record).toBeNull()
+      // Seul un tools/call refusé est journalisé, sans le nom d'outil annoncé.
+      if (method === 'tools/call') expect(r.record).toMatchObject({ tool: null, outcome: 'error', errorCode: 'E_HEADER_MISMATCH' })
+      else expect(r.record).toBeNull()
     }
   })
 

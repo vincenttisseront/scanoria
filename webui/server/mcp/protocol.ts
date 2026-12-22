@@ -117,9 +117,9 @@ function reply(response: RpcResponse, record: CallRecord | null = null, status =
   return { status, response, record }
 }
 
-function unsupportedVersion(id: Id | null, requested: string): HandleResult {
+function unsupportedVersion(id: Id | null, requested: string, record: CallRecord | null = null): HandleResult {
   const data = { supported: [...PROTOCOL_VERSIONS], requested: requested.slice(0, 40) }
-  return reply(err(id, RPC.unsupportedVersion, 'Unsupported protocol version', data), null, 400)
+  return reply(err(id, RPC.unsupportedVersion, 'Unsupported protocol version', data), record, 400)
 }
 
 function journal(method: string): CallRecord {
@@ -187,12 +187,16 @@ interface ModernRequest {
  */
 async function handleModern(db: pg.Pool, caller: McpCaller, req: ModernRequest, version: string, headers: TransportHeaders): Promise<HandleResult> {
   const { id, method, params, meta } = req
-  const invalid = (message: string) => reply(err(id, RPC.invalidParams, message), null, 400)
-  const mismatch = (header: string) => reply(err(id, RPC.headerMismatch, `Header mismatch: ${header} header is missing or does not match the request body`), null, 400)
+  // Un tools/call refusé ici est journalisé comme les autres, sans le nom d'outil annoncé.
+  const refused = (errorCode: string): CallRecord | null => method === 'tools/call'
+    ? { method, tool: null, projectId: null, outcome: 'error', errorCode, bytes: 0 }
+    : null
+  const invalid = (message: string) => reply(err(id, RPC.invalidParams, message), refused('E_INVALID_META'), 400)
+  const mismatch = (header: string) => reply(err(id, RPC.headerMismatch, `Header mismatch: ${header} header is missing or does not match the request body`), refused('E_HEADER_MISMATCH'), 400)
   const declared = meta[META.protocolVersion]
   if (typeof declared !== 'string') return invalid(`missing _meta field: ${META.protocolVersion}`)
   if (headers.protocolVersion !== declared) return mismatch('MCP-Protocol-Version')
-  if (declared !== LATEST_PROTOCOL) return unsupportedVersion(id, declared)
+  if (declared !== LATEST_PROTOCOL) return unsupportedVersion(id, declared, refused('E_UNSUPPORTED_VERSION'))
   if (headers.method !== method) return mismatch('Mcp-Method')
   if (method === 'tools/call') {
     const name = decodeHeaderValue(headers.name)
