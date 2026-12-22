@@ -61,3 +61,6 @@ modules:
   cicd-check:
     empty: true
     reason: aucune politique de confiance OIDC ni caractère invisible ou bidirectionnel
+  agent-check:
+    empty: true
+    reason: workflow de CI sans agent, aucun réglage d'agent ni serveur MCP

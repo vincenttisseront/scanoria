@@ -92,6 +92,17 @@ gros, rien d'exécuté, motifs pathologiques, arguments). Test console :
 `projects-detect` (module proposé dès qu'un gestionnaire de paquets ou un
 Dockerfile est vu).
 
+### Agents IA, MCP et prompt de correction (1.4.14)
+
+`tests/b68-agents.sh` (sans root) : banc d'essai de `agent-check` (sortie
+identique à `recorded.sarif`, gravités ≤ medium, chaque règle couverte), règles
+par outil, faux positifs évités (commandes précises, versions exactes, boucle
+locale, références de variables, authentification normale), secrets jamais
+recopiés, cas hostiles (JSON et TOML invalides, liens, gros fichiers, motifs
+pathologiques, nom non UTF-8). Tests console : `sast-modules` (verdict par
+défaut inchangé), `integration/fix-prompt` (données délimitées, secrets, projet
+« aucun envoi à l'IA », regroupement, bornes, audit), `app/fix-prompt`.
+
 ### CI/CD multi-forges (1.2.12, P5)
 
 `tests/b64-cicd.sh` (sans root) : banc d'essai de `cicd-check` (sortie
