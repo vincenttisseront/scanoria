@@ -6,6 +6,8 @@
 // - closed : faux positif, risque accepté en cours, corrigé ;
 // - annotated : annoté dans le code de la branche par défaut (nosemgrep,
 //   checkov:skip…), lu dans la sortie de l'outil ;
+// - not-applicable (1.4.19) : la règle ne s'applique pas à cette ligne, d'après
+//   les sources relues par le runner (boucle locale, capacités réduites…) ;
 // - awaiting-fix : vulnérabilité de dépendance sans version corrigée connue ;
 //   elle revient d'elle-même dès qu'un outil annonce un correctif ;
 // - already-fixed (1.4.11) : avis qu'OSV-Scanner est seul à signaler alors que la
@@ -14,19 +16,20 @@
 //   filtre sur ces gravités, ni dans les compteurs de la synthèse) ;
 // - practice (1.4.11) : qualité du code et bonnes pratiques d'infrastructure sans
 //   faille (liste seulement, comme minor ; jamais quand on filtre sur « qualité »).
-// Un secret retiré du code reste à corriger tant qu'il n'est pas révoqué (F7).
+// - to-revoke (1.4.19) : secret retiré du code, à révoquer (F7) : rien à corriger
+//   dans le code ; affiché quand on filtre sur les secrets.
 // Jamais masqué tant qu'il est ouvert : un paquet malveillant, un secret, une
 // vulnérabilité exploitée, un résultat critique, ni un résultat qui bloque le
 // verdict de la dernière analyse qui l'a vu. Affichage seulement : le quality
 // gate ne lit rien d'ici.
 
-export const MASK_REASONS = ['closed', 'annotated', 'already-fixed', 'awaiting-fix', 'minor', 'practice'] as const
+export const MASK_REASONS = ['closed', 'to-revoke', 'annotated', 'not-applicable', 'already-fixed', 'awaiting-fix', 'minor', 'practice'] as const
 export type MaskReason = typeof MASK_REASONS[number]
 export const FINDING_VIEWS = ['todo', 'all', ...MASK_REASONS] as const
 export type FindingView = typeof FINDING_VIEWS[number]
 export type MaskedCounts = Record<MaskReason, number>
 
-export const noMasked = (): MaskedCounts => ({ 'closed': 0, 'annotated': 0, 'already-fixed': 0, 'awaiting-fix': 0, 'minor': 0, 'practice': 0 })
+export const noMasked = (): MaskedCounts => ({ 'closed': 0, 'to-revoke': 0, 'annotated': 0, 'not-applicable': 0, 'already-fixed': 0, 'awaiting-fix': 0, 'minor': 0, 'practice': 0 })
 
 /**
  * Outils dont la sortie donne la version corrigée quand elle existe : pour les
@@ -107,7 +110,9 @@ function alreadyFixedSql(f: string): string {
  */
 export const PRACTICE_RULES: Record<string, readonly string[]> = {
   checkov: ['CKV2_ANSIBLE_3', 'CKV_DOCKER_2'],
-  kics: ['965a08d7-ef86-4f14-8792-4a3b2098937e', 'e36d8880-3f78-4546-b9a1-12f0745ca0d5', 'bc2908f3-f73c-40a9-8793-c1b7d5544f79'],
+  kics: ['965a08d7-ef86-4f14-8792-4a3b2098937e', 'e36d8880-3f78-4546-b9a1-12f0745ca0d5', 'bc2908f3-f73c-40a9-8793-c1b7d5544f79',
+    // 1.4.19 : healthcheck absent ou désactivé d'un service Compose, version d'un paquet apk non figée.
+    '698ed579-b239-4f8f-a388-baa4bcb13ef8', 'd3499f6d-1651-41bb-a9a7-de925fea487b'],
 }
 
 /**
@@ -124,37 +129,41 @@ function practiceSql(f: string): string {
   return `(${plainQualitySql(f)} OR ${rules.join(' OR ')})`
 }
 
+interface ViewFilter { severity?: string[], category?: string, secret?: boolean }
 /** Raisons propres à la liste, que certains filtres ou la synthèse n'appliquent pas. */
-export interface ListReasons { minor: boolean, practice: boolean }
-/** Synthèse, tendance : tout ce qui est ouvert reste compté, sauf annoté, déjà corrigé ou sans correctif. */
-export const COUNTERS: ListReasons = { minor: false, practice: false }
+export interface ListReasons { minor: boolean, practice: boolean, toRevoke: boolean }
+/** Synthèse, tendance : tout ce qui est ouvert reste compté, sauf annoté, sans objet, déjà corrigé ou sans correctif. */
+export const COUNTERS: ListReasons = { minor: false, practice: false, toRevoke: true }
+
+const LIST_DEFAULTS: ListReasons = { minor: true, practice: true, toRevoke: true }
 
 /**
  * Raison qui masque la ligne, NULL si elle est à corriger. Demande la jointure
  * intelJoin(f) sous l'alias « intel » ; un CASE s'arrête à la première branche
  * vraie.
  */
-export function maskReasonSql(list: ListReasons = { minor: true, practice: true }, f = 'f', intel = 'intel'): string {
+export function maskReasonSql(list: ListReasons = LIST_DEFAULTS, f = 'f', intel = 'intel'): string {
   return `(CASE
-    WHEN ${f}.status = 'fixed' AND COALESCE(${f}.secret_state = 'to-revoke', false) THEN NULL
+    WHEN ${f}.status = 'fixed' AND COALESCE(${f}.secret_state = 'to-revoke', false) THEN ${list.toRevoke ? `'to-revoke'` : 'NULL'}
     WHEN ${f}.status IN ('false-positive', 'fixed') OR (${f}.status = 'accepted' AND NOT COALESCE(${f}.status_until < current_date, false)) THEN 'closed'
     WHEN ${f}.malicious OR ${f}.secret_type IS NOT NULL OR ${f}.severity = 'critical' OR COALESCE(${intel}.exploited, false) THEN NULL
     WHEN ${blockingSql(f)} THEN NULL
     WHEN ${f}.suppressed THEN 'annotated'
+    WHEN ${f}.not_applicable IS NOT NULL THEN 'not-applicable'
     WHEN ${alreadyFixedSql(f)} THEN 'already-fixed'
     WHEN ${awaitingFixSql(f)} THEN 'awaiting-fix'
     ${list.minor ? `WHEN ${f}.severity IN ('low', 'info') THEN 'minor' ` : ''}
     ${list.practice ? `WHEN ${practiceSql(f)} THEN 'practice' ` : ''}END)`
 }
 
-/** Un filtre sur une gravité faible ou informative, ou sur la qualité, demande ces résultats : ils ne sont plus masqués. */
-export function listReasons(filter: { severity?: string[], category?: string }): ListReasons {
+/** Un filtre sur une gravité faible ou informative, sur la qualité ou sur les secrets demande ces résultats : ils ne sont plus masqués. */
+export function listReasons(filter: ViewFilter): ListReasons {
   const low = !!filter.severity?.some(s => s === 'low' || s === 'info')
-  return { minor: !low, practice: !low && filter.category !== 'quality' }
+  return { minor: !low, practice: !low && filter.category !== 'quality', toRevoke: !filter.secret && filter.category !== 'secrets' }
 }
 
 /** Clause de filtre d'une vue ; null : tout est gardé. */
-export function viewClause(view: FindingView | undefined, filter: { severity?: string[], category?: string } = {}): string | null {
+export function viewClause(view: FindingView | undefined, filter: ViewFilter = {}): string | null {
   if (view === undefined || view === 'all') return null
   if (view === 'todo') return `${maskReasonSql(listReasons(filter))} IS NULL`
   return `${maskReasonSql()} = '${view}'`

@@ -103,8 +103,10 @@ describe.skipIf(!DATABASE_URL)('vue « À corriger » (PostgreSQL réel)', () =>
     await add('minor', { severity: 'info' })
     await add(null, { severity: 'low', tool: 'gitleaks', category: 'secrets', secret_type: 'aws' })
     await add(null, { severity: 'low', malicious: true })
-    // Secret retiré du code : à corriger tant qu'il n'est pas révoqué (F7).
-    await add(null, { status: 'fixed', category: 'secrets', secret_type: 'aws', secret_state: 'to-revoke' })
+    await add('not-applicable', { not_applicable: 'loopback', severity: 'medium' })
+    await add(null, { not_applicable: 'loopback', severity: 'critical' })
+    // Secret retiré du code : à révoquer (F7), rien à corriger dans le code.
+    await add('to-revoke', { status: 'fixed', category: 'secrets', secret_type: 'aws', secret_state: 'to-revoke' })
     await add('closed', { status: 'fixed', category: 'secrets', secret_type: 'aws', secret_state: 'revoked' })
     // Paquet inconnu : on ne sait pas s'il existe un correctif.
     await add(null, { ...vuln('CVE-2026-9007', []), package: null })
@@ -128,8 +130,11 @@ describe.skipIf(!DATABASE_URL)('vue « À corriger » (PostgreSQL réel)', () =>
     const visible = Object.values(expected).filter(r => r === null).length
     expect(todo.total).toBe(visible)
     expect(todo.items.every(i => i.mask_reason === null)).toBe(true)
-    expect(todo.masked).toEqual({ ...noMasked(), 'closed': 4, 'annotated': 1, 'awaiting-fix': 1, 'minor': 2 })
+    expect(todo.masked).toEqual({ ...noMasked(), 'closed': 4, 'to-revoke': 1, 'annotated': 1, 'not-applicable': 1, 'awaiting-fix': 1, 'minor': 2 })
     expect((await listFindings(db.pool, { project_id: p, view: 'annotated', limit: 100, offset: 0 })).total).toBe(1)
+    // Filtre « secrets » : le secret retiré du code est demandé, donc affiché.
+    const secrets = await listFindings(db.pool, { project_id: p, view: 'todo', secret: true, limit: 100, offset: 0 })
+    expect([secrets.total, secrets.masked['to-revoke']]).toEqual([2, 0])
     // Filtre explicite sur une gravité faible : affichée.
     const low = await listFindings(db.pool, { project_id: p, view: 'todo', severity: ['low'], limit: 100, offset: 0 })
     expect([low.total, low.masked.minor]).toEqual([3, 0])
@@ -137,11 +142,11 @@ describe.skipIf(!DATABASE_URL)('vue « À corriger » (PostgreSQL réel)', () =>
 
     const g = await groupFindings(db.pool, 'severity', { project_id: p, view: 'todo' })
     expect(g.groups.reduce((a, x) => a + x.total, 0)).toBe(visible)
-    // Synthèse : les faibles et informatifs restent comptés, pas le secret retiré du code ; l'annoté et le « sans correctif » non.
+    // Synthèse : les faibles et informatifs restent comptés ; l'annoté, le « sans objet » et le « sans correctif » non.
     const sum = (await findingsSummary(db.pool)).find(x => x.project_id === p)!
-    expect([sum.open, sum.masked]).toEqual([visible + 1, 2])
+    expect([sum.open, sum.masked]).toEqual([visible + 2, 3])
     const t = (await findingTrends(db.pool, 7)).projects.find(x => x.project_id === p)!
-    expect(t.open.at(-1)).toBe(visible) // sans « info », ni le secret retiré du code
+    expect(t.open.at(-1)).toBe(visible + 1) // le faible compte, pas l'informatif
 
     const exp = await collectExport(db.pool, { project_id: p, view: 'todo' })
     const json = findingsJson(exp, { grouped: false, scan: null, generatedAt: new Date(), view: 'todo' })

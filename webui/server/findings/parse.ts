@@ -57,7 +57,13 @@ export interface ParsedFinding {
    * « checkov:skip ») : result.suppressions, § 3.27.23 et 3.35 de SARIF 2.1.0.
    */
   suppressed?: boolean
+  /** 1.4.19 : raison, notée par le runner d'après les sources, pour laquelle la règle ne s'applique pas ici. */
+  notApplicable?: NotApplicable
 }
+
+/** Raisons de sourcecontext.REASONS (runner), dans le même ordre. */
+export const NOT_APPLICABLE = ['loopback', 'reduced-capabilities', 'compose-overlay', 'public-web-port', 'docker-socket-proxy', 'constant-sql', 'tagged-base-image'] as const
+export type NotApplicable = typeof NOT_APPLICABLE[number]
 
 export interface ParseIssue {
   code: 'invalid-document' | 'path-outside' | 'truncated' | 'invalid-result' | 'tool-error'
@@ -118,6 +124,7 @@ function dedupe(findings: ParsedFinding[]): ParsedFinding[] {
 
 interface Draft {
   suppressed: boolean
+  notApplicable?: NotApplicable
   ruleId: string
   title: string
   message: string
@@ -196,6 +203,8 @@ function finish(ctx: ParseContext, d: Draft): ParsedFinding {
     secretType: secret ? cleanText(!d.secretHint && RULE_ID_SHAPE_RE.test(ruleId) ? ruleId : redact(d.secretHint ?? ruleId, { aggressive: true }), 64) : null,
     historical: d.historical,
     ...(d.suppressed && !ctx.external && !secret && !d.vulnIds.some(i => i.startsWith('MAL-')) ? { suppressed: true } : {}),
+    // Jamais lu dans un document externe (J6) : seul le runner a vu les sources.
+    ...(d.notApplicable && !ctx.external && !secret && !d.vulnIds.length ? { notApplicable: d.notApplicable } : {}),
     originCommit: d.originCommit,
     // Seulement l'étiquette « secret » : un CWE-798 d'Opengrep ou de Semgrep garde sa gravité (1.1.11).
     ...(secretTagged && !secret ? { severityCap: 'medium' as const } : {}),
@@ -325,6 +334,7 @@ export function parseSarif(doc: unknown, ctx: ParseContext): ParseOutput {
       const pf = isObj(res.partialFingerprints) ? res.partialFingerprints : null
       drafts.push({
         suppressed: suppressedInSource(res.suppressions),
+        notApplicable: NOT_APPLICABLE.find(r => r === props['scanoria/not-applicable']),
         ruleId,
         title: text(rule.shortDescription) ?? str(rule.name) ?? ruleId,
         message,

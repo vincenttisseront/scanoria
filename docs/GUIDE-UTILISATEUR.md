@@ -112,7 +112,12 @@ s'ouvre d'un clic :
 
 - **Traités** : faux positifs, risques acceptés, résultats corrigés ;
 - **Annotés dans le code** : la branche par défaut écarte le résultat
-  (`nosemgrep`, `checkov:skip`…) ;
+  (`nosemgrep`, `checkov:skip`, `NOSONAR`…) ;
+- **Sans objet ici** : la règle de l'outil ne s'applique pas à cette ligne, d'après
+  le code qui l'entoure (adresse locale, capacités réduites…) ; le détail dit
+  pourquoi ;
+- **Secrets retirés, à révoquer** : le secret n'est plus dans le code ; s'il était
+  réel, il reste à révoquer ;
 - **En attente d'un correctif** : aucune version corrigée n'est connue ; le
   résultat revient de lui-même dès qu'il en existe une ;
 - **Déjà corrigés** : la version installée contient le correctif, l'avis d'OSV

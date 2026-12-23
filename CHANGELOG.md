@@ -10,6 +10,22 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.4.19 — non publiée
+
+### Modifié
+
+- **« À corriger » ne montre plus ce que le code a déjà traité.** Après chaque outil, l'appliance relit les lignes autour du résultat et met de côté, sous « Sans objet ici » et avec la raison écrite dans le détail : une adresse `http://` de boucle locale, des capacités rendues après `cap_drop: ALL`, un fichier Compose qui en complète un autre où le réglage est déjà fait, les seuls ports web 80 et 443, un mandataire qui filtre le socket Docker, une requête SQL faite de constantes du même fichier, une image de base passée par un `ARG` à la version précise.
+- **`NOSONAR` est lu comme les autres annotations du code** pour l'analyse de code et d'infrastructure, sur la ligne que la règle juge. Suivi d'une règle de SonarQube, il ne vaut que pour elle.
+- **Les secrets retirés du code quittent « À corriger »** pour « Secrets retirés, à révoquer » : il n'y a plus rien à changer dans le code. Le filtre des secrets les affiche toujours.
+- Healthcheck absent d'un service Compose et version de paquet apk non figée rejoignent les bonnes pratiques.
+
+Le verdict compte ces résultats comme avant, et un résultat critique, exploité ou qui bloque le dernier verdict reste toujours affiché. L'effet apparaît à la prochaine analyse de la branche par défaut.
+
+### Corrigé
+
+- Une vulnérabilité signalée par Trivy sans version corrigée était crue corrigeable (« Link: » lu comme une version) : elle passe maintenant « En attente d'un correctif ».
+- `psycopg-binary`, `psycopg-c` et `psycopg-pool`, paquets officiels, ne sont plus pris pour une imitation de `psycopg2-binary`.
+
 ## 1.4.18 — non publiée
 
 ### Modifié

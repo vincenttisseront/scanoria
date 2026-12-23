@@ -82,7 +82,7 @@ pillow matplotlib scipy scapy scikit-learn tensorflow torch keras opencv-python 
 langchain colorama typer paramiko fabric ansible docker kubernetes pyopenssl pycryptodome bcrypt
 passlib python-dotenv pyserial protobuf grpcio google-cloud-storage azure-storage-blob awscli simplejson
 ujson orjson marshmallow werkzeug itsdangerous wtforms flask-login djangorestframework django-cors-headers
-psycopg tzdata arrow pendulum chardet babel sphinx docutils pygments networkx sympy spacy gensim xgboost
+psycopg psycopg-binary psycopg-c psycopg-pool tzdata arrow pendulum chardet babel sphinx docutils pygments networkx sympy spacy gensim xgboost
 lightgbm seaborn plotly streamlit jupyter ipython notebook virtualenv pipenv poetry twine cython numba
 pyarrow tables openpyxl xlrd xlsxwriter python-multipart websockets pyzmq tornado twisted gevent eventlet
 greenlet psutil pywin32 pexpect termcolor tabulate pyinstaller jsonschema toml tomli filelock
