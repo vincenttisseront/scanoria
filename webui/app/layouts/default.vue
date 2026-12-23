@@ -165,7 +165,8 @@ const navItems = computed<NavEntry[]>(() => {
     : { ...i, 'aria-label': i.badge ? `${i.label} (${i.badge})` : i.label, ...(i.children ? { children: i.children.map(named) } : {}) }
 
   return ([
-    { label: t('nav.dashboard'), icon: 'i-lucide-layout-dashboard', to: '/', active: route.path === '/' },
+    // Page React : le plugin ui-switch recharge la page, l'entrée n'est donc jamais active ici.
+    { label: t('nav.dashboard'), icon: 'i-lucide-layout-dashboard', to: '/' },
 
     title(t('nav.groups.analysis')),
     { label: t('projects.nav'), icon: 'i-lucide-folder-git-2', to: '/projects', active: under('/projects') },
@@ -259,8 +260,9 @@ const userMenu = computed<DropdownMenuItem[][]>(() => [
       :ui="{ footer: 'border-t border-default' }"
     >
       <template #header="{ collapsed }">
-        <NuxtLink
-          to="/"
+        <!-- Lien simple : l'accueil est servi par l'application React, la page est rechargée. -->
+        <a
+          href="/"
           class="flex items-center gap-2 font-semibold"
         >
           <UIcon
@@ -268,7 +270,7 @@ const userMenu = computed<DropdownMenuItem[][]>(() => [
             class="size-6 text-primary"
           />
           <span v-if="!collapsed">{{ t('app.name') }}</span>
-        </NuxtLink>
+        </a>
       </template>
 
       <template #default="{ collapsed }">

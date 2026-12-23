@@ -35,7 +35,7 @@ export function Panel({ title, help, actions, children, testId }: PanelProps) {
                   {help && <Text as="p" display="block" color="secondary">{help}</Text>}
                 </VStack>
               </StackItem>
-              {actions}
+              {actions && <StackItem style={{ flexShrink: 0 }}>{actions}</StackItem>}
             </HStack>
           </LayoutHeader>
         )}

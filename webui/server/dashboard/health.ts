@@ -151,6 +151,26 @@ export function computeHealth(input: HealthInput): HealthReport {
   return { level, score, reasons, checks, generated_at: new Date(input.now).toISOString() }
 }
 
+export interface LastVerdict {
+  project_id: string
+  verdict: 'passed' | 'failed' | 'inconclusive'
+  finished_at: string | null
+}
+
+/**
+ * Dernier verdict rendu pour chaque projet actif (analyse terminée avec un
+ * verdict). Une seule définition, lue par la santé globale et par la synthèse
+ * du tableau de bord : leurs décomptes ne peuvent pas diverger.
+ */
+export async function lastVerdicts(db: Queryable): Promise<LastVerdict[]> {
+  return (await db.query<LastVerdict>(
+    `SELECT DISTINCT ON (s.project_id) s.project_id::text AS project_id, s.verdict,
+            to_char(s.finished_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS finished_at
+       FROM scans s JOIN projects p ON p.id = s.project_id
+      WHERE p.archived_at IS NULL AND s.status = 'done' AND s.verdict IS NOT NULL
+      ORDER BY s.project_id, s.finished_at DESC NULLS LAST`)).rows
+}
+
 /** Collecte en base : résultats ouverts, derniers verdicts, dernière sauvegarde. */
 export async function collectHealthCounts(db: Queryable): Promise<Pick<HealthInput, 'findings' | 'verdicts' | 'backup'>> {
   const summary = await findingsSummary(db)
@@ -158,14 +178,12 @@ export async function collectHealthCounts(db: Queryable): Promise<Pick<HealthInp
     critical: acc.critical + p.critical, high: acc.high + p.high,
     secrets: acc.secrets + p.secrets_to_revoke, malicious: acc.malicious + p.malicious,
   }), { critical: 0, high: 0, secrets: 0, malicious: 0 })
-  const v = (await db.query<{ failed: number, inconclusive: number, projects: number }>(
-    `SELECT count(*) FILTER (WHERE verdict = 'failed')::int AS failed,
-            count(*) FILTER (WHERE verdict = 'inconclusive')::int AS inconclusive,
-            count(*)::int AS projects
-       FROM (SELECT DISTINCT ON (s.project_id) s.verdict
-               FROM scans s JOIN projects p ON p.id = s.project_id
-              WHERE p.archived_at IS NULL AND s.status = 'done' AND s.verdict IS NOT NULL
-              ORDER BY s.project_id, s.finished_at DESC NULLS LAST) last`)).rows[0]
+  const last = await lastVerdicts(db)
+  const v = {
+    failed: last.filter(l => l.verdict === 'failed').length,
+    inconclusive: last.filter(l => l.verdict === 'inconclusive').length,
+    projects: last.length,
+  }
   const b = (await db.query<{ last: Date | null, destinations: number }>(
     `SELECT (SELECT max(r.finished_at) FROM backup_runs r JOIN backup_destinations d ON d.id = r.destination_id
               WHERE r.status = 'succeeded' AND d.enabled) AS last,
@@ -173,7 +191,7 @@ export async function collectHealthCounts(db: Queryable): Promise<Pick<HealthInp
   const { external } = await getBackupSettings(db)
   return {
     findings,
-    verdicts: { failed: v?.failed ?? 0, inconclusive: v?.inconclusive ?? 0, projects: v?.projects ?? 0 },
+    verdicts: v,
     backup: { last_success_at: b?.last ? new Date(b.last).toISOString() : null, destinations: b?.destinations ?? 0, external },
   }
 }

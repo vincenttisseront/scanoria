@@ -271,18 +271,32 @@ le push.
 - **Erreurs** : un message d'erreur donne la cause probable, ce qu'il faut
   faire, une commande de diagnostic à lancer sur l'appliance (à transmettre à
   l'administrateur) et un lien vers la section d'aide.
-- **Santé globale** : en tête du tableau de bord, un bandeau donne l'état
-  de l'appliance d'un coup d'œil (*Bonne*, *À surveiller* ou *Critique*,
-  avec un score sur 100) et les trois raisons principales, chacune menant à
-  la page où la traiter ; les autres points se déplient. Il regroupe les
-  services, disques, certificat, tests de fumée, paquets malveillants,
-  secrets à révoquer, résultats critiques et élevés, verdicts des quality
-  gates, âge des bases, santé des modules et sauvegardes, et se relit chaque
-  minute.
+- **Tableau de bord** : la page montre d'abord ce qui demande une action,
+  et se relit chaque minute.
+  - *Santé globale* : l'état de l'appliance d'un coup d'œil (*Bonne*,
+    *À surveiller* ou *Critique*, avec un score sur 100) et les trois raisons
+    principales, chacune menant à la page où la traiter ; les autres points
+    se déplient. Elle regroupe les services, disques, certificat, tests de
+    fumée, paquets malveillants, secrets à révoquer, résultats critiques et
+    élevés, verdicts des quality gates, âge des bases, santé des modules et
+    sauvegardes.
+  - *Alertes*, seulement s'il y en a : projets nouvellement touchés après une
+    mise à jour des bases, élément de l'appliance vulnérable, canari en
+    échec, sauvegardes à corriger (administrateurs).
+  - *Chiffres clés* : résultats à corriger par gravité, projets selon le
+    dernier verdict de leur quality gate, analyses terminées sur 24 heures,
+    avis de veille à haut risque de la semaine. Chaque tuile ouvre la page
+    qui détaille le chiffre.
+  - *Projets les plus exposés* : verdict, critiques et élevés, tendance des
+    résultats ouverts sur 30 jours et écart sur la période ; survoler la
+    courbe donne les valeurs d'un jour. À côté, les *dernières analyses*.
+  - *Appliance*, en bas de page : nom, version et mise à jour disponible,
+    certificat, pare-feu, services, disques et tests de fumée.
 
-  ![Bandeau de santé globale](captures/sante-globale/apres-clair.webp)
-- **Tableau de bord** : la tendance des résultats ouverts par projet sur
-  30 jours, dont les critiques et élevés, avec l'écart sur la période.
+  Tant qu'aucun projet n'existe, les chiffres laissent la place aux premiers
+  pas : ajouter un projet, ouvrir le catalogue.
+
+  ![Tableau de bord](captures/tableau-de-bord/clair.webp)
 - **Résultats** : *Regrouper par* fichier, module ou gravité donne les
   compteurs de chaque groupe ; un clic sur un groupe filtre la liste.
 - **Analyse** : la frise chronologique montre quand chaque module a tourné

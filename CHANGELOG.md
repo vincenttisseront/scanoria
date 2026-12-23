@@ -10,6 +10,17 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.4.18 — non publiée
+
+### Modifié
+
+- **Tableau de bord refait : ce qui demande une action d'abord.** La santé globale ouvre la page (état, score, trois raisons principales avec lien, les autres à la demande). Viennent ensuite les alertes, réunies en une carte d'une ligne chacune et affichées seulement s'il y en a ; quatre chiffres clés qui mènent chacun à leur page (résultats à corriger par gravité, projets selon le dernier verdict de leur quality gate, analyses terminées sur 24 heures, avis de veille à haut risque de la semaine) ; les projets les plus exposés avec leur tendance sur 30 jours, et les dernières analyses. L'état de l'appliance (nom, version, certificat, pare-feu, services, disques, tests de fumée) passe en bas de page, en trois cartes compactes. Sans projet, la page propose les premiers pas. Les textes s'accordent en nombre (« 1 projet », « 2 projets »).
+- **Le tableau de bord est servi par la nouvelle interface** (React et Astryx), avec la même apparence que le reste de la console ; il se relit chaque minute et au retour sur l'onglet, et garde les dernières valeurs lues, marquées comme telles, quand une actualisation échoue.
+
+### Ajouté
+
+- **API** : `GET /api/dashboard/overview` (lecteur) rend en une lecture les chiffres du tableau de bord, les projets les plus exposés et les dernières analyses, pour les projets actifs seulement.
+
 ## 1.4.17 — non publiée
 
 ### Modifié

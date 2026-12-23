@@ -11,7 +11,6 @@ import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import {
   apiFail, bodyText, button, callsTo, clearBody, click, mountIn, resetApi, route, setLocale, settle, setupComponent, setUser,
 } from './helpers'
-import DashboardPage from '~/pages/index.vue'
 import GatePage from '~/pages/gates/[id].vue'
 import GateProjectPage from '~/pages/gates/projects/[id].vue'
 import ExceptionsPage from '~/pages/findings/exceptions.vue'
@@ -51,14 +50,6 @@ describe('textes traduits du catalogue', () => {
 })
 
 describe('erreurs de chargement affichées dans la page', () => {
-  it('tableau de bord : état illisible signalé, puis effacé au retour', async () => {
-    setUser('viewer')
-    route('GET', '/api/state', () => apiFail(500, 'E_INTERNAL'))
-    await mountIn(DashboardPage)
-    await settle()
-    expect(bodyText()).toContain('Impossible de lire l’état de l’appliance.')
-  })
-
   it('gate, intégration CI et exceptions', async () => {
     setUser('admin')
     route('GET', `/api/gates/${ID}`, () => apiFail(404, 'E_NOT_FOUND'))

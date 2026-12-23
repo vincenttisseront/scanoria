@@ -243,17 +243,30 @@ settings for your editor. It catches a secret before it is even pushed.
 - **Errors**: an error message gives the likely cause, what to do, a
   diagnostic command to run on the appliance (to pass on to the
   administrator) and a link to the help section.
-- **Overall health**: at the top of the dashboard, a banner shows the
-  appliance's state at a glance (*Good*, *Needs attention* or *Critical*,
-  with a score out of 100) and the three main reasons, each linking to the
-  page where it is handled; the other points expand below. It covers
-  services, disks, certificate, smoke tests, malicious packages, secrets to
-  revoke, critical and high findings, quality gate verdicts, feed age,
-  module health and backups, and refreshes every minute.
+- **Dashboard**: the page shows what needs action first, and refreshes
+  every minute.
+  - *Overall health*: the appliance's state at a glance (*Good*, *Needs
+    attention* or *Critical*, with a score out of 100) and the three main
+    reasons, each linking to the page where it is handled; the other points
+    expand below. It covers services, disks, certificate, smoke tests,
+    malicious packages, secrets to revoke, critical and high findings,
+    quality gate verdicts, feed age, module health and backups.
+  - *Alerts*, only when there are some: projects newly affected after a
+    database update, a vulnerable part of the appliance, a failing canary,
+    backups to fix (administrators).
+  - *Key figures*: findings to fix by severity, projects by the last verdict
+    of their quality gate, scans finished over 24 hours, high-risk watch
+    advisories of the week. Each tile opens the page behind the figure.
+  - *Most exposed projects*: verdict, critical and high findings, trend of
+    open findings over 30 days and change over the period; hovering the
+    curve gives one day's values. Next to it, the *latest scans*.
+  - *Appliance*, at the bottom: name, version and available update,
+    certificate, firewall, services, disks and smoke tests.
 
-  ![Overall health banner](captures/sante-globale/apres-clair.webp)
-- **Dashboard**: the trend of open findings per project over 30 days,
-  including critical and high ones, with the change over the period.
+  As long as no project exists, the figures give way to the first steps:
+  add a project, open the catalog.
+
+  ![Dashboard](captures/tableau-de-bord/clair.webp)
 - **Findings**: *Group by* file, module or severity gives each group's
   counts; clicking a group filters the list.
 - **Scan**: the timeline shows when each module ran and for how long, live

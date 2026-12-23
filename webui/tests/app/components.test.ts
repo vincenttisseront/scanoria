@@ -190,7 +190,7 @@ describe('mise en page principale', () => {
         { id: 'trivy', name: 'Trivy', installed: { id: 'trivy', type: 'scanner', status: 'healthy', enabled: true } },
       ],
     }))
-    const w = await mountSuspended(DefaultLayout, { route: '/' })
+    const w = await mountSuspended(DefaultLayout, { route: '/projects' })
     await settle()
     const { nav, items } = navOf(w)
     const tree = items.map(i => i.type === 'label' ? `# ${i.label}` : i.children ? { [i.label]: i.children.map(c => c.label) } : i.label)
@@ -245,11 +245,11 @@ describe('mise en page principale', () => {
     await settle()
     expect(navOf(w).items.find(i => i.value === 'follow')!.badge).toBeUndefined()
     expect(JSON.parse(localStorage.getItem(NAV_KEY)!)).toEqual(['platform', 'follow'])
-    const again = navOf(await mountSuspended(DefaultLayout, { route: '/' }))
+    const again = navOf(await mountSuspended(DefaultLayout, { route: '/projects' }))
     expect(again.nav.props('modelValue')).toEqual(['platform', 'follow'])
     // Mémoire illisible : groupes fermés, sans erreur.
     localStorage.setItem(NAV_KEY, '{oups')
-    expect(navOf(await mountSuspended(DefaultLayout, { route: '/' })).nav.props('modelValue')).toEqual([])
+    expect(navOf(await mountSuspended(DefaultLayout, { route: '/projects' })).nav.props('modelValue')).toEqual([])
   })
 
   it('installation de modules en cours : avancement n/N sur l’entrée Catalogue', async () => {
@@ -275,7 +275,8 @@ describe('mise en page principale', () => {
       const w = await mountSuspended(DefaultLayout, { route: path })
       return navOf(w).all.filter(i => i.active).map(i => i.label)
     }
-    expect(await active('/')).toEqual(['Tableau de bord'])
+    // L'accueil est servi par l'application React : son entrée n'est jamais active dans ce menu.
+    expect(await active('/projects')).toEqual(['Projets'])
     expect(await active('/scans/42')).toEqual(['Analyses'])
     expect(await active('/scans/health')).toEqual(['Santé des analyses'])
     expect(await active('/system/offline')).toEqual(['Hors ligne'])
@@ -331,8 +332,6 @@ describe('garde de navigation', () => {
     await guard(to('/updates'), to('/'))
     expect(callsTo('GET', '/api/auth/session')).toHaveLength(1)
     expect(navigateToMock).toHaveBeenLastCalledWith({ path: '/login', query: { next: '/updates' } })
-    await guard(to('/'), to('/'))
-    expect(navigateToMock).toHaveBeenLastCalledWith({ path: '/login', query: {} })
   })
 
   it('pages publiques libres ; pages React (connexion comprise) laissées à leur propre garde', async () => {
@@ -341,6 +340,7 @@ describe('garde de navigation', () => {
     // Sans session, /login ne renvoie pas vers /login?next=/login : le plugin ui-switch recharge la page.
     setUser(null)
     expect(await guard(to('/login'), to('/'))).toBeUndefined()
+    expect(await guard(to('/'), to('/updates'))).toBeUndefined()
     setUser('viewer')
     expect(await guard(to('/login'), to('/'))).toBeUndefined()
     expect(navigateToMock).not.toHaveBeenCalled()

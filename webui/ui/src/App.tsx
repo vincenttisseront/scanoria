@@ -16,6 +16,7 @@ import { useI18n } from './lib/i18n'
 import { browser, goTo, registerNavigate } from './lib/link'
 import { useSession } from './lib/session'
 import { Shell } from './shell/Shell'
+import DashboardPage from './pages/Dashboard'
 import AboutPage from './pages/About'
 import GlossaryPage from './pages/Glossary'
 import SystemPage from './pages/System'
@@ -37,6 +38,7 @@ export interface PageDef {
 }
 
 export const PAGES: PageDef[] = [
+  { path: '/', Component: DashboardPage },
   { path: '/login', Component: LoginPage, public: true, bare: true },
   { path: '/system/about', Component: AboutPage, public: true },
   { path: '/help/glossary', Component: GlossaryPage },

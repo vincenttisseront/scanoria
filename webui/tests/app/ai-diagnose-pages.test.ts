@@ -12,7 +12,6 @@ import { mockNuxtImport } from '@nuxt/test-utils/runtime'
 import { bodyText, button, calls, callsTo, clearBody, click, mountIn, resetApi, route, sampleState, setLocale, settle, setUser } from './helpers'
 import AiApplianceDiagnosis from '~/components/ai/ApplianceDiagnosis.vue'
 import UpdatesPage from '~/pages/updates.vue'
-import DashboardPage from '~/pages/index.vue'
 
 const { toastAdd } = vi.hoisted(() => ({ toastAdd: vi.fn() }))
 mockNuxtImport('useToast', () => () => ({ add: toastAdd }))
@@ -101,7 +100,7 @@ describe('diagnostic IA de l\'appliance (I16)', () => {
     expect(x.text()).toBe('')
   })
 
-  it('pages : mises à jour en échec et alertes du tableau de bord, seulement les sujets listés', async () => {
+  it('page des mises à jour en échec : seulement les sujets listés', async () => {
     setUser('admin')
     route('GET', '/api/state', () => sampleState())
     route('GET', '/api/system/updates/history', () => ({ items: [
@@ -115,10 +114,5 @@ describe('diagnostic IA de l\'appliance (I16)', () => {
     expect(u.text()).toContain('Diagnostic IA : mise à jour n° 7')
     expect(u.text()).not.toContain('mise à jour n° 6')
     expect(u.text()).not.toContain('retour arrière échoué')
-
-    const d = await mountIn(DashboardPage)
-    await settle()
-    expect(d.text()).toContain('Diagnostic IA : disque /var presque plein')
-    expect(d.text()).toContain('Diagnostic IA : dernier selftest')
   })
 })
