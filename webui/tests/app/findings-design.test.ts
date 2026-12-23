@@ -147,7 +147,7 @@ describe('page Résultats (1.1.7)', () => {
     await settle()
     expect(q('[data-testid="findings-empty"]')!.textContent).toContain('Aucun résultat ne correspond à ces filtres')
     clearBody()
-    await mountIn(FindingsPage)
+    await mountIn(FindingsPage, { route: '/findings' })
     await settle()
     expect(q('[data-testid="findings-empty"]')!.textContent).toContain('rien à traiter')
   })

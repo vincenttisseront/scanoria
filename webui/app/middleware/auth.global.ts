@@ -16,14 +16,14 @@ declare module '#app' {
 }
 
 export default defineNuxtRouteMiddleware(async (to) => {
-  // Page servie par l'application React (connexion comprise) : sa propre garde
-  // s'applique, et le plugin ui-switch recharge la page.
+  // Page servie par l'application React (accueil et connexion compris) : sa
+  // propre garde s'applique, et le plugin ui-switch recharge la page.
   if (isReactRoute(to.path)) return
   const session = useSession()
   if (!session.state.value.loaded) await session.refresh()
   const user = session.state.value.user
   if (to.meta.public) return
-  if (!user) return navigateTo({ path: '/login', query: to.fullPath !== '/' ? { next: to.fullPath } : {} })
+  if (!user) return navigateTo({ path: '/login', query: { next: to.fullPath } })
   if (user.must_change_password && to.path !== '/account') return navigateTo('/account')
   if (to.meta.role && !session.can(to.meta.role)) return navigateTo('/')
 })

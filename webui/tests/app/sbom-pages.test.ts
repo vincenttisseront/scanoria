@@ -14,7 +14,6 @@ import { getQuery } from 'h3'
 import { apiFail, bodyText, button, callsTo, clearBody, click, mountIn, resetApi, route, setLocale, settle, setUser } from './helpers'
 import ComponentsPage from '~/pages/components/index.vue'
 import LicensesPage from '~/pages/system/licenses.vue'
-import ExposureBanner from '~/components/sbom/ExposureBanner.vue'
 import LicenseDecision from '~/components/sbom/LicenseDecision.vue'
 
 const { toastAdd } = vi.hoisted(() => ({ toastAdd: vi.fn() }))
@@ -181,28 +180,6 @@ describe('page Licences', () => {
 })
 
 describe('composants SBOM', () => {
-  it('bandeau : projets nouvellement touchés, paquets malveillants en tête ; rien sinon', async () => {
-    setUser('viewer')
-    route('GET', '/api/components/exposures', () => ({
-      items: [{ project: { id: P1, slug: 'alpha', name: 'Projet alpha' }, at: '2026-11-24T08:00:00Z', scan_id: S1, count: 2, malicious: 1, kev: 1, critical: 1, high: 0 }],
-    }))
-    await mountIn(ExposureBanner)
-    await settle()
-    const banner = document.body.querySelector('[data-testid="exposure-banner"]')!
-    expect(banner.textContent).toContain('Nouveaux projets touchés après la mise à jour des bases (1)')
-    expect(banner.textContent).toContain('1 paquet(s) malveillant(s)')
-    expect(banner.textContent).toContain('1 exploitée(s) (KEV)')
-    expect(banner.querySelector('a')!.getAttribute('href')).toBe(`/scans/${S1}`)
-  })
-
-  it('bandeau absent sans exposition ni en cas d’erreur', async () => {
-    setUser('viewer')
-    route('GET', '/api/components/exposures', () => apiFail(500, 'E_INTERNAL'))
-    await mountIn(ExposureBanner)
-    await settle()
-    expect(document.body.querySelector('[data-testid="exposure-banner"]')).toBeNull()
-  })
-
   it('décision de licence d’un composant, en français et en anglais', async () => {
     const w = await mountIn(LicenseDecision, { props: { licenses: ['MIT', 'GPL-3.0-only'], decision: 'denied', source: 'project' } })
     expect(w.text()).toContain('MIT, GPL-3.0-only')

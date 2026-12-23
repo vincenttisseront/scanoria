@@ -41,6 +41,21 @@ export function translate(locale: Locale, key: string, params?: Record<string, u
   return text === undefined ? key : interpolate(text, params)
 }
 
+/**
+ * Texte accordé en nombre : la clé porte les formes « one » et « other »
+ * (règles de la langue : 0 et 1 au singulier en français, 1 seul en anglais),
+ * ou un texte unique. {count} vaut le nombre.
+ */
+export function translatePlural(locale: Locale, key: string, count: number, params?: Record<string, unknown>): string {
+  const form = new Intl.PluralRules(locale).select(count)
+  const all = { ...params, count }
+  for (const candidate of [`${key}.${form}`, `${key}.other`]) {
+    const text = lookup(MESSAGES[locale], candidate) ?? lookup(MESSAGES.fr, candidate)
+    if (text !== undefined) return interpolate(text, all)
+  }
+  return translate(locale, key, all)
+}
+
 export function readLocaleCookie(): Locale | null {
   if (typeof document === 'undefined') return null
   const m = document.cookie.match(/(?:^|;\s*)scanoria_locale=(fr|en)(?:;|$)/)
@@ -63,6 +78,8 @@ interface I18n {
   locale: Locale
   setLocale: (l: Locale) => void
   t: (key: string, params?: Record<string, unknown>) => string
+  /** Comme t, accordé en nombre (formes one et other de la clé). */
+  tn: (key: string, count: number, params?: Record<string, unknown>) => string
   te: (key: string) => boolean
 }
 
@@ -86,6 +103,7 @@ export function I18nProvider({ children, locale: forced }: { children: ReactNode
     locale,
     setLocale,
     t: (key, params) => translate(locale, key, params),
+    tn: (key, count, params) => translatePlural(locale, key, count, params),
     te: key => lookup(MESSAGES[locale], key) !== undefined,
   }), [locale, setLocale])
   // Textes propres aux composants Astryx (« Aller au contenu »…) dans la même langue.

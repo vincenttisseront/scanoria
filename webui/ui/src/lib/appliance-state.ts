@@ -9,8 +9,14 @@ import { useSession } from './session'
 
 export interface ApplianceState {
   generated_at: string
-  appliance: { fqdn: string | null, version: string }
-  update?: { alert?: { code: string, message: string, at: string, version?: string } | null }
+  appliance: { fqdn: string | null, version: string, previous_version?: string | null, cpu_count?: number, memory_mb?: number }
+  helper?: { busy: boolean, current?: { type: string, step: string } | null, queue_length?: number }
+  update?: {
+    alert?: { code: string, message: string, at: string, version?: string } | null
+    available?: boolean
+    latest_version?: string | null
+    last_check_at?: string | null
+  }
   tls: {
     mode: 'internal' | 'imported' | 'none'
     subject_alt_names: string[]
@@ -20,6 +26,10 @@ export interface ApplianceState {
     ca_fingerprint_sha256: string | null
   }
   firewall: { loaded: boolean, admin_networks: string[] }
+  /** Unité systemd (clé) et son état (« active », « failed »…). */
+  services?: Record<string, string>
+  disks?: { mount: string, size_mb: number, avail_mb: number }[]
+  selftest?: { status: string, finished_at?: string | null } | null
 }
 
 export interface StateResponse {

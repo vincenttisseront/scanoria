@@ -21,8 +21,11 @@ import { FormDialog } from './FormDialog'
 type Vote = 1 | -1
 const MAX_CORRECTION = 4000
 
-/** endpoint : route qui connaît déjà la sortie jugée (réponse de l'assistant, auteur seulement). */
-export function AiFeedback({ endpoint, initial }: { endpoint: string, initial: Vote | null }) {
+/**
+ * endpoint : route qui connaît déjà la sortie jugée (réponse de l'assistant, auteur seulement).
+ * taskId : sortie d'une tâche IA, jugée par la route commune /api/ai/feedback.
+ */
+export function AiFeedback({ endpoint, taskId, initial }: { endpoint?: string, taskId?: string, initial: Vote | null }) {
   const { t } = useI18n()
   const { api, errorMessage } = useSession()
   const showToast = useToast()
@@ -34,7 +37,8 @@ export function AiFeedback({ endpoint, initial }: { endpoint: string, initial: V
   async function send(v: Vote, text?: string) {
     setBusy(text ? 'correction' : v)
     try {
-      await api(endpoint, { method: 'POST', body: { vote: v, ...(text ? { correction: text } : {}) } })
+      const body = { vote: v, ...(text ? { correction: text } : {}) }
+      await api(endpoint ?? '/api/ai/feedback', { method: 'POST', body: endpoint ? body : { task_id: taskId, ...body } })
       setVote(v)
       setOpen(false)
       showToast({ body: t('ai.feedback.thanks') })

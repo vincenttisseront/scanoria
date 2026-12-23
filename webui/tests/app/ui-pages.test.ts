@@ -13,7 +13,6 @@ import ScanPage from '~/pages/scans/[id].vue'
 import FindingsPage from '~/pages/findings/index.vue'
 import ProjectsPage from '~/pages/projects/index.vue'
 import NewProjectPage from '~/pages/projects/new.vue'
-import Trends from '~/components/dashboard/Trends.vue'
 import type { ScanDetail } from '~/composables/useScans'
 
 const { toastAdd, navigate } = vi.hoisted(() => ({ toastAdd: vi.fn(), navigate: vi.fn() }))
@@ -92,35 +91,6 @@ describe('résultats regroupés', () => {
     expect((w.vm as unknown as { filters: { q: string } }).filters.q).toBe('src/db.ts')
     expect(document.body.querySelector('[data-testid="group-view"]')).toBeNull()
     expect(callsTo('GET', '/api/findings').at(-1)!.query).toMatchObject({ q: 'src/db.ts' })
-  })
-})
-
-describe('tendance du tableau de bord', () => {
-  it('un projet par ligne, valeur du jour, graves et écart sur 30 jours', async () => {
-    setUser('viewer')
-    const days = Array.from({ length: 30 }, (_, i) => `2026-11-${String(i + 1).padStart(2, '0')}`)
-    route('GET', '/api/findings/trend', () => ({ days, projects: [
-      { project_id: 'a', project_name: 'Alpha', open: [...Array(29).fill(2), 5], severe: [...Array(29).fill(0), 1] },
-      { project_id: 'b', project_name: 'Bêta', open: Array(30).fill(0), severe: Array(30).fill(0) },
-    ] }))
-    await mountIn(Trends)
-    await settle()
-    expect(callsTo('GET', '/api/findings/trend')[0]!.query).toEqual({ days: '30' })
-    const row = document.body.querySelector('[data-testid="trend-a"]')!
-    expect(row.textContent).toContain('Alpha')
-    expect(row.textContent).toContain('1 graves')
-    expect(row.textContent).toContain('+3')
-    expect(row.querySelector('a')!.getAttribute('href')).toBe('/findings?project_id=a')
-    // Un projet sans aucun résultat ouvert sur la période n'est pas affiché.
-    expect(document.body.querySelector('[data-testid="trend-b"]')).toBeNull()
-  })
-
-  it('erreur : message actionnable', async () => {
-    setUser('viewer')
-    route('GET', '/api/findings/trend', () => apiFail(500, 'E_INTERNAL'))
-    await mountIn(Trends)
-    await settle()
-    expect(bodyText()).toContain('Cause probable')
   })
 })
 

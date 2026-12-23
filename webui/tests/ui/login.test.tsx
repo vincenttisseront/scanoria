@@ -99,8 +99,9 @@ describe('connexion', () => {
     const { container, assign } = await renderApp('/login?next=%2F%09%2Fexemple.test', { user: null })
     fill('alice', 'un-mot-de-passe-long')
     await submit(container)
-    await vi.waitFor(() => expect(assign).toHaveBeenCalledWith('/'))
-    expect(assign).toHaveBeenCalledTimes(1)
+    // L'accueil est une page React : le routeur l'ouvre sans recharger, et rien ne part vers un autre hôte.
+    await vi.waitFor(() => expect(callsTo('GET', '/api/dashboard/health').length).toBeGreaterThan(0))
+    expect(assign).not.toHaveBeenCalled()
   })
 
   it('erreur répétée : reprend le focus à chaque envoi', async () => {

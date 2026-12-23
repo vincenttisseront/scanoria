@@ -16,7 +16,6 @@ import { apiFail, bodyText, button, buttons, callsTo, clearBody, click, mountIn,
 import BackupsPage from '~/pages/backups.vue'
 import DestinationModal from '~/components/backup/DestinationModal.vue'
 import KeyModal from '~/components/backup/KeyModal.vue'
-import BackupBanner from '~/components/backup/Banner.vue'
 import type { BackupDestination, BackupOverview, BackupRun } from '#shared/backups'
 
 const { toastAdd } = vi.hoisted(() => ({ toastAdd: vi.fn() }))
@@ -356,45 +355,5 @@ describe('Modale de la clé', () => {
     await settle()
     expect(callsTo('POST', '/api/backups/key')[0]?.body).toEqual({ mode: 'import', value: KEY })
     expect(w.emitted('done')).toHaveLength(1)
-  })
-})
-
-describe('Bandeau du tableau de bord', () => {
-  it('signale un problème aux administrateurs, rien quand tout va bien ou pour un lecteur', async () => {
-    setUser('admin')
-    route('GET', '/api/backups', () => overview({ health: { state: 'untested', last_success_at: '2026-11-30T01:20:00Z', last_restore_test_at: null, failed: [] } }))
-    await mountIn(BackupBanner)
-    await settle()
-    expect(document.body.querySelector('[data-backup-banner="untested"]')).not.toBeNull()
-    expect(bodyText()).toContain('30 jours')
-    resetApi()
-    clearBody()
-    route('GET', '/api/backups', () => overview())
-    await mountIn(BackupBanner)
-    await settle()
-    expect(bodyText()).toContain('nas')
-    resetApi()
-    clearBody()
-    route('GET', '/api/backups', () => overview({ health: { state: 'ok', last_success_at: null, last_restore_test_at: null, failed: [] } }))
-    await mountIn(BackupBanner)
-    await settle()
-    expect(document.body.querySelector('[data-backup-banner]')).toBeNull()
-    resetApi()
-    clearBody()
-    route('GET', '/api/backups', () => overview({ health: { state: 'external', last_success_at: null, last_restore_test_at: null, failed: [] } }))
-    await mountIn(BackupBanner)
-    await settle()
-    expect(document.body.querySelector('[data-backup-banner]')).toBeNull()
-    resetApi()
-    clearBody()
-    route('GET', '/api/backups', () => apiFail(500, 'E_INTERNAL'))
-    await mountIn(BackupBanner)
-    await settle()
-    expect(document.body.querySelector('[data-backup-banner]')).toBeNull()
-    const before = callsTo('GET', '/api/backups').length
-    setUser('viewer')
-    await mountIn(BackupBanner)
-    await settle()
-    expect(callsTo('GET', '/api/backups')).toHaveLength(before)
   })
 })
