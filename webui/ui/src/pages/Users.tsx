@@ -25,6 +25,7 @@ import { KeyRound, Pencil, Trash2, UserPlus } from 'lucide-react'
 import { ROLES, passwordSchema, userCreateSchema, type Role } from '#shared/schemas'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { FormDialog } from '../components/FormDialog'
+import { Panel } from '../components/Panel'
 import { useFormat } from '../lib/format'
 import { useI18n } from '../lib/i18n'
 import { useSession } from '../lib/session'
@@ -235,7 +236,9 @@ export default function UsersPage() {
       )}
     >
       {loadError && <Banner status="error" collapsible={false} title={loadError} />}
-      <Table data={users} columns={columns} idKey="id" emptyState={loading ? <Spinner label={t('app.loading')} /> : <EmptyState title={t('common.none')} isCompact />} />
+      <Panel>
+        <Table data={users} columns={columns} idKey="id" emptyState={loading ? <Spinner label={t('app.loading')} /> : <EmptyState title={t('common.none')} isCompact />} />
+      </Panel>
 
       <FormDialog
         isOpen={createOpen}

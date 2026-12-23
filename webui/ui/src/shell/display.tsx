@@ -6,8 +6,8 @@
 // passe au composant Theme d'Astryx ; la densité est lue par les tables et les
 // listes (Table density="compact"), comme le recommande Astryx.
 
-import { createContext, useContext, useMemo, useState, type ReactNode } from 'react'
-import { readDensity, readTheme, saveDensity, saveTheme, type Density, type ThemeMode } from '../lib/prefs'
+import { createContext, useContext, useLayoutEffect, useMemo, useState, type ReactNode } from 'react'
+import { applyDensity, readDensity, readTheme, saveDensity, saveTheme, type Density, type ThemeMode } from '../lib/prefs'
 
 interface Display {
   theme: ThemeMode
@@ -21,6 +21,7 @@ const Ctx = createContext<Display | null>(null)
 export function DisplayProvider({ children }: { children: (theme: ThemeMode) => ReactNode }) {
   const [theme, setThemeState] = useState<ThemeMode>(readTheme)
   const [density, setDensityState] = useState<Density>(readDensity)
+  useLayoutEffect(() => applyDensity(density), [density])
   const value = useMemo<Display>(() => ({
     theme,
     setTheme: (m) => {

@@ -9,7 +9,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Banner } from '@astryxdesign/core/Banner'
 import { Button } from '@astryxdesign/core/Button'
-import { Heading } from '@astryxdesign/core/Heading'
 import { HStack } from '@astryxdesign/core/HStack'
 import { Icon } from '@astryxdesign/core/Icon'
 import { IconButton } from '@astryxdesign/core/IconButton'
@@ -18,11 +17,11 @@ import { Spinner } from '@astryxdesign/core/Spinner'
 import { Table, type TableColumn } from '@astryxdesign/core/Table'
 import { Text } from '@astryxdesign/core/Text'
 import { useToast } from '@astryxdesign/core/Toast'
-import { VStack } from '@astryxdesign/core/VStack'
 import { RefreshCw, Undo2 } from 'lucide-react'
 import { SEVERITIES, type Severity } from '#shared/analysis'
 import { SeverityBadge } from '../components/SeverityBadge'
 import { useFormat } from '../lib/format'
+import { Panel } from '../components/Panel'
 import { useI18n } from '../lib/i18n'
 import { useSession } from '../lib/session'
 import { PageFrame } from '../shell/PageFrame'
@@ -143,10 +142,9 @@ export default function SeveritiesPage() {
         ? <Spinner label={t('app.loading')} />
         : <Text as="p" display="block" color="secondary">{t('findings.severities.none')}</Text>)}
       {modules.map(([moduleId, list]) => (
-        <VStack key={moduleId} gap={2}>
-          <Heading level={2}>{moduleId}</Heading>
+        <Panel key={moduleId} title={moduleId}>
           <Table data={list} columns={columns} idKey={rowKey} density="compact" />
-        </VStack>
+        </Panel>
       ))}
     </PageFrame>
   )

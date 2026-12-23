@@ -13,7 +13,6 @@ import { Button } from '@astryxdesign/core/Button'
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput'
 import { CodeBlock } from '@astryxdesign/core/CodeBlock'
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog'
-import { Divider } from '@astryxdesign/core/Divider'
 import { EmptyState } from '@astryxdesign/core/EmptyState'
 import { Heading } from '@astryxdesign/core/Heading'
 import { HStack } from '@astryxdesign/core/HStack'
@@ -30,6 +29,7 @@ import { VStack } from '@astryxdesign/core/VStack'
 import { Download, KeyRound, Trash2 } from 'lucide-react'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { FormDialog } from '../components/FormDialog'
+import { Panel } from '../components/Panel'
 import { useFormat } from '../lib/format'
 import { useI18n } from '../lib/i18n'
 import { useSession } from '../lib/session'
@@ -351,8 +351,8 @@ export default function McpPage() {
       {loadError && <Banner status="error" collapsible={false} title={loadError} />}
       {mine && !mine.enabled && <Banner status="warning" collapsible={false} title={t('mcp.disabledBanner')} />}
 
-      <VStack gap={3}>
-        <Text as="p" display="block" color="secondary">{t('mcp.intro')}</Text>
+      <Panel help={t('mcp.intro')}>
+        {!mine && loading && <Spinner label={t('app.loading')} />}
         {mine && (
           <VStack gap={1}>
             <Text as="p" display="block">{t('mcp.endpoint')}</Text>
@@ -364,63 +364,57 @@ export default function McpPage() {
             <CodeBlock code={claudeOAuthCommand(mine.endpoint)} language="bash" width="100%" isWrapped hasCopyButton data-testid="mcp-oauth-command" />
           </VStack>
         )}
-      </VStack>
+      </Panel>
 
-      <VStack gap={3}>
-        <Heading level={2}>{t('mcp.mine')}</Heading>
+      <Panel title={t('mcp.mine')}>
         <Table data={mine?.items ?? []} columns={tokenColumns(false)} idKey="id" emptyState={empty(t('mcp.noTokens'))} data-testid="mcp-mine" />
-      </VStack>
+      </Panel>
 
-      <VStack gap={3}>
-        <Heading level={2}>{t('mcp.myCalls')}</Heading>
+      <Panel title={t('mcp.myCalls')}>
         <Table data={keyed(mine?.calls ?? [])} columns={callColumns(false)} idKey="key" emptyState={empty(t('mcp.noCalls'))} />
-      </VStack>
+      </Panel>
 
       {isAdmin && system && (
-        <>
-          <Divider />
-          <VStack gap={3} data-testid="mcp-admin">
-            <Heading level={2}>{t('mcp.adminTitle')}</Heading>
-            <Switch label={t('mcp.switch')} description={t('mcp.switchHelp')} value={system.enabled} isDisabled={switching} onChange={v => void setEnabled(v)} />
-            <Heading level={3}>{t('mcp.tunnelTitle')}</Heading>
-            <Text as="p" display="block" type="supporting" color="secondary">{t('mcp.tunnelHelp')}</Text>
-            <HStack gap={2} vAlign="end" wrap="wrap">
-              <TextInput
-                label={t('mcp.tunnelUrl')}
-                isOptional
-                autoComplete="off"
-                placeholder="https://scanoria.abc123.tunnel.exemple.test/mcp"
-                value={tunnel}
-                onChange={setTunnel}
-                status={tunnelValid ? undefined : { type: 'error', message: t('mcp.tunnelInvalid') }}
-                width={460}
+        <Panel title={t('mcp.adminTitle')} testId="mcp-admin">
+          <Switch label={t('mcp.switch')} description={t('mcp.switchHelp')} value={system.enabled} isDisabled={switching} onChange={v => void setEnabled(v)} />
+          <Heading level={3}>{t('mcp.tunnelTitle')}</Heading>
+          <Text as="p" display="block" type="supporting" color="secondary">{t('mcp.tunnelHelp')}</Text>
+          <HStack gap={2} vAlign="end" wrap="wrap">
+            <TextInput
+              label={t('mcp.tunnelUrl')}
+              isOptional
+              autoComplete="off"
+              placeholder="https://scanoria.abc123.tunnel.exemple.test/mcp"
+              value={tunnel}
+              onChange={setTunnel}
+              status={tunnelValid ? undefined : { type: 'error', message: t('mcp.tunnelInvalid') }}
+              width={460}
+            />
+            <Button label={t('common.save')} isLoading={savingTunnel} isDisabled={!tunnelValid || tunnelClean === (system.tunnel_url ?? '')} onClick={() => void saveTunnel()} />
+          </HStack>
+          {tunnelValues && (
+            <VStack gap={1} data-testid="mcp-tunnel-values">
+              <Text as="p" display="block">{t('mcp.tunnelValues')}</Text>
+              <CodeBlock
+                code={[
+                  `${t('mcp.tunnelConnector')} : ${tunnelValues.connector}`,
+                  `Issuer : ${tunnelValues.issuer}`,
+                  `Authorization endpoint : ${tunnelValues.authorization}`,
+                  `Token endpoint : ${tunnelValues.token}`,
+                  `Registration endpoint : ${tunnelValues.registration}`,
+                ].join('\n')}
+                width="100%"
+                isWrapped
+                hasCopyButton
               />
-              <Button label={t('common.save')} isLoading={savingTunnel} isDisabled={!tunnelValid || tunnelClean === (system.tunnel_url ?? '')} onClick={() => void saveTunnel()} />
-            </HStack>
-            {tunnelValues && (
-              <VStack gap={1} data-testid="mcp-tunnel-values">
-                <Text as="p" display="block">{t('mcp.tunnelValues')}</Text>
-                <CodeBlock
-                  code={[
-                    `${t('mcp.tunnelConnector')} : ${tunnelValues.connector}`,
-                    `Issuer : ${tunnelValues.issuer}`,
-                    `Authorization endpoint : ${tunnelValues.authorization}`,
-                    `Token endpoint : ${tunnelValues.token}`,
-                    `Registration endpoint : ${tunnelValues.registration}`,
-                  ].join('\n')}
-                  width="100%"
-                  isWrapped
-                  hasCopyButton
-                />
-              </VStack>
-            )}
-            <Heading level={3}>{t('mcp.allTokens')}</Heading>
-            <Table data={system.tokens} columns={tokenColumns(true)} idKey="id" emptyState={empty(t('mcp.noTokens'))} data-testid="mcp-all" />
-            <Heading level={3}>{t('mcp.journal')}</Heading>
-            <Text as="p" display="block" type="supporting" color="secondary">{t('mcp.journalHelp', { days: String(system.calls_retention_days) })}</Text>
-            <Table data={keyed(system.calls)} columns={callColumns(true)} idKey="key" emptyState={empty(t('mcp.noCalls'))} />
-          </VStack>
-        </>
+            </VStack>
+          )}
+          <Heading level={3}>{t('mcp.allTokens')}</Heading>
+          <Table data={system.tokens} columns={tokenColumns(true)} idKey="id" emptyState={empty(t('mcp.noTokens'))} data-testid="mcp-all" />
+          <Heading level={3}>{t('mcp.journal')}</Heading>
+          <Text as="p" display="block" type="supporting" color="secondary">{t('mcp.journalHelp', { days: String(system.calls_retention_days) })}</Text>
+          <Table data={keyed(system.calls)} columns={callColumns(true)} idKey="key" emptyState={empty(t('mcp.noCalls'))} />
+        </Panel>
       )}
 
       <ConfirmDialog

@@ -27,9 +27,9 @@ export const calls: Call[] = []
 
 /** Réponse d'erreur de l'API, au format de apiError (server/utils/http.ts). */
 export class Fail {
-  constructor(public status: number, public code: string) {}
+  constructor(public status: number, public code: string, public reason?: string) {}
 }
-export const apiFail = (status: number, code: string) => new Fail(status, code)
+export const apiFail = (status: number, code: string, reason?: string) => new Fail(status, code, reason)
 
 export function route(method: string, url: string, handler: Handler): void {
   routes.set(`${method} ${url}`, handler)
@@ -50,7 +50,7 @@ export function resetApi(): void {
     const handler = routes.get(`${method} ${input.split('?')[0]}`)
     if (!handler) return new Response(JSON.stringify({ data: { code: 'E_NOT_FOUND' } }), { status: 404 })
     const out = handler(call)
-    if (out instanceof Fail) return new Response(JSON.stringify({ statusCode: out.status, data: { code: out.code } }), { status: out.status })
+    if (out instanceof Fail) return new Response(JSON.stringify({ statusCode: out.status, data: { code: out.code, reason: out.reason } }), { status: out.status })
     return new Response(out === undefined ? '' : JSON.stringify(out), { status: 200 })
   }))
 }

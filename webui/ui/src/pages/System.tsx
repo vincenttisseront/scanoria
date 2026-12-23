@@ -8,8 +8,6 @@ import { useEffect, useState } from 'react'
 import { Banner } from '@astryxdesign/core/Banner'
 import { Button } from '@astryxdesign/core/Button'
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput'
-import { Divider } from '@astryxdesign/core/Divider'
-import { Heading } from '@astryxdesign/core/Heading'
 import { HStack } from '@astryxdesign/core/HStack'
 import { Text } from '@astryxdesign/core/Text'
 import { TextArea } from '@astryxdesign/core/TextArea'
@@ -17,6 +15,7 @@ import { TextInput } from '@astryxdesign/core/TextInput'
 import { VStack } from '@astryxdesign/core/VStack'
 import { CIDR_RE, fqdnSchema } from '#shared/schemas'
 import { ConfirmDialog } from '../components/ConfirmDialog'
+import { Panel } from '../components/Panel'
 import { RequestProgress } from '../components/RequestProgress'
 import { StateAlert } from '../components/StateAlert'
 import { useApplianceState } from '../lib/appliance-state'
@@ -86,11 +85,7 @@ export default function SystemPage() {
     <PageFrame title={t('system.title')}>
       <StateAlert data={data} failed={failed} />
 
-      <VStack gap={3}>
-        <VStack gap={1}>
-          <Heading level={2}>{t('system.hostname.title')}</Heading>
-          <Text as="p" display="block" color="secondary">{t('system.hostname.help')}</Text>
-        </VStack>
+      <Panel title={t('system.hostname.title')} help={t('system.hostname.help')}>
         {currentFqdn && <Text as="p" display="block">{t('system.hostname.current', { fqdn: currentFqdn })}</Text>}
         <TextInput
           label={t('system.hostname.label')}
@@ -117,15 +112,9 @@ export default function SystemPage() {
           )}
           <RequestProgress active={hostnameReq.running} label={hostnameReq.label} />
         </HStack>
-      </VStack>
+      </Panel>
 
-      <Divider />
-
-      <VStack gap={3}>
-        <VStack gap={1}>
-          <Heading level={2}>{t('system.networks.title')}</Heading>
-          <Text as="p" display="block" color="secondary">{t('system.networks.help')}</Text>
-        </VStack>
+      <Panel title={t('system.networks.title')} help={t('system.networks.help')}>
         {session.state.address && <Text as="p" display="block">{t('system.networks.yourAddress', { address: session.state.address })}</Text>}
         <TextArea
           label={t('system.networks.label')}
@@ -157,7 +146,7 @@ export default function SystemPage() {
           <RequestProgress active={networksReq.running} label={networksReq.label} />
         </HStack>
         {!isAdmin && <Text as="p" display="block" color="secondary">{t('common.adminOnly')}</Text>}
-      </VStack>
+      </Panel>
 
       <ConfirmDialog
         isOpen={hostnameOpen}

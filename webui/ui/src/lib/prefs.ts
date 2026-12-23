@@ -42,6 +42,29 @@ export function readDensity(): Density {
   return read(DENSITY_KEY) === 'compact' ? 'compact' : 'comfortable'
 }
 
+/** Densité compacte : texte de base à 14 px, comme html.density-compact côté Vue (main.css). */
+export function applyDensity(value: Density): void {
+  document.documentElement.style.fontSize = value === 'compact' ? '87.5%' : ''
+}
+
 export function saveDensity(value: Density): void {
   write(DENSITY_KEY, value)
+}
+
+// Menu replié ou non : même cookie que la barre latérale de la console Vue
+// (UDashboardSidebar id="menu"), pour garder l'état d'une interface à l'autre.
+const SIDEBAR_COOKIE = 'dashboard-sidebar-menu'
+
+export function readSidebarCollapsed(): boolean {
+  const raw = document.cookie.split('; ').find(c => c.startsWith(`${SIDEBAR_COOKIE}=`))?.slice(SIDEBAR_COOKIE.length + 1)
+  try {
+    return (JSON.parse(decodeURIComponent(raw ?? '')) as { collapsed?: unknown }).collapsed === true
+  }
+  catch {
+    return false
+  }
+}
+
+export function saveSidebarCollapsed(collapsed: boolean): void {
+  document.cookie = `${SIDEBAR_COOKIE}=${encodeURIComponent(JSON.stringify({ size: 15, collapsed }))}; path=/; samesite=lax; secure`
 }
