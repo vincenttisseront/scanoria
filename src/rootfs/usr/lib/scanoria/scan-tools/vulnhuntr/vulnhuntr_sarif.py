@@ -252,6 +252,37 @@ def ai_timeout():
         return 3600
 
 
+THINK_RE = re.compile(r"<think>.*?(?:</think>|\Z)", re.S | re.I)
+SUMMARY_RE = re.compile(r"</?summary>", re.I)
+MAX_SUMMARY = 4000
+
+
+def tagged(upstream):
+    """extract_between_tags de l'amont, qui prend le premier élément sans vérifier : un modèle
+    qui répond sans les balises <summary> arrêtait toute l'analyse (IndexError). Son texte entier,
+    borné, sert alors de résumé ; une réponse vide donne un résumé vide."""
+    def extract(tag, string, strip=False):
+        text = THINK_RE.sub("", string or "")
+        found = upstream(tag, text, strip)
+        if found:
+            return found
+        print("vulnhuntr: résumé du README sans balises, texte repris tel quel", file=sys.stderr, flush=True)
+        return [SUMMARY_RE.sub("", text).strip()[:MAX_SUMMARY]]
+    return extract
+
+
+def structured(llm, llms, messages, max_tokens, model):
+    """Requête dont la réponse suit le schéma JSON du rapport : l'amont ne demande que « du JSON »,
+    et un modèle local oublie alors des champs, ce qui fait échouer l'analyse."""
+    try:
+        return llm.client.chat.completions.create(
+            model=llm.model, messages=messages, max_tokens=max_tokens,
+            response_format={"type": "json_schema",
+                             "json_schema": {"name": model.__name__, "schema": model.model_json_schema()}})
+    except llms.openai.OpenAIError as e:
+        raise llms.LLMError("%s: %s" % (type(e).__name__, e)) from e
+
+
 def analyse(src, out, min_conf):
     for k in list(os.environ):
         if k.startswith(("ANTHROPIC_", "OLLAMA_")):
@@ -279,6 +310,7 @@ def analyse(src, out, min_conf):
         import builtins
         import vulnhuntr.__main__ as vh
         vh.print = lambda *a, **k: None  # rapports lisibles inutiles : le journal JSON suffit
+        vh.extract_between_tags = tagged(vh.extract_between_tags)
         from vulnhuntr import LLMs
         send = LLMs.ChatGPT.send_message
         cap = TESTBED_MAX_TOKENS if testbed else None
@@ -289,7 +321,10 @@ def analyse(src, out, min_conf):
             t0 = time.monotonic()
             print("vulnhuntr: requête %d au modèle" % next(calls), file=sys.stderr, flush=True)
             try:
-                return send(self, messages, min(max_tokens, cap) if cap else max_tokens, response_model)
+                limit = min(max_tokens, cap) if cap else max_tokens
+                if response_model is not None:
+                    return structured(self, LLMs, messages, limit, response_model)
+                return send(self, messages, limit, response_model)
             finally:
                 print("vulnhuntr: réponse après %d s" % (time.monotonic() - t0), file=sys.stderr, flush=True)
         LLMs.ChatGPT.send_message = traced

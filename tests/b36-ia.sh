@@ -319,6 +319,7 @@ EOF
 cat > "$TMP/fakevh/vulnhuntr/__main__.py" <<'EOF'
 import json, os, sys
 from vulnhuntr import LLMs
+def extract_between_tags(tag, string, strip=False): return []
 def run():
     work = sys.argv[sys.argv.index("-r") + 1]
     info = {"readme": os.path.exists(os.path.join(work, "README.md")), "passes": len(list(range(7))),
@@ -335,6 +336,35 @@ spec = importlib.util.spec_from_file_location("conv", sys.argv[1]); m = importli
 m.VENDOR = sys.argv[2]; m.OUT_DIR = sys.argv[3]
 print("rc", m.analyse(sys.argv[4], sys.argv[3] + "/o.sarif", 7))' "$VH" "$TMP/fakevh" "$TMP/tbout" "$TMP/tbsrc" 2>&1 | tr '\n' ' ')
 expect "vulnhuntr : banc d'essai sans README, sans passe de contexte, réponses bornées" "$tbinfo" 'vulnhuntr: requête 1 au modèle vulnhuntr: réponse après 0 s vulnhuntr: 1 result(s) rc 0 {"readme": false, "passes": 0, "tokens": 2048, "client": [["api_key", "k"], ["max_retries", 0], ["timeout", 240]]} '
+# 1.4.21 : modèle qui résume le README sans balises <summary> (extraction de l'amont, reprise telle quelle).
+vhtag() { pycall "$VH" 'import re
+def up(tag, string, strip=False): return re.findall(f"<{tag}>(.+?)</{tag}>", string, re.DOTALL)
+print(m.tagged(up)("summary", args[0])[0])' "$1" 2> /dev/null; }
+expect "vulnhuntr : résumé balisé gardé" "$(vhtag 'Voici : <summary>API web</summary> fin')" "API web"
+expect "vulnhuntr : résumé sans balises repris" "$(vhtag 'API web Flask')" "API web Flask"
+expect "vulnhuntr : balise jamais refermée, réflexion du modèle retirée" "$(vhtag '<think><summary>brouillon</summary></think><summary>API web')" "API web"
+expect "vulnhuntr : réponse vide, résumé vide" "[$(vhtag '')]" "[]"
+expect "vulnhuntr : l'amont prend toujours le premier élément sans vérifier (contournement utile)" \
+	"$(grep -c 'extract_between_tags("summary", summary)\[0\]' "$TOOLS/vulnhuntr/vendor/vulnhuntr/__main__.py")" 1
+# shellcheck disable=SC2016
+expect "vulnhuntr : rapport demandé selon son schéma JSON, erreur du client nommée" "$(pycall "$VH" '
+class Err(Exception): pass
+class L:
+    class openai: OpenAIError = Err
+    class LLMError(Exception): pass
+class M:
+    @classmethod
+    def model_json_schema(c): return {"type": "object"}
+class C:
+    model = "scanoria"
+    def __init__(s, fail): s.fail = fail; s.client = s.chat = s.completions = s
+    def create(s, **k):
+        if s.fail: raise Err("coupé")
+        return k
+k = m.structured(C(False), L, [], 9, M)
+print(k["model"], k["max_tokens"], k["response_format"])
+try: m.structured(C(True), L, [], 9, M)
+except L.LLMError as e: print(e)' | tr '\n' '|')" "scanoria 9 {'type': 'json_schema', 'json_schema': {'name': 'M', 'schema': {'type': 'object'}}}|Err: coupé|"
 rc=0; env -u OPENAI_BASE_URL -u OPENAI_API_KEY python3 -I "$VH" /src /out/vx.sarif > /dev/null 2>&1 || rc=$?
 expect "vulnhuntr : sans relais, panne d'infrastructure" "$rc" 3
 rc=0; python3 -I "$VH" /src /out/vx.sarif 11 > /dev/null 2>&1 || rc=$?
