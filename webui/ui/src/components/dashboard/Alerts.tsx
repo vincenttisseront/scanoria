@@ -3,7 +3,7 @@
 //
 // Alertes du tableau de bord, en une carte d'une ligne par alerte, affichée
 // seulement quand il y a quelque chose à signaler ; une lecture qui échoue
-// n'affiche rien.
+// n'affiche rien de plus et garde ce qui était déjà affiché.
 // - Projets nouvellement touchés par une re-corrélation (F3) : la liste
 //   expire côté serveur (48 h, 7 jours pour un paquet malveillant).
 // - Vigilance (F19, G14) : module de l'appliance vulnérable avec mise à jour
@@ -55,14 +55,15 @@ export function DashboardAlerts({ ref }: { ref?: Ref<AlertsHandle> }) {
   const [backup, setBackup] = useState<BackupHealth | null>(null)
 
   const reload = useCallback(async () => {
+    // undefined : lecture en échec, la dernière valeur lue reste affichée.
     const [e, v, b] = await Promise.all([
-      api<{ items: Exposure[] }>('/api/components/exposures').then(r => r.items).catch(() => []),
-      api<Vigilance>('/api/vigilance').catch(() => null),
-      isAdmin ? api<{ health: BackupHealth }>('/api/backups').then(r => r.health).catch(() => null) : Promise.resolve(null),
+      api<{ items: Exposure[] }>('/api/components/exposures').then(r => r.items).catch(() => undefined),
+      api<Vigilance>('/api/vigilance').catch(() => undefined),
+      isAdmin ? api<{ health: BackupHealth }>('/api/backups').then(r => r.health).catch(() => undefined) : Promise.resolve(null),
     ])
-    setExposures(e)
-    setVigilance(v)
-    setBackup(b)
+    if (e !== undefined) setExposures(e)
+    if (v !== undefined) setVigilance(v)
+    if (b !== undefined) setBackup(b)
   }, [api, isAdmin])
   useEffect(() => {
     void reload()

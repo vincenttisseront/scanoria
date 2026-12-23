@@ -7,7 +7,7 @@
 // période. Un clic ouvre les résultats du projet. La tendance arrive par une
 // lecture séparée (GET /api/findings/trend) : la liste s'affiche sans elle.
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Button } from '@astryxdesign/core/Button'
 import { HStack } from '@astryxdesign/core/HStack'
 import { Icon } from '@astryxdesign/core/Icon'
@@ -102,15 +102,18 @@ function ProjectRow({ project, trend, days, showTrend, onPoint }: {
   )
 }
 
-export function ProjectsPanel({ overview, trend, trendLoading, showTrend }: {
+export function ProjectsPanel({ overview, trend, trendLoading, trendFailed = false, showTrend }: {
   overview: Overview
   trend: TrendResponse | null
   trendLoading: boolean
+  trendFailed?: boolean
   showTrend: boolean
 }) {
   const { t, tn } = useI18n()
   // Valeurs du jour survolé, lues à côté de la légende : la ligne ne bouge pas sous le pointeur.
   const [point, setPoint] = useState<string | null>(null)
+  // Une tendance relue peut retirer la courbe survolée : son texte ne doit pas rester.
+  useEffect(() => setPoint(null), [trend])
   const byProject = new Map((trend?.projects ?? []).map(p => [p.project_id, p]))
   const hidden = overview.projects.total - overview.top_projects.length
   return (
@@ -132,6 +135,9 @@ export function ProjectsPanel({ overview, trend, trendLoading, showTrend }: {
           {trendLoading && !trend && <Spinner size="sm" aria-label={t('app.loading')} />}
           {point && <Text type="supporting" weight="medium" data-testid="trend-point">{point}</Text>}
         </HStack>
+      )}
+      {trendFailed && !trend && (
+        <Text type="supporting" color="secondary" data-testid="trend-unavailable">{t('dashboard.trends.unavailable')}</Text>
       )}
       <VStack as="ul" gap={0}>
         {overview.top_projects.map(p => (

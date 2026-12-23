@@ -12,7 +12,7 @@
 // Sans projet, les blocs 3 et 4 laissent la place aux premiers pas.
 // Santé et chiffres sont relus chaque minute et au retour sur l'onglet.
 
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
 import { Button } from '@astryxdesign/core/Button'
 import { EmptyState } from '@astryxdesign/core/EmptyState'
 import { Grid, GridSpan } from '@astryxdesign/core/Grid'
@@ -45,19 +45,26 @@ export default function DashboardPage() {
   const health = useLiveQuery<Health>('/api/dashboard/health')
   const overview = useLiveQuery<Overview>('/api/dashboard/overview')
   const trend = useLiveQuery<TrendResponse>('/api/findings/trend?days=30', 0)
-  const veille = useLiveQuery<{ total: number }>('/api/veille?days=7&risk=high&limit=1', 0)
+  const veille = useLiveQuery<{ total: number, truncated?: boolean }>('/api/veille?days=7&risk=high&limit=1', 0)
   const appliance = useApplianceState()
   const diagnosis = useApplianceDiagnosis()
   const alerts = useRef<AlertsHandle>(null)
   const isWide = useMediaQuery('(min-width: 1280px)')
   const hasRoomForTrend = useMediaQuery('(min-width: 640px)')
 
-  const loading = health.loading || overview.loading || trend.loading || veille.loading
+  // Indicateur du bouton Actualiser : l'action demandée seulement, pas la relecture de chaque minute.
+  const [refreshing, setRefreshing] = useState(false)
   async function refreshAll() {
-    await Promise.all([
-      health.reload(), overview.reload(), trend.reload(), veille.reload(),
-      appliance.refresh(), diagnosis.refresh(), alerts.current?.reload(),
-    ])
+    setRefreshing(true)
+    try {
+      await Promise.all([
+        health.reload(), overview.reload(), trend.reload(), veille.reload(),
+        appliance.refresh(), diagnosis.refresh(), alerts.current?.reload(),
+      ])
+    }
+    finally {
+      setRefreshing(false)
+    }
   }
   async function afterSelftest() {
     await Promise.all([appliance.refresh(), health.reload(), diagnosis.refresh()])
@@ -76,7 +83,7 @@ export default function DashboardPage() {
           label={t('common.refresh')}
           variant="ghost"
           icon={<Icon icon={RefreshCw} />}
-          isLoading={loading}
+          isLoading={refreshing}
           onClick={() => void refreshAll()}
           data-testid="dashboard-refresh"
         />
@@ -113,12 +120,12 @@ export default function DashboardPage() {
           )
         : !(overview.failed && !data) && (
             <>
-              <KeyFigures overview={data} advisories={advisories} />
+              <KeyFigures overview={data} advisories={advisories} advisoriesTruncated={veille.data?.truncated === true} />
               {data
                 ? (
                     <Grid columns={isWide ? 3 : 1} gap={6} align="start">
                       <GridSpan columns={isWide ? 2 : 1}>
-                        <ProjectsPanel overview={data} trend={trend.data} trendLoading={trend.loading} showTrend={hasRoomForTrend} />
+                        <ProjectsPanel overview={data} trend={trend.data} trendLoading={trend.loading} trendFailed={trend.failed} showTrend={hasRoomForTrend} />
                       </GridSpan>
                       <RecentScans overview={data} />
                     </Grid>

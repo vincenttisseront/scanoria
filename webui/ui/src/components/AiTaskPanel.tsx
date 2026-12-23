@@ -38,6 +38,9 @@ export interface AiTask {
 }
 interface OutputResponse { enabled: boolean, opt_out: boolean, task: AiTask | null }
 
+/** Relectures au rythme de pollMs avant de ralentir (dix fois moins souvent) : une tâche bloquée ne sollicite pas le serveur sans fin. */
+export const SLOW_AFTER = 20
+
 export interface AiTaskPanelProps {
   kind: string
   subjectId: string
@@ -55,15 +58,17 @@ export function AiTaskPanel({ kind, subjectId, title, apiPath, askLabel, pollMs 
   const { api } = useSession()
   const [data, setData] = useState<OutputResponse | null>(null)
   const [requesting, setRequesting] = useState(false)
+  const [polls, setPolls] = useState(0)
   const alive = useRef(true)
 
   const load = useCallback(async () => {
     const read = apiPath
       ? api<OutputResponse>(apiPath, { query: { subject_id: subjectId, locale } })
       : api<OutputResponse>('/api/ai/output', { query: { kind, subject_id: subjectId, locale } })
-    // Lecture en échec : rien n'est affiché, comme sans connecteur.
+    // Première lecture en échec : rien n'est affiché, comme sans connecteur. Relecture en échec : la dernière
+    // réponse reste (une tâche en attente ne fait pas disparaître le cadre).
     const out = await read.catch(() => null)
-    if (alive.current) setData(out)
+    if (alive.current) setData(previous => out ?? previous)
   }, [api, apiPath, kind, subjectId, locale])
 
   useEffect(() => {
@@ -79,12 +84,16 @@ export function AiTaskPanel({ kind, subjectId, title, apiPath, askLabel, pollMs 
   // Tant que la tâche attend ou tourne, la sortie est relue sans recharger la page.
   useEffect(() => {
     if (requesting || (status !== 'queued' && status !== 'running')) return
-    const timer = setTimeout(() => void load(), pollMs)
+    const timer = setTimeout(() => {
+      setPolls(n => n + 1)
+      void load()
+    }, polls < SLOW_AFTER ? pollMs : pollMs * 10)
     return () => clearTimeout(timer)
-  }, [requesting, status, data, load, pollMs])
+  }, [requesting, status, polls, load, pollMs])
 
   async function ask() {
     setRequesting(true)
+    setPolls(0)
     try {
       if (apiPath) await api(apiPath, { method: 'POST', body: { subject_id: subjectId, locale } })
       else await api('/api/ai/explain', { method: 'POST', body: { kind, subject_id: subjectId, locale } })

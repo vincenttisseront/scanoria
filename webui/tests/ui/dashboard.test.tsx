@@ -12,6 +12,7 @@ import { pause } from '#ui/lib/helper-request'
 import { translatePlural } from '#ui/lib/i18n'
 import { useFormat } from '#ui/lib/format'
 import { useLiveQuery } from '#ui/lib/useLiveQuery'
+import { AiTaskPanel, SLOW_AFTER } from '#ui/components/AiTaskPanel'
 import { actionLink } from '#ui/components/ApplianceDiagnosis'
 import { diskTone, statusDot, tlsDaysLeft } from '#ui/components/dashboard/ApplianceSection'
 import { scanState } from '#ui/components/dashboard/RecentScans'
@@ -131,6 +132,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   vi.useRealTimers()
+  vi.unstubAllGlobals()
 })
 
 describe('santé globale', () => {
@@ -251,6 +253,13 @@ describe('chiffres clés', () => {
     expect(text('figure-advisories')).toContain('Veille indisponible pour le moment')
   })
 
+  it('veille tronquée : le chiffre est un minimum', async () => {
+    page({ veille: { total: 12, truncated: true, items: [] } })
+    await renderApp('/')
+    expect(text('figure-advisories-value')).toBe('12+')
+    expect(linkIn('figure-advisories')!.getAttribute('aria-label') ?? text('figure-advisories')).toContain('12+')
+  })
+
   it('en anglais', async () => {
     page()
     await renderApp('/', { locale: 'en', user: user('viewer', { locale: 'en' }) })
@@ -318,6 +327,7 @@ describe('projets les plus exposés et dernières analyses', () => {
     expect(within(screen.getByTestId(`project-${P1}`)).getByTestId('project-open').textContent).toBe('37')
     expect(screen.queryByTestId('sparkline')).toBeNull()
     expect(screen.queryByTestId('trend-delta')).toBeNull()
+    expect(text('trend-unavailable')).toBe('Tendance sur 30 jours illisible pour le moment.')
     r.unmount()
 
     screenWidth(390)
@@ -488,6 +498,26 @@ describe('alertes', () => {
     expect(screen.queryByTestId('vigilance-canary-banner')).toBeNull()
   })
 
+  it('une relecture en échec garde les alertes déjà affichées', async () => {
+    page()
+    route('GET', '/api/components/exposures', () => ({ items: [exposure()] }))
+    route('GET', '/api/vigilance', () => ({ alerts: [], canaries: { failing: ['gitleaks'] } }))
+    await renderApp('/')
+    expect(screen.getByTestId('exposure-banner')).not.toBeNull()
+    route('GET', '/api/components/exposures', () => apiFail(500, 'E_INTERNAL'))
+    route('GET', '/api/vigilance', () => apiFail(500, 'E_INTERNAL'))
+    fireEvent.click(screen.getByTestId('dashboard-refresh'))
+    await settle()
+    expect(screen.getByTestId('exposure-banner')).not.toBeNull()
+    expect(screen.getByTestId('vigilance-canary-banner')).not.toBeNull()
+    // Une relecture réussie et vide les retire.
+    route('GET', '/api/components/exposures', () => ({ items: [] }))
+    route('GET', '/api/vigilance', () => ({ alerts: [], canaries: { failing: [] } }))
+    fireEvent.click(screen.getByTestId('dashboard-refresh'))
+    await settle()
+    expect(screen.queryByTestId('dashboard-alerts')).toBeNull()
+  })
+
   it('sauvegardes, pour un administrateur : échec, état à corriger, rien si saines ou externes', async () => {
     const backups = (h: Record<string, unknown>) => route('GET', '/api/backups', () => ({ health: { state: 'ok', last_success_at: null, last_restore_test_at: null, failed: [], ...h } }))
     page()
@@ -533,6 +563,7 @@ describe('appliance', () => {
     expect(text('update-available')).toBe('Version 1.4.19 disponible')
     expect(href(screen.getByTestId('update-available').closest('a'))).toBe('/updates')
     expect(identity.textContent).toContain('4 vCPU, 8192 Mo')
+    expect(text('update-check')).toBe('Aucune recherche effectuée')
     expect(identity.textContent).toContain('Expire le')
     expect(href(within(identity).getByRole('link', { name: /Expire le/ }))).toBe('/system/tls')
     expect(identity.textContent).toContain('Règles chargées')
@@ -555,17 +586,18 @@ describe('appliance', () => {
 
   it('appliance à jour, pare-feu non chargé, tests jamais lancés, service système occupé', async () => {
     page({ state: state({
-      update: { available: false },
+      update: { available: false, last_check_at: '2026-12-23T03:00:00Z' },
       firewall: { loaded: false, admin_networks: [] },
       selftest: undefined,
       services: undefined,
       disks: undefined,
-      appliance: { fqdn: null, version: '1.4.18' },
+      appliance: { fqdn: null, version: '1.4.18', previous_version: '1.4.17' },
       helper: { busy: true, current: { type: 'install-module', step: 'pull' } },
     }) })
     await renderApp('/')
     const identity = screen.getByTestId('appliance-identity')
     expect(identity.textContent).toContain('À jour')
+    expect(text('update-check')).toMatch(/^Version précédente : 1\.4\.17Dernière recherche : .*2026/)
     expect(identity.textContent).toContain('Règles non chargées')
     expect(identity.textContent).not.toContain('vCPU')
     expect(screen.queryByTestId('update-available')).toBeNull()
@@ -699,6 +731,46 @@ describe('diagnostic IA de l’appliance', () => {
     expect(callsTo('GET', '/api/ai/appliance/subjects')).toHaveLength(before)
   })
 
+  it('tâche qui n’aboutit pas : relectures espacées après un moment ; une relecture en échec ne retire pas le cadre', async () => {
+    vi.useFakeTimers()
+    let fail = false
+    let status = 'running'
+    route('GET', '/api/ai/output', () => (fail
+      ? apiFail(500, 'E_INTERNAL')
+      : { enabled: true, opt_out: false, task: { ...done().task, status, output: status === 'done' ? { texte: 'Fini.' } : null } }))
+    const tick = async (ms: number) => act(async () => {
+      await vi.advanceTimersByTimeAsync(ms)
+    })
+    // Un pas par relecture : React ne réarme la minuterie qu'à la sortie de act.
+    const steps = async (n: number, ms: number) => {
+      for (let i = 0; i < n; i++) await tick(ms)
+    }
+    const reads = () => callsTo('GET', '/api/ai/output').length
+    render(
+      <Providers initial={session(user('admin'))}>
+        <AiTaskPanel kind="essai" subjectId="s1" title="Essai" pollMs={100}>{o => <span data-testid="sortie">{String(o.texte)}</span>}</AiTaskPanel>
+      </Providers>,
+    )
+    await tick(10)
+    expect(reads()).toBe(1)
+    expect(callsTo('GET', '/api/ai/output')[0]!.url).toContain('kind=essai')
+    expect(screen.getByTestId('ai-pending')).not.toBeNull()
+    fail = true
+    await steps(SLOW_AFTER, 100)
+    expect(reads()).toBe(1 + SLOW_AFTER)
+    // Les relectures ont échoué : le cadre et l'attente restent affichés.
+    expect(screen.getByTestId('ai-pending')).not.toBeNull()
+    await steps(9, 100)
+    expect(reads()).toBe(1 + SLOW_AFTER)
+    fail = false
+    status = 'done'
+    await steps(2, 100)
+    expect(reads()).toBe(2 + SLOW_AFTER)
+    expect(screen.getByTestId('sortie').textContent).toBe('Fini.')
+    await tick(5000)
+    expect(reads()).toBe(2 + SLOW_AFTER)
+  })
+
   it('page de l’action proposée', () => {
     const pages = {
       'rerun-selftest': '/', 'check-update': '/updates', 'retry-update': '/updates', 'rollback-update': '/updates', 'import-update': '/updates',
@@ -711,6 +783,7 @@ describe('diagnostic IA de l’appliance', () => {
       // Sans module nommé, aucune page à proposer.
       expect(actionLink({ action })).toBeNull()
     }
+    expect(actionLink({ action: 'update-module', module: 'a/b?c' })).toBe('/catalog/a%2Fb%3Fc')
     expect(actionLink({ action: 'none' })).toBeNull()
     expect(actionLink({})).toBeNull()
     expect(actionLink({ action: 'inconnue' })).toBeNull()

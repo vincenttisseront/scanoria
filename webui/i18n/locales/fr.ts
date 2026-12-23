@@ -493,6 +493,7 @@ export default {
       point: '{name}, {date} : {open} ouverts, dont {severe} critiques ou élevés',
       aria: '{name} : {open} résultats ouverts aujourd’hui, dont {severe} critiques ou élevés',
       deltaHelp: 'Écart sur 30 jours',
+      unavailable: 'Tendance sur 30 jours illisible pour le moment.',
       more: { one: 'et {count} autre projet.', other: 'et {count} autres projets.' },
     },
     alerts: {
@@ -506,6 +507,8 @@ export default {
       about: 'À propos de cette alerte',
     },
     figures: {
+      tile: '{title} : {value}. {caption}',
+      atLeast: '{count}+',
       findings: 'Résultats à corriger',
       findingsNone: 'Rien à corriger',
       findingsNoSevere: 'Aucun critique ni de gravité haute',
@@ -574,6 +577,7 @@ export default {
     runQuick: 'Rapides seulement',
     updateAvailable: 'Version {version} disponible',
     upToDate: 'À jour',
+    previousVersion: 'Version précédente : {version}',
     helperBusy: 'Service système occupé : {type}',
   },
   status: {

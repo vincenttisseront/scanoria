@@ -493,6 +493,7 @@ export default {
       point: '{name}, {date}: {open} open, {severe} critical or high',
       aria: '{name}: {open} open findings today, {severe} critical or high',
       deltaHelp: 'Change over 30 days',
+      unavailable: 'The 30-day trend cannot be read right now.',
       more: { one: 'and {count} more project.', other: 'and {count} more projects.' },
     },
     alerts: {
@@ -506,6 +507,8 @@ export default {
       about: 'About this alert',
     },
     figures: {
+      tile: '{title}: {value}. {caption}',
+      atLeast: '{count}+',
       findings: 'Findings to fix',
       findingsNone: 'Nothing to fix',
       findingsNoSevere: 'No critical or high severity finding',
@@ -574,6 +577,7 @@ export default {
     runQuick: 'Quick only',
     updateAvailable: 'Version {version} available',
     upToDate: 'Up to date',
+    previousVersion: 'Previous version: {version}',
     helperBusy: 'System service busy: {type}',
   },
   status: {

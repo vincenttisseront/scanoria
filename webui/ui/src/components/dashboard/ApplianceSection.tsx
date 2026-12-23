@@ -101,6 +101,14 @@ export function ApplianceSection({ state, hasSelftestDiagnosis, onSelftestDone }
                   ? <Link href="/updates" data-testid="update-available">{t('dashboard.updateAvailable', { version: update.latest_version })}</Link>
                   : <Text color="secondary">{t('dashboard.upToDate')}</Text>}
               </HStack>
+              <VStack gap={0} data-testid="update-check">
+                {a.previous_version && (
+                  <Text type="supporting" color="secondary">{t('dashboard.previousVersion', { version: a.previous_version })}</Text>
+                )}
+                <Text type="supporting" color="secondary">
+                  {update?.last_check_at ? t('updates.lastCheck', { date: fmt.date(update.last_check_at) }) : t('updates.neverChecked')}
+                </Text>
+              </VStack>
             </MetadataListItem>
             {typeof a.cpu_count === 'number' && typeof a.memory_mb === 'number' && (
               <MetadataListItem label={t('dashboard.resources')}>

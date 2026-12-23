@@ -31,8 +31,9 @@ interface TileProps {
 }
 
 function Tile({ id, icon, title, value, caption, href, figure }: TileProps) {
+  const { t } = useI18n()
   return (
-    <ClickableCard label={`${title} : ${value}. ${caption}`} href={href} padding={4} height="100%" data-testid={`figure-${id}`}>
+    <ClickableCard label={t('dashboard.figures.tile', { title, value, caption })} href={href} padding={4} height="100%" data-testid={`figure-${id}`}>
       <VStack gap={2} height="100%">
         <HStack gap={2} vAlign="center">
           <Icon icon={icon} color="secondary" size="sm" />
@@ -51,7 +52,13 @@ function parts(items: { n: number, text: string }[]): string {
   return items.filter(i => i.n > 0).map(i => i.text).join(', ')
 }
 
-export function KeyFigures({ overview, advisories }: { overview: Overview | null, advisories: number | null | undefined }) {
+export function KeyFigures({ overview, advisories, advisoriesTruncated = false }: {
+  overview: Overview | null
+  /** null : veille illisible ; undefined : lecture en cours. */
+  advisories: number | null | undefined
+  /** La veille n'a lu qu'une partie des résultats : le chiffre est un minimum. */
+  advisoriesTruncated?: boolean
+}) {
   const { t, tn } = useI18n()
   const fmt = useFormat()
 
@@ -92,6 +99,10 @@ export function KeyFigures({ overview, advisories }: { overview: Overview | null
     { n: s.error_24h, text: t('dashboard.figures.scansError', { count: s.error_24h }) },
   ]) || t('dashboard.figures.scansIdle')
 
+  let advisoriesValue = '—'
+  if (typeof advisories === 'number') {
+    advisoriesValue = advisoriesTruncated ? t('dashboard.figures.atLeast', { count: fmt.count(advisories) }) : fmt.count(advisories)
+  }
   let advisoriesCaption = t('dashboard.figures.advisoriesHelp')
   if (advisories === null) advisoriesCaption = t('dashboard.figures.advisoriesUnavailable')
   else if (advisories === 0) advisoriesCaption = t('dashboard.figures.advisoriesNone')
@@ -128,7 +139,7 @@ export function KeyFigures({ overview, advisories }: { overview: Overview | null
         id="advisories"
         icon={Rss}
         title={t('dashboard.figures.advisories')}
-        value={typeof advisories === 'number' ? fmt.count(advisories) : '—'}
+        value={advisoriesValue}
         caption={advisoriesCaption}
         href="/veille?days=7&risk=high"
       />
