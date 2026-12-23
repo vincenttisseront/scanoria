@@ -5,9 +5,7 @@
 
 import { useState } from 'react'
 import { Button } from '@astryxdesign/core/Button'
-import { Divider } from '@astryxdesign/core/Divider'
 import { FileInput } from '@astryxdesign/core/FileInput'
-import { Heading } from '@astryxdesign/core/Heading'
 import { HStack } from '@astryxdesign/core/HStack'
 import { Icon } from '@astryxdesign/core/Icon'
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList'
@@ -17,6 +15,7 @@ import { VStack } from '@astryxdesign/core/VStack'
 import { Download, RotateCw, Upload } from 'lucide-react'
 import { requestParamSchemas } from '#shared/schemas'
 import { ConfirmDialog } from '../components/ConfirmDialog'
+import { Panel } from '../components/Panel'
 import { RequestProgress } from '../components/RequestProgress'
 import { StateAlert } from '../components/StateAlert'
 import { useApplianceState } from '../lib/appliance-state'
@@ -79,8 +78,7 @@ export default function TlsPage() {
       <StateAlert data={data} failed={failed} />
 
       {state && (
-        <VStack gap={3}>
-          <Heading level={2}>{t('dashboard.tls')}</Heading>
+        <Panel title={t('dashboard.tls')}>
           <MetadataList>
             <MetadataListItem label={t('tls.mode')}><Text>{t(`tls.modes.${state.tls.mode}`)}</Text></MetadataListItem>
             <MetadataListItem label={t('tls.names')}><Text type="code">{state.tls.subject_alt_names.join(', ') || '—'}</Text></MetadataListItem>
@@ -93,16 +91,10 @@ export default function TlsPage() {
               <RequestProgress active={renewReq.running} label={renewReq.label} />
             </HStack>
           )}
-        </VStack>
+        </Panel>
       )}
 
-      <Divider />
-
-      <VStack gap={3}>
-        <VStack gap={1}>
-          <Heading level={2}>{t('tls.caTitle')}</Heading>
-          <Text as="p" display="block" color="secondary">{t('tls.caHelp')}</Text>
-        </VStack>
+      <Panel title={t('tls.caTitle')} help={t('tls.caHelp')}>
         {state?.tls.ca_fingerprint_sha256 && (
           <MetadataList>
             <MetadataListItem label={t('tls.caFingerprint')}><Text type="code">{fmt.fingerprint(state.tls.ca_fingerprint_sha256)}</Text></MetadataListItem>
@@ -111,54 +103,47 @@ export default function TlsPage() {
         <HStack>
           <Button label={t('tls.downloadCa')} icon={<Icon icon={Download} />} href="/api/system/tls/ca" data-testid="download-ca" />
         </HStack>
-      </VStack>
+      </Panel>
 
       {isAdmin && (
-        <>
-          <Divider />
-          <VStack gap={4}>
-            <VStack gap={1}>
-              <Heading level={2}>{t('tls.importTitle')}</Heading>
-              <Text as="p" display="block" color="secondary">{t('tls.importHelp')}</Text>
-            </VStack>
-            {FIELDS.map(field => (
-              <VStack key={field} gap={2}>
-                <TextArea
-                  label={t(LABELS[field])}
-                  value={pem[field]}
-                  rows={5}
-                  autoComplete="off"
-                  hasSpellCheck={false}
-                  isDisabled={importReq.running}
-                  placeholder={field === 'key' ? '-----BEGIN PRIVATE KEY-----' : '-----BEGIN CERTIFICATE-----'}
-                  onChange={v => setPem(p => ({ ...p, [field]: v }))}
-                />
-                <FileInput
-                  label={`${t('tls.loadFile')} : ${t(LABELS[field])}`}
-                  isLabelHidden
-                  placeholder={t('tls.loadFile')}
-                  value={null}
-                  accept=".pem,.crt,.cer,.key,text/plain"
-                  maxSize={MAX_PEM_BYTES}
-                  isDisabled={importReq.running}
-                  onChange={files => void loadFile(field, files)}
-                  width={288}
-                />
-              </VStack>
-            ))}
-            <HStack gap={4} vAlign="center">
-              <Button
-                label={t('tls.importSubmit')}
-                variant="primary"
-                icon={<Icon icon={Upload} />}
-                isDisabled={!importValid}
-                isLoading={importReq.running}
-                onClick={() => setImportOpen(true)}
+        <Panel title={t('tls.importTitle')} help={t('tls.importHelp')}>
+          {FIELDS.map(field => (
+            <VStack key={field} gap={2}>
+              <TextArea
+                label={t(LABELS[field])}
+                value={pem[field]}
+                rows={5}
+                autoComplete="off"
+                hasSpellCheck={false}
+                isDisabled={importReq.running}
+                placeholder={field === 'key' ? '-----BEGIN PRIVATE KEY-----' : '-----BEGIN CERTIFICATE-----'}
+                onChange={v => setPem(p => ({ ...p, [field]: v }))}
               />
-              <RequestProgress active={importReq.running} label={importReq.label} />
-            </HStack>
-          </VStack>
-        </>
+              <FileInput
+                label={`${t('tls.loadFile')} : ${t(LABELS[field])}`}
+                isLabelHidden
+                placeholder={t('tls.loadFile')}
+                value={null}
+                accept=".pem,.crt,.cer,.key,text/plain"
+                maxSize={MAX_PEM_BYTES}
+                isDisabled={importReq.running}
+                onChange={files => void loadFile(field, files)}
+                width={288}
+              />
+            </VStack>
+          ))}
+          <HStack gap={4} vAlign="center">
+            <Button
+              label={t('tls.importSubmit')}
+              variant="primary"
+              icon={<Icon icon={Upload} />}
+              isDisabled={!importValid}
+              isLoading={importReq.running}
+              onClick={() => setImportOpen(true)}
+            />
+            <RequestProgress active={importReq.running} label={importReq.label} />
+          </HStack>
+        </Panel>
       )}
 
       <ConfirmDialog

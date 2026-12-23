@@ -13,10 +13,12 @@ import { Icon } from '@astryxdesign/core/Icon'
 import { IconButton } from '@astryxdesign/core/IconButton'
 import { Layout, LayoutContent, LayoutHeader } from '@astryxdesign/core/Layout'
 import { Selector } from '@astryxdesign/core/Selector'
+import { SideNavCollapseButton } from '@astryxdesign/core/SideNav'
 import { VStack } from '@astryxdesign/core/VStack'
-import { Languages, SunMoon } from 'lucide-react'
+import { Languages, PanelLeftClose, PanelLeftOpen, SunMoon } from 'lucide-react'
 import { LOCALES, useI18n, type Locale } from '../lib/i18n'
 import { useDisplay } from './display'
+import { useMenuCollapse } from './Shell'
 
 export function DisplayPrefs() {
   const { t } = useI18n()
@@ -62,13 +64,21 @@ export function PageFrame({ title, actions, children }: { title: string, actions
   useEffect(() => {
     document.title = title ? `${title} · Scanoria` : 'Scanoria'
   }, [title])
+  const collapse = useMenuCollapse()
   return (
     <Layout
       header={(
-        <LayoutHeader hasDivider padding={5} paddingBlockEnd={3}>
-          <HStack gap={2} vAlign="center" hAlign="between">
-            <Heading level={1} maxLines={1}>{title}</Heading>
-            <HStack gap={1} vAlign="center">
+        <LayoutHeader hasDivider padding={4}>
+          <HStack gap={2} paddingInline={2} vAlign="center" hAlign="between" wrap="wrap">
+            <HStack gap={2} vAlign="center">
+              {collapse && (
+                <SideNavCollapseButton collapsible={collapse}>
+                  <Icon icon={collapse.isCollapsed ? PanelLeftOpen : PanelLeftClose} />
+                </SideNavCollapseButton>
+              )}
+              <Heading level={1} maxLines={1}>{title}</Heading>
+            </HStack>
+            <HStack gap={1} vAlign="center" wrap="wrap">
               {actions}
               <DisplayPrefs />
               <LocaleSwitch />
@@ -77,8 +87,10 @@ export function PageFrame({ title, actions, children }: { title: string, actions
         </LayoutHeader>
       )}
       content={(
-        <LayoutContent padding={5}>
-          <VStack gap={6} maxWidth={1152}>{children}</VStack>
+        <LayoutContent padding={6}>
+          <VStack hAlign="center">
+            <VStack gap={6} width="100%" maxWidth={1152}>{children}</VStack>
+          </VStack>
         </LayoutContent>
       )}
     />

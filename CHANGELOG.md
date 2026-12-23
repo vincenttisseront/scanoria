@@ -10,6 +10,17 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.4.17 — non publiée
+
+### Modifié
+
+- **La page « Accès MCP » a la même interface que le reste de la console.** Couleurs, police, largeur, cartes et barre de titre sont celles du tableau de bord ; le menu retrouve la recherche (Ctrl+K), l'entrée Veille, le repli et le bouton « Demander à Scanoria ». La connexion, l'autorisation d'accès OAuth, Système, Certificats TLS, Journal d'audit, Gravités, Utilisateurs, Glossaire et À propos en profitent aussi.
+
+### Corrigé
+
+- **Densité compacte et menu replié** : ces deux réglages s'appliquent maintenant de la même façon sur toutes les pages. Le menu déjà replié est à replier une fois de plus après la mise à jour.
+- **Barre de titre sur téléphone** : les boutons passent à la ligne au lieu de sortir de l'écran.
+
 ## 1.4.16 — non publiée
 
 ### Ajouté

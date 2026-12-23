@@ -131,3 +131,11 @@ describe('coque', () => {
     expect(localStorage.getItem('scanoria.density')).toBe('compact')
   })
 })
+
+describe('thème de la console', () => {
+  it('reprend le thème scanoria et l’entrée Veille du menu', async () => {
+    const { container } = await renderApp('/system/about')
+    expect(container.querySelector('[data-astryx-theme="scanoria"]') ?? document.querySelector('[data-astryx-theme="scanoria"]')).not.toBeNull()
+    expect(container.querySelector('nav a[href="/veille"]')).not.toBeNull()
+  })
+})

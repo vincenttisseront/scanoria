@@ -8,9 +8,20 @@ import { cleanup } from '@testing-library/react'
 import { afterEach, beforeEach, vi } from 'vitest'
 import { resetApi } from './helpers'
 
+// Un navigateur ne signale pas la promesse `finished` d'une animation annulée
+// (elle est marquée comme traitée par la norme) ; happy-dom, si.
+const animate = Element.prototype.animate
+Element.prototype.animate = function (...args) {
+  const animation = animate.apply(this, args)
+  animation.finished.catch(() => {})
+  return animation
+}
+
 beforeEach(() => {
   localStorage.clear()
   document.cookie = 'scanoria_locale=; max-age=0; path=/'
+  document.cookie = 'dashboard-sidebar-menu=; max-age=0; path=/'
+  document.documentElement.removeAttribute('style')
   resetApi()
 })
 

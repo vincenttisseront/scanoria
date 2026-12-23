@@ -11,7 +11,7 @@ import type { ComponentType, SVGProps } from 'react'
 import {
   Activity, AppWindow, BellRing, Bot, BookOpen, Boxes, Bug, ClipboardList, Container, FileChartColumn, FileCode2,
   FileCog, FolderGit2, Gauge, HardDrive, HardDriveDownload, IdCard, Info, KeyRound, Layers, LayoutDashboard,
-  LayoutGrid, ListChecks, PackageCheck, PackageOpen, Plug, Radar, RefreshCw, Scale, ScanSearch, ScrollText,
+  LayoutGrid, ListChecks, PackageCheck, PackageOpen, Plug, Radar, RefreshCw, Rss, Scale, ScanSearch, ScrollText,
   Server, ShieldCheck, ShieldUser, Sparkles, Stamp, Ticket, Users,
 } from 'lucide-react'
 import type { Role } from '#shared/schemas'
@@ -73,6 +73,7 @@ export function buildNav(c: NavContext): NavSection[] {
         link(c.t('projects.nav'), FolderGit2, '/projects', under('/projects')),
         link(c.t('scans.nav'), ScanSearch, '/scans', under('/scans') && !under('/scans/health')),
         link(c.t('nav.findings'), ListChecks, '/findings', under('/findings') && !under('/findings/approvals')),
+        link(c.t('veille.nav'), Rss, '/veille', under('/veille')),
         ...group('follow', c.t('nav.groups.follow'), ClipboardList, [
           c.can('admin') && link(c.t('triage.approvals.nav'), Stamp, '/findings/approvals', under('/findings/approvals'), pending),
           link(c.t('components.nav'), Boxes, '/components', under('/components')),

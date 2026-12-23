@@ -251,7 +251,9 @@ const userMenu = computed<DropdownMenuItem[][]>(() => [
 
 <template>
   <UDashboardGroup>
+    <!-- id : cookie dashboard-sidebar-menu, partagé avec l'application React (ui/src/lib/prefs.ts). -->
     <UDashboardSidebar
+      id="menu"
       v-model:collapsed="sidebarCollapsed"
       collapsible
       :ui="{ footer: 'border-t border-default' }"

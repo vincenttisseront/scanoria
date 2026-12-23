@@ -7,6 +7,7 @@
 // useSession.ts et useApi.ts côté Vue.
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { clearRecents } from '#shared/palette'
 import { hasRole, type Role } from '#shared/schemas'
 import { apiFetch, errorCode, errorStatus, type ApiOptions } from './api'
 import { useI18n } from './i18n'
@@ -33,8 +34,6 @@ type SessionResponse
     | { authenticated: true, csrf: string, address: string | null, user: ClientUser }
 
 const EMPTY: SessionState = { loaded: true, user: null, csrf: null, address: null }
-/** Clé des recherches récentes de la palette (utils/palette.ts côté Vue). */
-const RECENTS_KEY = 'scanoria.palette.recent'
 
 interface Session {
   state: SessionState
@@ -65,12 +64,7 @@ export function SessionProvider({ children, initial }: { children: ReactNode, in
 
   const clear = useCallback(() => {
     setState(EMPTY)
-    try {
-      localStorage.removeItem(RECENTS_KEY)
-    }
-    catch {
-      // stockage indisponible : sans conséquence
-    }
+    clearRecents()
   }, [])
 
   useEffect(() => {

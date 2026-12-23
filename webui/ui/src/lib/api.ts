@@ -16,7 +16,7 @@ export interface ApiOptions {
 
 /** Erreur d'un appel : statut HTTP (absent = réseau) et code applicatif. */
 export class ApiError extends Error {
-  constructor(public status: number | undefined, public code: string | undefined, message: string) {
+  constructor(public status: number | undefined, public code: string | undefined, message: string, public reason?: string) {
     super(message)
     this.name = 'ApiError'
   }
@@ -61,8 +61,8 @@ export async function apiFetch<T>(url: string, opts: ApiOptions = {}): Promise<T
     }
   }
   if (!res.ok) {
-    const d = data as { data?: { code?: string }, code?: string } | null
-    throw new ApiError(res.status, d?.data?.code ?? d?.code, res.statusText || String(res.status))
+    const d = data as { data?: { code?: string, reason?: string }, code?: string } | null
+    throw new ApiError(res.status, d?.data?.code ?? d?.code, res.statusText || String(res.status), d?.data?.reason)
   }
   return data as T
 }

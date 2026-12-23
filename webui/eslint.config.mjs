@@ -5,8 +5,8 @@ import withNuxt from './.nuxt/eslint.config.mjs'
 
 export default withNuxt(
   {
-    // astryx-themes.ts : module généré par `astryx theme add`, à ne pas modifier.
-    ignores: ['.output/**', '.nuxt/**', '.ui-dist/**', 'node_modules/**', 'coverage/**', 'astryx-themes.ts'],
+    // astryx-themes.ts et fichiers voisins du thème : générés par `astryx theme`, à ne pas modifier.
+    ignores: ['.output/**', '.nuxt/**', '.ui-dist/**', 'node_modules/**', 'coverage/**', 'astryx-themes.ts', 'src/themes/*/*.d.ts', 'src/themes/*/scanoria.js'],
   },
   {
     rules: {

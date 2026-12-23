@@ -24,6 +24,7 @@ import { Text } from '@astryxdesign/core/Text'
 import { TextInput } from '@astryxdesign/core/TextInput'
 import { VStack } from '@astryxdesign/core/VStack'
 import { RefreshCw } from 'lucide-react'
+import { Panel } from '../components/Panel'
 import { useFormat } from '../lib/format'
 import { useI18n } from '../lib/i18n'
 import { useSession } from '../lib/session'
@@ -139,42 +140,44 @@ export default function AuditPage() {
     >
       {loadError && <Banner status="error" collapsible={false} title={loadError} />}
 
-      <HStack gap={3} vAlign="end" wrap="wrap">
-        <TextInput label={t('audit.filterAction')} value={action} onChange={setAction} placeholder="auth." startIcon="search" width={224} />
-        <TextInput label={t('audit.filterActor')} value={actor} onChange={setActor} width={224} />
-        <Selector
-          label={t('audit.filterOutcome')}
-          value={outcome}
-          width={176}
-          options={[
-            { value: 'all', label: t('audit.allOutcomes') },
-            { value: 'success', label: t('audit.outcomes.success') },
-            { value: 'failure', label: t('audit.outcomes.failure') },
-            { value: 'denied', label: t('audit.outcomes.denied') },
-          ]}
-          onChange={v => setOutcome((v ?? 'all') as Outcome)}
-        />
-      </HStack>
-
-      <VStack gap={2}>
-        <Text type="supporting" color="secondary">{`${t('audit.total', { total })} · ${t('audit.clickHint')}`}</Text>
-        {/* Une ligne cliquable ouvre le détail ; le bouton de la date garde l'accès au clavier. */}
-        <div onClick={onTableClick}>
-          <Table
-            data={items}
-            columns={columns}
-            idKey="id"
-            hasHover
-            emptyState={loading ? <Spinner label={t('app.loading')} /> : <EmptyState title={t('common.none')} isCompact />}
-            data-testid="audit-table"
+      <Panel>
+        <HStack gap={3} vAlign="end" wrap="wrap">
+          <TextInput label={t('audit.filterAction')} value={action} onChange={setAction} placeholder="auth." startIcon="search" width={224} />
+          <TextInput label={t('audit.filterActor')} value={actor} onChange={setActor} width={224} />
+          <Selector
+            label={t('audit.filterOutcome')}
+            value={outcome}
+            width={176}
+            options={[
+              { value: 'all', label: t('audit.allOutcomes') },
+              { value: 'success', label: t('audit.outcomes.success') },
+              { value: 'failure', label: t('audit.outcomes.failure') },
+              { value: 'denied', label: t('audit.outcomes.denied') },
+            ]}
+            onChange={v => setOutcome((v ?? 'all') as Outcome)}
           />
-        </div>
-        {total > PAGE && (
-          <HStack hAlign="end">
-            <Pagination page={page} onChange={setPage} totalItems={total} pageSize={PAGE} label={t('audit.title')} />
-          </HStack>
-        )}
-      </VStack>
+        </HStack>
+
+        <VStack gap={2}>
+          <Text type="supporting" color="secondary">{`${t('audit.total', { total })} · ${t('audit.clickHint')}`}</Text>
+          {/* Une ligne cliquable ouvre le détail ; le bouton de la date garde l'accès au clavier. */}
+          <div onClick={onTableClick}>
+            <Table
+              data={items}
+              columns={columns}
+              idKey="id"
+              hasHover
+              emptyState={loading ? <Spinner label={t('app.loading')} /> : <EmptyState title={t('common.none')} isCompact />}
+              data-testid="audit-table"
+            />
+          </div>
+          {total > PAGE && (
+            <HStack hAlign="end">
+              <Pagination page={page} onChange={setPage} totalItems={total} pageSize={PAGE} label={t('audit.title')} />
+            </HStack>
+          )}
+        </VStack>
+      </Panel>
 
       <Drawer isOpen={selected !== null} onOpenChange={open => !open && setSelected(null)} label={t('audit.detailTitle', { id: selected?.id ?? '' })} width={480} padding={4}>
         {selected && (

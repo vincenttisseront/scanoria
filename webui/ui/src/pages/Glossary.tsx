@@ -12,6 +12,7 @@ import { Text } from '@astryxdesign/core/Text'
 import { TextInput } from '@astryxdesign/core/TextInput'
 import { VStack } from '@astryxdesign/core/VStack'
 import { GLOSSARY_TERMS } from '#shared/glossary'
+import { Panel } from '../components/Panel'
 import { useI18n } from '../lib/i18n'
 import { PageFrame } from '../shell/PageFrame'
 
@@ -40,16 +41,18 @@ export default function GlossaryPage() {
       <Text as="p" display="block" color="secondary">{t('glossary.help')}</Text>
       <TextInput label={t('glossary.filter')} isLabelHidden startIcon="search" placeholder={t('glossary.filter')} value={filter} onChange={setFilter} width={288} hasClear />
       {!shown.length && <Text as="p" display="block" color="secondary">{t('glossary.empty')}</Text>}
-      <VStack gap={4}>
-        {shown.map((x, i) => (
-          <VStack key={x.id} id={x.id} gap={1} data-testid={`term-${x.id}`}>
-            {i > 0 && <Divider />}
-            <Heading level={2} color={current === x.id ? 'accent' : 'primary'}>{x.term}</Heading>
-            <Text as="p" display="block">{x.short}</Text>
-            <Text as="p" display="block" color="secondary">{x.long}</Text>
-          </VStack>
-        ))}
-      </VStack>
+      {shown.length > 0 && (
+        <Panel>
+          {shown.map((x, i) => (
+            <VStack key={x.id} id={x.id} gap={1} data-testid={`term-${x.id}`}>
+              {i > 0 && <Divider />}
+              <Heading level={2} color={current === x.id ? 'accent' : 'primary'}>{x.term}</Heading>
+              <Text as="p" display="block">{x.short}</Text>
+              <Text as="p" display="block" color="secondary">{x.long}</Text>
+            </VStack>
+          ))}
+        </Panel>
+      )}
     </PageFrame>
   )
 }

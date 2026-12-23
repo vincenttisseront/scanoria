@@ -80,7 +80,6 @@ partie des dépendances npm de production de `webui/package.json` :
 | React, React DOM, React Router (pages migrées vers React, construites par Vite) | MIT |
 | Astryx (`@astryxdesign/core`, `@astryxdesign/theme-neutral`), StyleX | MIT |
 | Icônes Lucide pour React (`lucide-react`) | ISC |
-| Police Figtree (fournie par `@astryxdesign/theme-neutral`, licence jointe au paquet) | SIL OFL 1.1 |
 | Tailwind CSS | MIT |
 | zod | MIT |
 | node-postgres (`pg`) | MIT |
