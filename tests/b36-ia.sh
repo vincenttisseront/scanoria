@@ -365,6 +365,7 @@ k = m.structured(C(False), L, [], 9, M)
 print(k["model"], k["max_tokens"], k["response_format"])
 try: m.structured(C(True), L, [], 9, M)
 except L.LLMError as e: print(e)' | tr '\n' '|')" "scanoria 9 {'type': 'json_schema', 'json_schema': {'name': 'M', 'schema': {'type': 'object'}}}|Err: coupé|"
+# shellcheck disable=SC2016
 expect "vulnhuntr : textes et listes du rapport bornés, définitions comprises" "$(pycall "$VH" '
 s = m.bounded({"properties": {"scratchpad": {"type": "string"}, "confidence_score": {"type": "integer"}, "context_code": {"type": "array"}},
                "$defs": {"C": {"properties": {"reason": {"type": "string"}}}, "V": {"enum": ["RCE"]}}})
