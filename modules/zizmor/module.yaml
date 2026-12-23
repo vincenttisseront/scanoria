@@ -4,8 +4,8 @@
 # Module zizmor (0.7, chantier A, H1) : audit des workflows GitHub Actions
 # (injection de modèle dans un script, pull_request_target, actions non
 # épinglées, droits trop larges, identifiants persistés…). Lancé
-# automatiquement dès que le dépôt contient des workflows (détection F1 « ci »,
-# contrat 23). Mode --offline : les audits qui interrogent l'API GitHub sont
+# automatiquement dès que le dépôt contient des workflows ou une action
+# (contrat 23). Mode --offline : les audits qui interrogent l'API GitHub sont
 # omis, ce que la console note en couverture.
 #
 # Amont relevé le 2026-11-25 : zizmor 1.33.1 (PyPI et dernière étiquette du
@@ -43,8 +43,8 @@ scan:
   tool: sast
   env:
     PYTHONDONTWRITEBYTECODE: "1"
+  # Chemins seulement : la clé « ci » couvre aussi GitLab CI, Azure Pipelines et Jenkins, que zizmor ne lit pas.
   applies_to:
-    detect: [ci]
     paths:
       - ".github/workflows/*.{yml,yaml}"
       - ".forgejo/workflows/*.{yml,yaml}"

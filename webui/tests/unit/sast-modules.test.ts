@@ -65,7 +65,10 @@ describe('sast : manifestes', () => {
   })
 
   it('zizmor (H1) ne tourne que sur des workflows ; Scorecard (H2) en catégorie ci', () => {
-    expect(JSON.stringify(manifest('zizmor').scan.applies_to)).toContain('ci')
+    // 1.4.20 : pas la clé « ci », qui couvre aussi GitLab CI, Azure Pipelines et Jenkins.
+    expect(manifest('zizmor').scan.applies_to).toEqual({ paths: [
+      '.github/workflows/*.{yml,yaml}', '.forgejo/workflows/*.{yml,yaml}', '.gitea/workflows/*.{yml,yaml}', '**/action.{yml,yaml}',
+    ] })
     expect(manifest('zizmor').categories).toContain('ci')
     expect(manifest('scorecard').categories).toContain('ci')
     expect(manifest('scorecard').scan.command).toContain('--min-score={opt.min_score}')

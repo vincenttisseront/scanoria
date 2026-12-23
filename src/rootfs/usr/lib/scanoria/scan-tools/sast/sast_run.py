@@ -485,14 +485,61 @@ def run_bandit(args):
 # zizmor (SARIF natif sur la sortie standard)
 # --------------------------------------------------------------------------
 
+# Code de sortie de zizmor quand aucun fichier n'a pu être audité (« no inputs collected »).
+ZIZMOR_NO_INPUT = 3
+ZIZMOR_EXPLICIT_DIRS = (".forgejo/workflows", ".gitea/workflows")
+ACTION_RE = re.compile(r"(?m)^[\"']?runs[\"']?[ \t]*:")
+
+
+def workflow_files(dirs):
+    """Workflows (chemins relatifs à /src, triés) des dossiers donnés, sans lien."""
+    out = []
+    for d in dirs:
+        full = os.path.join(SRC, d)
+        if not os.path.isdir(full) or os.path.islink(full):
+            continue
+        for name in sorted(os.listdir(full)):
+            p = os.path.join(full, name)
+            if name.endswith((".yml", ".yaml")) and os.path.isfile(p) and not os.path.islink(p):
+                out.append("%s/%s" % (d, name))
+    return out
+
+
+def action_files():
+    """Définitions d'actions : action.yml avec une clé « runs » (un fichier de tâches
+    Ansible peut porter le même nom)."""
+    out = []
+    for rel in lint_walk():
+        if rel.rsplit("/", 1)[-1] in ("action.yml", "action.yaml"):
+            with open(os.path.join(SRC, rel), encoding="utf-8", errors="replace") as f:
+                if ACTION_RE.search(f.read()):
+                    out.append(rel)
+    return out
+
+
 def run_zizmor(args):
     native = os.path.join(OUT, "zizmor.native.sarif")
     binary = os.environ.get("SCANORIA_ZIZMOR_BIN") or "zizmor"
+    # 1.4.20 : zizmor ne cherche les workflows que sous .github ; ceux de Forgejo et de
+    # Gitea lui sont nommés un par un. --collect=all : un .gitignore du dépôt analysé ne
+    # soustrait jamais un workflow à l'audit.
+    explicit = workflow_files(ZIZMOR_EXPLICIT_DIRS)[:LINT_MAX_FILES]
     with open(native, "wb") as f:
-        rc = run([binary, "--format", "sarif", "--offline", "--no-progress", "--color", "never", SRC], stdout=f)
-    if rc != 0:
+        rc = run([binary, "--format", "sarif", "--offline", "--no-progress", "--color", "never", "--collect=all", SRC]
+                 + [os.path.join(SRC, rel) for rel in explicit], stdout=f)
+    if rc == ZIZMOR_NO_INPUT:
+        files = workflow_files(WORKFLOW_DIRS) + action_files()
+        if files:
+            # Des workflows existent et aucun n'a été lu : analyse incomplète (G13), jamais « aucun résultat ».
+            raise ToolError(RC_TOOL, "zizmor could not read any of the %d workflow or action file(s), first: %s"
+                            % (len(files), clean(files[0], 300)))
+        log("zizmor: no GitHub, Forgejo or Gitea workflow and no action in this repository, nothing to audit")
+        version = tool_version([binary, "--version"], r"zizmor\s+([0-9][0-9A-Za-z.+-]*)")
+        doc = new_sarif("zizmor", clean(version, 40), "https://docs.zizmor.sh", [], [], {"tool": "zizmor", "files": 0})
+    elif rc != 0:
         raise ToolError(RC_TOOL, "zizmor exited with code %d" % rc)
-    doc = tidy_sarif(read_json(native), "zizmor")
+    else:
+        doc = tidy_sarif(read_json(native), "zizmor")
     os.unlink(native)
     write_json(os.path.join(OUT, "zizmor.sarif"), doc)
 
