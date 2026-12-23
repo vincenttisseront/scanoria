@@ -10,6 +10,13 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.4.21 — non publiée
+
+### Corrigé
+
+- **Vulnhuntr ne s'arrête plus quand le modèle résume le README sans les balises demandées** (« IndexError: list index out of range ») : le texte de la réponse sert alors de résumé, et l'analyse du code continue. Le défaut touchait tout dépôt Python avec un README, selon le modèle choisi.
+- Vulnhuntr demande maintenant ses rapports selon un schéma JSON précis, et non plus « du JSON » et des textes de longueur bornée : un champ oublié ou une réponse trop longue, coupée au milieu, faisait aussi échouer l'analyse avec les petits modèles.
+
 ## 1.4.20 — non publiée
 
 ### Corrigé
