@@ -158,7 +158,10 @@ describe.skipIf(!DATABASE_URL)('supervision (J10, PostgreSQL réel)', () => {
     expect(stored).not.toContain(token)
     const away = await metrics({ ip: '203.0.113.5', token })
     expect(away.status).toBe(200)
-    expect((await metrics({ ip: '203.0.113.5', token: `${token.slice(0, -1)}x` })).status).toBe(401)
+    // Dernier caractère toujours changé : remplacé par « x » sans regarder, le
+    // jeton restait valide une fois sur 62 et le test échouait au hasard.
+    const altered = `${token.slice(0, -1)}${token.endsWith('x') ? 'y' : 'x'}`
+    expect((await metrics({ ip: '203.0.113.5', token: altered })).status).toBe(401)
     expect((await h.call(`/api/system/monitoring/tokens/${String(c.data.id)}`, { method: 'DELETE', client: admin })).status).toBe(200)
     clearMetricsCache()
     expect((await metrics({ ip: '203.0.113.5', token })).status).toBe(401)
