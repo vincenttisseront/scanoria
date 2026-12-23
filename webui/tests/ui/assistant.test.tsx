@@ -125,6 +125,29 @@ describe('assistant', () => {
     expect(screen.getByTestId('assistant-message-assistant')).not.toBeNull()
   })
 
+  it('abandonne après plusieurs relectures ratées et propose de réessayer', async () => {
+    await open()
+    await ask()
+    route('GET', `${BASE}/c1`, () => apiFail(502, 'E_UPSTREAM'))
+    vi.useFakeTimers()
+    try {
+      act(() => FakeEventSource.last!.onerror!())
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(4 * 1500 + 100)
+      })
+      expect(screen.queryByTestId('assistant-waiting')).not.toBeNull()
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1600)
+      })
+    }
+    finally {
+      vi.useRealTimers()
+    }
+    await settle()
+    expect(screen.queryByTestId('assistant-waiting')).toBeNull()
+    expect(button('Réessayer')).not.toBeNull()
+  })
+
   it('dit pourquoi une question est refusée et garde le texte saisi', async () => {
     route('POST', BASE, () => apiFail(429, 'E_RATE_LIMITED', 'pending'))
     await open()

@@ -160,11 +160,11 @@ describe('menu replié', () => {
   })
 
   it('reste replié à la page suivante et se déplie', async () => {
-    document.cookie = `${COOKIE}=${encodeURIComponent('{"size":15,"collapsed":true}')}; path=/`
+    document.cookie = `${COOKIE}=${encodeURIComponent('{"size":22,"collapsed":true}')}; path=/`
     await renderApp('/help/glossary')
     expect(screen.getByTestId('search-button').textContent).not.toContain('Rechercher')
     fireEvent.click(toggle())
     await settle()
-    expect(decodeURIComponent(document.cookie)).toContain('"collapsed":false')
+    expect(decodeURIComponent(document.cookie)).toContain('{"size":22,"collapsed":false}')
   })
 })

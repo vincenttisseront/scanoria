@@ -52,6 +52,8 @@ interface Started { conversation_id: string, message_id: number }
 
 const BASE = '/api/assistant/conversations'
 const POLL_MS = 1500
+/** Relectures ratées de suite avant d'abandonner (coupure réseau passagère). */
+const MAX_POLL_ERRORS = 5
 const MAX_QUESTION = 1000
 
 export function AssistantLauncher() {
@@ -126,8 +128,20 @@ function useConversation() {
       if (follow && typeof EventSource !== 'undefined') stream(c.pending.message_id)
       else poll()
     }
+    let errors = 0
     const poll = () => {
-      timer.current = setTimeout(() => void read(false).catch(fail), POLL_MS)
+      timer.current = setTimeout(reread, POLL_MS)
+    }
+    /** Relecture après une réponse attendue : plusieurs essais, puis échec affiché avec « Réessayer ». */
+    const reread = () => {
+      read(false).then(() => {
+        errors = 0
+      }, (err: unknown) => {
+        if (mine !== seq.current) return
+        if (++errors < MAX_POLL_ERRORS) return poll()
+        fail(err)
+        setConversation(c => c?.pending ? { ...c, pending: { ...c.pending, status: 'failed', error: null } } : c)
+      })
     }
     /** Flux SSE de la réponse ; à défaut (proxy, coupure), relecture régulière. */
     const stream = (messageId: number) => {
@@ -135,7 +149,7 @@ function useConversation() {
       source.current = es
       const finish = () => {
         es.close()
-        void read(false).catch(fail)
+        reread()
       }
       es.addEventListener('partial', e => setPartial((JSON.parse((e as MessageEvent<string>).data) as { text: string }).text))
       es.addEventListener('done', finish)

@@ -165,6 +165,7 @@ export function GlobalSearch({ isOpen, onOpenChange, sections }: { isOpen: boole
             entry('check-updates', t('search.checkUpdates'), { group: actions, icon: Download, run: open('/updates') }),
           ]
         : []),
+      entry('glossary', t('glossary.title'), { group: actions, icon: BookOpen, run: open('/help/glossary') }),
       // Le lancement se confirme toujours dans la modale du projet.
       ...(operator
         ? projects.filter(p => !p.archived_at)
@@ -200,6 +201,7 @@ export function GlobalSearch({ isOpen, onOpenChange, sections }: { isOpen: boole
 
   // Résultats de la dernière recherche serveur : retrouvés au moment du choix.
   const found = useRef<Entry[]>([])
+  const lastSearch = useRef(0)
   const source = useMemo<SearchSource<Entry>>(() => {
     let timer: ReturnType<typeof setTimeout> | undefined
     async function searchFindings(q: string): Promise<Entry[]> {
@@ -231,10 +233,13 @@ export function GlobalSearch({ isOpen, onOpenChange, sections }: { isOpen: boole
         const q = query.trim()
         const local = entries.filter(e => !e.id.startsWith('recent:') && matches(q, e.label, e.auxiliaryData?.suffix))
         found.current = []
+        const mine = ++lastSearch.current
         if (q.length < SEARCH_MIN) return local
         context?.update(local)
-        found.current = await searchFindings(q).catch(() => [])
-        return [...local, ...found.current]
+        const findings = await searchFindings(q).catch(() => [])
+        // Une réponse lente d'une saisie dépassée n'est pas retenue.
+        if (mine === lastSearch.current) found.current = findings
+        return [...local, ...findings]
       },
     }
   }, [entries, api, t, userId])

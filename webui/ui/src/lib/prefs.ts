@@ -55,16 +55,21 @@ export function saveDensity(value: Density): void {
 // (UDashboardSidebar id="menu"), pour garder l'état d'une interface à l'autre.
 const SIDEBAR_COOKIE = 'dashboard-sidebar-menu'
 
-export function readSidebarCollapsed(): boolean {
+function readSidebar(): { size?: unknown, collapsed?: unknown } {
   const raw = document.cookie.split('; ').find(c => c.startsWith(`${SIDEBAR_COOKIE}=`))?.slice(SIDEBAR_COOKIE.length + 1)
   try {
-    return (JSON.parse(decodeURIComponent(raw ?? '')) as { collapsed?: unknown }).collapsed === true
+    return (JSON.parse(decodeURIComponent(raw ?? '')) as ReturnType<typeof readSidebar> | null) ?? {}
   }
   catch {
-    return false
+    return {}
   }
 }
 
+export function readSidebarCollapsed(): boolean {
+  return readSidebar().collapsed === true
+}
+
+/** Garde la largeur choisie dans la console Vue ; 15 % par défaut. */
 export function saveSidebarCollapsed(collapsed: boolean): void {
-  document.cookie = `${SIDEBAR_COOKIE}=${encodeURIComponent(JSON.stringify({ size: 15, collapsed }))}; path=/; samesite=lax; secure`
+  document.cookie = `${SIDEBAR_COOKIE}=${encodeURIComponent(JSON.stringify({ size: 15, ...readSidebar(), collapsed }))}; path=/; samesite=lax; secure`
 }

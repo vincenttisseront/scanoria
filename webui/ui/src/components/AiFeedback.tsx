@@ -55,6 +55,7 @@ export function AiFeedback({ endpoint, initial }: { endpoint: string, initial: V
       aria-pressed={vote === v}
       icon={<Icon icon={icon} />}
       isLoading={busy === v}
+      isDisabled={busy !== null && busy !== v}
       onClick={() => void send(v)}
     />
   )
@@ -62,7 +63,7 @@ export function AiFeedback({ endpoint, initial }: { endpoint: string, initial: V
     <HStack gap={1} vAlign="center" data-testid="ai-feedback">
       {voteButton(1, t('ai.feedback.useful'), ThumbsUp)}
       {voteButton(-1, t('ai.feedback.notUseful'), ThumbsDown)}
-      <Button label={t('ai.feedback.correct')} size="sm" variant="ghost" icon={<Icon icon={Pencil} />} onClick={() => setOpen(true)} />
+      <Button label={t('ai.feedback.correct')} size="sm" variant="ghost" icon={<Icon icon={Pencil} />} isDisabled={busy !== null} onClick={() => setOpen(true)} />
       <FormDialog
         isOpen={isOpen}
         onOpenChange={setOpen}

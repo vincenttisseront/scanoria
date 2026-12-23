@@ -44,7 +44,7 @@ interface CatalogView {
 
 interface Collapse { isCollapsed: boolean, onCollapsedChange: (collapsed: boolean) => void }
 const CollapseCtx = createContext<Collapse | null>(null)
-/** Repli du menu, commandé par le bouton de la barre de titre (PageFrame) ; null hors de la coque. */
+/** Repli du menu, commandé par le bouton de la barre de titre (PageFrame) ; null hors de la coque et quand le menu est un tiroir. */
 export const useMenuCollapse = () => useContext(CollapseCtx)
 
 function readOpen(): string[] {
@@ -125,6 +125,7 @@ function NavEntryItem({ entry }: { entry: NavLink }) {
       href={entry.href}
       isSelected={entry.active}
       size="sm"
+      aria-label={entry.badge ? `${entry.label} (${entry.badge})` : undefined}
       endContent={entry.badge ? <Badge label={entry.badge} variant="neutral" /> : undefined}
       {...(entry.external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
     />
@@ -139,6 +140,7 @@ function NavGroupItem({ group, isOpen, onToggle }: { group: NavGroup, isOpen: bo
       icon={group.icon}
       size="sm"
       isSelected={active && !isOpen}
+      aria-label={group.badge ? `${group.label} (${group.badge})` : undefined}
       endContent={group.badge && !isOpen ? <Badge label={group.badge} variant="neutral" /> : undefined}
       collapsible={{ isCollapsed: !isOpen, onCollapsedChange: collapsed => onToggle(!collapsed) }}
     >
@@ -225,7 +227,7 @@ export function Shell({ children }: { children: ReactNode }) {
   if (!state.user) return <>{children}</>
 
   return (
-    <CollapseCtx.Provider value={collapse}>
+    <CollapseCtx.Provider value={isWide ? collapse : null}>
       <AppShell
         variant="section"
         mobileNav={{ breakpoint: 'lg' }}
