@@ -271,6 +271,23 @@ def tagged(upstream):
     return extract
 
 
+# Tailles maximales imposées au modèle dans le schéma : un petit modèle qui développe son
+# raisonnement sans fin atteignait la limite de jetons, et le JSON coupé arrêtait l'analyse.
+REPORT_CHARS = {"scratchpad": 1000, "analysis": 1200, "poc": 600, "name": 120, "reason": 200, "code_line": 300}
+REPORT_ITEMS = {"vulnerability_types": len(TYPES), "context_code": 8}
+
+
+def bounded(schema):
+    """Schéma JSON du rapport avec des textes et des listes bornés."""
+    for part in [schema, *(schema.get("$defs") or {}).values()]:
+        for name, prop in (part.get("properties") or {}).items():
+            if prop.get("type") == "string" and name in REPORT_CHARS:
+                prop["maxLength"] = REPORT_CHARS[name]
+            elif prop.get("type") == "array" and name in REPORT_ITEMS:
+                prop["maxItems"] = REPORT_ITEMS[name]
+    return schema
+
+
 def structured(llm, llms, messages, max_tokens, model):
     """Requête dont la réponse suit le schéma JSON du rapport : l'amont ne demande que « du JSON »,
     et un modèle local oublie alors des champs, ce qui fait échouer l'analyse."""
@@ -278,7 +295,7 @@ def structured(llm, llms, messages, max_tokens, model):
         return llm.client.chat.completions.create(
             model=llm.model, messages=messages, max_tokens=max_tokens,
             response_format={"type": "json_schema",
-                             "json_schema": {"name": model.__name__, "schema": model.model_json_schema()}})
+                             "json_schema": {"name": model.__name__, "schema": bounded(model.model_json_schema())}})
     except llms.openai.OpenAIError as e:
         raise llms.LLMError("%s: %s" % (type(e).__name__, e)) from e
 

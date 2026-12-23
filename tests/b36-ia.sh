@@ -365,6 +365,10 @@ k = m.structured(C(False), L, [], 9, M)
 print(k["model"], k["max_tokens"], k["response_format"])
 try: m.structured(C(True), L, [], 9, M)
 except L.LLMError as e: print(e)' | tr '\n' '|')" "scanoria 9 {'type': 'json_schema', 'json_schema': {'name': 'M', 'schema': {'type': 'object'}}}|Err: coupé|"
+expect "vulnhuntr : textes et listes du rapport bornés, définitions comprises" "$(pycall "$VH" '
+s = m.bounded({"properties": {"scratchpad": {"type": "string"}, "confidence_score": {"type": "integer"}, "context_code": {"type": "array"}},
+               "$defs": {"C": {"properties": {"reason": {"type": "string"}}}, "V": {"enum": ["RCE"]}}})
+print(s["properties"]["scratchpad"]["maxLength"], s["properties"]["context_code"]["maxItems"], s["$defs"]["C"]["properties"]["reason"]["maxLength"], s["properties"]["confidence_score"])')" "1000 8 200 {'type': 'integer'}"
 rc=0; env -u OPENAI_BASE_URL -u OPENAI_API_KEY python3 -I "$VH" /src /out/vx.sarif > /dev/null 2>&1 || rc=$?
 expect "vulnhuntr : sans relais, panne d'infrastructure" "$rc" 3
 rc=0; python3 -I "$VH" /src /out/vx.sarif 11 > /dev/null 2>&1 || rc=$?
