@@ -753,8 +753,11 @@ revérifier la licence, remplir le gabarit commenté de
   `no-ruleset`) et le runner le marque `skipped` (`E_RULESET_NONE`).
 - **Checkov et KICS** : gravités natives par `severity_map` (G5) ; Checkov ne
   publie pas de gravité dans son SARIF (niveau `error` → `medium`).
-- **zizmor (H1)** ne tourne que sur un dépôt qui contient des workflows
-  (`applies_to`), hors ligne (`--offline`). **Scorecard (H2)** tourne en
+- **zizmor (H1)** ne tourne que sur un dépôt qui contient des workflows GitHub,
+  Forgejo ou Gitea, ou une action (`applies_to`), hors ligne (`--offline`).
+  L'enveloppe lui nomme un par un les workflows de `.forgejo` et `.gitea`, qu'il
+  ne cherche pas seul ; sans aucun fichier à auditer (sortie 3 de zizmor), elle
+  écrit un résultat vide, mais des workflows tous illisibles restent une erreur. **Scorecard (H2)** tourne en
   `--local` : les contrôles qui interrogent l'API de la forge (revue, protection
   de branche, mainteneurs) ne sont pas évalués, c'est un trou de couverture
   assumé. Un contrôle faible donne un résultat informatif ou `low` ; seul le

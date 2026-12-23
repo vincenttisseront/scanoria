@@ -273,6 +273,70 @@ R=$(FAKE_RC=2 SCANORIA_SCORECARD_BIN="$TMP/fake-scorecard" st '
 print(rc(s.run_scorecard, ["--min-score=4"]))' 2>/dev/null)
 expect "scorecard : autre code → erreur de l'outil (code 2)" "$R" 2
 
+# 1.4.20 : zizmor sans fichier à auditer (sortie 3), workflows Forgejo et Gitea nommés un par un.
+cat > "$TMP/fakezizmor" <<-'EOF'
+	#!/usr/bin/env python3
+	import json, os, sys
+	if "--version" in sys.argv:
+	    print("zizmor 0.0.1"); sys.exit(0)
+	json.dump(sys.argv[1:], open(os.environ["FAKE_LOG"], "w"))
+	if os.environ.get("FAKE_MODE", "ok") != "ok":
+	    sys.exit(int(os.environ["FAKE_MODE"]))
+	json.dump({"version": "2.1.0", "runs": [{"tool": {"driver": {"name": "zizmor", "rules": []}}, "results": [
+	  {"ruleId": "zizmor/x", "message": {"text": "m"}, "locations": [{"physicalLocation": {"artifactLocation": {"uri": sys.argv[-1]}}}]}]}]}, sys.stdout)
+	EOF
+chmod 0755 "$TMP/fakezizmor"
+ZIZ_SETUP='
+def put(rel, body="on: push\n"):
+    p = os.path.join(s.SRC, rel)
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    open(p, "w").write(body)
+def run_z():
+    try:
+        s.run_zizmor([])
+    except s.ToolError as e:
+        return [e.code, str(e)]
+    r = json.load(open(s.OUT + "/zizmor.sarif"))["runs"][0]
+    return [0, r["tool"]["driver"].get("version"), len(r["results"]), r["properties"]["scanoria"].get("files"), sorted(os.listdir(s.OUT))]
+'
+export SCANORIA_ZIZMOR_BIN="$TMP/fakezizmor"
+R=$(FAKE_MODE=3 st "$ZIZ_SETUP"'
+put(".gitlab-ci.yml"); put("roles/x/tasks/action.yml", "- name: tâche\n")
+print(json.dumps(run_z(), separators=(",", ":")))' 2> /dev/null)
+expect "zizmor : aucun workflow (GitLab CI, tâches Ansible action.yml) → résultat vide" "$R" '[0,"0.0.1",0,0,["zizmor.sarif"]]'
+for f in .github/workflows/ci.yml .forgejo/workflows/ci.yaml outil/action.yml; do
+	R=$(FAKE_MODE=3 st "$ZIZ_SETUP"'
+put(sys.argv[4], "name: x\nruns:\n  using: composite\n")
+print(json.dumps(run_z()))' "$f" 2> /dev/null)
+	expect "zizmor : $f présent mais illisible → erreur qui le nomme (G13)" "$R" \
+		"[2, \"zizmor could not read any of the 1 workflow or action file(s), first: $f\"]"
+done
+R=$(FAKE_MODE=1 st "$ZIZ_SETUP"'print(run_z()[0])' 2> /dev/null)
+expect "zizmor : autre code de sortie → échec de l'outil (code 2)" "$R" 2
+R=$(st "$ZIZ_SETUP"'
+put(".github/workflows/a.yml"); put(".forgejo/workflows/b.yaml"); put(".gitea/workflows/c.yml"); put(".forgejo/workflows/note.md")
+os.symlink("/etc/passwd", s.SRC + "/.gitea/workflows/lien.yml")
+run_z()
+print(json.load(open(s.OUT + "/zizmor.sarif"))["runs"][0]["results"][0]["locations"][0]["physicalLocation"]["artifactLocation"]["uri"])')
+expect "zizmor : chemin d'un workflow Gitea remis relatif à /src" "$R" ".gitea/workflows/c.yml"
+expect "zizmor : dossier, puis workflows Forgejo et Gitea ; ni lien ni .gitignore suivi" \
+	"$(jq -c --arg w "$TMP/w/src" '[index("--collect=all") != null, (.[(index($w)):] | map(ltrimstr($w)))]' "$TMP/fake.json")" \
+	'[true,["","/.forgejo/workflows/b.yaml","/.gitea/workflows/c.yml"]]'
+unset SCANORIA_ZIZMOR_BIN
+# Vrai zizmor quand il est installé (CI) : son comportement réel, pas celui du faux.
+if command -v zizmor > /dev/null; then
+	R=$(st "$ZIZ_SETUP"'
+put(".gitlab-ci.yml")
+print(run_z()[0], run_z()[2])' 2> /dev/null)
+	expect "zizmor réel : dépôt GitLab CI seul → résultat vide" "$R" "0 0"
+	R=$(st "$ZIZ_SETUP"'
+put(".forgejo/workflows/ci.yml", "on: pull_request_target\njobs:\n  a:\n    runs-on: docker\n    steps:\n      - run: echo ${{ github.event.pull_request.title }}\n")
+run_z()
+r = json.load(open(s.OUT + "/zizmor.sarif"))["runs"][0]["results"]
+print(sorted({(x["ruleId"], x["locations"][0]["physicalLocation"]["artifactLocation"]["uri"]) for x in r if x["ruleId"] == "zizmor/template-injection"}))' 2> /dev/null)
+	expect "zizmor réel : injection trouvée dans un workflow Forgejo" "$R" "[('zizmor/template-injection', '.forgejo/workflows/ci.yml')]"
+fi
+
 # Lint : fichiers retenus, liens et dossiers de dépendances écartés, bruit Forgejo filtré.
 R=$(st '
 import os

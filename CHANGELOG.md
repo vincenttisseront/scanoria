@@ -10,6 +10,14 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.4.20 — non publiée
+
+### Corrigé
+
+- **zizmor n'échoue plus sur un dépôt sans workflow à auditer.** Un dépôt qui n'a que GitLab CI, Azure Pipelines ou Jenkins lançait zizmor, qui s'arrêtait en erreur (« no inputs collected ») et rendait le verdict non concluant. Le module n'est plus lancé dans ce cas, et rend sinon un résultat vide.
+- **Les workflows Forgejo et Gitea sont audités par zizmor.** L'outil ne cherche de lui-même que sous `.github` : ceux de `.forgejo/workflows` et `.gitea/workflows` n'étaient jamais lus, sans que rien ne le signale à côté de workflows GitHub. De nouveaux résultats peuvent apparaître sur ces dépôts.
+- Un `.gitignore` du dépôt analysé ne soustrait plus un workflow à zizmor. Quand des workflows existent et qu'aucun n'est lisible, l'erreur le dit et nomme le premier fichier ; le verdict reste alors non concluant.
+
 ## 1.4.19 — non publiée
 
 ### Modifié
