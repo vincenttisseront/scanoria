@@ -341,7 +341,7 @@ cat > "$TMP/c/berry/yarn.lock" <<'EOF'
 EOF
 printf '@corp:registry=https://npm.exemple.test/\n' > "$TMP/c/apps/a/.npmrc"
 printf '{"lockfileVersion": 3, "packages": {"node_modules/@corp/x": {"resolved": "https://registry.npmjs.org/@corp/x/-/x-1.tgz", "integrity": "sha512-AAAA"}}}\n' > "$TMP/c/apps/b/package-lock.json"
-printf 'pip install --trusted-host user:s3cr3tpass@pypi.exemple.test x\n--extra-index-url https://pypi.exemple.test/AbCdEf0123456789XyZ0123/simple\nattr==0.3\npsycopg==3.2\n' > "$TMP/c/py/requirements.txt"
+printf 'pip install --trusted-host user:s3cr3tpass@pypi.exemple.test x\n--extra-index-url https://pypi.exemple.test/AbCdEf0123456789XyZ0123/simple\nattr==0.3\npsycopg==3.2\npsycopg-binary==3.2\n' > "$TMP/c/py/requirements.txt"
 printf 'FROM \\\n  python:3.13-slim\nRUN cat <<EOT > /x\nFROM evil:1\nEOT\n' > "$TMP/c/docker/Dockerfile"
 printf '{"lockfileVersion": 3, "packages": {"node_modules/a": {"resolved": "https://registry.npmjs.org/a/-/a-1.tgz"}}}\n' > "$TMP/c/dist/package-lock.json"
 printf '<<<<<<< HEAD\n{"lockfileVersion": 3}\n=======\n>>>>>>> autre\n' > "$TMP/c/package-lock.json"

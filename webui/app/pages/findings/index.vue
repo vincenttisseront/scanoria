@@ -15,9 +15,9 @@ import { h, resolveComponent } from 'vue'
 import { CATEGORIES, FINDING_STATUSES, SEVERITIES } from '#shared/analysis'
 
 // 1.4.9 : raisons qui masquent un résultat de la vue « À corriger » (server/findings/todo-view.ts).
-const MASK_REASONS = ['awaiting-fix', 'annotated', 'already-fixed', 'practice', 'minor', 'closed'] as const
+const MASK_REASONS = ['to-revoke', 'awaiting-fix', 'annotated', 'not-applicable', 'already-fixed', 'practice', 'minor', 'closed'] as const
 // Raisons montrées sur la ligne : les autres se lisent déjà dans le statut, la gravité ou la catégorie.
-const SHOWN_REASONS = ['awaiting-fix', 'annotated', 'already-fixed', 'practice'] as const
+const SHOWN_REASONS = ['to-revoke', 'awaiting-fix', 'annotated', 'not-applicable', 'already-fixed', 'practice'] as const
 const shownReason = (r: string | null | undefined) => SHOWN_REASONS.find(v => v === r) ?? null
 type MaskReason = typeof MASK_REASONS[number]
 
@@ -77,6 +77,8 @@ interface FindingRow {
   historical?: boolean
   origin_commit?: string | null
   mask_reason?: MaskReason | null
+  // 1.4.19 : pourquoi la règle ne s'applique pas à cette ligne.
+  not_applicable?: string | null
   // 1.4.11 : vulnérabilités réunies sur la ligne d'un composant.
   component?: { vulnerabilities: number, vuln_ids: string[], tools: string[], fix_version: string | null }
 }
@@ -1185,6 +1187,13 @@ const setSecret = (state: 'to-revoke' | 'false-positive') => post('secret', { st
           <h3 class="text-base font-semibold break-words">
             {{ detail.title }}
           </h3>
+          <p
+            v-if="detail.not_applicable && te(`findings.view.why.${detail.not_applicable}`)"
+            class="-mt-2 text-sm text-muted"
+            data-testid="detail-not-applicable"
+          >
+            {{ t(`findings.view.why.${detail.not_applicable}`) }}
+          </p>
           <p class="-mt-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
             <span class="inline-flex items-center gap-1"><UIcon
               name="i-lucide-folder-git-2"

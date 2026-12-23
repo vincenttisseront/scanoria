@@ -37,7 +37,7 @@ import urllib.parse
 import contextlib
 
 from . import airelay, applicability, catalogverify, codeowners, common, feeds, fetch, forgenet, gitmirror, modules, resultcache, \
-    sbom, schedule, schema, svcnet, testbed, vigilance, workspace
+    sbom, schedule, schema, sourcecontext, svcnet, testbed, vigilance, workspace
 from . import activity, aidast, browser, dastnet, imagesrc, maintenance, resolvenet, treeindex
 from . import patch as patch_mod
 from .common import Fail
@@ -854,6 +854,25 @@ def annotate_history(path, src):
     return marked
 
 
+def annotate_context(path, src, mid):
+    """1.4.19 : contexte de chaque résultat relu dans les sources (sourcecontext), avant
+    l'attestation (V4). Rend le nombre de résultats notés ; une erreur ne change rien."""
+    if mid not in sourcecontext.ANNOTATED_TOOLS or not os.path.isdir(src):
+        return 0
+    try:
+        with open(path, "rb") as f:
+            doc = common.loads_strict(f.read(testbed.MAX_OUTPUT + 1))
+        marked = sourcecontext.annotate(doc, src, mid)
+        data = common.dumps(doc).encode("utf-8") if marked else b""
+    except (OSError, common.JsonError, TypeError, ValueError, AttributeError, RecursionError) as e:
+        common.log("runner: source context of %s not read: %s" % (mid, str(e)[:200]))
+        return 0
+    if not marked or len(data) > testbed.MAX_OUTPUT:
+        return 0
+    write_result_file(path, data)
+    return marked
+
+
 def mark_sbom_direct(path, src):
     """1.4.7 : dépendances directes npm marquées dans le SBOM produit (sbom.mark_direct),
     avant l'attestation (V4) et le partage (V3). Rend le nombre de composants marqués."""
@@ -1356,6 +1375,8 @@ def run_module(job, entry, spec, ws, rdir, reg, secrets, ctx=None):
             outputs[kind] = "%s/%s" % (mid, fname)
             if kind == "sarif" and spec.get("history") and not use_sbom:
                 annotate_history(os.path.join(mdir, fname), os.path.join(ws, "src"))
+            elif kind == "sarif" and not use_sbom:
+                annotate_context(os.path.join(mdir, fname), os.path.join(ws, "src"), mid)
     except Fail as f:
         return finish("invalid-output", _err("E_INVALID_OUTPUT", "tool", f.message), rc)
     if "cyclonedx" in outputs and not sbom.consumes(m) and not use_sbom:

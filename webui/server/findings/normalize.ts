@@ -170,7 +170,7 @@ export function splitVersions(value: string | undefined | null): string[] {
 export function packageFromMessage(text: string): PackageRef | null {
   const trivy = /Package:\s*([^\s]+)\s*\n\s*Installed Version:\s*([^\s]+)/i.exec(text)
   if (trivy) {
-    const fixed = /Fixed Version:\s*([^\n]*)/i.exec(text)
+    const fixed = /Fixed Version:[ \t]*([^\n]*)/i.exec(text)
     return { ecosystem: null, name: cleanText(trivy[1], 255), version: cleanText(trivy[2], 128), fixed: splitVersions(fixed?.[1]) }
   }
   const osv = /Package '((?:@[^/'\s]+\/)?[^@'\s]+)@([^'\s]+)'/.exec(text)

@@ -10,7 +10,7 @@ import { randomBytes } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { parseCycloneDx, parseSarif, MAX_RESULTS, type ParseContext } from '../../server/findings/parse'
+import { NOT_APPLICABLE, parseCycloneDx, parseSarif, MAX_RESULTS, type ParseContext } from '../../server/findings/parse'
 import {
   cleanText, ecosystemFromPath, extractCwe, extractVulnIds, fingerprintOf, inferCategory, isVulnId, normalizePath,
   packageFromMessage, parsePurl, primaryVulnId,
@@ -207,6 +207,28 @@ describe('findings : documents hostiles', () => {
     expect(parse([{ kind: 'inSource' }], { ...ctx, external: true })).toEqual([undefined])
     expect(parse([{ kind: 'inSource' }], ctx, 'MAL-2026-1')).toEqual([undefined])
     expect(parse([{ kind: 'inSource' }], { moduleId: 'gitleaks', moduleCategories: ['secrets'] })).toEqual([undefined])
+  })
+
+  it('1.4.19 : règle sans objet notée par le runner, jamais pour une raison inconnue, un secret, une vulnérabilité ni un document externe', () => {
+    const parse = (reason: unknown, c: ParseContext = ctx, rule = 'r') =>
+      parseSarif(sarif([{ ...result(rule, 'a.yml', 'x'), properties: { 'scanoria/not-applicable': reason } }]), c).findings.map(f => f.notApplicable)
+    expect(parse('loopback')).toEqual(['loopback'])
+    for (const r of [undefined, 'autre', 1, ['loopback']]) expect(parse(r)).toEqual([undefined])
+    expect(parse('loopback', { ...ctx, external: true })).toEqual([undefined])
+    expect(parse('loopback', ctx, 'CVE-2026-0001')).toEqual([undefined])
+    expect(parse('loopback', { moduleId: 'gitleaks', moduleCategories: ['secrets'] })).toEqual([undefined])
+  })
+
+  it('1.4.19 : raisons connues du runner, dans le même ordre', () => {
+    const py = readFileSync(fileURLToPath(new URL('../../../src/rootfs/usr/lib/scanoria/py/scanoria/sourcecontext.py', import.meta.url)), 'utf8')
+    const reasons = /^REASONS = \(([^)]*)\)/m.exec(py)![1]!
+    expect([...reasons.matchAll(/"([a-z-]+)"/g)].map(m => m[1])).toEqual([...NOT_APPLICABLE])
+  })
+
+  it('1.4.19 : Trivy sans version corrigée : aucune, pas « Link: »', () => {
+    const text = (fixed: string) => `Package: pillow\nInstalled Version: 13.0.0\nVulnerability CVE-2026-0001\nSeverity: MEDIUM\nFixed Version: ${fixed}\nLink: [CVE-2026-0001](https://exemple.test)`
+    expect(packageFromMessage(text(''))!.fixed).toEqual([])
+    expect(packageFromMessage(text('13.0.1, 14.0.0'))!.fixed).toEqual(['13.0.1', '14.0.0'])
   })
 
   it('trop de résultats : borné et signalé', () => {

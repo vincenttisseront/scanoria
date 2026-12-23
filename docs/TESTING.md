@@ -94,6 +94,9 @@ Dockerfile est vu).
 
 ### Agents IA, MCP et prompt de correction (1.4.14)
 
+`tests/b69-contexte.sh` (sans root) : contexte d'un résultat relu dans les
+sources par le runner (1.4.19), chaque cas écarté avec son contraire gardé.
+
 `tests/b68-agents.sh` (sans root) : banc d'essai de `agent-check` (sortie
 identique à `recorded.sarif`, gravités ≤ medium, chaque règle couverte), règles
 par outil, faux positifs évités (commandes précises, versions exactes, boucle

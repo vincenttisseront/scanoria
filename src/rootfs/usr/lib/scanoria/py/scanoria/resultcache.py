@@ -50,7 +50,7 @@ import re
 import stat
 import time
 
-from . import common, svcnet, testbed
+from . import common, sourcecontext, svcnet, testbed
 
 KEY_RE = re.compile(r"[0-9a-f]{64}\Z")
 COMMIT_RE = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})\Z")
@@ -178,6 +178,9 @@ def key_for(job, m, spec, feeds, tree, sbom_file, sbom_mounted):
         # 1.4.7 : SBOM marqué par le runner (dépendances directes npm) ; une sortie
         # attestée avant ce marquage n'est pas reprise.
         opts = dict(opts, __sbom_direct=1)
+    if m["id"] in sourcecontext.ANNOTATED_TOOLS and "sarif" in outputs:
+        # 1.4.19 : résultats notés d'après les sources ; une autre version des notes n'est pas reprise.
+        opts = dict(opts, __source_context=sourcecontext.VERSION)
     return compute_key(m["id"], digest, input_, fv,
                        options_sha256(opts, cmd, scan.get("env"), tool_sha))
 

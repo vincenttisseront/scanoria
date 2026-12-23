@@ -225,6 +225,7 @@ async function upsert(db: Queryable, scan: ScanRow, findings: (ParsedFinding & {
       secret_type: f.secretType,
       historical: f.historical ?? false,
       suppressed: f.suppressed ?? false,
+      not_applicable: f.notApplicable ?? null,
       origin_commit: f.originCommit ?? null,
     }))
     // Réapparition : « corrigé » ou acceptation échue redevient « nouveau » (§ 12.6) ;
@@ -232,14 +233,15 @@ async function upsert(db: Queryable, scan: ScanRow, findings: (ParsedFinding & {
     const res = await db.query<UpsertRow>(
       `INSERT INTO findings AS f (project_id, fingerprint, tool, rule_id, category, severity, native_severity,
               title, message, path, start_line, end_line, snippet, cwe, vuln_ids, package, malicious,
-              secret_type, secret_state, first_scan_id, first_commit, last_scan_id, last_commit, origin, historical, origin_commit, suppressed)
+              secret_type, secret_state, first_scan_id, first_commit, last_scan_id, last_commit, origin, historical, origin_commit, suppressed, not_applicable)
        SELECT $1, x.fingerprint, x.tool, x.rule_id, x.category, x.severity, x.native_severity,
               x.title, x.message, x.path, x.start_line, x.end_line, x.snippet, x.cwe, x.vuln_ids, x.package, x.malicious,
-              x.secret_type, CASE WHEN x.secret_type IS NOT NULL THEN 'to-revoke' END, $2, $3, $2, $3, $5, x.historical, x.origin_commit, $6 AND x.suppressed
+              x.secret_type, CASE WHEN x.secret_type IS NOT NULL THEN 'to-revoke' END, $2, $3, $2, $3, $5, x.historical, x.origin_commit, $6 AND x.suppressed,
+              CASE WHEN $6 THEN x.not_applicable END
          FROM jsonb_to_recordset($4::jsonb) AS x(fingerprint text, tool text, rule_id text, category text, severity text,
               native_severity text, title text, message text, path text, start_line integer, end_line integer, snippet text,
               cwe text[], vuln_ids text[], package jsonb, malicious boolean, secret_type text,
-              historical boolean, origin_commit text, suppressed boolean)
+              historical boolean, origin_commit text, suppressed boolean, not_applicable text)
        ON CONFLICT (project_id, fingerprint) DO UPDATE SET
               tool = EXCLUDED.tool, rule_id = EXCLUDED.rule_id, category = EXCLUDED.category,
               severity = EXCLUDED.severity, native_severity = EXCLUDED.native_severity,
@@ -254,6 +256,7 @@ async function upsert(db: Queryable, scan: ScanRow, findings: (ParsedFinding & {
               historical = EXCLUDED.historical, origin_commit = COALESCE(EXCLUDED.origin_commit, f.origin_commit),
               -- 1.4.9 : une PR ou une autre branche ne change jamais l'annotation lue sur la branche par défaut.
               suppressed = CASE WHEN $6 THEN EXCLUDED.suppressed ELSE f.suppressed END,
+              not_applicable = CASE WHEN $6 THEN EXCLUDED.not_applicable ELSE f.not_applicable END,
               status = CASE WHEN f.status = 'fixed' OR (f.status = 'accepted' AND f.status_until < current_date)
                             THEN 'new' ELSE f.status END,
               status_until = CASE WHEN f.status = 'fixed' OR (f.status = 'accepted' AND f.status_until < current_date)

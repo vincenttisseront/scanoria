@@ -92,7 +92,11 @@ The list and the exports open on **To fix**: only what needs action. The
 
 - **Handled**: false positives, accepted risks, fixed findings;
 - **Annotated in the code**: the default branch suppresses the finding
-  (`nosemgrep`, `checkov:skip`…);
+  (`nosemgrep`, `checkov:skip`, `NOSONAR`…);
+- **Not applicable here**: the tool's rule does not apply to this line, judging by
+  the code around it (local address, reduced capabilities…); the details say why;
+- **Removed secrets, to revoke**: the secret is no longer in the code; if it was
+  real, it still has to be revoked;
 - **Waiting for a fix**: no fixed version is known; the finding comes back by
   itself as soon as there is one;
 - **Already fixed**: the installed version contains the fix, the OSV advisory
