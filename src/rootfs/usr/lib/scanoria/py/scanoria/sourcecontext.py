@@ -19,6 +19,7 @@ bornée, aucun lien suivi, aucun analyseur YAML ou Python ; au moindre doute, ri
 n'est noté.
 """
 
+import ipaddress
 import os
 import re
 import stat
@@ -63,8 +64,7 @@ SOCKET_PROXIES = ("tecnativa/docker-socket-proxy", "ghcr.io/tecnativa/docker-soc
 COMPOSE_BASES = ("docker-compose.yml", "docker-compose.yaml", "compose.yml", "compose.yaml")
 
 URL_RE = re.compile(r"""^\s*(?:-\s+)?["']?url["']?\s*:\s*["']?(\S.*)""")
-LOOPBACK_RE = re.compile(r"http://(?:127(?:\.\d{1,3}){3}|localhost|\[::1\])(?::(?:\d{1,5}|\{\{[^{}@/]*\}\}))?(?:[/?#\"']|$)", re.I)
-KEY_RE = re.compile(r"""^( *)(["']?)([A-Za-z0-9._-]+)\2\s*:(?:\s+(.*))?$""")
+KEY_RE = re.compile(r"""^( *)(["']?)([A-Za-z0-9._-]+)\2 *:(?: (.*))?$""")
 
 
 def relative(uri):
@@ -171,9 +171,22 @@ def _relevant(rule, lines, n):
     return [lines[n]]
 
 
+def _is_loopback(value):
+    """Adresse http:// de la machine elle-même. Seul le port peut être une variable Ansible."""
+    url = re.split(r"[\s\"']", re.sub(r":\{\{[^{}@/]*\}\}", ":1", value), maxsplit=1)[0]
+    try:
+        parts = urllib.parse.urlsplit(url)
+        host, _ = parts.hostname or "", parts.port    # port illisible : ValueError
+        if parts.scheme != "http" or "@" in parts.netloc or "\\" in url:
+            return False
+        return host == "localhost" or ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
 def _loopback(rule, lines, n):
     urls = _relevant(rule, lines, n)
-    return len(urls) > 0 and all(LOOPBACK_RE.match(URL_RE.match(t).group(1)) for t in urls)
+    return len(urls) > 0 and all(_is_loopback(URL_RE.match(t).group(1)) for t in urls)
 
 
 # -- Compose ---------------------------------------------------------------
@@ -276,10 +289,10 @@ def _socket_proxy(keys):
         return False
     env = {}
     for v in keys.get("environment", []):
-        m = re.match(r"([A-Z_]+)\s*[:=]\s*(.*)$", v)
+        m = re.match(r"([A-Z_]+) ?[:=](.*)$", v)
         if m is None:
             return False
-        env[m.group(1)] = _scalar(m.group(2))
+        env[m.group(1)] = _scalar(m.group(2).strip())
     # L'écriture (POST) et l'exécution (EXEC) sont fermées par défaut dans ces images.
     return all(env.get(k, "0") in ("0", "false") for k in ("POST", "EXEC"))
 

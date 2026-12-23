@@ -73,6 +73,9 @@ put("play.yml", """- name: local
 - name: piege
   ansible.builtin.uri:
     url: "http://127.0.0.1.exemple.test/"
+- name: hote variable
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ p }}.exemple.test/"
 - name: identifiants
   ansible.builtin.uri:
     url: "http://127.0.0.1:80@app.exemple.test/"
@@ -89,7 +92,7 @@ check("boucle locale : KICS sur la ligne, Checkov sur la tâche",
       and run("checkov", HTTPS_CK, "play.yml", 1) == ("loopback", False))
 check("hôte distant, nom ou identifiants trompeurs : résultat gardé",
       all(run("checkov", HTTPS_CK, "play.yml", at("play.yml", "- name: " + n)) == (None, False)
-          for n in ("distant", "piege", "identifiants")))
+          for n in ("distant", "piege", "hote variable", "identifiants")))
 relu = at("play.yml", "- name: relu")
 check("NOSONAR sur la ligne jugée : annoté", run("checkov", HTTPS_CK, "play.yml", relu) == (None, True))
 check("NOSONAR sur une autre ligne de la tâche : rien", run("checkov", TLS_CK, "play.yml", relu) == (None, False))
@@ -252,4 +255,4 @@ PYEOF
 
 total=$(wc -l < "$TMP/tally"); failed=$(grep -c '^-' "$TMP/tally" || true)
 echo "b69 : $((total - failed))/$total"
-[ "$failed" -eq 0 ]
+[[ $failed -eq 0 ]]

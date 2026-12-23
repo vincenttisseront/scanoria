@@ -135,12 +135,14 @@ export interface ListReasons { minor: boolean, practice: boolean, toRevoke: bool
 /** Synthèse, tendance : tout ce qui est ouvert reste compté, sauf annoté, sans objet, déjà corrigé ou sans correctif. */
 export const COUNTERS: ListReasons = { minor: false, practice: false, toRevoke: true }
 
+const LIST_DEFAULTS: ListReasons = { minor: true, practice: true, toRevoke: true }
+
 /**
  * Raison qui masque la ligne, NULL si elle est à corriger. Demande la jointure
  * intelJoin(f) sous l'alias « intel » ; un CASE s'arrête à la première branche
  * vraie.
  */
-export function maskReasonSql(list: ListReasons = { minor: true, practice: true, toRevoke: true }, f = 'f', intel = 'intel'): string {
+export function maskReasonSql(list: ListReasons = LIST_DEFAULTS, f = 'f', intel = 'intel'): string {
   return `(CASE
     WHEN ${f}.status = 'fixed' AND COALESCE(${f}.secret_state = 'to-revoke', false) THEN ${list.toRevoke ? `'to-revoke'` : 'NULL'}
     WHEN ${f}.status IN ('false-positive', 'fixed') OR (${f}.status = 'accepted' AND NOT COALESCE(${f}.status_until < current_date, false)) THEN 'closed'
