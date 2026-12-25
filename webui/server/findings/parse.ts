@@ -7,6 +7,7 @@
 // échappe tout). Fonctions pures, sans accès à la base.
 
 import { accessConclusive, parseAccess, type OnlineAccess } from '#shared/online'
+import { parseMeasuredCoverage, type MeasuredCoverage } from '#shared/code-coverage'
 import { maskToken, redact } from './redact'
 import { redactForFingerprint } from './redact-v1'
 import {
@@ -133,6 +134,8 @@ export interface ParseOutput {
   interfile?: { state: 'partial' | 'failed', rules: string[] }
   /** 1.6.0 (T1) : accès à l'application testée, déclaré par un module DAST de l'appliance. */
   access?: OnlineAccess
+  /** 1.6.6 (Q2) : règles chargées par langage et défauts témoins, mesurés par l'enveloppe. */
+  codeCoverage?: MeasuredCoverage
 }
 
 type Obj = Record<string, unknown>
@@ -303,6 +306,7 @@ export function parseSarif(doc: unknown, ctx: ParseContext): ParseOutput {
   let failedRuns = 0
   let interfile: ParseOutput['interfile']
   let access: OnlineAccess | undefined
+  let codeCoverage: MeasuredCoverage | null = null
   for (const run of doc.runs.slice(0, 32)) {
     if (!isObj(run)) continue
     // Troncature déclarée par l'outil lui-même (run.properties.scanoria.truncated,
@@ -312,6 +316,7 @@ export function parseSarif(doc: unknown, ctx: ParseContext): ParseOutput {
     if (!ctx.external && (runProps.interfile === 'partial' || runProps.interfile === 'failed')) {
       interfile = { state: runProps.interfile, rules: arr(runProps.interfile_late_rules).filter((r): r is string => typeof r === 'string' && /^[\w.-]{1,120}$/.test(r)).slice(0, 50) }
     }
+    if (!ctx.external) codeCoverage = parseMeasuredCoverage(runProps.code_coverage) ?? codeCoverage
     // G13 : une exécution déclarée en échec (invocations[].executionSuccessful = false)
     // n'est jamais lue comme « aucun résultat » ; elle devient une lacune de couverture.
     // T1 : un test refusé ou arrêté porte sa propre raison, plus précise que « exécution en échec ».
@@ -412,7 +417,7 @@ export function parseSarif(doc: unknown, ctx: ParseContext): ParseOutput {
   if (outside) issues.push({ code: 'path-outside', detail: `${outside}`, ...(outsideSample ? { sample: outsideSample } : {}) })
   if (invalid) issues.push({ code: 'invalid-result', detail: `${invalid}`, ...(invalidSample ? { sample: invalidSample } : {}) })
   if (failedRuns) issues.push({ code: 'tool-error', detail: `${failedRuns}` })
-  return { findings: dedupe(drafts.map(d => finish(ctx, d))), issues, ...(interfile ? { interfile } : {}), ...(access ? { access } : {}) }
+  return { findings: dedupe(drafts.map(d => finish(ctx, d))), issues, ...(interfile ? { interfile } : {}), ...(access ? { access } : {}), ...(codeCoverage ? { codeCoverage } : {}) }
 }
 
 /** CycloneDX (1.4 à 1.6) : seules les vulnérabilités deviennent des résultats. */

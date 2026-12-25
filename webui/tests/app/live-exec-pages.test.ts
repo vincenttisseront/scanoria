@@ -144,6 +144,7 @@ describe('trous de couverture détaillés', () => {
           // 1.6.1 : suivi des données entre fichiers.
           { kind: 'interfile-partial', module: 'opengrep', reason: 'partial', rules: ['scanoria-js-taint-path'] },
           { kind: 'interfile-partial', module: 'og-b', reason: 'failed', rules: [] },
+          { kind: 'witness-missed', module: 'opengrep', language: 'java', path: 'lib', cwes: ['CWE-89'], count: 1, total: 6 },
         ],
       },
       gap_hints: { licenses: ['dependency-track', 'syft'], iac: [] },
@@ -162,6 +163,7 @@ describe('trous de couverture détaillés', () => {
     expect(text).toContain('un module qui produit un SBOM (Syft) suffit. À installer depuis le Catalogue : dependency-track, syft.')
     expect(text).toContain('Module osv-scanner : service de résolution des dépendances injoignable, seules les dépendances déclarées ont été vérifiées')
     expect(text).toContain('Module osv-b : résolution des dépendances transitives en échec')
+    expect(text).toContain('Module opengrep : 1 défaut(s) témoin(s) sur 6 non retrouvé(s) en java dans le dossier lib (CWE-89).')
     expect(text).toContain('Module opengrep : suivi des données entre fichiers arrêté au délai pour scanoria-js-taint-path.')
     expect(text).toContain('Module og-b : suivi des données entre fichiers en échec')
     expect(text).not.toContain('Langage sans module')

@@ -9,6 +9,7 @@
 
 import { join } from 'node:path'
 import type { Queryable } from '../utils/db'
+import { DECLARED_LANGUAGES, MEASURED_MODULES, coveringTool, readMeasured, type CodeTool, type MeasuredCoverage } from '#shared/code-coverage'
 import { readModuleHints } from './manifest'
 import { readBoundedText } from './fsread'
 
@@ -27,6 +28,8 @@ export type CoverageGap
     | { kind: 'transitive-unresolved', module: string, reason: 'offline' | 'failed' }
     // 1.6.1 (Q1) : suivi de la donnée entre fichiers arrêté au délai (règles) ou en échec ; entre fonctions, il est complet.
     | { kind: 'interfile-partial', module: string, reason: 'partial' | 'failed', rules: string[] }
+    // 1.6.6 (Q2) : défauts témoins posés dans une copie du projet et que les règles n'ont pas vus.
+    | { kind: 'witness-missed', module: string, language: string, path: string, cwes: string[], count: number, total: number }
     // 0.7 (§ 3.5) : module d'analyse par IA en échec (relais, modèle, sortie) : hors verdict, mais signalé (G15).
     | { kind: 'ai-module-failed', module: string, code: string }
     // 1.3.2 (W20) : composants du SBOM qu'aucune source de veille ne couvre (par type de purl).
@@ -73,45 +76,85 @@ interface Detection {
   missing_lockfiles?: unknown
 }
 
-/** Langages pour lesquels un module d'analyse de code (sast, qualité ; lint pour le shell) suffit. */
-function languageCovered(language: string, categories: Set<string>): boolean {
-  if (categories.has('sast') || categories.has('quality')) return true
-  return (language === 'shell' || language === 'bash') && categories.has('lint')
-}
-
-/**
- * Modules du catalogue qui analysent un langage (1.0.8, affichés avec le trou) :
- * Opengrep et SonarQube couvrent la plupart des langages, quelques modules
- * sont propres à un langage.
- */
-const LANGUAGE_MODULES: Record<string, string[]> = {
-  python: ['bandit', 'vulnhuntr'],
-  shell: ['shellcheck'],
-  bash: ['shellcheck'],
-}
-const GENERAL_CODE_MODULES = ['opengrep', 'sonar-scanner']
-
+/** Modules du catalogue qui ont des règles pour un langage (1.0.8, affichés avec le trou). */
 export function languageModules(language: string): string[] {
-  return [...GENERAL_CODE_MODULES, ...(LANGUAGE_MODULES[language] ?? [])]
+  return Object.keys(DECLARED_LANGUAGES).filter(id => DECLARED_LANGUAGES[id]!.includes(language))
 }
 
-export function gapsFromDetection(detection: Detection | null, moduleCategories: Set<string>): CoverageGap[] {
+/** Langages détectés dans le dépôt, avec leur nombre de fichiers quand il est connu. */
+export function detectedLanguages(detection: Detection | null): { language: string, files?: number }[] {
   if (!detection || typeof detection !== 'object') return []
-  const gaps: CoverageGap[] = []
-  const languages = Array.isArray(detection.languages) ? detection.languages : []
   const counts = detection.language_files && typeof detection.language_files === 'object' ? detection.language_files as Record<string, unknown> : {}
-  for (const l of languages.slice(0, 50)) {
+  const out: { language: string, files?: number }[] = []
+  for (const l of (Array.isArray(detection.languages) ? detection.languages : []).slice(0, 50)) {
     const name = typeof l === 'string' ? l : l && typeof l === 'object' && typeof (l as { name?: unknown }).name === 'string' ? (l as { name: string }).name : null
     if (!name || !/^[a-z0-9+#.-]{1,32}$/i.test(name)) continue
     const language = name.toLowerCase()
-    if (languageCovered(language, moduleCategories)) continue
     const files = counts[name] ?? counts[language]
-    gaps.push({
-      kind: 'language-without-module',
-      language,
-      ...(typeof files === 'number' && Number.isInteger(files) && files >= 0 ? { files } : {}),
-      modules: languageModules(language),
-    })
+    out.push({ language, ...(typeof files === 'number' && Number.isInteger(files) && files >= 0 ? { files } : {}) })
+  }
+  return out
+}
+
+/**
+ * Outils de l'analyse et langages pour lesquels ils ont des règles (1.6.6, Q2) : mesuré par
+ * l'enveloppe d'Opengrep et de Semgrep, sinon déclaré (shared/code-coverage.ts, applies_to d'un
+ * module privé). Un module d'IA ou qui lit autre chose que du code ne couvre aucun langage.
+ */
+export async function codeTools(db: Queryable, scanId: string): Promise<CodeTool[]> {
+  // 1.0.8 : un module encore en attente ou en cours compte comme couvrant (V8 calcule la
+  // couverture avant la fin) ; la passe finale, où plus rien n'est en cours, tranche.
+  const mods = await db.query<{ module_id: string, module_version: string, status: string, code: unknown }>(
+    `SELECT m.module_id, m.module_version, m.status, s.coverage->'code' AS code
+       FROM scan_modules m JOIN scans s ON s.id = m.scan_id
+      WHERE m.scan_id = $1 AND m.status IN ('ok', 'pending', 'running') ORDER BY m.module_id`,
+    [scanId],
+  )
+  const tools: CodeTool[] = []
+  for (const m of mods.rows) {
+    const measured = readMeasured(m.code, m.module_id)
+    if (measured) {
+      tools.push({ id: m.module_id, languages: Object.keys(measured.languages), measured })
+      continue
+    }
+    if (MEASURED_MODULES.includes(m.module_id) && m.status !== 'ok') {
+      tools.push({ id: m.module_id, languages: 'any' })
+      continue
+    }
+    const hints = await readModuleHints(m.module_id, m.module_version)
+    const languages = DECLARED_LANGUAGES[m.module_id] ?? (hints.isPrivate ? hints.codeLanguages ?? [] : hints.categories.includes('iac') && !hints.aiRelay ? ['hcl'] : [])
+    if (languages.length) tools.push({ id: m.module_id, languages: [...languages] })
+  }
+  return tools
+}
+
+/** Remplace ce que l'enveloppe d'un module a mesuré ; null : rien de mesuré, l'ancien état part. */
+export async function storeMeasuredCoverage(db: Queryable, scanId: string, moduleId: string, measured: MeasuredCoverage | null): Promise<void> {
+  if (!measured) {
+    await db.query(`UPDATE scans SET coverage = coverage #- ARRAY['code', $2::text] WHERE id = $1 AND coverage->'code' ? $2::text`, [scanId, moduleId])
+    return
+  }
+  await db.query(
+    `UPDATE scans SET coverage = COALESCE(coverage, '{}'::jsonb)
+       || jsonb_build_object('code', COALESCE(coverage->'code', '{}'::jsonb) || jsonb_build_object($2::text, $3::jsonb)) WHERE id = $1`,
+    [scanId, moduleId, JSON.stringify(measured)],
+  )
+}
+
+export function witnessGaps(moduleId: string, measured: MeasuredCoverage): CoverageGap[] {
+  return Object.entries(measured.languages).flatMap(([language, { witness }]) => {
+    if (!witness) return []
+    const cwes = Object.keys(witness.found).filter(c => !witness.found[c])
+    return cwes.length ? [{ kind: 'witness-missed' as const, module: moduleId, language, path: witness.dir, cwes, count: cwes.length, total: Object.keys(witness.found).length }] : []
+  })
+}
+
+export function gapsFromDetection(detection: Detection | null, tools: CodeTool[]): CoverageGap[] {
+  if (!detection || typeof detection !== 'object') return []
+  const gaps: CoverageGap[] = []
+  for (const l of detectedLanguages(detection)) {
+    if (tools.some(tool => coveringTool(tool, l.language))) continue
+    gaps.push({ kind: 'language-without-module', ...l, modules: languageModules(l.language) })
   }
   const seen = new Set<string>()
   const managers = Array.isArray(detection.package_managers) ? detection.package_managers : []
@@ -139,20 +182,10 @@ export async function computeCoverage(db: Queryable, scanId: string): Promise<Co
   )
   const row = r.rows[0]
   if (!row) return []
-  // 1.0.8 : un module encore en attente ou en cours compte comme couvrant (V8 calcule la
-  // couverture avant la fin) ; la passe finale, où plus rien n'est en cours, tranche.
-  const mods = await db.query<{ module_id: string, module_version: string }>(
-    `SELECT module_id, module_version FROM scan_modules WHERE scan_id = $1 AND status IN ('ok', 'pending', 'running')`,
-    [scanId],
-  )
-  const categories = new Set<string>()
-  for (const m of mods.rows) {
-    for (const c of (await readModuleHints(m.module_id, m.module_version)).categories) categories.add(c)
-  }
   const gaps: CoverageGap[] = []
   const skipped = await skippedFromResult(row.job_id)
   if (skipped) gaps.push(skipped)
-  gaps.push(...gapsFromDetection(row.detection, categories))
+  gaps.push(...gapsFromDetection(row.detection, await codeTools(db, scanId)))
   return gaps
 }
 

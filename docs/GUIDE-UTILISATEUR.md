@@ -227,6 +227,14 @@ Chaque résultat a un statut : `nouveau`, `confirmé`, `faux positif`,
   ses résultats quittent « À corriger », sauf ceux qui sont critiques, exploités,
   des secrets ou bloquants. **Le verdict ne change pas.** Pour toute
   l'appliance, il faut être administrateur.
+- **Couverture du code** (menu *Suivi*) : ce que vos outils savent vraiment
+  chercher, d'après la dernière analyse de la branche par défaut. Un langage n'est
+  couvert que si un outil a des règles pour lui ; la page en donne le nombre par
+  type de faille et propose les modules qui combleraient un manque. À chaque
+  analyse, Opengrep doit aussi retrouver des **défauts témoins**, des failles
+  connues posées dans une copie temporaire du projet, jamais exécutées. S'il en
+  manque, regardez d'abord le fichier `.semgrepignore` du dépôt. Rien de tout cela
+  ne bloque le verdict.
 - **Fonctions de protection** (menu *Suivi → Protections*) : les fonctions de votre code qui
   rendent une valeur sûre, par langage et par type de faille. Choisissez un
   projet : la page propose celles que traversent au moins deux faux positifs et

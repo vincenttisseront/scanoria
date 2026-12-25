@@ -236,6 +236,10 @@ function gapText(g: CoverageGap): string {
   if (g.kind === 'interfile-partial') {
     return t(g.reason === 'failed' ? 'scans.gaps.interfileFailed' : 'scans.gaps.interfilePartial', { module: g.module ?? '?', rules: (g.rules ?? []).join(', ') || '—' })
   }
+  // 1.6.6 (Q2) : défauts témoins que les règles n'ont pas retrouvés.
+  if (g.kind === 'witness-missed') {
+    return t('scans.gaps.witnessMissed', { module: g.module ?? '?', count: g.count ?? 0, total: g.total ?? 0, language: g.language ?? '?', path: g.path ?? '?', cwes: (g.cwes ?? []).join(', ') || '—' })
+  }
   // 1.3.2 (W20) : composants qu'aucune source de veille ne couvre, jamais comptés sains.
   if (g.kind === 'watch-uncovered' && typeof g.count === 'number') {
     const types = Object.entries(g.types ?? {}).map(([k, n]) => `${k} : ${n}`).join(', ')
@@ -675,6 +679,10 @@ const reasonText = (m: PlanModule) => (m.reason === 'included'
         >
           {{ t('scans.coverage.none') }}
         </p>
+        <a
+          :href="`/findings/coverage?project_id=${scan.project_id}`"
+          class="mt-3 inline-block text-sm text-primary underline"
+        >{{ t('codeCoverage.title') }}</a>
       </UCard>
 
       <SbomComponents

@@ -178,6 +178,9 @@ describe('rapport complet : raisons, failles exploitées, trous, liste partielle
     expect(gapLine({ kind: 'sbom-fallback', module: 'grype' }, 'en')).toBe('grype read the repository for lack of an SBOM')
     expect(gapLine({ kind: 'transitive-unresolved', module: 'osv-scanner', reason: 'failed' }, 'fr'))
       .toBe('osv-scanner : dépendances transitives non résolues (résolution en échec), dépendances déclarées seulement')
+    const missed = { kind: 'witness-missed', module: 'opengrep', language: 'java', path: 'lib', cwes: ['CWE-89'], count: 1, total: 6 }
+    expect(gapLine(missed, 'fr')).toBe('opengrep : 1 défaut(s) témoin(s) sur 6 non trouvé(s) en java (dossier lib)')
+    expect(gapLine(missed, 'en')).toBe('opengrep: 1 of 6 planted flaw(s) not found in java (folder lib)')
     expect(gapLine({ kind: 'interfile-partial', module: 'opengrep', reason: 'failed' }, 'fr'))
       .toBe('opengrep : suivi des données entre fichiers en échec, suivi entre fonctions complet')
     expect(gapLine('texte', 'fr')).toBeNull()
