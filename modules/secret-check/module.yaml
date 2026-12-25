@@ -60,7 +60,6 @@ testbed:
     - { rule: secret-check/jwt, min: 4 }
     - { rule: secret-check/github, min: 1 }
     - { rule: secret-check/aws, min: 1 }
-    # Clé chiffrée, clé liée à un certificat ; la clé seule ne donne rien.
-    - { rule: secret-check/private-key, min: 2 }
+    # Clés privées : aucune n'entre dans le dépôt, b70 les tire à l'exécution.
 health: { command: ["python3", "--version"] }
 upgrade: { policy: on-demand }

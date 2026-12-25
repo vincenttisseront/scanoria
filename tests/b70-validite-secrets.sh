@@ -53,7 +53,6 @@ if diff <(jq -S . "$O") <(jq -S . "$ROOT/modules/secret-check/tests/recorded.sar
 	ok "banc d'essai : sortie identique à recorded.sarif"
 else ko "banc d'essai : sortie différente de recorded.sarif ($(head -c 600 "$TMP/diff.txt"))"; fi
 expect "faits « informational » sans gravité" "$(jq -r '[.runs[0].results[] | "\(.kind)/\(.level)"] | unique | join(",")' "$O")" informational/none
-grep -q "tls/seule.key" "$O" && ko "clé sans certificat : un état inventé" || ok "clé sans certificat ni phrase de passe : rien (inconnu)"
 
 # --- 2. Jetons, clés et certificats tirés à l'exécution ---------------------------------------
 python3 -I - "$TMP/c" "$TMP/valeurs" <<-'EOF'
@@ -97,6 +96,8 @@ openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -keyou
 openssl req -x509 -key "$TMP/c/tls/cle.pem" -out "$TMP/c/tls/b.crt" -days 400 -subj /CN=a.exemple.test 2> /dev/null
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -keyout "$TMP/c/autre/cle.pem" -out /dev/null -days 10 -subj /CN=b.exemple.test 2> /dev/null
 cp "$TMP/c/tls/a.crt" "$TMP/c/autre/a.crt"
+openssl genpkey -algorithm ED25519 -out "$TMP/c/tls/seule.key" 2> /dev/null
+openssl pkcs8 -topk8 -v2 aes-256-cbc -passout pass:essai -in "$TMP/c/tls/seule.key" -out "$TMP/c/tls/chiffree.key"
 ln -s /etc/passwd "$TMP/c/lien.env"
 ln -s "$TMP/c/tls" "$TMP/c/lien-dossier"
 mkfifo "$TMP/c/tube.pem"
@@ -117,6 +118,8 @@ has "$F" "jwt app.env:9 expires 2020-09-13T12:26:40Z" "JWT : date d'expiration"
 expect "forme longue, jeton collé, clé Stripe réelle, dates illisibles ou hors bornes, en-tête sans alg : rien" \
 	"$(grep -cE ' app.env:(4|5|8|10|11|12|13) ' <<< "$F" || true)" 0
 has "$F" "private-key ssh-chiffree:1 encrypted" "clé OpenSSH chiffrée"
+has "$F" "private-key tls/chiffree.key:1 encrypted" "clé PKCS#8 chiffrée"
+grep -q "tls/seule.key" <<< "$F" && ko "clé sans certificat : un état inventé" || ok "clé sans certificat ni phrase de passe : rien (inconnu)"
 grep -q "ssh-claire" <<< "$F" && ko "clé OpenSSH en clair : un état inventé" || ok "clé OpenSSH en clair : rien"
 END=$(date -u -d "$(openssl x509 -in "$TMP/c/tls/b.crt" -noout -enddate | cut -d= -f2)" +%Y-%m-%dT%H:%M:%SZ)
 has "$F" "private-key tls/cle.pem:1 certificate $END" "clé et ses deux certificats : le plus tardif"

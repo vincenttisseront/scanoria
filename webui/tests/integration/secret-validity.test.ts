@@ -16,11 +16,13 @@ import { getFinding, listFindings } from '../../server/findings/triage'
 import { DATABASE_URL, createTestDatabase, type TestDatabase } from '../helpers/db'
 
 const recorded = () => JSON.parse(readFileSync(new URL('../../../modules/secret-check/tests/recorded.sarif', import.meta.url), 'utf8')) as { runs: { results: Record<string, unknown>[] }[] }
+/** Fait d'une clé liée à un certificat : aucune clé, même d'essai, n'entre dans le dépôt (b70 en tire à l'exécution). */
+const CERTIFICATE = { ruleId: 'secret-check/private-key', kind: 'informational', level: 'none', message: { text: 'certificate' }, locations: [{ physicalLocation: { artifactLocation: { uri: 'tls/serveur.key' }, region: { startLine: 1 } } }], properties: { state: 'certificate', expires_at: '2026-12-26T10:34:35Z' } }
 
 describe('validité hors ligne : lecture', () => {
   it('sortie réelle du module : faits lus, jamais des résultats d’analyse', () => {
     const facts = parseSecretCheck(recorded())!
-    expect(facts).toHaveLength(8)
+    expect(facts).toHaveLength(6)
     expect(facts[0]).toEqual({ kind: 'jwt', path: '.env', line: 2, state: 'expires', expires_at: '2020-01-01T00:00:00Z' })
     expect(parseSarif(recorded(), { moduleId: 'secret-check', moduleCategories: ['secrets'] })).toEqual({ findings: [], issues: [] })
   })
@@ -115,7 +117,9 @@ describe.skipIf(!DATABASE_URL)('validité hors ligne : base (PostgreSQL)', () =>
   const link = (scanId: string) => db.pool.query('INSERT INTO scan_findings (scan_id, finding_id, is_new) SELECT $1, id, false FROM findings', [scanId])
 
   it('état posé sur les secrets du code, filtre à trois groupes, gravité et suivi inchangés', async () => {
-    const id = await scan(1, 'ok')
+    const doc = recorded()
+    doc.runs[0]!.results.push(CERTIFICATE)
+    const id = await scan(1, 'ok', JSON.stringify(doc))
     await secret(id, 'expire', '.env', 2, { rule_id: 'jwt', secret_type: 'jwt' })
     await secret(id, 'futur', '.env', 3, { rule_id: 'jwt', secret_type: 'jwt' })
     await secret(id, 'serveur', 'tls/serveur.key', 1, { rule_id: 'private-key', secret_type: 'private-key' })
