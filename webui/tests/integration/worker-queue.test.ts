@@ -803,7 +803,7 @@ describe.skipIf(!DATABASE_URL)('file d’analyses (PostgreSQL réel, faux runner
     it('journaux orphelins purgés ; verdict sans module non concluant', async () => {
       await mkdir(join(cfg.scanLogsDir, randomUUID()), { recursive: true })
       await mkdir(join(cfg.scanLogsDir, 'pas-un-uuid'), { recursive: true })
-      const kept = (await db.pool.query<{ id: string }>('SELECT id FROM scans LIMIT 1')).rows[0]!.id
+      const kept = (await enqueueScan(db.pool, { projectId: await newProject(), ref: 'sans-module', trigger: 'manual' })).scanId
       await mkdir(join(cfg.scanLogsDir, kept), { recursive: true })
       expect(await worker().purgeOrphanLogs()).toBeGreaterThanOrEqual(1)
       const left = await readdir(cfg.scanLogsDir)

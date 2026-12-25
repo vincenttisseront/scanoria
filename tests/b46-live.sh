@@ -43,7 +43,7 @@ PY="$ROOT/src/rootfs/usr/lib/scanoria/py"
 TMP=$(mktemp -d)
 NS=scanoria-b46
 VETH=scb46h
-read -r -a MODS <<< "${B46_MODULES:-zap online-check nuclei}"
+read -r -a MODS <<< "${B46_MODULES:-zap online-check sslyze nuclei}"
 # Options de construction en plus (poste de développement derrière un mandataire, par exemple) ; vide en CI.
 read -r -a BUILD_OPTS <<< "${B46_BUILD_OPTS:-}"
 

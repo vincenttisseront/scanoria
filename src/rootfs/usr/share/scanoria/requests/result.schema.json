@@ -76,6 +76,7 @@
             "register-runner",
             "unregister-runner",
             "resolve-dast-target",
+            "check-dast-dns",
             "set-private-catalog",
             "run-backup",
             "restore-backup",

@@ -1039,6 +1039,12 @@ par `GET /api/catalog/modules/:id/dtrack` ; le plugin
 est sain et actif ; `cleanup` n'est déposé que par un administrateur.
 
 
+**DNS d'une application en ligne (1.6.11, T8).** Demande `check-dast-dns
+{target_id}` (délai 120 s) : le helper relit la cible active en base, prend le
+nom dans son adresse et demande CNAME, A, AAAA et CAA au résolveur de
+l'appliance (`resolvectl`). Lecture seule : ni l'épinglage ni le pare-feu ne
+changent. `null` veut dire « pas de réponse », une liste vide « aucun ».
+
 **Notes de version amont (1.3.5, W10).** Demande `upstream-releases {repos}`
 (délai 360 s) : au plus 300 dépôts `propriétaire/nom` de github.com, choisis
 par la console parmi les dépôts que les registres déclarent pour les

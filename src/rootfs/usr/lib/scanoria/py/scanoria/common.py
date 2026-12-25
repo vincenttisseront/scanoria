@@ -82,6 +82,7 @@ REQUEST_TYPES = (
     "register-runner", "unregister-runner",
     # 0.10 (A, contrat 49) : cibles DAST autorisées.
     "resolve-dast-target",
+    "check-dast-dns",
     # 0.10 (C, contrat 52) : catalogues privés.
     "set-private-catalog",
     # 1.0 (C, contrat 57) : sauvegardes globales.

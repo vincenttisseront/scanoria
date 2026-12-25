@@ -1,0 +1,182 @@
+{
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "SSLyze",
+          "version": "1.0.0",
+          "informationUri": "https://github.com/nabla-c0d3/sslyze",
+          "rules": [
+            {
+              "id": "sslyze/certificate-expiring",
+              "name": "Certificate about to expire",
+              "shortDescription": {
+                "text": "Certificate about to expire"
+              },
+              "fullDescription": {
+                "text": "Renew the certificate, or check that automatic renewal works."
+              },
+              "help": {
+                "text": "Renew the certificate, or check that automatic renewal works."
+              },
+              "properties": {
+                "severity": "low",
+                "tags": [
+                  "dast",
+                  "CWE-298"
+                ]
+              }
+            },
+            {
+              "id": "sslyze/certificate-self-signed",
+              "name": "Self-signed certificate",
+              "shortDescription": {
+                "text": "Self-signed certificate"
+              },
+              "fullDescription": {
+                "text": "No authority vouches for this certificate: users cannot tell the application from an impostor."
+              },
+              "help": {
+                "text": "No authority vouches for this certificate: users cannot tell the application from an impostor."
+              },
+              "properties": {
+                "severity": "low",
+                "tags": [
+                  "dast",
+                  "CWE-295"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "invocations": [
+        {
+          "executionSuccessful": true
+        }
+      ],
+      "properties": {
+        "scanoria": {
+          "wrapper": "1.1.0",
+          "truncated": false,
+          "online": {
+            "tls": {
+              "https": true,
+              "protocols": [
+                {
+                  "name": "SSL 2.0",
+                  "accepted": false
+                },
+                {
+                  "name": "SSL 3.0",
+                  "accepted": false
+                },
+                {
+                  "name": "TLS 1.0",
+                  "accepted": false
+                },
+                {
+                  "name": "TLS 1.1",
+                  "accepted": false
+                },
+                {
+                  "name": "TLS 1.2",
+                  "accepted": true
+                },
+                {
+                  "name": "TLS 1.3",
+                  "accepted": true
+                }
+              ],
+              "weak_ciphers": [],
+              "flaws": [
+                {
+                  "id": "heartbleed",
+                  "found": false
+                },
+                {
+                  "id": "ccs-injection",
+                  "found": false
+                },
+                {
+                  "id": "robot",
+                  "found": false
+                },
+                {
+                  "id": "compression",
+                  "found": false
+                },
+                {
+                  "id": "renegotiation",
+                  "found": false
+                }
+              ],
+              "certificate": {
+                "subject": "scanoria-dast-testbed",
+                "issuer": "scanoria-dast-testbed",
+                "names": [
+                  "192.0.2.10"
+                ],
+                "names_total": 1,
+                "not_before": "2026-12-25T11:21:23+00:00",
+                "key": "RSA",
+                "bits": 2048,
+                "signature": "sha256",
+                "self_signed": true,
+                "trusted": false,
+                "expires_at": "2026-12-26T11:21:23+00:00",
+                "expires_for": "scanoria-dast-testbed",
+                "name_ok": true,
+                "chain": []
+              }
+            }
+          },
+          "access": {
+            "state": "reached",
+            "reason": null,
+            "pace": "recette",
+            "rate": 50,
+            "slowdowns": 0,
+            "probes": 8,
+            "refused": 0,
+            "baseline_ms": 2,
+            "during_ms": 2,
+            "last_status": 200
+          }
+        }
+      },
+      "results": [
+        {
+          "ruleId": "sslyze/certificate-expiring",
+          "level": "note",
+          "message": {
+            "text": "Certificate about to expire: scanoria-dast-testbed, valid until 2026-12-26"
+          },
+          "partialFingerprints": {
+            "scanoriaDast/v1": "e053f79fdced3008e34368191373e64e"
+          },
+          "properties": {
+            "url": "https://192.0.2.10:8443/",
+            "severity": "low"
+          }
+        },
+        {
+          "ruleId": "sslyze/certificate-self-signed",
+          "level": "note",
+          "message": {
+            "text": "Self-signed certificate: scanoria-dast-testbed"
+          },
+          "partialFingerprints": {
+            "scanoriaDast/v1": "74a1f71c157b071af6c57975afea73c4"
+          },
+          "properties": {
+            "url": "https://192.0.2.10:8443/",
+            "severity": "low"
+          }
+        }
+      ]
+    }
+  ]
+}

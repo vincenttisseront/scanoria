@@ -336,6 +336,10 @@ const CASES: Record<RequestType, { valid: unknown[], invalid: unknown[] }> = {
       { target_id: ID, url: 'https://cible.exemple.test' }, { target_id: ID, addresses: ['192.0.2.10'] },
     ],
   },
+  'check-dast-dns': {
+    valid: [{ target_id: ID }],
+    invalid: [{}, { target_id: '../x' }, { target_id: ID, host: 'cible.exemple.test' }],
+  },
   'set-private-catalog': {
     valid: [{ catalog_id: ID }, { catalog_id: ID, upload_id: '0f1e2d3c-4b5a-4968-8776-a5b4c3d2e1f0' }],
     invalid: [
