@@ -14,6 +14,7 @@
 
 import { z } from 'zod'
 import { SLUG_RE } from '#shared/analysis'
+import { ALL_SANITIZER_CWES, FUNCTION_NAME_RE, SANITIZER_CWES, SANITIZER_LANGUAGES, isSanitizerName } from '#shared/sanitizers'
 import { MODULE_ID_RE } from '#shared/schemas'
 import { MAX_EXCEPTION_DAYS, isValidDay, isoDay } from '../findings/exceptions'
 import { parseSafeYaml, type ConfigIssue } from './yaml'
@@ -62,6 +63,14 @@ export const repoConfigSchema = z.strictObject({
   critical: z.strictObject({
     add: z.array(z.strictObject({ path: glob, zone: z.enum(['Z1', 'Z2', 'Z3', 'Z4', 'Z6', 'Z7', 'Z8']), reason })).max(100),
   }).optional(),
+  /** Q7 (1.6.5) : fonctions de protection proposées ; chacune reste une demande à valider par un administrateur. */
+  sanitizers: z.array(z.strictObject({
+    function: z.string().max(404).regex(FUNCTION_NAME_RE),
+    language: z.enum(SANITIZER_LANGUAGES),
+    cwe: z.enum(ALL_SANITIZER_CWES),
+    reason,
+    until: day.optional(),
+  }).refine(s => isSanitizerName(s.language, s.function) && SANITIZER_CWES[s.language].includes(s.cwe), { message: 'not tracked for this language' })).max(50).optional(),
 })
 export type RepoConfig = z.infer<typeof repoConfigSchema>
 

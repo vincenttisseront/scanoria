@@ -227,6 +227,16 @@ Chaque résultat a un statut : `nouveau`, `confirmé`, `faux positif`,
   ses résultats quittent « À corriger », sauf ceux qui sont critiques, exploités,
   des secrets ou bloquants. **Le verdict ne change pas.** Pour toute
   l'appliance, il faut être administrateur.
+- **Fonctions de protection** (menu *Suivi → Protections*) : les fonctions de votre code qui
+  rendent une valeur sûre, par langage et par type de faille. Choisissez un
+  projet : la page propose celles que traversent au moins deux faux positifs et
+  aucun vrai défaut. Avant de déclarer une fonction, regardez les résultats qui
+  passent par elle. Un administrateur la valide avec un motif et une date de fin ;
+  un opérateur la demande. Dès l'analyse suivante, les résultats concernés
+  quittent « À corriger », sauf s'ils sont critiques, exploités ou bloquants ;
+  à l'échéance, ils y reviennent avec l'analyse qui suit.
+  **Le verdict ne change pas.** Validez une fonction seulement après l'avoir
+  relue : l'appliance ne vérifie pas ce qu'elle fait.
 - **Mes résultats** : les résultats qui vous sont affectés par le fichier
   `CODEOWNERS` du dépôt.
 

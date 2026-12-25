@@ -172,14 +172,79 @@ MAX_FLOW_STEPS = 40
 FLOW_KINDS = (("Source", "source"), ("Sink", "sink"), ("Call", "call"))
 
 
-def tidy_flow(res):
+CALL_RE = re.compile(r"([A-Za-z_$][\w$]*(?:(?:\.|::|->)[A-Za-z_$][\w$]*){0,4})\s*\($")
+MAX_CALLS = 8
+# Sources hostiles : lecture et calcul bornés pour toute l'analyse, au-delà rien n'est relevé.
+MAX_SOURCE = 1_000_000
+MAX_SOURCES = 20_000_000
+CALLS_BUDGET = 20
+
+
+def enclosing_calls(line, at):
+    """{position de la parenthèse: fonction} des appels encore ouverts à la colonne <at>."""
+    stack = []
+    for i, c in enumerate(line[:at]):
+        if c == "(":
+            m = CALL_RE.search(line[max(0, i - 200):i + 1])
+            stack.append((i, m.group(1) if m else None))
+        elif c == ")" and stack:
+            stack.pop()
+    return {i: name for i, name in stack if name}
+
+
+def source_line(uri, n, cache):
+    if uri not in cache:
+        cache[uri] = []
+        path = os.path.join(SRC, uri)
+        real = os.path.realpath(path)
+        size = os.path.getsize(real) if real.startswith(os.path.realpath(SRC) + os.sep) and os.path.isfile(real) else None
+        if size is not None and size <= MAX_SOURCE and cache.get("bytes", 0) + size <= MAX_SOURCES:
+            cache["bytes"] = cache.get("bytes", 0) + size
+            cache[uri] = read_text(real).split("\n")
+    lines = cache[uri]
+    return lines[n - 1][:1000] if 0 < n <= len(lines) else ""
+
+
+def flow_calls(locs, cache):
+    """1.6.5 (Q7) : fonctions que traverse la valeur, étape par étape. Sert à proposer des
+    fonctions de protection ; l'appel dangereux lui-même (qui entoure le puits) est écarté."""
+    began = time.monotonic()
+    if len(locs) > MAX_FLOW_STEPS or cache.get("seconds", 0) > CALLS_BUDGET:
+        return [[] for _ in locs]
+    regions = [(rel_uri(p["artifactLocation"]["uri"]), p["region"]) for p in (i["location"]["physicalLocation"] for i in locs)]
+    end_uri, end = regions[-1]
+    end_col = int(end.get("startColumn") or 1) - 1
+    around = enclosing_calls(source_line(end_uri, end["startLine"], cache), end_col)
+    out, previous = [], None
+    for uri, reg in regions:
+        line, col, found = source_line(uri, reg["startLine"], cache), int(reg.get("startColumn") or 1) - 1, {}
+        text = str((reg.get("snippet") or {}).get("text") or "").strip()
+        if reg is end:
+            stop = len(line) if int(reg.get("endLine") or reg["startLine"]) > reg["startLine"] else int(reg.get("endColumn") or 1) - 1
+            found = {i: m.group(1) for i in range(col, min(stop, len(line))) if line[i] == "(" for m in [CALL_RE.search(line[max(col, i - 200):i + 1])] if m}
+        else:
+            found = enclosing_calls(line, col)
+            if previous and re.match(r"[\w$]{1,100}$", previous):
+                # « v = f(x) » : l'étape est v, la fonction entoure la valeur précédente.
+                for m in re.finditer(r"(?<![\w$.])%s(?![\w$])" % re.escape(previous), line[col + len(text):]):
+                    found.update(enclosing_calls(line, col + len(text) + m.start()))
+            if (uri, reg["startLine"]) == (end_uri, end["startLine"]):
+                found = {i: n for i, n in found.items() if i not in around}
+        previous = text.lstrip("$") if text else None
+        out.append([n for _, n in sorted(found.items())][:MAX_CALLS])
+    cache["seconds"] = cache.get("seconds", 0) + time.monotonic() - began
+    return out
+
+
+def tidy_flow(res, cache=None):
     """1.6.1 (Q1) : chemin de la donnée, de l'entrée au puits. Un seul chemin, au plus
     MAX_FLOW_STEPS étapes (l'entrée et le puits toujours gardés), chemins relatifs,
     extraits bornés. Une étape hors de /src rend le chemin faux : il est retiré."""
     steps = []
     try:
         native = res["codeFlows"][0]["threadFlows"][0]["locations"]
-        for item in native:
+        calls = flow_calls(native, {} if cache is None else cache)
+        for item, through in zip(native, calls):
             loc = item["location"]
             phys = loc["physicalLocation"]
             uri, line = rel_uri(phys["artifactLocation"]["uri"]), phys["region"]["startLine"]
@@ -191,6 +256,8 @@ def tidy_flow(res):
             step = {"kinds": [kind], "location": {
                 "message": {"text": "%s: %s" % (kind, text)},
                 "physicalLocation": {"artifactLocation": {"uri": uri}, "region": {"startLine": line, "snippet": {"text": text}}}}}
+            if through:
+                step["properties"] = {"calls": [clean(n, 200) for n in through]}
             if not steps or steps[-1] != step:
                 steps.append(step)
     except (KeyError, IndexError, TypeError, ValueError):
@@ -210,7 +277,7 @@ def tidy_sarif(doc, tool_name):
         raise ToolError(RC_TOOL, "native output is not SARIF")
     doc["$schema"] = "https://json.schemastore.org/sarif-2.1.0.json"
     doc["version"] = "2.1.0"
-    kept = 0
+    kept, cache = 0, {}
     for run_ in doc["runs"]:
         if not isinstance(run_, dict):
             continue
@@ -252,7 +319,7 @@ def tidy_sarif(doc, tool_name):
                 desc = ((by_id.get(rid) or {}).get("shortDescription") or {}).get("text")
                 res["message"] = {"text": clean(desc, 300) if isinstance(desc, str) and desc else "Possible hardcoded secret (%s)" % clean(rid, 120)}
             elif "codeFlows" in res:
-                tidy_flow(res)
+                tidy_flow(res, cache)
             out.append(res)
             kept += 1
         run_["results"] = out
@@ -278,7 +345,7 @@ def new_sarif(name, version, uri, rules, results, props=None):
 def grep_configs(engine, builtin):
     """Fichiers de règles : jeux G4 montés, plus les règles maison (Opengrep, option).
     [(nom, chemin)] ; le nom sert de fichier dans le répertoire de travail."""
-    files = list(ruleset_files("rules.yaml"))
+    files = [(slug, p) for slug, p in ruleset_files("rules.yaml") if slug != SANITIZERS_SLUG]
     # Semgrep CE : ses règles viennent des jeux G4 (règles officielles importées par
     # l'administrateur) ; les règles maison ne servent qu'à défaut, au banc d'essai,
     # car le plan n'en lance pas l'analyse sans jeu de règles rattaché.
@@ -398,7 +465,131 @@ def join_flows(doc):
         elif not host.get("codeFlows"):
             host["codeFlows"] = res["codeFlows"]
             host.setdefault("properties", {})["scanoria/flow-rule"] = res.get("ruleId")
+            if (res.get("properties") or {}).get("scanoria/only-protected"):
+                host["properties"]["scanoria/not-applicable"] = res["properties"]["scanoria/not-applicable"]
+        elif not (res.get("properties") or {}).get("scanoria/only-protected"):
+            # Un second chemin, sans protection, mène au même endroit.
+            (host.get("properties") or {}).pop("scanoria/not-applicable", None)
+    for res in out:
+        if isinstance(res.get("properties"), dict):
+            res["properties"].pop("scanoria/only-protected", None)
     run_["results"] = out
+
+
+# 1.6.5 (Q7) : fonctions de protection du projet, validées par une personne dans la console.
+# Le jeu réservé SANITIZERS_SLUG en porte la liste (« - langue CWE fonction »), jamais une
+# règle. Chaque règle de suivi concernée tourne deux fois, telle quelle et avec ces fonctions :
+# un résultat que seule la première trouve passe par l'une d'elles. Il est gardé et annoté.
+SANITIZERS_SLUG = "scanoria-sanitizers"
+SANITIZED_SUFFIX = "--projet"
+SANITIZED_REASON = "project-sanitizer"
+SANITIZER_RE = re.compile(r"  - (javascript|python|java|go|php) (CWE-[0-9]{1,5}) ([A-Za-z_][A-Za-z0-9_]{0,99}(?:(?:\.|::)[A-Za-z_][A-Za-z0-9_]{0,99}){0,3})")
+MAX_SANITIZERS = 200
+# Un mot réservé donnerait un motif illisible, et tout le module en échec.
+KEYWORDS = frozenset("""and array as assert async await break case catch class clone const continue def default defer
+del delete do echo elif else empty enum eval except exec exit export extends finally fn for foreach from func function
+global go goto if implements import in include instanceof interface is isset lambda list match new nonlocal not or package
+pass print raise range require return select self static struct super switch synchronized this throw try type typeof
+unset use var void while with xor yield""".split())
+
+
+def project_sanitizers(root=None):
+    """{(langue, CWE): [fonction]} du jeu réservé ; une ligne douteuse est ignorée."""
+    out, path = {}, next((p for slug, p in ruleset_files("rules.yaml", root) if slug == SANITIZERS_SLUG), None)
+    lines = read_text(path).splitlines() if path else []
+    for m in [m for m in map(SANITIZER_RE.fullmatch, lines) if m][:MAX_SANITIZERS]:
+        lang, cwe, name = m.groups()
+        if ("." in name if lang == "php" else "::" in name) or KEYWORDS & set(re.split(r"\.|::", name.lower())):
+            continue
+        out.setdefault((lang, cwe), []).append(name)
+    return out
+
+
+def sanitizer_patterns(lang, name):
+    pats = [name + "(...)"]
+    if "." not in name and "::" not in name:
+        pats += ["$OBJ->%s(...)" % name, "$CLS::%s(...)" % name] if lang == "php" else ["$OBJ.%s(...)" % name]
+    return pats
+
+
+def sanitized_rules(text, sanitizers):
+    """Copies des règles de teinte du jeu de l'appliance (format fixe, tests/b31-sast.sh), avec
+    les fonctions du projet en plus. Rend (texte, {règle: [fonctions]})."""
+    blocks, names = [], {}
+    for block in re.split(r"(?m)^(?=  - id: )", text)[1:]:
+        cwe = re.search(r'cwe: "(CWE-\d+)', block)
+        langs = re.search(r"(?m)^    languages: \[([a-z, ]+)\]$", block)
+        if "\n    mode: taint\n" not in block or not cwe or not langs:
+            continue
+        funcs = [(lang, f) for lang in langs.group(1).split(", ") for f in sanitizers.get((lang, cwe.group(1)), [])]
+        if not funcs:
+            continue
+        rid = block.split("\n", 1)[0][len("  - id: "):].strip()
+        extra = "    pattern-sanitizers:\n" + "".join("      - pattern: %s\n" % p for lang, f in funcs for p in sanitizer_patterns(lang, f))
+        # Clé déjà présente dans la règle : complétée, jamais répétée.
+        at = "    pattern-sanitizers:\n" if "\n    pattern-sanitizers:\n" in block else "    pattern-sinks:\n"
+        block = block.replace(at, extra if at in extra else extra + at, 1)
+        blocks.append(block.replace("  - id: " + rid, "  - id: " + rid + SANITIZED_SUFFIX, 1))
+        names[rid] = [f for _, f in funcs]
+    return "rules:\n" + "".join(blocks) if blocks else "", names
+
+
+STRING_RE = re.compile(r"""\"(?:[^"\\]|\\.)*\"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`""")
+STRING_PREFIXES = frozenset(("f", "r", "b", "u", "rb", "br", "fr", "rf"))
+
+
+def only_protected(res, funcs):
+    """Le point dangereux ne contient que des constantes, les variables du chemin et des
+    fonctions du projet. Une règle de forme vise toute valeur : une autre variable au même
+    endroit garde son résultat à corriger."""
+    try:
+        steps = res["codeFlows"][0]["threadFlows"][0]["locations"]
+        texts = [str(i["location"]["physicalLocation"]["region"]["snippet"]["text"]) for i in steps]
+    except (KeyError, IndexError, TypeError):
+        return False
+    if len(texts) < 2:
+        return False
+    known = {t.strip().lstrip("$") for t in texts[:-1]}
+    # Une chaîne ne laisse que ses valeurs interpolées ({x}, ${x}, $x).
+    rest = STRING_RE.sub(lambda m: " " + " ".join(a or b for a, b in re.findall(r"\$?\{([^{}]*)\}|\$(\w+)", m.group(0))) + " ", texts[-1][:2000])
+    last = {f.replace("::", ".").split(".")[-1] for f in funcs}
+    while True:
+        # De l'intérieur vers l'extérieur : l'appel protégé disparaît avec ses arguments.
+        m = next((m for m in re.finditer(r"([$\w.:>-]*?)([A-Za-z_]\w*)\s*\(([^()]*)\)", rest)), None)
+        if m is None:
+            break
+        if m.group(2) not in last:
+            return False
+        rest = rest[:m.start()] + " " + rest[m.end():]
+    words = re.findall(r"[$\w.]*[A-Za-z_][$\w.]*", rest)
+    return all(w.lstrip("$") in known or w.lower() in STRING_PREFIXES for w in words)
+
+
+def mark_sanitized(doc, names, late):
+    """Annote les résultats qui disparaissent avec les fonctions du projet et retire les
+    copies de règles. Une copie que le moteur n'a pas finie (délai, erreur, dans n'importe
+    quelle passe) ne prouve rien."""
+    run_ = first_run(doc)
+    notes = json.dumps([run_.get("invocations") or [], sorted(late)])
+    if "memory" in notes.lower():
+        names = {}
+    short = lambda rid: str(rid or "").rsplit(".", 1)[-1]
+    still, kept = set(), []
+    for res in run_["results"]:
+        if short(res.get("ruleId")).endswith(SANITIZED_SUFFIX):
+            still.add((short(res.get("ruleId"))[:-len(SANITIZED_SUFFIX)], result_place(res)))
+        else:
+            kept.append(res)
+    for res in kept:
+        rid = short(res.get("ruleId"))
+        if rid in names and rid + SANITIZED_SUFFIX not in notes and result_place(res) and (rid, result_place(res)) not in still:
+            props = res.setdefault("properties", {})
+            props["scanoria/not-applicable"] = SANITIZED_REASON
+            props["scanoria/only-protected"] = only_protected(res, names[rid])
+    run_["results"] = kept
+    driver = run_["tool"].get("driver")
+    if isinstance(driver, dict) and isinstance(driver.get("rules"), list):
+        driver["rules"] = [r for r in driver["rules"] if not (isinstance(r, dict) and short(r.get("id")).endswith(SANITIZED_SUFFIX))]
 
 
 def rule_timeouts(doc):
@@ -411,7 +602,7 @@ def rule_timeouts(doc):
     return sorted(out)
 
 
-def interfile_pass(argv, doc, started):
+def interfile_pass(argv, doc, started, ever_late):
     """Passe(s) entre fichiers. Un échec ne fait jamais échouer l'analyse : la passe
     principale est déjà complète, et l'état est noté pour la couverture (G15)."""
     late, done = [], False
@@ -437,6 +628,7 @@ def interfile_pass(argv, doc, started):
             continue
         add_flows(doc, extra)
         done, now = True, rule_timeouts(extra)
+        ever_late.update(json.dumps(i) for i in first_run(extra).get("invocations") or [])
         if not now:
             # Après une première passe incomplète, le suivi s'est arrêté à un appel de distance.
             return "partial" if n > 1 else "complete", late
@@ -450,6 +642,13 @@ def run_grep(engine, args):
     if not configs:
         raise ToolError(RC_NO_RULES, "no rules for %s: attach a ruleset to the profile" % engine)
     names = stage_configs(configs)
+    sanitized = {}
+    if engine == "opengrep" and any(p == BUILTIN_OPENGREP for _, p in configs):
+        extra, sanitized = sanitized_rules(read_text(BUILTIN_OPENGREP), project_sanitizers())
+        if extra:
+            names.append("scanoria-projet.yaml")
+            with open(os.path.join(GREP_WORK, names[-1]), "w", encoding="utf-8") as f:
+                f.write(extra)
     native = os.path.join(OUT, engine + ".native.sarif")
     binary = os.environ.get("SCANORIA_%s_BIN" % engine.upper()) or engine
     argv = [binary, "scan"]
@@ -464,6 +663,13 @@ def run_grep(engine, args):
     started = time.monotonic()
     # Sortie texte écartée : elle recopie des lignes de code, secrets compris, dans le journal.
     rc = run(argv[:-1] + ["--sarif-output", native, SRC], cwd=GREP_WORK, stdout=subprocess.DEVNULL)
+    if sanitized and rc in (2, 4, 5, 7):
+        # Une fonction que le moteur refuse ne doit jamais priver le projet de son analyse.
+        print("project sanitizers left out: %s exited with code %d" % (engine, rc), file=sys.stderr)
+        at = argv.index(names.pop())
+        del argv[at - 1:at + 1]
+        sanitized = {}
+        rc = run(argv[:-1] + ["--sarif-output", native, SRC], cwd=GREP_WORK, stdout=subprocess.DEVNULL)
     # 0 : rien ; 1 : résultats (--error) ; autre : règles invalides ou échec.
     if rc not in (0, 1) or not os.path.isfile(native):
         uses_rulesets = any(p != BUILTIN_OPENGREP for _, p in configs)
@@ -471,17 +677,19 @@ def run_grep(engine, args):
                         "%s exited with code %d" % (engine, rc))
     doc = read_json(native)
     os.unlink(native)
-    state = None
+    state, ever_late = None, set()
     if engine == "opengrep":
         if any(INTERFILE_RE.search(read_text(os.path.join(GREP_WORK, c))) for c in names):
-            state = interfile_pass(argv, doc, started)
+            state = interfile_pass(argv, doc, started, ever_late)
+        if sanitized:
+            mark_sanitized(doc, sanitized, ever_late)
         join_flows(doc)
     doc = tidy_sarif(doc, engine)
     if state and doc.get("runs"):
         props = first_run(doc)["properties"]["scanoria"]
         props["interfile"] = state[0]
         if state[1]:
-            props["interfile_late_rules"] = state[1][:50]
+            props["interfile_late_rules"] = [r for r in state[1] if not r.endswith(SANITIZED_SUFFIX)][:50]
     write_json(os.path.join(OUT, engine + ".sarif"), doc)
 
 

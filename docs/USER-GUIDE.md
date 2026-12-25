@@ -197,6 +197,15 @@ until …` or `fixed`.
   fix", except those that are critical, exploited, secrets or blocking. **The
   verdict does not change.** Only an administrator can do it for the whole
   appliance.
+- **Protection functions** (*Follow-up → Protections* menu): the functions of your code that
+  make a value safe, per language and flaw type. Choose a project: the page
+  suggests those that at least two false positives and no real flaw go through.
+  Before declaring a function, look at the findings that go through it. An
+  administrator approves it with a reason and an end date; an operator requests
+  it. From the next scan, its findings leave “To fix”, unless they are critical,
+  exploited or blocking; after the end date they return with the following scan.
+  **The verdict does not change.** Approve a function only
+  after reading it: the appliance does not check what it does.
 - **My findings**: findings assigned to you by the repository's
   `CODEOWNERS` file.
 

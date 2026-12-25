@@ -1234,6 +1234,11 @@ const setSecret = (state: 'to-revoke' | 'false-positive') => post('secret', { st
             data-testid="detail-not-applicable"
           >
             {{ t(`findings.view.why.${detail.not_applicable}`) }}
+            <a
+              v-if="detail.not_applicable === 'project-sanitizer'"
+              :href="`/findings/protections?project_id=${detail.project_id}`"
+              class="text-primary underline"
+            >{{ t('protections.title') }}</a>
           </p>
           <p class="-mt-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
             <span class="inline-flex items-center gap-1"><UIcon

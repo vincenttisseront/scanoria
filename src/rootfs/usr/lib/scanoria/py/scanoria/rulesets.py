@@ -44,6 +44,8 @@ KICS_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}\Z")
 GITLEAKS_EXTEND_RE = re.compile(r"(?m)^[ \t]*\[[ \t]*extend[ \t]*\][ \t]*$")
 GITLEAKS_INCLUDE_RE = re.compile(r"(?m)^[ \t]*(path|url)[ \t]*=")
 RESERVED = ("scanoria-base",)
+# 1.6.5 (Q7) : fonctions de protection validées pour le projet, posées par la console seule.
+SANITIZERS = "scanoria-sanitizers"
 # 1.1.25 : jeu de base livré avec l'appliance, retenu quand aucun jeu n'est
 # rattaché (gitleaks : valeurs factices écartées des règles génériques).
 RULES_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "rules")
@@ -183,6 +185,8 @@ def load(item, manifest, base):
         slug, engine, sha, ver = r.get("slug"), r.get("engine"), r.get("sha256"), r.get("version")
         if not isinstance(slug, str) or not SLUG_RE.match(slug) or slug in RESERVED or slug in seen:
             raise Fail(E_INVALID, "invalid or duplicate ruleset slug")
+        if slug == SANITIZERS and engine != "opengrep":
+            raise Fail(E_INVALID, "project sanitizers are read by opengrep only")
         if engine != spec["engine"]:
             raise Fail(E_INVALID, "ruleset %s is for %s, not %s" % (slug, engine, spec["engine"]))
         if not isinstance(sha, str) or not SHA_RE.match(sha):

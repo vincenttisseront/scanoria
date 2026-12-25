@@ -24,7 +24,9 @@ export const RULESET_ORIGINS = ['manual', 'import', 'ai'] as const
 export type RulesetOrigin = (typeof RULESET_ORIGINS)[number]
 export const RULESET_SLUG_RE = /^[a-z0-9][a-z0-9-]{0,62}$/
 /** Slug des règles maison livrées avec l'appliance (montées par l'outil, jamais en base). */
-export const RESERVED_SLUGS = ['scanoria-base'] as const
+/** 1.6.5 (Q7) : fonctions de protection du projet (findings/sanitizers.ts), jamais un jeu de règles éditable. */
+export const SANITIZERS_SLUG = 'scanoria-sanitizers'
+export const RESERVED_SLUGS = ['scanoria-base', SANITIZERS_SLUG] as const
 export const MAX_RULESET_BYTES = 1024 * 1024
 /** Moteur à un seul fichier de configuration : un seul jeu rattaché par profil. */
 export const SINGLE_RULESET_ENGINES: readonly RulesetEngine[] = ['gitleaks']

@@ -27,8 +27,9 @@ import time
 import urllib.parse
 
 PROP = "scanoria/not-applicable"
+SANITIZED = "project-sanitizer"
 REASONS = ("loopback", "reduced-capabilities", "compose-overlay", "public-web-port",
-           "docker-socket-proxy", "constant-sql", "tagged-base-image")
+           "docker-socket-proxy", "constant-sql", "tagged-base-image", "project-sanitizer")
 # Un document modifié change la clé du cache de résultats (resultcache.key_for).
 VERSION = 1
 
@@ -422,8 +423,10 @@ def _rule_key(tool, rid):
     return tool, rid
 
 
-def annotate(doc, root, tool):
-    """Note le contexte de chaque résultat dans doc ; rend le nombre de modifications."""
+def annotate(doc, root, tool, sanitizers=False):
+    """Note le contexte de chaque résultat dans doc ; rend le nombre de modifications.
+    <sanitizers> (Q7) : cette tâche a transmis les fonctions de protection du projet à
+    l'enveloppe d'Opengrep ; elle seule peut alors poser SANITIZED."""
     if tool not in ANNOTATED_TOOLS or not isinstance(doc, dict):
         return 0
     src, marked = Sources(root), 0
@@ -435,7 +438,7 @@ def annotate(doc, root, tool):
                 continue
             # Une propriété déjà présente viendrait de l'outil, jamais du runner : retirée.
             props = res.get("properties")
-            if isinstance(props, dict) and PROP in props:
+            if isinstance(props, dict) and PROP in props and not (sanitizers and tool == "opengrep" and props[PROP] == SANITIZED):
                 del props[PROP]
                 marked += 1
             if time.monotonic() > deadline:

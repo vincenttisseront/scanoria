@@ -32,6 +32,12 @@ critical:            # zones du chemin critique ajoutées à la main (P1)
     - path: "src/paiement/**"
       zone: Z3
       reason: "Traitement des paiements"
+sanitizers:          # fonctions de protection proposées (Q7)
+  - function: nettoie
+    language: python
+    cwe: CWE-78
+    reason: "N'accepte que des lettres et des chiffres"
+    until: 2027-03-01
 ```
 
 Règles :
@@ -54,6 +60,11 @@ Règles :
   indiquée (Z1–Z4, Z6–Z8 ; Z5 est toujours calculée). Le fichier ne retire
   jamais une zone, puisque l'auteur du commit ne doit pas pouvoir faire
   baisser la priorité de ses propres résultats. Voir `CHEMIN-CRITIQUE.md`.
+- **Fonctions de protection (Q7).** Chaque entrée de `sanitizers` devient une
+  demande, affichée dans *Suivi → Protections* : un administrateur la
+  valide ou la refuse. Une fonction déjà jugée ou retirée n'est pas redemandée.
+  Sans `until`, la date de fin est à 180 jours. Langages : `javascript` (et
+  TypeScript), `python`, `java`, `go`, `php`.
 - L'état de la dernière lecture (commit, empreinte, problèmes, demandes
   déposées) est affiché sur la page du projet (`projects.config_state`).
 

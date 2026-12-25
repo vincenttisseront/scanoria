@@ -82,6 +82,10 @@ de recette, rapport d'URL et décision de production. Tests console :
 
 ### Chaîne d'approvisionnement (1.2.3, P4)
 
+`tests/b72-protections.sh` (sans root) : fonctions de protection du projet
+(Q7) : lignes hostiles, copies des règles de suivi, annotation prudente (délai,
+mémoire, second chemin), fonctions traversées. Le vrai moteur : `b31-live.sh`.
+
 `tests/b71-portee.sh` (sans root) : verrous et Dockerfile lus par
 `scanoria.depscope` (npm, Composer, Pipenv, Poetry, PDM, uv, requirements ;
 étapes, `--omit=dev`, `.dockerignore`), arbre hostile compris.

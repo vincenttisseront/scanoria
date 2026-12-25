@@ -204,10 +204,14 @@ if [[ -n "${IMG[opengrep]:-}" ]]; then
 	# 1.2.1 (P2) : règles de teinte maison, par le vrai moteur.
 	# 1.6.1 (Q1) : tous les cas annotés, entre fonctions et entre fichiers.
 	cp -R "$ROOT/tests/fixtures/opengrep/." "$TMP/og-src/"
-	R=$(scan opengrep "$TMP/og-src" "[{\"slug\": \"interne\", \"engine\": \"opengrep\", \"version\": 2, \"sha256\": \"$GOOD\"}]")
+	# 1.6.5 (Q7) : une fonction de protection du projet, et le même appel sans elle.
+	PROT=$(put $'rules: []\nscanoria-sanitizers:\n  - javascript CWE-78 citeArgument\n')
+	printf '%s\n' "const { exec } = require('child_process');" 'function a(req, res) {' '  const v = citeArgument(req.query.d);' "  exec('ls ' + v);" '}' \
+		'function b(req, res) {' "  exec('ls ' + req.query.d);" '}' > "$TMP/og-src/app/protection.js"
+	R=$(scan opengrep "$TMP/og-src" "[{\"slug\": \"interne\", \"engine\": \"opengrep\", \"version\": 2, \"sha256\": \"$GOOD\"}, {\"slug\": \"scanoria-sanitizers\", \"engine\": \"opengrep\", \"version\": 1, \"sha256\": \"$PROT\"}]")
 	last_scan
 	expect "opengrep + jeu de règles : analyse réussie" "$(jq -r '.status + "/" + (.modules[0].status // "?")' <<< "$R")" ok/ok
-	expect "opengrep + jeu de règles : version et empreinte relevées (G11)" "$(jq -c '.modules[0].rulesets' <<< "$R")" "[{\"slug\":\"interne\",\"version\":2,\"sha256\":\"$GOOD\"}]"
+	expect "opengrep + jeu de règles : version et empreinte relevées (G11)" "$(jq -c '.modules[0].rulesets' <<< "$R")" "[{\"slug\":\"interne\",\"version\":2,\"sha256\":\"$GOOD\"},{\"slug\":\"scanoria-sanitizers\",\"version\":1,\"sha256\":\"$PROT\"}]"
 	S="$LAST/$(jq -r '.modules[0].outputs.sarif // "absent"' <<< "$R")"
 	rules=$(jq -r '[.runs[].results[]?.ruleId] | unique | join(" ")' "$S" 2> /dev/null || true)
 	[[ " $rules " == *" interne-print-secret "* ]] && ok "opengrep : règle du jeu trouvée, identifiant non préfixé" || ko "opengrep : règle du jeu absente ($rules)"
@@ -215,6 +219,9 @@ if [[ -n "${IMG[opengrep]:-}" ]]; then
 	if CASES=$(python3 -I "$ROOT/tests/lib/opengrep_cases.py" "$S" "$ROOT/tests/fixtures/opengrep" 2>&1); then ok "opengrep : règles maison, cas annotés entre fonctions et entre fichiers ($CASES)"
 	else ko "opengrep : cas annotés en échec ($(head -5 <<< "$CASES" | tr '\n' ' '))"; fi
 	expect "opengrep : suivi entre fichiers complet" "$(jq -r '.runs[0].properties.scanoria.interfile' "$S" 2> /dev/null || true)" complete
+	expect "opengrep : fonction de protection du projet : résultat gardé et annoté, l'autre intact" \
+		"$(jq -c '[.runs[0].results[] | select(.locations[0].physicalLocation.artifactLocation.uri == "app/protection.js") | [.locations[0].physicalLocation.region.startLine, .properties["scanoria/not-applicable"]]] | sort' "$S" 2> /dev/null || true)" \
+		'[[4,"project-sanitizer"],[7,null]]'
 	BAD=$(put $'rules:\n  - id: casse\n    pattern: print(\n    message: x\n    languages: [python]\n    severity: WARNING\n')
 	R=$(scan opengrep "$TMP/og-src" "[{\"slug\": \"casse\", \"engine\": \"opengrep\", \"version\": 1, \"sha256\": \"$BAD\"}]")
 	last_scan

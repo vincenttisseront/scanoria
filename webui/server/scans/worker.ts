@@ -45,7 +45,8 @@ import { loadDurations, orderModules } from './order'
 import { recordOrchestration } from './orchestration'
 import { planProfile, RepoConfigPending } from '../profiles/plan-profile'
 import { prepareRepoConfigs } from '../config/refresh'
-import { profileRulesets } from '../rulesets/store'
+import { profileRulesets, type PlannedRuleset } from '../rulesets/store'
+import { plannedSanitizers } from '../findings/sanitizers'
 import { stageRulesets } from '../rulesets/files'
 import { mergeCoverageGaps } from '../findings/coverage'
 import { outputErrorReason, type IngestError } from '../findings/ingest'
@@ -318,6 +319,9 @@ export class ScanWorker {
     const recorrelate = scan.trigger === 'recorrelate'
     // 1.4.15 : code local non poussé, lu comme une archive, par les seuls modules sans réseau.
     const local = scan.trigger === LOCAL_TRIGGER
+    // 0.7 (A, contrat 34) : jeux de règles G4 du profil, versions résolues et figées dans le plan ; 1.6.5 (Q7) : fonctions de protection du projet.
+    const rulesets = recorrelate ? [] : (await profileRulesets(client, profile.id)).map(({ content: _c, ...r }): PlannedRuleset => r)
+    const sanitizers = recorrelate ? null : await plannedSanitizers(client, scan.project_id, rulesets)
     const resolved = recorrelate
       ? recorrelationPlan({ installed: state.modules, catalog })
       : resolveProfile({
@@ -329,8 +333,7 @@ export class ScanWorker {
           timeoutOverrides: await loadTimeoutOverrides(client),
           // 0.6 (B, contrat 24) : versions figées du projet (G6).
           pins: await loadPins(client, scan.project_id),
-          // 0.7 (A, contrat 34) : jeux de règles G4 du profil, versions résolues et figées dans le plan.
-          rulesets: (await profileRulesets(client, profile.id)).map(({ content: _c, ...r }) => r),
+          rulesets: sanitizers ? [...rulesets, sanitizers] : rulesets,
           // 0.10 (A, § 6.5) : sans cible, les modules dast sont « non applicables ».
           dastTarget: !!scan.dast_target_id,
         })
