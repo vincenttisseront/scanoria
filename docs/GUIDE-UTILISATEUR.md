@@ -200,6 +200,12 @@ Chaque résultat a un statut : `nouveau`, `confirmé`, `faux positif`,
   motif et une date de fin. Un administrateur l'approuve ou la refuse ; elle
   redevient bloquante à son échéance. Vous ne pouvez pas approuver votre
   propre demande, ni une exception qui concerne votre propre commit.
+- **Validité d'un secret** (fiche et filtre *Validité du secret*) : ce que sa
+  forme apprend sans interroger le fournisseur, avec le module *Validité des
+  secrets* : expiré, encore valable, chiffré, exemple connu, clé de test ou
+  jeton impossible. « Inconnue » veut dire à traiter comme valide. La gravité et
+  le verdict ne changent pas : c'est à vous de marquer le secret révoqué ou « pas
+  un secret ».
 - **Chemin de la donnée** (fiche d'un résultat d'analyse de code) : comment une
   valeur reçue atteint le point dangereux, étape par étape, d'une fonction ou
   d'un fichier à l'autre. Une étape qui valide ou nettoie déjà la valeur est un

@@ -67,6 +67,7 @@ qui est risqué ou irréversible (licence restrictive, désinstallation).
 | `nuclei` | scanner (DAST, image construite, 0.10) | dast | 3.11.1 | MIT | `nuclei-templates`, cible DAST autorisée |
 | `nuclei-templates` | feed (0.10) | dast | 10.5.3 | MIT | — |
 | `surface-index` | scanner compagnon (0.10, I22) | sast | 1.0.0 | AGPL-3.0-or-later | — |
+| `secret-check` | scanner compagnon (1.6.3, Q6) | secrets | 1.0.0 | AGPL-3.0-or-later | — |
 | `supply-check` | scanner (1.2.3, P4) | sca | 1.0.0 | AGPL-3.0-or-later | — |
 | `poutine` | scanner (image construite, 1.2.12, P5) | ci | 1.1.6 | Apache-2.0 | — |
 | `cicd-check` | scanner (1.2.12, P5) | ci | 1.0.0 | AGPL-3.0-or-later | — |
@@ -83,6 +84,20 @@ Depuis la 1.2.1 (chemin critique P2), chaque route porte aussi `auth` :
 fichier, `not-seen` sinon, absent quand le langage n'est pas lu. Avec les
 imports internes relevés par `reach-index` (`reach-index/local`), la console
 en déduit les chemins d'attaque affichés sur la fiche d'un résultat.
+
+`secret-check` (Q6) est un module d'appoint des modules de secrets (`companion:
+secrets`), bibliothèque standard Python, `scan-tools/secret-check`, réseau
+coupé : il relève la date de fin d'un JWT ou du certificat d'une clé privée,
+une clé chiffrée, la somme de contrôle d'un jeton GitHub ou npm, les valeurs
+d'exemple publiées (gardées par empreinte), les clés Stripe de test ou
+publiables et la clé anonyme de Supabase. Sa sortie ne contient ni valeur, ni
+extrait, ni revendication : règle, fichier, ligne, état, date. La console
+rattache l'état aux secrets trouvés sur les mêmes lignes
+(`findings/secret-validity.ts`, `findings.secret_validity`) ; des faits
+contradictoires, l'historique Git ou une analyse sans le module ne donnent
+aucune conclusion. La fin d'un certificat (`certificate`) n'écarte jamais sa
+clé, et un secret de type générique n'hérite jamais d'un état rassurant trouvé
+sur la même ligne.
 
 `supply-check` (chemin critique P4) est un scanner ordinaire de l'appliance
 (bibliothèque standard Python, `scan-tools/supply-check`, réseau coupé) : il lit

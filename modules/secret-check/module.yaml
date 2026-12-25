@@ -1,0 +1,65 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Vincent Tisseront
+#
+# Module secret-check (1.6.3, Q6) : ce que la forme d'un secret apprend SANS
+# INTERROGER PERSONNE : date d'expiration d'un JWT ou du certificat d'une clé
+# privée, clé chiffrée par une phrase de passe, somme de contrôle d'un jeton
+# GitHub ou npm, clé d'exemple, de test ou publiable. Outil de l'appliance
+# (scan-tools/secret-check, bibliothèque standard), monté en lecture seule sur
+# /scanoria et lancé par le python3 de l'image officielle python, la même que
+# reach-index. Le calcul se fait dans le conteneur confiné, sans réseau : seule
+# la conclusion en sort, jamais la valeur, un extrait ni une empreinte.
+#
+# Module d'appoint (scan.companion: secrets) : planifié seulement quand un
+# module de recherche de secrets est dans le plan, jamais compté dans la
+# couverture, et son échec ne rend pas le verdict non concluant. Sa sortie ne
+# contient que des résultats « informational » : la console les rattache aux
+# secrets déjà trouvés, sans changer leur gravité ni le verdict.
+id: secret-check
+name: Validité des secrets
+description:
+  fr: Dit, sans rien envoyer ni interroger, si un secret trouvé a expiré, est chiffré, est une clé d'exemple ou de test, ou ne peut pas être un vrai jeton.
+  en: Tells, without sending or querying anything, whether a secret that was found has expired, is encrypted, is an example or test key, or cannot be a real token.
+type: scanner
+categories: [secrets]
+license:
+  spdx: AGPL-3.0-or-later
+  url: https://spdx.org/licenses/AGPL-3.0-or-later.html
+  restrictions: none
+  verified_at: "2026-12-25"
+# Outil livré avec l'appliance (src/rootfs/usr/lib/scanoria/scan-tools/secret-check, AGPL-3.0-or-later) ;
+# l'amont ci-dessous est celui de l'image qui l'exécute.
+upstream:
+  homepage: https://www.python.org/
+  source: https://github.com/docker-library/python
+image: docker.io/library/python@sha256:7249d5587b78209a006dc4a3b5340678f84ea729239193aa559962cd8c1fce50
+version: "1.0.0"
+resources: { min_ram_mb: 256, min_cpu: 1, disk_mb: 200 }
+hostname: null
+requires: { modules: [git-fetch], feeds: [], appliance: ">=1.6.3" }
+conflicts: []
+needs: { sysctl: {}, postgres: false }
+options:
+  type: object
+  additionalProperties: false
+  properties: {}
+scan:
+  inputs: [repo, archive]
+  command: ["python3", "-I", "/scanoria/secret_check.py", "/src", "/out/secrets.sarif"]
+  tool: secret-check
+  companion: secrets
+  timeout_s: 300
+  network: none
+  exit_codes_ok: [0]
+outputs:
+  sarif: { path: /out/secrets.sarif, version: "2.1.0" }
+testbed:
+  path: testbed/
+  expect:
+    # Expiré, futur, sans fin, clé anonyme publique.
+    - { rule: secret-check/jwt, min: 4 }
+    - { rule: secret-check/github, min: 1 }
+    - { rule: secret-check/aws, min: 1 }
+    # Clés privées : aucune n'entre dans le dépôt, b70 les tire à l'exécution.
+health: { command: ["python3", "--version"] }
+upgrade: { policy: on-demand }

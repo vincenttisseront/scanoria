@@ -20,6 +20,7 @@ import { GateRules } from '#shared/analysis'
 import { enqueueAiTask } from '../ai/enqueue'
 import { enqueueAfterVerdict } from '../ai/hooks'
 import { recordCriticality } from '../critical/record'
+import { recordSecretValidity } from '../findings/secret-validity'
 import { recordWatchCoverage } from '../veille/coverage'
 import { recordForgeAlertCoverage } from '../forges/alerts'
 import { finalizeScanFindings, ingestModuleOutputs } from '../findings/ingest'
@@ -61,6 +62,8 @@ export interface Integrations {
   enqueueAfterVerdict?: (db: Queryable, args: { scanId: string, projectId: string, scansDir: string }) => Promise<unknown>
   /** P1 (1.2) : zones critiques et score de criticité des résultats, après le verdict ; ne lève jamais. */
   recordCriticality?: (db: pg.Pool, args: { scanId: string, projectId: string, scansDir: string }) => Promise<unknown>
+  /** 1.6.3 (Q6) : validité des secrets relevée hors ligne par secret-check ; ne lève jamais. */
+  recordSecretValidity?: (db: pg.Pool, args: { scanId: string, projectId: string, scansDir: string }) => Promise<unknown>
   /** 1.3.2 (W20) : composants du SBOM qu'aucune source de veille ne couvre, ajoutés à la couverture (G15). */
   recordWatchCoverage?: (db: pg.Pool, args: { scanId: string }) => Promise<unknown>
   /** 0.7, chantier D (contrat 33) : « nouveau » d'une PR relatif à sa base (G18). */
@@ -97,6 +100,7 @@ export const defaultIntegrations: Integrations = {
   enqueueAiTask,
   enqueueAfterVerdict,
   recordCriticality,
+  recordSecretValidity,
   // 1.3.5 (W11) : alertes de la forge que l'analyse ne voit pas, dans la même étape.
   recordWatchCoverage: async (db, args) => {
     await recordWatchCoverage(db, args)

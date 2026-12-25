@@ -64,3 +64,6 @@ modules:
   agent-check:
     empty: true
     reason: workflow de CI sans agent, aucun réglage d'agent ni serveur MCP
+  secret-check:
+    empty: true
+    reason: aucun secret dont la forme apprend la validité

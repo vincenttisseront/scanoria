@@ -936,10 +936,15 @@ export class ScanWorker {
       .catch((e: unknown) => this.log(`scan ${scanId}: PR baseline: ${(e as Error).message}`))
     // P1 (1.2) : chemin critique, avant le verdict (1.2.2, P3 : lu par les règles critical_*
     // du gate, inactives par défaut), les tâches IA et la publication ; ne bloque jamais la fin.
-    if (this.integrations.recordCriticality) {
+    if (this.integrations.recordCriticality || this.integrations.recordSecretValidity) {
       try {
         const p = await this.pool.query<{ project_id: string }>(`SELECT project_id FROM scans WHERE id = $1 AND status = 'ingesting'`, [scanId])
-        if (p.rows[0]) await this.integrations.recordCriticality(this.pool, { scanId, projectId: p.rows[0].project_id, scansDir: this.cfg.scansDir })
+        if (p.rows[0]) {
+          const args = { scanId, projectId: p.rows[0].project_id, scansDir: this.cfg.scansDir }
+          // 1.6.3 (Q6) : lue par personne d'autre que l'affichage, jamais par le verdict.
+          await this.integrations.recordSecretValidity?.(this.pool, args)
+          await this.integrations.recordCriticality?.(this.pool, args)
+        }
       }
       catch (e) {
         this.log(`scan ${scanId}: critical path: ${(e as Error).message}`)

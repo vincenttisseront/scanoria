@@ -287,7 +287,8 @@ export function resolveProfile(input: ResolveInput): { modules: PlannedModule[],
       reason: matching.length ? 'category' : 'included',
       ...(rulesetsFor(e).length ? { rulesets: rulesetsFor(e) } : {}),
     })
-    for (const c of matching) covered.add(c)
+    // Un module d'appoint ne cherche rien lui-même : demandé par un profil, il ne couvre toujours pas la catégorie.
+    if (!e.scan!.companion) for (const c of matching) covered.add(c)
   }
   // Modules d'appoint : seulement si un module planifié couvre leur catégorie ; un appoint
   // indisponible est simplement omis (ce n'est pas un trou de couverture).

@@ -8,6 +8,7 @@ import { CATEGORIES, FINDING_STATUSES, SEVERITIES, SECRET_STATES } from '#shared
 import { MODULE_ID_RE } from '#shared/schemas'
 import { FINDING_VIEWS } from './todo-view'
 import { isValidDay } from './exceptions'
+import { VALIDITY_GROUPS } from '#shared/secret-validity'
 
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const uuid = z.string().regex(UUID_RE)
@@ -30,6 +31,7 @@ export const findingQuerySchema = z.strictObject({
   is_new: bool.optional(),
   secret: bool.optional(),
   malicious: bool.optional(),
+  validity: z.enum(VALIDITY_GROUPS).optional(),
   q: z.string().trim().min(1).max(200).optional(),
   // 0.5 : EPSS minimal et KEV (H3), regroupement des résultats recoupés (F16).
   epss_min: z.coerce.number().min(0).max(1).optional(),

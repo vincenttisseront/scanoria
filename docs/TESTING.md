@@ -82,6 +82,10 @@ de recette, rapport d'URL et décision de production. Tests console :
 
 ### Chaîne d'approvisionnement (1.2.3, P4)
 
+`tests/b70-validite-secrets.sh` (sans root) : banc d'essai de `secret-check`,
+sommes de contrôle recalculées à part, clés et certificats tirés à
+l'exécution, et aucune valeur dans la sortie ni le journal.
+
 `tests/b63-approvisionnement.sh` (sans root) : banc d'essai de `supply-check`
 (sortie identique à `recorded.sarif`, gravités ≤ medium), formats (yarn v1 et
 2+, pnpm, Pipfile.lock, uv.lock, Cargo.lock, pip.conf, workflow), faux positifs

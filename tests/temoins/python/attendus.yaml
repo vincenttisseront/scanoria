@@ -61,3 +61,6 @@ modules:
   cicd-check:
     empty: true
     reason: aucune politique de confiance OIDC ni caractère invisible ou bidirectionnel
+  secret-check:
+    empty: true
+    reason: aucun secret dont la forme apprend la validité

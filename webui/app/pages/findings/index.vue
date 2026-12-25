@@ -13,6 +13,7 @@ Tout texte venu d'un scanner est affiché comme texte, jamais comme HTML.
 import type { TableColumn, TableRow } from '@nuxt/ui'
 import { h, resolveComponent } from 'vue'
 import { CATEGORIES, FINDING_STATUSES, SEVERITIES } from '#shared/analysis'
+import { VALIDITY_GROUPS, type SecretValidity } from '#shared/secret-validity'
 
 // 1.4.9 : raisons qui masquent un résultat de la vue « À corriger » (server/findings/todo-view.ts).
 const MASK_REASONS = ['to-revoke', 'awaiting-fix', 'annotated', 'not-applicable', 'demoted', 'already-fixed', 'practice', 'minor', 'closed'] as const
@@ -50,6 +51,8 @@ interface FindingRow {
   malicious: boolean
   secret_type: string | null
   secret_state: string | null
+  /** 1.6.3 (Q6) : validité relevée hors ligne ; null sans conclusion. */
+  secret_validity?: SecretValidity | null
   status: string
   status_until: string | null
   is_new: boolean
@@ -131,6 +134,7 @@ const filters = reactive({
   q: str(q.q),
   is_new: q.is_new === 'true',
   secret: q.secret === 'true',
+  validity: VALIDITY_GROUPS.some(g => g === q.validity) ? str(q.validity) : 'all',
   malicious: q.malicious === 'true',
   epss_min: ['0.01', '0.1', '0.5'].includes(str(q.epss_min)) ? str(q.epss_min) : 'all',
   kev: q.kev === 'true',
@@ -197,6 +201,7 @@ function query(): Record<string, unknown> {
   if (filters.is_new) out.is_new = 'true'
   if (filters.secret) out.secret = 'true'
   if (filters.malicious) out.malicious = 'true'
+  if (filters.validity !== 'all') out.validity = filters.validity
   if (filters.epss_min !== 'all') out.epss_min = filters.epss_min
   if (filters.kev) out.kev = 'true'
   if (filters.grouped) out.grouped = 'true'
@@ -270,7 +275,7 @@ watch(filters, () => {
 onBeforeUnmount(() => clearTimeout(debounce))
 
 function resetFilters() {
-  Object.assign(filters, { project_id: 'all', scan_id: '', tool: '', severity: 'all', category: 'all', status: 'todo', q: '', is_new: false, secret: false, malicious: false, epss_min: 'all', kev: false, grouped: true, by_package: true, origin: 'all', mine: false, owner: '', tests: 'hide' })
+  Object.assign(filters, { project_id: 'all', scan_id: '', tool: '', severity: 'all', category: 'all', status: 'todo', q: '', is_new: false, secret: false, validity: 'all', malicious: false, epss_min: 'all', kev: false, grouped: true, by_package: true, origin: 'all', mine: false, owner: '', tests: 'hide' })
 }
 
 /**
@@ -339,6 +344,7 @@ const statusColor = (s: string) => (s === 'new' ? 'warning' : s === 'confirmed' 
 const UBadge = resolveComponent('UBadge')
 const UIcon = resolveComponent('UIcon')
 const SeverityBadge = resolveComponent('FindingsSeverityBadge')
+const SecretValidityBadge = resolveComponent('FindingsSecretValidity')
 const IntelBadges = resolveComponent('FindingsIntelBadges')
 const CorrelationBadge = resolveComponent('FindingsCorrelationBadge')
 const ExternalBadge = resolveComponent('FindingsExternalBadge')
@@ -387,6 +393,7 @@ const columns = computed<TableColumn<FindingRow>[]>(() => [
       const flags = [
         r.malicious ? h(UBadge, { color: 'error', variant: 'solid', size: 'sm', icon: 'i-lucide-skull', label: t('findings.badges.malicious') }) : null,
         r.secret_type ? h(UBadge, { color: 'warning', variant: 'soft', size: 'sm', icon: 'i-lucide-key-round', label: t('findings.badges.secret') }) : null,
+        r.secret_type && r.secret_validity ? h(SecretValidityBadge, { validity: r.secret_validity, compact: true }) : null,
         r.is_new ? h(UBadge, { color: 'info', variant: 'soft', size: 'sm', label: t('findings.badges.new') }) : null,
       ].filter(Boolean)
       return h('div', { class: 'flex min-w-0 flex-col gap-1.5' }, [
@@ -454,7 +461,7 @@ const severityCounts = computed(() => {
   const rows = filters.project_id === 'all' ? summary.value : summary.value.filter(p => p.project_id === filters.project_id)
   return Object.fromEntries(SEVERITIES.map(s => [s, rows.reduce((n, p) => n + p[s], 0)])) as Record<(typeof SEVERITIES)[number], number>
 })
-const ADVANCED = ['category', 'origin', 'tool', 'is_new', 'secret', 'malicious', 'mine', 'epss_min', 'kev', 'grouped', 'by_package'] as const
+const ADVANCED = ['category', 'origin', 'tool', 'is_new', 'secret', 'validity', 'malicious', 'mine', 'epss_min', 'kev', 'grouped', 'by_package'] as const
 const isActive = (k: (typeof ADVANCED)[number]) => {
   const v = filters[k]
   return k === 'grouped' || k === 'by_package' ? v === false : typeof v === 'boolean' ? v : k === 'tool' ? TOOL_ID.test(String(v).trim()) : v !== 'all'
@@ -484,6 +491,7 @@ const chips = computed<Chip[]>(() => {
   if (TOOL_ID.test(filters.tool.trim())) add('tool', `${t('findings.filters.tool')} : ${filters.tool.trim()}`, () => (filters.tool = ''))
   if (filters.is_new) add('is_new', t('findings.filters.onlyNew'), () => (filters.is_new = false))
   if (filters.secret) add('secret', t('findings.filters.onlySecrets'), () => (filters.secret = false))
+  if (filters.validity !== 'all') add('validity', t(`findings.validity.group.${filters.validity}`), () => (filters.validity = 'all'))
   if (filters.malicious) add('malicious', t('findings.filters.onlyMalicious'), () => (filters.malicious = false))
   if (filters.mine) add('mine', t('triage.owners.mine'), () => (filters.mine = false))
   if (filters.owner) add('owner', t('triage.owners.filtered', { owner: filters.owner }), () => (filters.owner = ''))
@@ -891,6 +899,14 @@ const setSecret = (state: 'to-revoke' | 'false-positive') => post('secret', { st
             data-testid="filter-mine"
           />
         </div>
+        <UFormField :label="t('findings.validity.filter')">
+          <USelect
+            v-model="filters.validity"
+            :items="[{ label: t('findings.validity.all'), value: 'all' }, ...VALIDITY_GROUPS.map(g => ({ label: t(`findings.validity.group.${g}`), value: g }))]"
+            class="w-full sm:w-80"
+            data-testid="filter-validity"
+          />
+        </UFormField>
         <USeparator />
         <FindingsIntelFilters
           v-model:epss-min="filters.epss_min"
@@ -1458,6 +1474,7 @@ const setSecret = (state: 'to-revoke' | 'false-positive') => post('secret', { st
               <p class="text-xs text-muted">
                 {{ t('findings.detail.secretHelp') }}
               </p>
+              <FindingsSecretValidity :validity="detail.secret_validity" />
               <AiSecretClass :finding-id="detail.id" />
               <div
                 v-if="canTriage"
