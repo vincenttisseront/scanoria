@@ -10,6 +10,17 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.6.10 — non publiée
+
+### Ajouté
+
+- **Variantes d'un résultat confirmé** (Q3) : nouvelle page *Suivi → Variantes*. Pour chaque défaut de code que vous avez confirmé, elle montre les résultats ouverts qui lui ressemblent, dans le même projet puis dans les autres : même code (aux noms de variables et aux textes près), même faille sur le même appel, ou même règle. Elle rappelle aussi combien de semblables ont déjà été jugés faux positifs.
+- Un opérateur choisit des variantes et les confirme ensemble, avec un motif. Chaque résultat garde sa propre ligne d'audit.
+- La fiche d'un résultat confirmé dit combien il a de variantes ouvertes.
+- Une règle proposée par l'IA depuis un résultat, puis enregistrée par un administrateur, reste rattachée à ce résultat : la page montre ce qu'elle a trouvé depuis, et signale si aucun profil ne l'utilise.
+
+Le rapprochement se fait dans l'appliance, sans IA. D'un autre projet, seuls l'emplacement, la règle et la gravité sont montrés, jamais le code. Rien n'est confirmé, fermé ni bloqué automatiquement. Les secrets et les CVE n'ont pas de variantes ici.
+
 ## 1.6.9 — non publiée
 
 ### Ajouté

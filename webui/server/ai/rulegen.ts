@@ -28,6 +28,7 @@ import { z } from 'zod'
 import type { Queryable } from '../utils/db'
 import { getHelperRequest } from '../utils/requests'
 import { addRulesetVersion, createRuleset, listRulesets, type RulesetEngine } from '../rulesets/store'
+import { keepVariantRule } from '../findings/variants'
 import { submitRulesetTest } from '../rulesets/engine'
 import { AI_PRIORITY, connectorEnabled, enqueueAiTask } from './enqueue'
 import { findingInput, UUID_RE } from './task-kit'
@@ -293,6 +294,8 @@ export const SaveBody = z.strictObject({
   test_request_id: z.string().regex(UUID_RE),
   ruleset_id: z.uuid().optional(),
   new_ruleset: z.strictObject({ slug: z.string().regex(SLUG_RE), name: z.string().trim().min(1).max(200) }).optional(),
+  /** Résultat confirmé pour lequel la règle est gardée (Q3) ; sans effet sur la règle. */
+  finding_id: z.uuid().optional(),
   /** Modale lue et confirmée (principe 8 : l'enregistrement est confirmé). */
   confirmed: z.literal(true),
 }).refine(b => !!b.ruleset_id !== !!b.new_ruleset, { message: 'ruleset_id xor new_ruleset', path: ['ruleset_id'] })
@@ -328,6 +331,7 @@ export async function saveRule(db: Queryable, body: SaveBody, userId: number) {
   const digest = task.model_digest ? ` (${task.model_digest.slice(0, 12)})` : ''
   const comment = `Proposé par IA : ${task.model ?? '?'}${digest}. ${rule.rule_id} : ${rule.explanation}`.slice(0, 2000)
   const v = await b.addRulesetVersion(db, { rulesetId, content: rule.rule, comment, origin: 'ai', userId })
+  if (body.finding_id) await keepVariantRule(db, { findingId: body.finding_id, rulesetId, ruleId: rule.rule_id, version: v.version, userId })
   return {
     ruleset_id: rulesetId, version: v.version, sha256: v.sha256, engine, rule_id: rule.rule_id,
     model: task.model, model_digest: task.model_digest, task_id: task.id, verdict,
