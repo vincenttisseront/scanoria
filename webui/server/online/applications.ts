@@ -10,8 +10,9 @@ import type { Queryable } from '../utils/db'
 import { UUID_V4_RE } from '#shared/schemas'
 import {
   accessConclusive, parseAccess, worstAccess,
-  type AccessState, type ModuleAccess, type OnlineApplication, type OnlineScan, type SeverityCounts,
+  type AccessState, type ModuleAccess, type Monitoring, type OnlineApplication, type OnlineScan, type SeverityCounts,
 } from '#shared/online'
+import { monitoringOf } from './monitor'
 
 export const SCAN_HISTORY = 20
 
@@ -34,6 +35,7 @@ interface ScanRow {
   mode: OnlineScan['mode']
   queued_at: Date
   finished_at: Date | null
+  monitored: boolean
   access: { module_id: string, state: string, ok: boolean, detail: Record<string, unknown> }[]
 }
 
@@ -45,7 +47,7 @@ const TARGETS = `SELECT t.id::text, t.name, t.url, t.kind, t.mode,
  WHERE t.state <> 'removed'`
 
 /** Derniers tests de chaque cible, du plus récent au plus ancien. */
-const SCANS = `SELECT s.*, COALESCE((SELECT jsonb_agg(jsonb_build_object('module_id', a.module_id, 'state', a.state, 'detail', a.detail,
+const SCANS = `SELECT s.*, EXISTS (SELECT 1 FROM dast_monitor_runs r WHERE r.scan_id = s.id) AS monitored, COALESCE((SELECT jsonb_agg(jsonb_build_object('module_id', a.module_id, 'state', a.state, 'detail', a.detail,
                                                              'ok', COALESCE(m.status = 'ok', false)) ORDER BY a.module_id)
                          FROM dast_access a LEFT JOIN scan_modules m ON m.scan_id = a.scan_id AND m.module_id = a.module_id
                         WHERE a.scan_id = s.id), '[]'::jsonb) AS access
@@ -62,7 +64,7 @@ function toScan(r: ScanRow): OnlineScan {
   return {
     id: r.id, number: r.number, status: r.status, verdict: r.verdict, mode: r.mode,
     queued_at: r.queued_at.toISOString(), finished_at: r.finished_at?.toISOString() ?? null,
-    access: worstAccess(modules.map(m => m.state)), modules,
+    access: worstAccess(modules.map(m => m.state)), modules, monitored: r.monitored,
   }
 }
 
@@ -126,6 +128,7 @@ export async function listApplications(db: Queryable): Promise<OnlineApplication
 export interface ApplicationDetail {
   application: OnlineApplication
   scans: OnlineScan[]
+  monitoring: Monitoring | null
 }
 
 export async function getApplication(db: Queryable, id: string): Promise<ApplicationDetail | null> {
@@ -135,5 +138,5 @@ export async function getApplication(db: Queryable, id: string): Promise<Applica
   if (!t) return null
   const { byTarget, counts } = await load(db, [t])
   const scans = byTarget.get(t.id) ?? []
-  return { application: build(t, scans, counts), scans: scans.map(toScan) }
+  return { application: build(t, scans, counts), scans: scans.map(toScan), monitoring: await monitoringOf(db, t.id) }
 }

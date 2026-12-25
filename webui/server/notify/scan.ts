@@ -9,6 +9,7 @@
 
 import type { Queryable } from '../utils/db'
 import { notify, type NotifyData, type NotifyItem } from './index'
+import { monitoredTarget, notifyMonitoring } from '../online/notify'
 import type { FailureCause } from './render'
 import { DIAGNOSE_FAILED_STATES } from '../ai/tasks/diagnose'
 
@@ -84,21 +85,32 @@ export async function notifyScan(db: Queryable, scanId: string): Promise<void> {
     // Échec d'infrastructure ou d'outil (G12, après les relances) : analyse en erreur, ou
     // terminée avec des modules en échec (verdict non concluant, G13). La cause est
     // déduite des états des modules ; le diagnostic IA (I15) est joint à l'envoi s'il existe.
-    const failed = s.status === 'error' || s.status === 'done'
+    let failed = s.status === 'error' || s.status === 'done'
       ? (await db.query<FailedModuleRow>(
           `SELECT module_id, status, error_class, count(*) OVER ()::int AS total FROM scan_modules WHERE scan_id = $1 AND status = ANY($2::text[])
             ORDER BY module_id LIMIT 20`, [scanId, FAILED_STATES]).catch(() => ({ rows: [] as FailedModuleRow[] }))).rows
       : []
+    // 1.6.2 (T2) : un test de surveillance ne signale que les écarts ; une panne d'outil reste signalée.
+    const monitored = await monitoredTarget(db, s.id)
+    if (monitored) {
+      const notReached = new Set((await db.query<{ module_id: string }>(
+        `SELECT module_id FROM dast_access WHERE scan_id = $1 AND state IN ('blocked', 'degraded', 'unreachable')`, [scanId])).rows.map(r => r.module_id))
+      failed = failed.filter(m => !notReached.has(m.module_id))
+    }
     const failedSent = s.status === 'error' || failed.length > 0
     if (failedSent) {
       await notify(db, {
         ...base, event: 'scan.failed', dedupKey: `scan.failed:${s.id}`,
         data: {
           ...base.data,
-          facts: { cause: failureCause(failed, s.error), failed_modules: failed[0]?.total ?? 0, error: s.error?.code ?? null, error_class: s.error?.class ?? null },
+          facts: { cause: failureCause(failed, s.error), failed_modules: monitored && failed.length < 20 ? failed.length : failed[0]?.total ?? 0, error: s.error?.code ?? null, error_class: s.error?.class ?? null },
           items: failed.map(m => ({ kind: 'module', label: m.module_id, detail: [m.status, m.error_class].filter(Boolean).join(' · ') })),
         },
       })
+    }
+    if (monitored) {
+      await notifyMonitoring(db, monitored, s.id, s.project_id, { project: projectOf(s), scan })
+      return
     }
     const blocking = (s.verdict_details?.reasons ?? []).filter(r => r.blocking)
     // Gate non concluant du seul fait d'un module en échec : « Analyse en échec » vient d'en

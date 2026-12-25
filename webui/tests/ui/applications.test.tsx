@@ -7,7 +7,7 @@
 
 import { fireEvent } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
-import type { ModuleAccess, OnlineApplication, OnlineScan } from '#shared/online'
+import type { ModuleAccess, Monitoring, OnlineApplication, OnlineChanges, OnlineScan } from '#shared/online'
 import { apiFail, callsTo, renderApp, route, screen, settle, user } from './helpers'
 
 const ID = '6f1c2f0e-1111-4222-8333-944455556666'
@@ -17,13 +17,18 @@ const access = (over: Partial<ModuleAccess> = {}): ModuleAccess => ({
 })
 const scan = (modules: ModuleAccess[], over: Partial<OnlineScan> = {}): OnlineScan => ({
   id: 's1', number: 12, status: 'done', verdict: 'passed', mode: 'passive', queued_at: '2026-12-25T08:00:00Z', finished_at: '2026-12-25T08:10:00Z',
-  access: modules[0]?.state ?? null, modules, ...over,
+  access: modules[0]?.state ?? null, modules, monitored: false, ...over,
 })
 const app = (over: Partial<OnlineApplication> = {}): OnlineApplication => ({
   id: ID, name: 'Portail', url: 'https://portail.exemple.test/', kind: 'permanent', mode: 'passive', state: 'active', project_id: 'p1', project_name: 'Portail client',
   last_scan: scan([access()]), running: false, findings: { critical: 0, high: 2, medium: 1, low: 0, info: 0 }, findings_partial: false, findings_scan_id: 's1', findings_at: '2026-12-25T08:10:00Z', ...over,
 })
-const detail = (a: OnlineApplication) => route('GET', `/api/applications/${ID}`, () => ({ application: a, scans: a.last_scan ? [a.last_scan] : [] }))
+const WEEKLY: Monitoring = { enabled: true, hour_from: 1, hour_to: 5, reason: null, next_at: '2027-01-01T00:00:00Z' }
+const NO_CHANGE: OnlineChanges = { scan_id: 's1', introduced: [], gone: [], introduced_total: 0, gone_total: 0, compared: [{ module_id: 'nuclei', previous_scan_id: 's0', complete: true }], not_compared: [] }
+function detail(a: OnlineApplication, monitoring: Monitoring | null = WEEKLY, changes: Partial<OnlineChanges> = {}, more: OnlineScan[] = []) {
+  route('GET', `/api/applications/${ID}/changes`, () => ({ ...NO_CHANGE, ...changes }))
+  route('GET', `/api/applications/${ID}`, () => ({ application: a, scans: [...(a.last_scan ? [a.last_scan] : []), ...more], monitoring }))
+}
 const blocked = app({ last_scan: scan([access({ state: 'blocked', reason: 'challenge', refused: 3, probes: 3, tested: 0 })], { verdict: 'inconclusive' }), findings: null, findings_scan_id: null, findings_at: null })
 
 describe('liste des applications', () => {
@@ -111,5 +116,59 @@ describe('page d\'une application', () => {
     r.unmount()
     await renderApp('/applications/absente')
     expect(screen.getByTestId('error-alert').textContent).toContain('n’a pas pu être lue')
+  })
+})
+
+describe('surveillance et changements (1.6.2, T2)', () => {
+  const item = (id: string, title: string) => ({ id, tool: 'zap', rule_id: id, severity: 'medium', title, path: 'https://portail.exemple.test/' })
+
+  it('écarts affichés avec leurs limites', async () => {
+    detail(app(), WEEKLY, {
+      introduced: [item('f1', 'En-tête absent')], introduced_total: 3, gone: [item('f2', 'Cookie sans Secure')], gone_total: 1,
+      compared: [{ module_id: 'zap', previous_scan_id: 's0', complete: false }],
+      not_compared: [{ module_id: 'nuclei', reason: 'not-reached' }, { module_id: 'browser-agent', reason: 'first-test' }],
+    })
+    await renderApp(`/applications/${ID}`)
+    expect(screen.getByTestId('changes-new').textContent).toContain('En-tête absent')
+    expect(screen.getByTestId('changes-new').textContent).toContain('2 autres')
+    expect(screen.getByTestId('changes-gone').textContent).toContain('Cookie sans Secure')
+    const text = screen.getByTestId('changes').textContent
+    expect(text).toContain('en partie cachée à zap')
+    expect(text).toContain('Pas de comparaison pour nuclei : ce test n’a pas atteint')
+    expect(text).toContain('Pas de comparaison pour browser-agent : aucun test précédent')
+    expect(text).not.toContain('Rien n’a changé')
+  })
+
+  it('rien n\'a changé, et test de surveillance marqué dans l\'historique', async () => {
+    detail(app(), WEEKLY, {}, [scan([access()], { id: 's0', number: 11, monitored: true })])
+    await renderApp(`/applications/${ID}`)
+    expect(screen.getByTestId('changes').textContent).toContain('Rien n’a changé')
+    expect(screen.getByTestId('history-s0').textContent).toContain('surveillance')
+    expect(screen.getByTestId('history-s1').textContent).not.toContain('surveillance')
+    expect(callsTo('GET', `/api/applications/${ID}/changes`).length).toBeGreaterThan(0)
+  })
+
+  it('un opérateur règle la surveillance ; un lecteur la lit seulement', async () => {
+    detail(app())
+    route('PUT', `/api/applications/${ID}/monitoring`, () => ({ monitoring: WEEKLY }))
+    const r = await renderApp(`/applications/${ID}`, { user: user('viewer') })
+    expect(screen.getByTestId('monitoring').textContent).toContain('entre 01:00 et 05:00')
+    expect(screen.queryByRole('button', { name: 'Régler' })).toBeNull()
+    r.unmount()
+    await renderApp(`/applications/${ID}`, { user: user('operator') })
+    fireEvent.click(screen.getByRole('button', { name: 'Régler' }))
+    await settle()
+    fireEvent.click(screen.getByRole('switch', { name: /Tester chaque semaine/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }))
+    await settle()
+    expect(callsTo('PUT', `/api/applications/${ID}/monitoring`)[0]?.body).toEqual({ enabled: false, hour_from: 1, hour_to: 5 })
+    expect(document.body.textContent).toContain('Surveillance enregistrée.')
+  })
+
+  it('recette : pourquoi elle n\'est pas surveillée, sans réglage proposé', async () => {
+    detail(app({ kind: 'ephemeral' }), { ...WEEKLY, reason: 'ephemeral', next_at: null })
+    await renderApp(`/applications/${ID}`, { user: user('admin') })
+    expect(screen.getByTestId('monitoring').textContent).toContain('Une recette n’est pas surveillée')
+    expect(screen.queryByRole('button', { name: 'Régler' })).toBeNull()
   })
 })
