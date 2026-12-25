@@ -165,6 +165,7 @@ describe('rapport complet : raisons, failles exploitées, trous, liste partielle
       { kind: 'ai-module-failed', module: 'vulnhuntr' }, { kind: 'sbom-fallback', module: 'grype' }, { kind: 'language-without-module' },
       { kind: 'lockfile-missing' }, { kind: 'skipped-files' }, { kind: 'output-truncated' },
       { kind: 'transitive-unresolved', module: 'osv-scanner', reason: 'offline' },
+      { kind: 'interfile-partial', module: 'opengrep', reason: 'partial', rules: [] },
     ]
     for (const l of ['fr', 'en'] as const) {
       const lines = kinds.map(g => gapLine(g, l))
@@ -177,6 +178,8 @@ describe('rapport complet : raisons, failles exploitées, trous, liste partielle
     expect(gapLine({ kind: 'sbom-fallback', module: 'grype' }, 'en')).toBe('grype read the repository for lack of an SBOM')
     expect(gapLine({ kind: 'transitive-unresolved', module: 'osv-scanner', reason: 'failed' }, 'fr'))
       .toBe('osv-scanner : dépendances transitives non résolues (résolution en échec), dépendances déclarées seulement')
+    expect(gapLine({ kind: 'interfile-partial', module: 'opengrep', reason: 'failed' }, 'fr'))
+      .toBe('opengrep : suivi des données entre fichiers en échec, suivi entre fonctions complet')
     expect(gapLine('texte', 'fr')).toBeNull()
   })
 })

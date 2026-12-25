@@ -22,6 +22,7 @@ import { admissibleRows } from '../reports/consolidated'
 import { collectExport, toolsOf, withMessages } from './export'
 import { SECRET_CWES } from './normalize'
 import { getFinding, type FindingRow } from './triage'
+import type { DataFlowStep } from './parse'
 
 export type PromptLocale = 'fr' | 'en'
 
@@ -86,7 +87,7 @@ const T = {
     fields: {
       project: 'projet', ref: 'branche ou tag', commit: 'commit analysé', problem: 'problème', severity: 'gravité', tools: 'outils', rule: 'règle', title: 'titre',
       location: 'emplacement', locations: 'emplacements', more: 'autres emplacements non cités', package: 'composant', fixed: 'versions corrigées', none: 'aucune connue', advisories: 'avis',
-      cwe: 'CWE', secret: 'type de secret', history: 'présent seulement dans l’historique Git, commit', message: 'message de l’outil', snippet: 'extrait du code (valeurs sensibles masquées)',
+      cwe: 'CWE', secret: 'type de secret', history: 'présent seulement dans l’historique Git, commit', message: 'message de l’outil', snippet: 'extrait du code (valeurs sensibles masquées)', flow: 'chemin de la donnée, de l’entrée au point dangereux',
       ai: 'origine', aiValue: 'analyse par IA, non confirmée',
     },
   },
@@ -122,7 +123,7 @@ const T = {
     fields: {
       project: 'project', ref: 'branch or tag', commit: 'scanned commit', problem: 'problem', severity: 'severity', tools: 'tools', rule: 'rule', title: 'title',
       location: 'location', locations: 'locations', more: 'other locations not listed', package: 'component', fixed: 'fixed versions', none: 'none known', advisories: 'advisories',
-      cwe: 'CWE', secret: 'secret type', history: 'only in Git history, commit', message: 'tool message', snippet: 'code excerpt (sensitive values masked)',
+      cwe: 'CWE', secret: 'secret type', history: 'only in Git history, commit', message: 'tool message', snippet: 'code excerpt (sensitive values masked)', flow: 'data path, from the input to the dangerous call',
       ai: 'origin', aiValue: 'AI analysis, not confirmed',
     },
   },
@@ -141,6 +142,7 @@ interface Problem {
   more: number
   message: string | null
   snippet: string | null
+  flow?: DataFlowStep[] | null
   cwe: string[]
   aiUnconfirmed: boolean
 }
@@ -172,6 +174,7 @@ function problemLines(p: Problem, loc: PromptLocale, n: number | null): string {
   if (p.aiUnconfirmed) add(L.ai, L.aiValue)
   if (p.message) out.push(`${L.message}:`, free(p.message, 1500))
   if (p.snippet) out.push(`${L.snippet}:`, free(p.snippet, 2000))
+  if (p.flow) out.push(`${L.flow}:`, ...p.flow.map(s => `  - ${plain(`${s.path}:${s.line}`, 500)}: ${free(s.snippet, 200).replace(/\s+/g, ' ')}`))
   return out.join('\n')
 }
 
@@ -205,7 +208,7 @@ export async function findingPrompt(db: Queryable, id: string, loc: PromptLocale
   const L = T[loc].fields
   const at = place(f)
   const aiUnconfirmed = f.origin === 'ai' && !meta.confirmed
-  const block = problemLines({ row: f, locations: at ? [at] : [], more: 0, cwe: f.cwe, aiUnconfirmed, message: secret ? null : f.message, snippet: secret ? null : f.snippet }, loc, null)
+  const block = problemLines({ row: f, locations: at ? [at] : [], more: 0, cwe: f.cwe, aiUnconfirmed, message: secret ? null : f.message, snippet: secret ? null : f.snippet, flow: secret ? null : f.data_flow }, loc, null)
   const text = render(loc, T[loc].one,
     [[L.project, free(f.project_name, 200)], [L.ref, f.scans[0] ? plain(f.scans[0].ref, 200) : null], [L.commit, f.last_commit ? plain(f.last_commit, 40) : null]],
     [block], new Set([familyOf(f)]), aiUnconfirmed)

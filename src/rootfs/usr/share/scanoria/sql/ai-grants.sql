@@ -37,7 +37,7 @@ GRANT SELECT (id, project_id, number, ref, commit_sha, status, verdict, verdict_
 -- (I24, tris faits par des personnes du MÊME projet seulement).
 GRANT SELECT (id, project_id, tool, rule_id, category, severity, native_severity, title, message,
               path, start_line, end_line, cwe, vuln_ids, package, malicious, secret_type, status, snippet,
-              status_by, status_at, status_reason)
+              status_by, status_at, status_reason, data_flow)
     ON findings TO "scanoria-ai";
 -- 0.4 : résumé (I5) et diagnostic (I15) d'une analyse ; jamais les journaux
 -- eux-mêmes (log_path) : l'extrait masqué arrive par ai_tasks.context.

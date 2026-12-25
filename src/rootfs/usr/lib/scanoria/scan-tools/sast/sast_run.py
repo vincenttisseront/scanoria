@@ -33,6 +33,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 TOOL_VERSION = "1.0.0"
 SRC = "/src"
@@ -111,6 +112,11 @@ def ruleset_dirs(root=None):
     return out
 
 
+def read_text(path):
+    with open(path, encoding="utf-8", errors="replace") as f:
+        return f.read()
+
+
 def ruleset_files(name, root=None):
     """Fichiers <name> des jeux de règles montés : [(slug, chemin)]."""
     res = []
@@ -162,6 +168,41 @@ def is_secret_rule(rule_id, rule):
     return any("secret" in t.lower() for t in tags)
 
 
+MAX_FLOW_STEPS = 40
+FLOW_KINDS = (("Source", "source"), ("Sink", "sink"), ("Call", "call"))
+
+
+def tidy_flow(res):
+    """1.6.1 (Q1) : chemin de la donnée, de l'entrée au puits. Un seul chemin, au plus
+    MAX_FLOW_STEPS étapes (l'entrée et le puits toujours gardés), chemins relatifs,
+    extraits bornés. Une étape hors de /src rend le chemin faux : il est retiré."""
+    steps = []
+    try:
+        native = res["codeFlows"][0]["threadFlows"][0]["locations"]
+        for item in native:
+            loc = item["location"]
+            phys = loc["physicalLocation"]
+            uri, line = rel_uri(phys["artifactLocation"]["uri"]), phys["region"]["startLine"]
+            if uri is None or not isinstance(line, int) or line < 1:
+                raise ValueError("step outside the sources")
+            label = str((loc.get("message") or {}).get("text") or "")
+            kind = next((k for prefix, k in FLOW_KINDS if label.startswith(prefix)), "step")
+            text = clean((phys["region"].get("snippet") or {}).get("text"), 200)
+            step = {"kinds": [kind], "location": {
+                "message": {"text": "%s: %s" % (kind, text)},
+                "physicalLocation": {"artifactLocation": {"uri": uri}, "region": {"startLine": line, "snippet": {"text": text}}}}}
+            if not steps or steps[-1] != step:
+                steps.append(step)
+    except (KeyError, IndexError, TypeError, ValueError):
+        steps = []
+    if len(steps) < 2:
+        res.pop("codeFlows", None)
+        return
+    if len(steps) > MAX_FLOW_STEPS:
+        steps = steps[:MAX_FLOW_STEPS - 1] + steps[-1:]
+    res["codeFlows"] = [{"threadFlows": [{"locations": steps}]}]
+
+
 def tidy_sarif(doc, tool_name):
     """Revoit une sortie SARIF native : chemins sous /src, extraits bornés,
     extraits des règles de secrets masqués, nombre de résultats borné."""
@@ -210,6 +251,8 @@ def tidy_sarif(doc, tool_name):
                 res.pop("codeFlows", None)
                 desc = ((by_id.get(rid) or {}).get("shortDescription") or {}).get("text")
                 res["message"] = {"text": clean(desc, 300) if isinstance(desc, str) and desc else "Possible hardcoded secret (%s)" % clean(rid, 120)}
+            elif "codeFlows" in res:
+                tidy_flow(res)
             out.append(res)
             kept += 1
         run_["results"] = out
@@ -262,6 +305,145 @@ def stage_configs(configs, work=None):
     return names
 
 
+# 1.6.1 (Q1) : suivi de la donnée entre fichiers, en plus de la passe principale.
+# (profondeur d'appels, délai par règle, délai de la passe) : la seconde passe ne
+# sert que si une règle a dépassé son délai, à une profondeur moindre.
+INTERFILE_PASSES = ((3, 15, 240), (1, 30, 180))
+# Le module a 1800 s (module.yaml) : rien de facultatif ne commence s'il ne finit pas avant ce repère.
+MODULE_BUDGET = 1500
+INTERFILE_RE = re.compile(r"(?m)\binterfile\s*:\s*true\b")
+RULE_TIMEOUT_RE = re.compile(r"^Timeout when running (\S+?):")
+CGROUP_MEMORY = "/sys/fs/cgroup/memory.max"
+
+
+def memory_limit_mb():
+    """70 % de la mémoire du conteneur, pour que le moteur s'arrête avant le noyau ; None si inconnue."""
+    try:
+        with open(CGROUP_MEMORY, encoding="ascii") as f:
+            v = f.read().strip()
+        return max(512, int(v) * 7 // 10 >> 20) if v != "max" else None
+    except (OSError, ValueError):
+        return None
+
+
+def result_place(res):
+    """(fichier, première ligne, dernière ligne) d'un résultat, ou None."""
+    try:
+        phys = res["locations"][0]["physicalLocation"]
+        reg = phys["region"]
+        return phys["artifactLocation"]["uri"], int(reg["startLine"]), int(reg.get("endLine") or reg["startLine"])
+    except (KeyError, IndexError, TypeError, ValueError):
+        return None
+
+
+def first_run(doc):
+    runs = doc.get("runs") if isinstance(doc, dict) else None
+    run_ = runs[0] if isinstance(runs, list) and runs and isinstance(runs[0], dict) else {}
+    for key, kind in (("results", list), ("tool", dict)):
+        if not isinstance(run_.get(key), kind):
+            run_[key] = kind()
+    return run_
+
+
+def add_flows(doc, extra):
+    """Ajoute au document les résultats de la passe entre fichiers qui n'y sont pas."""
+    run_, more = first_run(doc), first_run(extra)
+    seen = {}
+    for res in run_["results"]:
+        seen.setdefault((res.get("ruleId"), result_place(res)), res)
+    for res in more["results"]:
+        if not isinstance(res, dict) or not res.get("codeFlows"):
+            continue
+        old = seen.get((res.get("ruleId"), result_place(res)))
+        if old is None:
+            run_["results"].append(res)
+            seen[(res.get("ruleId"), result_place(res))] = res
+        elif not old.get("codeFlows"):
+            old["codeFlows"] = res["codeFlows"]
+
+
+def cwes_of(rule):
+    tags = ((rule or {}).get("properties") or {}).get("tags") or []
+    return {t.upper().split(":")[0].strip() for t in tags if isinstance(t, str) and t.upper().startswith("CWE-")}
+
+
+def level_rank(res, rule):
+    level = res.get("level") or ((rule or {}).get("defaultConfiguration") or {}).get("level") or "warning"
+    return {"none": 0, "note": 1, "warning": 2, "error": 3}.get(level, 2)
+
+
+def join_flows(doc):
+    """Une règle de teinte et une règle de forme sur la même ligne pour le même CWE sont le
+    même défaut. Le résultat de la règle de forme reste (son tri, ses exceptions, ses
+    annotations nosemgrep le visent) et reçoit le chemin de la donnée. Jamais dans un résultat
+    moins grave : la gravité du défaut serait perdue."""
+    run_ = first_run(doc)
+    rules = {r.get("id"): r for r in (run_["tool"].get("driver") or {}).get("rules") or [] if isinstance(r, dict)}
+    shapes = {}
+    for res in run_["results"]:
+        place = result_place(res)
+        if place and not res.get("codeFlows"):
+            for cwe in cwes_of(rules.get(res.get("ruleId"))):
+                shapes.setdefault((place[0], cwe), []).append((place, res))
+    out = []
+    for res in run_["results"]:
+        place, host = result_place(res), None
+        if place and res.get("codeFlows"):
+            for cwe in sorted(cwes_of(rules.get(res.get("ruleId")))):
+                host = host or next((h for (_, first, last), h in shapes.get((place[0], cwe), [])
+                                     if first <= place[2] and place[1] <= last
+                                     and level_rank(h, rules.get(h.get("ruleId"))) >= level_rank(res, rules.get(res.get("ruleId")))), None)
+        if host is None:
+            out.append(res)
+        elif not host.get("codeFlows"):
+            host["codeFlows"] = res["codeFlows"]
+            host.setdefault("properties", {})["scanoria/flow-rule"] = res.get("ruleId")
+    run_["results"] = out
+
+
+def rule_timeouts(doc):
+    out = set()
+    for inv in first_run(doc).get("invocations") or []:
+        for n in (inv or {}).get("toolExecutionNotifications") or []:
+            m = RULE_TIMEOUT_RE.match(str(((n or {}).get("message") or {}).get("text") or ""))
+            if m:
+                out.add(m.group(1).rsplit(".", 1)[-1][:120])
+    return sorted(out)
+
+
+def interfile_pass(argv, doc, started):
+    """Passe(s) entre fichiers. Un échec ne fait jamais échouer l'analyse : la passe
+    principale est déjà complète, et l'état est noté pour la couverture (G15)."""
+    late, done = [], False
+    for n, (depth, per_rule, total) in enumerate(INTERFILE_PASSES, 1):
+        total = min(total, MODULE_BUDGET - int(time.monotonic() - started))
+        if total < 10:
+            break
+        native = os.path.join(OUT, "opengrep.interfile-%d.sarif" % n)
+        cmd = argv[:-1] + ["--sarif-output", native, "--enable-interfile", "--interfile-depth", str(depth), "--interfile-timeout", str(per_rule)]
+        mem = memory_limit_mb()
+        if mem:
+            cmd += ["--max-memory", str(mem)]
+        try:
+            rc = run(cmd + argv[-1:], cwd=GREP_WORK, timeout=total, stdout=subprocess.DEVNULL)
+            extra = read_json(native) if rc in (0, 1) and os.path.isfile(native) else None
+        except (ToolError, subprocess.TimeoutExpired, ValueError):
+            extra = None
+        finally:
+            if os.path.lexists(native):
+                os.unlink(native)
+        if extra is None:
+            # Délai ou mémoire : la passe suivante, moins profonde, peut encore aboutir.
+            continue
+        add_flows(doc, extra)
+        done, now = True, rule_timeouts(extra)
+        if not now:
+            # Après une première passe incomplète, le suivi s'est arrêté à un appel de distance.
+            return "partial" if n > 1 else "complete", late
+        late = now
+    return "partial" if done else "failed", late
+
+
 def run_grep(engine, args):
     builtin = "--builtin=false" not in args
     configs = grep_configs(engine, builtin)
@@ -273,19 +455,33 @@ def run_grep(engine, args):
     argv = [binary, "scan"]
     for c in names:
         argv += ["--config", c]
-    argv += ["--sarif-output", native, "--quiet", "--disable-version-check", "--no-git-ignore",
-             "--timeout", "60", "--max-target-bytes", "5000000"]
+    argv += ["--quiet", "--disable-version-check", "--no-git-ignore", "--timeout", "60", "--max-target-bytes", "5000000"]
     if engine == "semgrep":
         argv += ["--metrics", "off", "--oss-only"]
+    else:
+        argv += ["--taint-intrafile", "--dataflow-traces"]
     argv.append(SRC)
-    rc = run(argv, cwd=GREP_WORK)
+    started = time.monotonic()
+    # Sortie texte écartée : elle recopie des lignes de code, secrets compris, dans le journal.
+    rc = run(argv[:-1] + ["--sarif-output", native, SRC], cwd=GREP_WORK, stdout=subprocess.DEVNULL)
     # 0 : rien ; 1 : résultats (--error) ; autre : règles invalides ou échec.
     if rc not in (0, 1) or not os.path.isfile(native):
         uses_rulesets = any(p != BUILTIN_OPENGREP for _, p in configs)
         raise ToolError(RC_RULESET if uses_rulesets and rc in (2, 4, 5, 7) else RC_TOOL,
                         "%s exited with code %d" % (engine, rc))
-    doc = tidy_sarif(read_json(native), engine)
+    doc = read_json(native)
     os.unlink(native)
+    state = None
+    if engine == "opengrep":
+        if any(INTERFILE_RE.search(read_text(os.path.join(GREP_WORK, c))) for c in names):
+            state = interfile_pass(argv, doc, started)
+        join_flows(doc)
+    doc = tidy_sarif(doc, engine)
+    if state and doc.get("runs"):
+        props = first_run(doc)["properties"]["scanoria"]
+        props["interfile"] = state[0]
+        if state[1]:
+            props["interfile_late_rules"] = state[1][:50]
     write_json(os.path.join(OUT, engine + ".sarif"), doc)
 
 

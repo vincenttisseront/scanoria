@@ -12,6 +12,7 @@ import { join } from 'node:path'
 import type { Queryable } from '../utils/db'
 import { sbomDocument, scanSbom } from '../sbom/ingest'
 import { canonicalBytes, sha256Hex, toSafeJson } from './canonical'
+import type { DataFlowStep } from '../findings/parse'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 export const ARTIFACT_NAMES = ['report.json', 'results.sarif', 'sbom.cdx.json', 'notes.md', 'vex.json'] as const
@@ -63,6 +64,8 @@ export interface SarifRow {
   status: string
   category: string
   secret_type: string | null
+  /** 1.6.1 (Q1) : chemin de la donnée. */
+  data_flow?: DataFlowStep[] | null
 }
 
 /** SARIF 2.1.0 fusionné de l'analyse ; les modules et versions viennent de scan_modules. */
@@ -72,7 +75,7 @@ export async function mergedSarif(db: Queryable, scanId: string): Promise<{ doc:
   const versions = new Map(mods.rows.map(m => [m.module_id, m.module_version]))
   const r = await db.query<SarifRow>(
     `SELECT f.tool, f.rule_id, f.severity, f.title, f.message, f.path, f.start_line, f.end_line, f.fingerprint,
-            f.cwe, f.vuln_ids, f.status, f.category, f.secret_type
+            f.cwe, f.vuln_ids, f.status, f.category, f.secret_type, f.data_flow
        FROM scan_findings sf JOIN findings f ON f.id = sf.finding_id
       WHERE sf.scan_id = $1
       ORDER BY f.tool, f.rule_id, f.path NULLS FIRST, f.start_line NULLS FIRST, f.fingerprint
@@ -112,6 +115,12 @@ export function sarifDocument(
       message: { text: f.message ? `${f.title}\n\n${f.message}` : f.title },
       ...(f.path
         ? { locations: [{ physicalLocation: { artifactLocation: { uri: f.path }, ...(f.start_line ? { region: { startLine: f.start_line, ...(f.end_line && f.end_line >= f.start_line ? { endLine: f.end_line } : {}) } } : {}) } }] }
+        : {}),
+      ...(f.data_flow
+        ? { codeFlows: [{ threadFlows: [{ locations: f.data_flow.map(s => ({
+            kinds: [s.kind],
+            location: { message: { text: s.snippet }, physicalLocation: { artifactLocation: { uri: s.path }, region: { startLine: s.line } } },
+          })) }] }] }
         : {}),
       partialFingerprints: { 'scanoria/v1': f.fingerprint },
       properties: {

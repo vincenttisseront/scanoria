@@ -79,6 +79,7 @@ describe('not-applicable (V6)', () => {
       expect(l.scans.gapKind!['not-applicable']).toBeTruthy()
       expect(l.scans.gapKind!['sbom-fallback']).toBeTruthy()
       expect(l.scans.gapKind!['transitive-unresolved']).toBeTruthy()
+      expect(l.scans.gapKind!['interfile-partial']).toBeTruthy()
       expect(l.scans.gaps!.transitiveOffline).toContain('{module}')
       expect(l.scans.gaps!.transitiveFailed).toContain('{module}')
       expect(l.scans.gaps!.notApplicable).toContain('{module}')

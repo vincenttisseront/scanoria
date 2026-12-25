@@ -83,6 +83,8 @@ interface FindingRow {
   component?: { vulnerabilities: number, vuln_ids: string[], tools: string[], fix_version: string | null }
 }
 interface FindingDetail extends FindingRow {
+  /** 1.6.1 (Q1) : chemin de la donnée, de l'entrée au puits. */
+  data_flow?: { kind: 'source' | 'step' | 'call' | 'sink', path: string, line: number, snippet: string }[] | null
   /** 1.5.0 (Q9) : jugements des personnes sur cette règle, dans ce projet. */
   rule_reliability?: { real: number, false_positive: number, state: 'noisy' | 'mixed' | 'reliable' | 'learning' } | null
   message: string | null
@@ -1389,6 +1391,11 @@ const setSecret = (state: 'to-revoke' | 'false-positive') => post('secret', { st
             </p>
             <pre class="mt-1 max-h-64 overflow-auto rounded bg-muted p-3 font-mono text-xs">{{ detail.snippet }}</pre>
           </div>
+
+          <FindingsDataFlow
+            v-if="detail.data_flow?.length"
+            :steps="detail.data_flow"
+          />
 
           <FindingsAiFindingPanel
             :finding-id="detail.id"

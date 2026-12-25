@@ -60,6 +60,37 @@ export interface ParsedFinding {
   suppressed?: boolean
   /** 1.4.19 : raison, notée par le runner d'après les sources, pour laquelle la règle ne s'applique pas ici. */
   notApplicable?: NotApplicable
+  /** 1.6.1 (Q1) : chemin de la donnée, de l'entrée au puits (SARIF codeFlows). */
+  dataFlow?: DataFlowStep[]
+}
+
+export interface DataFlowStep {
+  kind: 'source' | 'step' | 'call' | 'sink'
+  path: string
+  line: number
+  snippet: string
+}
+const MAX_FLOW_STEPS = 40
+
+/** Premier chemin d'un résultat ; null s'il est absent, incomplet ou s'il cite un fichier hors du dépôt. */
+function readDataFlow(codeFlows: unknown): DataFlowStep[] | null {
+  const flow = arr(codeFlows)[0]
+  const thread = isObj(flow) ? arr(flow.threadFlows)[0] : null
+  const locations = isObj(thread) ? arr(thread.locations) : []
+  if (locations.length < 2 || locations.length > MAX_FLOW_STEPS) return null
+  const steps: DataFlowStep[] = []
+  for (const [i, item] of locations.entries()) {
+    const loc = isObj(item) && isObj(item.location) ? item.location : {}
+    const phys = isObj(loc.physicalLocation) ? loc.physicalLocation : {}
+    const region = isObj(phys.region) ? phys.region : {}
+    const uri = isObj(phys.artifactLocation) ? str(phys.artifactLocation.uri) : undefined
+    const path = uri === undefined ? null : normalizePath(uri)
+    const at = line(region.startLine)
+    if (!path || !at) return null
+    const kind = i === 0 ? 'source' : i === locations.length - 1 ? 'sink' : isObj(item) && arr(item.kinds).includes('call') ? 'call' : 'step'
+    steps.push({ kind, path, line: at, snippet: text(region.snippet) ?? '' })
+  }
+  return steps
 }
 
 /** Raisons de sourcecontext.REASONS (runner), dans le même ordre. */
@@ -94,6 +125,8 @@ const SECRET_HINT_RE = /secret|passw(?:or)?d|passwd|token|api[-_ ]?key|credentia
 export interface ParseOutput {
   findings: ParsedFinding[]
   issues: ParseIssue[]
+  /** 1.6.1 (Q1) : suivi de la donnée entre fichiers incomplet, déclaré par l'enveloppe d'Opengrep. */
+  interfile?: { state: 'partial' | 'failed', rules: string[] }
   /** 1.6.0 (T1) : accès à l'application testée, déclaré par un module DAST de l'appliance. */
   access?: OnlineAccess
 }
@@ -127,6 +160,7 @@ function dedupe(findings: ParsedFinding[]): ParsedFinding[] {
 
 interface Draft {
   suppressed: boolean
+  dataFlow?: DataFlowStep[] | null
   notApplicable?: NotApplicable
   ruleId: string
   title: string
@@ -208,6 +242,8 @@ function finish(ctx: ParseContext, d: Draft): ParsedFinding {
     ...(d.suppressed && !ctx.external && !secret && !d.vulnIds.some(i => i.startsWith('MAL-')) ? { suppressed: true } : {}),
     // Jamais lu dans un document externe (J6) : seul le runner a vu les sources.
     ...(d.notApplicable && !ctx.external && !secret && !d.vulnIds.length ? { notApplicable: d.notApplicable } : {}),
+    // Lignes d'autres fichiers : masquage agressif, une constante aléatoire peut y figurer.
+    ...(d.dataFlow && !secretLike ? { dataFlow: d.dataFlow.map(s => ({ ...s, snippet: cleanText(redact(s.snippet, { aggressive: true }), 300) })) } : {}),
     originCommit: d.originCommit,
     // Seulement l'étiquette « secret » : un CWE-798 d'Opengrep ou de Semgrep garde sa gravité (1.1.11).
     ...(secretTagged && !secret ? { severityCap: 'medium' as const } : {}),
@@ -261,6 +297,7 @@ export function parseSarif(doc: unknown, ctx: ParseContext): ParseOutput {
   let total = 0
   let declaredTruncated = false
   let failedRuns = 0
+  let interfile: ParseOutput['interfile']
   let access: OnlineAccess | undefined
   for (const run of doc.runs.slice(0, 32)) {
     if (!isObj(run)) continue
@@ -268,6 +305,9 @@ export function parseSarif(doc: unknown, ctx: ParseContext): ParseOutput {
     // convertisseur SonarQube) : elle ne peut qu'ajouter un trou de couverture.
     const runProps = isObj(run.properties) && isObj(run.properties.scanoria) ? run.properties.scanoria : {}
     if (runProps.truncated === true) declaredTruncated = true
+    if (!ctx.external && (runProps.interfile === 'partial' || runProps.interfile === 'failed')) {
+      interfile = { state: runProps.interfile, rules: arr(runProps.interfile_late_rules).filter((r): r is string => typeof r === 'string' && /^[\w.-]{1,120}$/.test(r)).slice(0, 50) }
+    }
     // G13 : une exécution déclarée en échec (invocations[].executionSuccessful = false)
     // n'est jamais lue comme « aucun résultat » ; elle devient une lacune de couverture.
     // T1 : un test refusé ou arrêté porte sa propre raison, plus précise que « exécution en échec ».
@@ -342,6 +382,7 @@ export function parseSarif(doc: unknown, ctx: ParseContext): ParseOutput {
       const pf = isObj(res.partialFingerprints) ? res.partialFingerprints : null
       drafts.push({
         suppressed: suppressedInSource(res.suppressions),
+        dataFlow: readDataFlow(res.codeFlows),
         notApplicable: NOT_APPLICABLE.find(r => r === props['scanoria/not-applicable']),
         ruleId,
         title: text(rule.shortDescription) ?? str(rule.name) ?? ruleId,
@@ -367,7 +408,7 @@ export function parseSarif(doc: unknown, ctx: ParseContext): ParseOutput {
   if (outside) issues.push({ code: 'path-outside', detail: `${outside}`, ...(outsideSample ? { sample: outsideSample } : {}) })
   if (invalid) issues.push({ code: 'invalid-result', detail: `${invalid}`, ...(invalidSample ? { sample: invalidSample } : {}) })
   if (failedRuns) issues.push({ code: 'tool-error', detail: `${failedRuns}` })
-  return { findings: dedupe(drafts.map(d => finish(ctx, d))), issues, ...(access ? { access } : {}) }
+  return { findings: dedupe(drafts.map(d => finish(ctx, d))), issues, ...(interfile ? { interfile } : {}), ...(access ? { access } : {}) }
 }
 
 /** CycloneDX (1.4 à 1.6) : seules les vulnérabilités deviennent des résultats. */

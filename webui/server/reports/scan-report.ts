@@ -292,6 +292,9 @@ export function gapLine(g: unknown, locale: 'fr' | 'en'): string | null {
     case 'forge-only': return fr ? `${Number(o.count) || 0} alerte(s) de la forge sans résultat de Scanoria` : `${Number(o.count) || 0} forge alert(s) without a Scanoria finding`
     case 'ai-module-failed': return fr ? `Module d'analyse IA ${s('module') ?? '?'} en échec` : `AI analysis module ${s('module') ?? '?'} failed`
     case 'sbom-fallback': return fr ? `${s('module') ?? '?'} a relu le dépôt faute de SBOM` : `${s('module') ?? '?'} read the repository for lack of an SBOM`
+    case 'interfile-partial': return fr
+      ? `${s('module') ?? '?'} : suivi des données entre fichiers ${s('reason') === 'failed' ? 'en échec' : 'incomplet (délai)'}, suivi entre fonctions complet`
+      : `${s('module') ?? '?'}: cross-file data tracking ${s('reason') === 'failed' ? 'failed' : 'incomplete (timeout)'}, cross-function tracking complete`
     case 'transitive-unresolved': return fr
       ? `${s('module') ?? '?'} : dépendances transitives non résolues (${s('reason') === 'failed' ? 'résolution en échec' : 'service injoignable'}), dépendances déclarées seulement`
       : `${s('module') ?? '?'}: transitive dependencies not resolved (${s('reason') === 'failed' ? 'resolution failed' : 'service unreachable'}), declared dependencies only`

@@ -141,6 +141,9 @@ describe('trous de couverture détaillés', () => {
           // 1.1.29 : dépendances transitives non résolues en ligne.
           { kind: 'transitive-unresolved', module: 'osv-scanner', reason: 'offline' },
           { kind: 'transitive-unresolved', module: 'osv-b', reason: 'failed' },
+          // 1.6.1 : suivi des données entre fichiers.
+          { kind: 'interfile-partial', module: 'opengrep', reason: 'partial', rules: ['scanoria-js-taint-path'] },
+          { kind: 'interfile-partial', module: 'og-b', reason: 'failed', rules: [] },
         ],
       },
       gap_hints: { licenses: ['dependency-track', 'syft'], iac: [] },
@@ -159,6 +162,8 @@ describe('trous de couverture détaillés', () => {
     expect(text).toContain('un module qui produit un SBOM (Syft) suffit. À installer depuis le Catalogue : dependency-track, syft.')
     expect(text).toContain('Module osv-scanner : service de résolution des dépendances injoignable, seules les dépendances déclarées ont été vérifiées')
     expect(text).toContain('Module osv-b : résolution des dépendances transitives en échec')
+    expect(text).toContain('Module opengrep : suivi des données entre fichiers arrêté au délai pour scanoria-js-taint-path.')
+    expect(text).toContain('Module og-b : suivi des données entre fichiers en échec')
     expect(text).not.toContain('Langage sans module')
   })
 })

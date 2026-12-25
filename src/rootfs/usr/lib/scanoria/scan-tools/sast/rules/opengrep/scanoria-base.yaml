@@ -301,6 +301,7 @@ rules:
     message: Chemin de fichier construit depuis une entrée de la requête (traversée de répertoires) ; normaliser et vérifier qu'il reste sous le dossier attendu.
     metadata: { cwe: "CWE-22", severity: high, category: path-traversal, taint: true }
     mode: taint
+    options: { interfile: true, taint_assume_safe_indexes: true, taint_assume_safe_booleans: true, taint_assume_safe_numbers: true, taint_assume_safe_comparisons: true }
     pattern-sources:
       - pattern-either:
           - pattern: request.$A.get(...)
@@ -310,6 +311,8 @@ rules:
     pattern-sanitizers:
       - pattern-either:
           - pattern: os.path.basename(...)
+          - pattern: int(...)
+          - pattern: uuid.UUID(...)
           - pattern: secure_filename(...)
           - pattern: werkzeug.utils.secure_filename(...)
     pattern-sinks:
@@ -325,6 +328,7 @@ rules:
     message: Requête sortante vers une adresse venue de la requête (SSRF) ; restreindre les destinations.
     metadata: { cwe: "CWE-918", severity: medium, category: ssrf, taint: true }
     mode: taint
+    options: { interfile: true, taint_assume_safe_indexes: true, taint_assume_safe_booleans: true, taint_assume_safe_numbers: true, taint_assume_safe_comparisons: true }
     pattern-sources:
       - pattern-either:
           - pattern: request.$A.get(...)
@@ -345,6 +349,7 @@ rules:
     message: Redirection vers une adresse venue de la requête (redirection ouverte).
     metadata: { cwe: "CWE-601", severity: medium, category: open-redirect, taint: true }
     mode: taint
+    options: { interfile: true, taint_assume_safe_indexes: true, taint_assume_safe_booleans: true, taint_assume_safe_numbers: true, taint_assume_safe_comparisons: true }
     pattern-sources:
       - pattern-either:
           - pattern: request.$A.get(...)
@@ -363,6 +368,7 @@ rules:
     message: Chemin de fichier construit depuis une entrée de la requête (traversée de répertoires) ; normaliser et vérifier qu'il reste sous le dossier attendu.
     metadata: { cwe: "CWE-22", severity: high, category: path-traversal, taint: true }
     mode: taint
+    options: { interfile: true, taint_assume_safe_indexes: true, taint_assume_safe_booleans: true, taint_assume_safe_numbers: true, taint_assume_safe_comparisons: true }
     pattern-sources:
       - patterns:
           - pattern-either:
@@ -376,6 +382,8 @@ rules:
       - pattern-either:
           - pattern: path.basename(...)
           - pattern: basename(...)
+          - pattern: Number(...)
+          - pattern: parseInt(...)
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -394,6 +402,7 @@ rules:
     message: Requête sortante vers une adresse venue de la requête (SSRF) ; restreindre les destinations.
     metadata: { cwe: "CWE-918", severity: medium, category: ssrf, taint: true }
     mode: taint
+    options: { interfile: true, taint_assume_safe_indexes: true, taint_assume_safe_booleans: true, taint_assume_safe_numbers: true, taint_assume_safe_comparisons: true }
     pattern-sources:
       - patterns:
           - pattern-either:
@@ -407,6 +416,8 @@ rules:
     pattern-sanitizers:
       - pattern-either:
           - pattern: encodeURIComponent(...)
+          - pattern: Number(...)
+          - pattern: parseInt(...)
           - patterns:
               - pattern: '"$LIT" + $X'
               - metavariable-regex:
@@ -428,6 +439,7 @@ rules:
     message: Redirection vers une adresse venue de la requête (redirection ouverte).
     metadata: { cwe: "CWE-601", severity: medium, category: open-redirect, taint: true }
     mode: taint
+    options: { interfile: true, taint_assume_safe_indexes: true, taint_assume_safe_booleans: true, taint_assume_safe_numbers: true, taint_assume_safe_comparisons: true }
     pattern-sources:
       - patterns:
           - pattern-either:
@@ -443,3 +455,1264 @@ rules:
               - pattern: $RES.redirect($U)
               - pattern: $RES.redirect($STATUS, $U)
           - focus-metavariable: $U
+  # ------------------------------------------------------------ Teinte étendue (1.6.1, Q1)
+  # Toutes les règles de teinte suivent la donnée entre fonctions et entre fichiers
+  # (options.interfile ; sast_run.py passe --taint-intrafile et --enable-interfile).
+  # Quand l'une d'elles tombe sur la ligne d'une règle de forme du même CWE,
+  # sast_run.py garde le résultat de la règle de forme (son tri, ses exceptions)
+  # et lui joint le chemin de la donnée.
+  # ------------ Python, entrée de requête vers un puits
+  - id: scanoria-python-taint-command
+    languages: [python]
+    severity: ERROR
+    message: Une entrée de la requête atteint une commande lancée par un shell (injection de commande) ; passer une liste d'arguments sans shell.
+    metadata: { cwe: "CWE-78", severity: high, category: injection, taint: true }
+    mode: taint
+    options: { interfile: true, taint_assume_safe_indexes: true, taint_assume_safe_booleans: true, taint_assume_safe_numbers: true, taint_assume_safe_comparisons: true }
+    pattern-sources:
+      - pattern-either:
+          - pattern: request.$A
+          - pattern: flask.request.$A
+          - pattern: request.$A.get(...)
+          - pattern: 'request.$A[...]'
+          - pattern: request.get_json(...)
+          - pattern: request.get_data(...)
+      - patterns:
+          - pattern-either:
+              - pattern: |
+                  @$APP.$M(...)
+                  def $F(..., $P: str, ...): ...
+              - pattern: |
+                  @$APP.$M(...)
+                  async def $F(..., $P: str, ...): ...
+          - metavariable-regex:
+              metavariable: $M
+              regex: ^(get|post|put|patch|delete|route|websocket)$
+          - focus-metavariable: $P
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: int(...)
+          - pattern: float(...)
+          - pattern: bool(...)
+          - pattern: uuid.UUID(...)
+          - pattern: UUID(...)
+          - pattern: shlex.quote(...)
+          - pattern: quote(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: subprocess.$F($X, ..., shell=True, ...)
+              - pattern: os.system($X)
+              - pattern: os.popen($X, ...)
+              - pattern: asyncio.create_subprocess_shell($X, ...)
+              - pattern: commands.getoutput($X)
+          - focus-metavariable: $X
+  - id: scanoria-python-taint-code
+    languages: [python]
+    severity: ERROR
+    message: Une entrée de la requête est exécutée comme du code ou rendue comme un gabarit (exécution de code arbitraire).
+    metadata: { cwe: "CWE-95", severity: high, category: injection, taint: true }
+    mode: taint
+    options: { interfile: true, taint_assume_safe_indexes: true, taint_assume_safe_booleans: true, taint_assume_safe_numbers: true, taint_assume_safe_comparisons: true }
+    pattern-sources:
+      - pattern-either:
+          - pattern: request.$A
+          - pattern: flask.request.$A
+          - pattern: request.$A.get(...)
+          - pattern: 'request.$A[...]'
+          - pattern: request.get_json(...)
+          - pattern: request.get_data(...)
+      - patterns:
+          - pattern-either:
+              - pattern: |
+                  @$APP.$M(...)
+                  def $F(..., $P: str, ...): ...
+              - pattern: |
+                  @$APP.$M(...)
+                  async def $F(..., $P: str, ...): ...
+          - metavariable-regex:
+              metavariable: $M
+              regex: ^(get|post|put|patch|delete|route|websocket)$
+          - focus-metavariable: $P
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: int(...)
+          - pattern: float(...)
+          - pattern: bool(...)
+          - pattern: uuid.UUID(...)
+          - pattern: UUID(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: eval($X, ...)
+              - pattern: exec($X, ...)
+              - pattern: render_template_string($X, ...)
+              - pattern: flask.render_template_string($X, ...)
+              - pattern: jinja2.Template($X, ...)
+              - pattern: importlib.import_module($X, ...)
+          - focus-metavariable: $X
+  - id: scanoria-python-taint-sql
+    languages: [python]
+    severity: ERROR
+    message: Une entrée de la requête entre dans le texte d'une requête SQL (injection SQL) ; utiliser des paramètres liés.
+    metadata: { cwe: "CWE-89", severity: high, category: injection, taint: true }
+    mode: taint
+    options: { interfile: true, taint_assume_safe_indexes: true, taint_assume_safe_booleans: true, taint_assume_safe_numbers: true, taint_assume_safe_comparisons: true }
+    pattern-sources:
+      - pattern-either:
+          - pattern: request.$A
+          - pattern: flask.request.$A
+          - pattern: request.$A.get(...)
+          - pattern: 'request.$A[...]'
+          - pattern: request.get_json(...)
+          - pattern: request.get_data(...)
+      - patterns:
+          - pattern-either:
+              - pattern: |
+                  @$APP.$M(...)
+                  def $F(..., $P: str, ...): ...
+              - pattern: |
+                  @$APP.$M(...)
+                  async def $F(..., $P: str, ...): ...
+          - metavariable-regex:
+              metavariable: $M
+              regex: ^(get|post|put|patch|delete|route|websocket)$
+          - focus-metavariable: $P
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: int(...)
+          - pattern: float(...)
+          - pattern: bool(...)
+          - pattern: uuid.UUID(...)
+          - pattern: UUID(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $C.execute($X, ...)
+              - pattern: $C.executemany($X, ...)
+              - pattern: $C.executescript($X)
+              - pattern: $M.objects.raw($X, ...)
+              - pattern: sqlalchemy.text($X)
+          - pattern-not: $C.execute($X, $P, ...)
+          - pattern-not: $C.executemany($X, $P, ...)
+          - pattern-not: $M.objects.raw($X, $P, ...)
+          - focus-metavariable: $X
+  - id: scanoria-python-taint-sql-mixed
+    languages: [python]
+    severity: WARNING
+    message: Le texte d'une requête SQL qui a aussi des paramètres liés semble dépendre d'une entrée de la requête ; vérifier que seuls des fragments fixes y entrent (injection SQL possible).
+    metadata: { cwe: "CWE-89", severity: medium, category: injection, taint: true }
+    mode: taint
+    options: { interfile: true, taint_assume_safe_indexes: true, taint_assume_safe_booleans: true, taint_assume_safe_numbers: true, taint_assume_safe_comparisons: true }
+    pattern-sources:
+      - pattern-either:
+          - pattern: request.$A
+          - pattern: flask.request.$A
+          - pattern: request.$A.get(...)
+          - pattern: 'request.$A[...]'
+          - pattern: request.get_json(...)
+          - pattern: request.get_data(...)
+      - patterns:
+          - pattern-either:
+              - pattern: |
+                  @$APP.$M(...)
+                  def $F(..., $P: str, ...): ...
+              - pattern: |
+                  @$APP.$M(...)
+                  async def $F(..., $P: str, ...): ...
+          - metavariable-regex:
+              metavariable: $M
+              regex: ^(get|post|put|patch|delete|route|websocket)$
+          - focus-metavariable: $P
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: int(...)
+          - pattern: float(...)
+          - pattern: bool(...)
+          - pattern: uuid.UUID(...)
+          - pattern: UUID(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $C.execute($X, $P, ...)
+              - pattern: $C.executemany($X, $P, ...)
+              - pattern: $M.objects.raw($X, $P, ...)
+          - focus-metavariable: $X
+  - id: scanoria-python-taint-deserialization
+    languages: [python]
+    severity: ERROR
+    message: Une entrée de la requête est désérialisée par un format qui exécute du code au chargement (pickle, yaml.load…).
+    metadata: { cwe: "CWE-502", severity: high, category: deserialization, taint: true }
+    mode: taint
+    options: { interfile: true, taint_assume_safe_indexes: true, taint_assume_safe_booleans: true, taint_assume_safe_numbers: true, taint_assume_safe_comparisons: true }
+    pattern-sources:
+      - pattern-either:
+          - pattern: request.$A
+          - pattern: flask.request.$A
+          - pattern: request.$A.get(...)
+          - pattern: 'request.$A[...]'
+          - pattern: request.get_json(...)
+          - pattern: request.get_data(...)
+      - patterns:
+          - pattern-either:
+              - pattern: |
+                  @$APP.$M(...)
+                  def $F(..., $P: str, ...): ...
+              - pattern: |
+                  @$APP.$M(...)
+                  async def $F(..., $P: str, ...): ...
+          - metavariable-regex:
+              metavariable: $M
+              regex: ^(get|post|put|patch|delete|route|websocket)$
+          - focus-metavariable: $P
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: pickle.loads($X, ...)
+              - pattern: pickle.load($X, ...)
+              - pattern: dill.loads($X, ...)
+              - pattern: marshal.loads($X)
+              - pattern: jsonpickle.decode($X, ...)
+              - pattern: yaml.unsafe_load($X)
+              - pattern: yaml.load($X, Loader=yaml.Loader)
+              - pattern: yaml.load($X, Loader=yaml.UnsafeLoader)
+          - focus-metavariable: $X
+  - id: scanoria-python-taint-xss
+    languages: [python]
+    severity: WARNING
+    message: Une entrée de la requête est insérée dans une page sans échappement (XSS).
+    metadata: { cwe: "CWE-79", severity: medium, category: xss, taint: true }
+    mode: taint
+    options: { interfile: true, taint_assume_safe_indexes: true, taint_assume_safe_booleans: true, taint_assume_safe_numbers: true, taint_assume_safe_comparisons: true }
+    pattern-sources:
+      - pattern-either:
+          - pattern: request.$A
+          - pattern: flask.request.$A
+          - pattern: request.$A.get(...)
+          - pattern: 'request.$A[...]'
+          - pattern: request.get_json(...)
+          - pattern: request.get_data(...)
+      - patterns:
+          - pattern-either:
+              - pattern: |
+                  @$APP.$M(...)
+                  def $F(..., $P: str, ...): ...
+              - pattern: |
+                  @$APP.$M(...)
+                  async def $F(..., $P: str, ...): ...
+          - metavariable-regex:
+              metavariable: $M
+              regex: ^(get|post|put|patch|delete|route|websocket)$
+          - focus-metavariable: $P
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: int(...)
+          - pattern: float(...)
+          - pattern: bool(...)
+          - pattern: uuid.UUID(...)
+          - pattern: UUID(...)
+          - pattern: escape(...)
+          - pattern: html.escape(...)
+          - pattern: markupsafe.escape(...)
+          - pattern: bleach.clean(...)
+          - pattern: nh3.clean(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: Markup($X)
+              - pattern: markupsafe.Markup($X)
+              - pattern: mark_safe($X)
+              - pattern: HTMLResponse($X, ...)
+          - focus-metavariable: $X
+  # ------------ JavaScript et TypeScript, entrée de requête ou adresse de la page vers un puits
+  - id: scanoria-js-taint-command
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Une entrée de la requête atteint une commande lancée par un shell (injection de commande) ; préférer execFile avec une liste d'arguments.
+    metadata: { cwe: "CWE-78", severity: high, category: injection, taint: true }
+    mode: taint
+    options: { interfile: true, taint_assume_safe_indexes: true, taint_assume_safe_booleans: true, taint_assume_safe_numbers: true, taint_assume_safe_comparisons: true }
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: $REQ.query
+              - pattern: $REQ.body
+              - pattern: $REQ.params
+              - pattern: $REQ.cookies
+              - pattern: $REQ.headers
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^(req|request|ctx|ctx\.request|context\.request)$
+      - pattern-either:
+          - pattern: getQuery($E)
+          - pattern: getRouterParam($E, ...)
+          - pattern: getRouterParams($E)
+          - pattern: await readBody($E)
+          - pattern: getCookie($E, ...)
+          - pattern: getHeader($E, ...)
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: Number(...)
+          - pattern: parseInt(...)
+          - pattern: parseFloat(...)
+          - pattern: Boolean(...)
+          - pattern: Math.$F(...)
+          - pattern: $X === $Y
+          - pattern: $X.length
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $CP.exec($X, ...)
+              - pattern: $CP.execSync($X, ...)
+          - metavariable-regex:
+              metavariable: $CP
+              regex: ^(child_process|childProcess|cp|proc)$
+          - focus-metavariable: $X
+      - patterns:
+          - pattern-either:
+              - pattern: exec($X, ...)
+              - pattern: execSync($X, ...)
+              - pattern: 'spawn($X, ..., {..., shell: true, ...})'
+              - pattern: 'spawn($C, [..., $X, ...], {..., shell: true, ...})'
+          - focus-metavariable: $X
+  - id: scanoria-js-taint-code
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Une entrée de la requête est exécutée comme du code (exécution de code arbitraire).
+    metadata: { cwe: "CWE-95", severity: high, category: injection, taint: true }
+    mode: taint
+    options: { interfile: true, taint_assume_safe_indexes: true, taint_assume_safe_booleans: true, taint_assume_safe_numbers: true, taint_assume_safe_comparisons: true }
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: $REQ.query
+              - pattern: $REQ.body
+              - pattern: $REQ.params
+              - pattern: $REQ.cookies
+              - pattern: $REQ.headers
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^(req|request|ctx|ctx\.request|context\.request)$
+      - pattern-either:
+          - pattern: getQuery($E)
+          - pattern: getRouterParam($E, ...)
+          - pattern: getRouterParams($E)
+          - pattern: await readBody($E)
+          - pattern: getCookie($E, ...)
+          - pattern: getHeader($E, ...)
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: Number(...)
+          - pattern: parseInt(...)
+          - pattern: parseFloat(...)
+          - pattern: Boolean(...)
+          - pattern: Math.$F(...)
+          - pattern: $X === $Y
+          - pattern: $X.length
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: eval($X)
+              - pattern: new Function(..., $X)
+              - pattern: vm.runInNewContext($X, ...)
+              - pattern: vm.runInThisContext($X, ...)
+              - pattern: vm.runInContext($X, ...)
+              - pattern: new vm.Script($X, ...)
+          - focus-metavariable: $X
+  - id: scanoria-js-taint-sql
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Une entrée de la requête entre dans le texte d'une requête SQL (injection SQL) ; utiliser des paramètres liés.
+    metadata: { cwe: "CWE-89", severity: high, category: injection, taint: true }
+    mode: taint
+    options: { interfile: true, taint_assume_safe_indexes: true, taint_assume_safe_booleans: true, taint_assume_safe_numbers: true, taint_assume_safe_comparisons: true }
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: $REQ.query
+              - pattern: $REQ.body
+              - pattern: $REQ.params
+              - pattern: $REQ.cookies
+              - pattern: $REQ.headers
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^(req|request|ctx|ctx\.request|context\.request)$
+      - pattern-either:
+          - pattern: getQuery($E)
+          - pattern: getRouterParam($E, ...)
+          - pattern: getRouterParams($E)
+          - pattern: await readBody($E)
+          - pattern: getCookie($E, ...)
+          - pattern: getHeader($E, ...)
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: Number(...)
+          - pattern: parseInt(...)
+          - pattern: parseFloat(...)
+          - pattern: Boolean(...)
+          - pattern: Math.$F(...)
+          - pattern: $X === $Y
+          - pattern: $X.length
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $DB.query($X, ...)
+              - pattern: $DB.execute($X, ...)
+              - pattern: $DB.raw($X, ...)
+              - pattern: $DB.$queryRawUnsafe($X, ...)
+              - pattern: $DB.$executeRawUnsafe($X, ...)
+          - metavariable-regex:
+              metavariable: $DB
+              regex: (?i).*(db|pool|client|conn|connection|knex|sequelize|mysql|pg|prisma|cursor|tx).*
+          - pattern-not: $DB.query($X, $P, ...)
+          - pattern-not: $DB.execute($X, $P, ...)
+          - pattern-not: $DB.raw($X, $P, ...)
+          - pattern-not: $DB.$queryRawUnsafe($X, $P, ...)
+          - pattern-not: $DB.$executeRawUnsafe($X, $P, ...)
+          - focus-metavariable: $X
+  - id: scanoria-js-taint-sql-mixed
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: Le texte d'une requête SQL qui a aussi des paramètres liés semble dépendre d'une entrée de la requête ; vérifier que seuls des fragments fixes y entrent (injection SQL possible).
+    metadata: { cwe: "CWE-89", severity: medium, category: injection, taint: true }
+    mode: taint
+    options: { interfile: true, taint_assume_safe_indexes: true, taint_assume_safe_booleans: true, taint_assume_safe_numbers: true, taint_assume_safe_comparisons: true }
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: $REQ.query
+              - pattern: $REQ.body
+              - pattern: $REQ.params
+              - pattern: $REQ.cookies
+              - pattern: $REQ.headers
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^(req|request|ctx|ctx\.request|context\.request)$
+      - pattern-either:
+          - pattern: getQuery($E)
+          - pattern: getRouterParam($E, ...)
+          - pattern: getRouterParams($E)
+          - pattern: await readBody($E)
+          - pattern: getCookie($E, ...)
+          - pattern: getHeader($E, ...)
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: Number(...)
+          - pattern: parseInt(...)
+          - pattern: parseFloat(...)
+          - pattern: Boolean(...)
+          - pattern: Math.$F(...)
+          - pattern: $X === $Y
+          - pattern: $X.length
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $DB.query($X, $P, ...)
+              - pattern: $DB.execute($X, $P, ...)
+              - pattern: $DB.raw($X, $P, ...)
+              - pattern: $DB.$queryRawUnsafe($X, $P, ...)
+              - pattern: $DB.$executeRawUnsafe($X, $P, ...)
+          - metavariable-regex:
+              metavariable: $DB
+              regex: (?i).*(db|pool|client|conn|connection|knex|sequelize|mysql|pg|prisma|cursor|tx).*
+          - focus-metavariable: $X
+  - id: scanoria-js-taint-dom-xss
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: Une valeur prise dans l'adresse de la page est insérée comme HTML ou exécutée (XSS dans le navigateur) ; utiliser textContent ou un assainisseur.
+    metadata: { cwe: "CWE-79", severity: medium, category: xss, taint: true }
+    mode: taint
+    options: { interfile: true, taint_assume_safe_indexes: true, taint_assume_safe_booleans: true, taint_assume_safe_numbers: true, taint_assume_safe_comparisons: true }
+    pattern-sources:
+      - pattern-either:
+          - pattern: location.hash
+          - pattern: location.search
+          - pattern: location.href
+          - pattern: window.location.hash
+          - pattern: window.location.search
+          - pattern: window.location.href
+          - pattern: document.URL
+          - pattern: document.referrer
+          - pattern: new URLSearchParams(...).get(...)
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: Number(...)
+          - pattern: parseInt(...)
+          - pattern: parseFloat(...)
+          - pattern: Boolean(...)
+          - pattern: Math.$F(...)
+          - pattern: $X === $Y
+          - pattern: $X.length
+          - pattern: DOMPurify.sanitize(...)
+          - pattern: encodeURIComponent(...)
+          - pattern: escapeHtml(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $EL.innerHTML = $X
+              - pattern: $EL.outerHTML = $X
+              - pattern: document.write($X)
+              - pattern: document.writeln($X)
+              - pattern: $EL.insertAdjacentHTML($P, $X)
+              - pattern: eval($X)
+          - focus-metavariable: $X
+  # ------------ Java, entrée de requête vers un puits
+  - id: scanoria-java-taint-command
+    languages: [java]
+    severity: ERROR
+    message: Une entrée de la requête atteint une commande système (injection de commande).
+    metadata: { cwe: "CWE-78", severity: high, category: injection, taint: true }
+    mode: taint
+    options: { interfile: true, taint_assume_safe_indexes: true, taint_assume_safe_booleans: true, taint_assume_safe_numbers: true, taint_assume_safe_comparisons: true }
+    pattern-sources:
+      - pattern-either:
+          - pattern: (HttpServletRequest $R).getParameter(...)
+          - pattern: (HttpServletRequest $R).getParameterValues(...)
+          - pattern: (HttpServletRequest $R).getHeader(...)
+          - pattern: (HttpServletRequest $R).getQueryString()
+          - pattern: (HttpServletRequest $R).getPathInfo()
+          - pattern: (HttpServletRequest $R).getInputStream()
+          - pattern: (HttpServletRequest $R).getReader()
+      - patterns:
+          - pattern-either:
+              - pattern: '$T $F(..., @RequestParam String $P, ...) { ... }'
+              - pattern: '$T $F(..., @RequestParam(...) String $P, ...) { ... }'
+              - pattern: '$T $F(..., @PathVariable String $P, ...) { ... }'
+              - pattern: '$T $F(..., @PathVariable(...) String $P, ...) { ... }'
+              - pattern: '$T $F(..., @RequestBody String $P, ...) { ... }'
+              - pattern: '$T $F(..., @RequestHeader(...) String $P, ...) { ... }'
+          - focus-metavariable: $P
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: Integer.parseInt(...)
+          - pattern: Integer.valueOf(...)
+          - pattern: Long.parseLong(...)
+          - pattern: Long.valueOf(...)
+          - pattern: UUID.fromString(...)
+          - pattern: Boolean.parseBoolean(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: Runtime.getRuntime().exec($X, ...)
+              - pattern: new ProcessBuilder(..., $X, ...)
+          - focus-metavariable: $X
+  - id: scanoria-java-taint-sql
+    languages: [java]
+    severity: ERROR
+    message: Une entrée de la requête entre dans le texte d'une requête SQL (injection SQL) ; utiliser PreparedStatement.
+    metadata: { cwe: "CWE-89", severity: high, category: injection, taint: true }
+    mode: taint
+    options: { interfile: true, taint_assume_safe_indexes: true, taint_assume_safe_booleans: true, taint_assume_safe_numbers: true, taint_assume_safe_comparisons: true }
+    pattern-sources:
+      - pattern-either:
+          - pattern: (HttpServletRequest $R).getParameter(...)
+          - pattern: (HttpServletRequest $R).getParameterValues(...)
+          - pattern: (HttpServletRequest $R).getHeader(...)
+          - pattern: (HttpServletRequest $R).getQueryString()
+          - pattern: (HttpServletRequest $R).getPathInfo()
+          - pattern: (HttpServletRequest $R).getInputStream()
+          - pattern: (HttpServletRequest $R).getReader()
+      - patterns:
+          - pattern-either:
+              - pattern: '$T $F(..., @RequestParam String $P, ...) { ... }'
+              - pattern: '$T $F(..., @RequestParam(...) String $P, ...) { ... }'
+              - pattern: '$T $F(..., @PathVariable String $P, ...) { ... }'
+              - pattern: '$T $F(..., @PathVariable(...) String $P, ...) { ... }'
+              - pattern: '$T $F(..., @RequestBody String $P, ...) { ... }'
+              - pattern: '$T $F(..., @RequestHeader(...) String $P, ...) { ... }'
+          - focus-metavariable: $P
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: Integer.parseInt(...)
+          - pattern: Integer.valueOf(...)
+          - pattern: Long.parseLong(...)
+          - pattern: Long.valueOf(...)
+          - pattern: UUID.fromString(...)
+          - pattern: Boolean.parseBoolean(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: (java.sql.Statement $S).executeQuery($X)
+              - pattern: (java.sql.Statement $S).executeUpdate($X)
+              - pattern: (java.sql.Statement $S).execute($X)
+              - pattern: (java.sql.Connection $S).prepareStatement($X, ...)
+              - pattern: (JdbcTemplate $S).$M($X, ...)
+              - pattern: (EntityManager $S).createQuery($X, ...)
+              - pattern: (EntityManager $S).createNativeQuery($X, ...)
+          - focus-metavariable: $X
+  - id: scanoria-java-taint-path
+    languages: [java]
+    severity: ERROR
+    message: Une entrée de la requête forme un chemin de fichier (traversée de répertoires) ; normaliser et vérifier qu'il reste sous le dossier attendu.
+    metadata: { cwe: "CWE-22", severity: high, category: path-traversal, taint: true }
+    mode: taint
+    options: { interfile: true, taint_assume_safe_indexes: true, taint_assume_safe_booleans: true, taint_assume_safe_numbers: true, taint_assume_safe_comparisons: true }
+    pattern-sources:
+      - pattern-either:
+          - pattern: (HttpServletRequest $R).getParameter(...)
+          - pattern: (HttpServletRequest $R).getParameterValues(...)
+          - pattern: (HttpServletRequest $R).getHeader(...)
+          - pattern: (HttpServletRequest $R).getQueryString()
+          - pattern: (HttpServletRequest $R).getPathInfo()
+          - pattern: (HttpServletRequest $R).getInputStream()
+          - pattern: (HttpServletRequest $R).getReader()
+      - patterns:
+          - pattern-either:
+              - pattern: '$T $F(..., @RequestParam String $P, ...) { ... }'
+              - pattern: '$T $F(..., @RequestParam(...) String $P, ...) { ... }'
+              - pattern: '$T $F(..., @PathVariable String $P, ...) { ... }'
+              - pattern: '$T $F(..., @PathVariable(...) String $P, ...) { ... }'
+              - pattern: '$T $F(..., @RequestBody String $P, ...) { ... }'
+              - pattern: '$T $F(..., @RequestHeader(...) String $P, ...) { ... }'
+          - focus-metavariable: $P
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: Integer.parseInt(...)
+          - pattern: Integer.valueOf(...)
+          - pattern: Long.parseLong(...)
+          - pattern: Long.valueOf(...)
+          - pattern: UUID.fromString(...)
+          - pattern: Boolean.parseBoolean(...)
+          - pattern: FilenameUtils.getName(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: new File(..., $X)
+              - pattern: new FileInputStream($X)
+              - pattern: new FileReader($X)
+              - pattern: Paths.get(..., $X, ...)
+              - pattern: Path.of(..., $X, ...)
+          - focus-metavariable: $X
+  - id: scanoria-java-taint-ssrf
+    languages: [java]
+    severity: WARNING
+    message: Une entrée de la requête choisit l'adresse d'une requête sortante (SSRF) ; restreindre les destinations.
+    metadata: { cwe: "CWE-918", severity: medium, category: ssrf, taint: true }
+    mode: taint
+    options: { interfile: true, taint_assume_safe_indexes: true, taint_assume_safe_booleans: true, taint_assume_safe_numbers: true, taint_assume_safe_comparisons: true }
+    pattern-sources:
+      - pattern-either:
+          - pattern: (HttpServletRequest $R).getParameter(...)
+          - pattern: (HttpServletRequest $R).getParameterValues(...)
+          - pattern: (HttpServletRequest $R).getHeader(...)
+          - pattern: (HttpServletRequest $R).getQueryString()
+          - pattern: (HttpServletRequest $R).getPathInfo()
+          - pattern: (HttpServletRequest $R).getInputStream()
+          - pattern: (HttpServletRequest $R).getReader()
+      - patterns:
+          - pattern-either:
+              - pattern: '$T $F(..., @RequestParam String $P, ...) { ... }'
+              - pattern: '$T $F(..., @RequestParam(...) String $P, ...) { ... }'
+              - pattern: '$T $F(..., @PathVariable String $P, ...) { ... }'
+              - pattern: '$T $F(..., @PathVariable(...) String $P, ...) { ... }'
+              - pattern: '$T $F(..., @RequestBody String $P, ...) { ... }'
+              - pattern: '$T $F(..., @RequestHeader(...) String $P, ...) { ... }'
+          - focus-metavariable: $P
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: Integer.parseInt(...)
+          - pattern: Integer.valueOf(...)
+          - pattern: Long.parseLong(...)
+          - pattern: Long.valueOf(...)
+          - pattern: UUID.fromString(...)
+          - pattern: Boolean.parseBoolean(...)
+          - pattern: URLEncoder.encode(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: new URL($X)
+              - pattern: URI.create($X)
+              - pattern: (RestTemplate $T).$M($X, ...)
+          - focus-metavariable: $X
+  - id: scanoria-java-taint-redirect
+    languages: [java]
+    severity: WARNING
+    message: Une entrée de la requête choisit l'adresse d'une redirection (redirection ouverte).
+    metadata: { cwe: "CWE-601", severity: medium, category: open-redirect, taint: true }
+    mode: taint
+    options: { interfile: true, taint_assume_safe_indexes: true, taint_assume_safe_booleans: true, taint_assume_safe_numbers: true, taint_assume_safe_comparisons: true }
+    pattern-sources:
+      - pattern-either:
+          - pattern: (HttpServletRequest $R).getParameter(...)
+          - pattern: (HttpServletRequest $R).getParameterValues(...)
+          - pattern: (HttpServletRequest $R).getHeader(...)
+          - pattern: (HttpServletRequest $R).getQueryString()
+          - pattern: (HttpServletRequest $R).getPathInfo()
+          - pattern: (HttpServletRequest $R).getInputStream()
+          - pattern: (HttpServletRequest $R).getReader()
+      - patterns:
+          - pattern-either:
+              - pattern: '$T $F(..., @RequestParam String $P, ...) { ... }'
+              - pattern: '$T $F(..., @RequestParam(...) String $P, ...) { ... }'
+              - pattern: '$T $F(..., @PathVariable String $P, ...) { ... }'
+              - pattern: '$T $F(..., @PathVariable(...) String $P, ...) { ... }'
+              - pattern: '$T $F(..., @RequestBody String $P, ...) { ... }'
+              - pattern: '$T $F(..., @RequestHeader(...) String $P, ...) { ... }'
+          - focus-metavariable: $P
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: Integer.parseInt(...)
+          - pattern: Integer.valueOf(...)
+          - pattern: Long.parseLong(...)
+          - pattern: Long.valueOf(...)
+          - pattern: UUID.fromString(...)
+          - pattern: Boolean.parseBoolean(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: (HttpServletResponse $R).sendRedirect($X)
+          - focus-metavariable: $X
+  - id: scanoria-java-taint-deserialization
+    languages: [java]
+    severity: ERROR
+    message: Le corps de la requête est désérialisé par ObjectInputStream (exécution de code au chargement).
+    metadata: { cwe: "CWE-502", severity: high, category: deserialization, taint: true }
+    mode: taint
+    options: { interfile: true, taint_assume_safe_indexes: true, taint_assume_safe_booleans: true, taint_assume_safe_numbers: true, taint_assume_safe_comparisons: true }
+    pattern-sources:
+      - pattern-either:
+          - pattern: (HttpServletRequest $R).getParameter(...)
+          - pattern: (HttpServletRequest $R).getParameterValues(...)
+          - pattern: (HttpServletRequest $R).getHeader(...)
+          - pattern: (HttpServletRequest $R).getQueryString()
+          - pattern: (HttpServletRequest $R).getPathInfo()
+          - pattern: (HttpServletRequest $R).getInputStream()
+          - pattern: (HttpServletRequest $R).getReader()
+      - patterns:
+          - pattern-either:
+              - pattern: '$T $F(..., @RequestParam String $P, ...) { ... }'
+              - pattern: '$T $F(..., @RequestParam(...) String $P, ...) { ... }'
+              - pattern: '$T $F(..., @PathVariable String $P, ...) { ... }'
+              - pattern: '$T $F(..., @PathVariable(...) String $P, ...) { ... }'
+              - pattern: '$T $F(..., @RequestBody String $P, ...) { ... }'
+              - pattern: '$T $F(..., @RequestHeader(...) String $P, ...) { ... }'
+          - focus-metavariable: $P
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: new ObjectInputStream($X)
+          - focus-metavariable: $X
+  # ------------ Go, entrée de requête vers un puits
+  - id: scanoria-go-taint-command
+    languages: [go]
+    severity: ERROR
+    message: Une entrée de la requête atteint une commande système (injection de commande).
+    metadata: { cwe: "CWE-78", severity: high, category: injection, taint: true }
+    mode: taint
+    options: { interfile: true, taint_assume_safe_indexes: true, taint_assume_safe_booleans: true, taint_assume_safe_numbers: true, taint_assume_safe_comparisons: true }
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: $R.URL.Query()
+              - pattern: $R.URL.Path
+              - pattern: $R.URL.RawQuery
+              - pattern: $R.FormValue(...)
+              - pattern: $R.PostFormValue(...)
+              - pattern: $R.PathValue(...)
+              - pattern: $R.Header.Get(...)
+              - pattern: $R.Body
+          - metavariable-regex:
+              metavariable: $R
+              regex: ^(r|req|request)$
+      - patterns:
+          - pattern-either:
+              - pattern: $C.Query(...)
+              - pattern: $C.Param(...)
+              - pattern: $C.PostForm(...)
+              - pattern: $C.DefaultQuery(...)
+              - pattern: $C.GetHeader(...)
+              - pattern: $C.QueryParam(...)
+              - pattern: $C.FormValue(...)
+          - metavariable-regex:
+              metavariable: $C
+              regex: ^(c|ctx)$
+      - pattern: mux.Vars(...)
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: strconv.Atoi(...)
+          - pattern: strconv.ParseInt(...)
+          - pattern: strconv.ParseUint(...)
+          - pattern: strconv.ParseBool(...)
+          - pattern: strconv.ParseFloat(...)
+          - pattern: uuid.Parse(...)
+          - pattern: len(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: 'exec.Command($SH, "-c", $X, ...)'
+              - pattern: 'exec.CommandContext($CTX, $SH, "-c", $X, ...)'
+              - pattern: exec.Command($X, ...)
+              - pattern: exec.CommandContext($CTX, $X, ...)
+          - focus-metavariable: $X
+  - id: scanoria-go-taint-sql
+    languages: [go]
+    severity: ERROR
+    message: Une entrée de la requête entre dans le texte d'une requête SQL (injection SQL) ; utiliser des paramètres liés.
+    metadata: { cwe: "CWE-89", severity: high, category: injection, taint: true }
+    mode: taint
+    options: { interfile: true, taint_assume_safe_indexes: true, taint_assume_safe_booleans: true, taint_assume_safe_numbers: true, taint_assume_safe_comparisons: true }
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: $R.URL.Query()
+              - pattern: $R.URL.Path
+              - pattern: $R.URL.RawQuery
+              - pattern: $R.FormValue(...)
+              - pattern: $R.PostFormValue(...)
+              - pattern: $R.PathValue(...)
+              - pattern: $R.Header.Get(...)
+              - pattern: $R.Body
+          - metavariable-regex:
+              metavariable: $R
+              regex: ^(r|req|request)$
+      - patterns:
+          - pattern-either:
+              - pattern: $C.Query(...)
+              - pattern: $C.Param(...)
+              - pattern: $C.PostForm(...)
+              - pattern: $C.DefaultQuery(...)
+              - pattern: $C.GetHeader(...)
+              - pattern: $C.QueryParam(...)
+              - pattern: $C.FormValue(...)
+          - metavariable-regex:
+              metavariable: $C
+              regex: ^(c|ctx)$
+      - pattern: mux.Vars(...)
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: strconv.Atoi(...)
+          - pattern: strconv.ParseInt(...)
+          - pattern: strconv.ParseUint(...)
+          - pattern: strconv.ParseBool(...)
+          - pattern: strconv.ParseFloat(...)
+          - pattern: uuid.Parse(...)
+          - pattern: len(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $DB.Query($X, ...)
+              - pattern: $DB.QueryRow($X, ...)
+              - pattern: $DB.Exec($X, ...)
+              - pattern: $DB.QueryContext($CTX, $X, ...)
+              - pattern: $DB.QueryRowContext($CTX, $X, ...)
+              - pattern: $DB.ExecContext($CTX, $X, ...)
+              - pattern: $DB.Raw($X, ...)
+          - metavariable-regex:
+              metavariable: $DB
+              regex: ^(?!(c|ctx)$)
+          - pattern-not: $DB.Query($X, $P, ...)
+          - pattern-not: $DB.QueryRow($X, $P, ...)
+          - pattern-not: $DB.Exec($X, $P, ...)
+          - pattern-not: $DB.Raw($X, $P, ...)
+          - focus-metavariable: $X
+  - id: scanoria-go-taint-sql-mixed
+    languages: [go]
+    severity: WARNING
+    message: Le texte d'une requête SQL qui a aussi des paramètres liés semble dépendre d'une entrée de la requête ; vérifier que seuls des fragments fixes y entrent (injection SQL possible).
+    metadata: { cwe: "CWE-89", severity: medium, category: injection, taint: true }
+    mode: taint
+    options: { interfile: true, taint_assume_safe_indexes: true, taint_assume_safe_booleans: true, taint_assume_safe_numbers: true, taint_assume_safe_comparisons: true }
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: $R.URL.Query()
+              - pattern: $R.URL.Path
+              - pattern: $R.URL.RawQuery
+              - pattern: $R.FormValue(...)
+              - pattern: $R.PostFormValue(...)
+              - pattern: $R.PathValue(...)
+              - pattern: $R.Header.Get(...)
+              - pattern: $R.Body
+          - metavariable-regex:
+              metavariable: $R
+              regex: ^(r|req|request)$
+      - patterns:
+          - pattern-either:
+              - pattern: $C.Query(...)
+              - pattern: $C.Param(...)
+              - pattern: $C.PostForm(...)
+              - pattern: $C.DefaultQuery(...)
+              - pattern: $C.GetHeader(...)
+              - pattern: $C.QueryParam(...)
+              - pattern: $C.FormValue(...)
+          - metavariable-regex:
+              metavariable: $C
+              regex: ^(c|ctx)$
+      - pattern: mux.Vars(...)
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: strconv.Atoi(...)
+          - pattern: strconv.ParseInt(...)
+          - pattern: strconv.ParseUint(...)
+          - pattern: strconv.ParseBool(...)
+          - pattern: strconv.ParseFloat(...)
+          - pattern: uuid.Parse(...)
+          - pattern: len(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $DB.Query($X, $P, ...)
+              - pattern: $DB.QueryRow($X, $P, ...)
+              - pattern: $DB.Exec($X, $P, ...)
+              - pattern: $DB.Raw($X, $P, ...)
+          - metavariable-regex:
+              metavariable: $DB
+              regex: ^(?!(c|ctx)$)
+          - focus-metavariable: $X
+  - id: scanoria-go-taint-path
+    languages: [go]
+    severity: ERROR
+    message: Une entrée de la requête forme un chemin de fichier (traversée de répertoires) ; normaliser et vérifier qu'il reste sous le dossier attendu.
+    metadata: { cwe: "CWE-22", severity: high, category: path-traversal, taint: true }
+    mode: taint
+    options: { interfile: true, taint_assume_safe_indexes: true, taint_assume_safe_booleans: true, taint_assume_safe_numbers: true, taint_assume_safe_comparisons: true }
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: $R.URL.Query()
+              - pattern: $R.URL.Path
+              - pattern: $R.URL.RawQuery
+              - pattern: $R.FormValue(...)
+              - pattern: $R.PostFormValue(...)
+              - pattern: $R.PathValue(...)
+              - pattern: $R.Header.Get(...)
+              - pattern: $R.Body
+          - metavariable-regex:
+              metavariable: $R
+              regex: ^(r|req|request)$
+      - patterns:
+          - pattern-either:
+              - pattern: $C.Query(...)
+              - pattern: $C.Param(...)
+              - pattern: $C.PostForm(...)
+              - pattern: $C.DefaultQuery(...)
+              - pattern: $C.GetHeader(...)
+              - pattern: $C.QueryParam(...)
+              - pattern: $C.FormValue(...)
+          - metavariable-regex:
+              metavariable: $C
+              regex: ^(c|ctx)$
+      - pattern: mux.Vars(...)
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: strconv.Atoi(...)
+          - pattern: strconv.ParseInt(...)
+          - pattern: strconv.ParseUint(...)
+          - pattern: strconv.ParseBool(...)
+          - pattern: strconv.ParseFloat(...)
+          - pattern: uuid.Parse(...)
+          - pattern: len(...)
+          - pattern: filepath.Base(...)
+          - pattern: path.Base(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: os.Open($X)
+              - pattern: os.ReadFile($X)
+              - pattern: os.WriteFile($X, ...)
+              - pattern: os.OpenFile($X, ...)
+              - pattern: os.Remove($X)
+              - pattern: ioutil.ReadFile($X)
+              - pattern: http.ServeFile($W, $R, $X)
+          - focus-metavariable: $X
+  - id: scanoria-go-taint-ssrf
+    languages: [go]
+    severity: WARNING
+    message: Une entrée de la requête choisit l'adresse d'une requête sortante (SSRF) ; restreindre les destinations.
+    metadata: { cwe: "CWE-918", severity: medium, category: ssrf, taint: true }
+    mode: taint
+    options: { interfile: true, taint_assume_safe_indexes: true, taint_assume_safe_booleans: true, taint_assume_safe_numbers: true, taint_assume_safe_comparisons: true }
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: $R.URL.Query()
+              - pattern: $R.URL.Path
+              - pattern: $R.URL.RawQuery
+              - pattern: $R.FormValue(...)
+              - pattern: $R.PostFormValue(...)
+              - pattern: $R.PathValue(...)
+              - pattern: $R.Header.Get(...)
+              - pattern: $R.Body
+          - metavariable-regex:
+              metavariable: $R
+              regex: ^(r|req|request)$
+      - patterns:
+          - pattern-either:
+              - pattern: $C.Query(...)
+              - pattern: $C.Param(...)
+              - pattern: $C.PostForm(...)
+              - pattern: $C.DefaultQuery(...)
+              - pattern: $C.GetHeader(...)
+              - pattern: $C.QueryParam(...)
+              - pattern: $C.FormValue(...)
+          - metavariable-regex:
+              metavariable: $C
+              regex: ^(c|ctx)$
+      - pattern: mux.Vars(...)
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: strconv.Atoi(...)
+          - pattern: strconv.ParseInt(...)
+          - pattern: strconv.ParseUint(...)
+          - pattern: strconv.ParseBool(...)
+          - pattern: strconv.ParseFloat(...)
+          - pattern: uuid.Parse(...)
+          - pattern: len(...)
+          - pattern: url.QueryEscape(...)
+          - pattern: url.PathEscape(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: http.Get($X)
+              - pattern: http.Post($X, ...)
+              - pattern: http.Head($X)
+              - pattern: http.NewRequest($M, $X, ...)
+              - pattern: http.NewRequestWithContext($CTX, $M, $X, ...)
+          - focus-metavariable: $X
+  - id: scanoria-go-taint-redirect
+    languages: [go]
+    severity: WARNING
+    message: Une entrée de la requête choisit l'adresse d'une redirection (redirection ouverte).
+    metadata: { cwe: "CWE-601", severity: medium, category: open-redirect, taint: true }
+    mode: taint
+    options: { interfile: true, taint_assume_safe_indexes: true, taint_assume_safe_booleans: true, taint_assume_safe_numbers: true, taint_assume_safe_comparisons: true }
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: $R.URL.Query()
+              - pattern: $R.URL.Path
+              - pattern: $R.URL.RawQuery
+              - pattern: $R.FormValue(...)
+              - pattern: $R.PostFormValue(...)
+              - pattern: $R.PathValue(...)
+              - pattern: $R.Header.Get(...)
+              - pattern: $R.Body
+          - metavariable-regex:
+              metavariable: $R
+              regex: ^(r|req|request)$
+      - patterns:
+          - pattern-either:
+              - pattern: $C.Query(...)
+              - pattern: $C.Param(...)
+              - pattern: $C.PostForm(...)
+              - pattern: $C.DefaultQuery(...)
+              - pattern: $C.GetHeader(...)
+              - pattern: $C.QueryParam(...)
+              - pattern: $C.FormValue(...)
+          - metavariable-regex:
+              metavariable: $C
+              regex: ^(c|ctx)$
+      - pattern: mux.Vars(...)
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: strconv.Atoi(...)
+          - pattern: strconv.ParseInt(...)
+          - pattern: strconv.ParseUint(...)
+          - pattern: strconv.ParseBool(...)
+          - pattern: strconv.ParseFloat(...)
+          - pattern: uuid.Parse(...)
+          - pattern: len(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: http.Redirect($W, $R, $X, ...)
+          - focus-metavariable: $X
+  # ------------ PHP, entrée de requête vers un puits
+  - id: scanoria-php-taint-command
+    languages: [php]
+    severity: ERROR
+    message: Une entrée de la requête atteint une commande système (injection de commande).
+    metadata: { cwe: "CWE-78", severity: high, category: injection, taint: true }
+    mode: taint
+    options: { interfile: true, taint_assume_safe_indexes: true, taint_assume_safe_booleans: true, taint_assume_safe_numbers: true, taint_assume_safe_comparisons: true }
+    pattern-sources:
+      - pattern-either:
+          - pattern: $_GET
+          - pattern: $_POST
+          - pattern: $_REQUEST
+          - pattern: $_COOKIE
+          - pattern: $_FILES
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: intval(...)
+          - pattern: (int) $X
+          - pattern: (float) $X
+          - pattern: count(...)
+          - pattern: escapeshellarg(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: system($X, ...)
+              - pattern: exec($X, ...)
+              - pattern: shell_exec($X)
+              - pattern: passthru($X, ...)
+              - pattern: popen($X, ...)
+              - pattern: proc_open($X, ...)
+          - focus-metavariable: $X
+  - id: scanoria-php-taint-code
+    languages: [php]
+    severity: ERROR
+    message: Une entrée de la requête est exécutée comme du code (exécution de code arbitraire).
+    metadata: { cwe: "CWE-95", severity: high, category: injection, taint: true }
+    mode: taint
+    options: { interfile: true, taint_assume_safe_indexes: true, taint_assume_safe_booleans: true, taint_assume_safe_numbers: true, taint_assume_safe_comparisons: true }
+    pattern-sources:
+      - pattern-either:
+          - pattern: $_GET
+          - pattern: $_POST
+          - pattern: $_REQUEST
+          - pattern: $_COOKIE
+          - pattern: $_FILES
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: intval(...)
+          - pattern: (int) $X
+          - pattern: (float) $X
+          - pattern: count(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: eval($X)
+              - pattern: assert($X)
+          - focus-metavariable: $X
+  - id: scanoria-php-taint-include
+    languages: [php]
+    severity: ERROR
+    message: Une entrée de la requête choisit un fichier PHP inclus (exécution de code arbitraire) ; choisir dans une liste fixe.
+    metadata: { cwe: "CWE-98", severity: high, category: injection, taint: true }
+    mode: taint
+    options: { interfile: true, taint_assume_safe_indexes: true, taint_assume_safe_booleans: true, taint_assume_safe_numbers: true, taint_assume_safe_comparisons: true }
+    pattern-sources:
+      - pattern-either:
+          - pattern: $_GET
+          - pattern: $_POST
+          - pattern: $_REQUEST
+          - pattern: $_COOKIE
+          - pattern: $_FILES
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: intval(...)
+          - pattern: (int) $X
+          - pattern: (float) $X
+          - pattern: count(...)
+          - pattern: basename(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: include($X)
+              - pattern: include_once($X)
+              - pattern: require($X)
+              - pattern: require_once($X)
+          - focus-metavariable: $X
+  - id: scanoria-php-taint-sql
+    languages: [php]
+    severity: ERROR
+    message: Une entrée de la requête entre dans le texte d'une requête SQL (injection SQL) ; utiliser des paramètres liés.
+    metadata: { cwe: "CWE-89", severity: high, category: injection, taint: true }
+    mode: taint
+    options: { interfile: true, taint_assume_safe_indexes: true, taint_assume_safe_booleans: true, taint_assume_safe_numbers: true, taint_assume_safe_comparisons: true }
+    pattern-sources:
+      - pattern-either:
+          - pattern: $_GET
+          - pattern: $_POST
+          - pattern: $_REQUEST
+          - pattern: $_COOKIE
+          - pattern: $_FILES
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: intval(...)
+          - pattern: (int) $X
+          - pattern: (float) $X
+          - pattern: count(...)
+          - pattern: mysqli_real_escape_string(...)
+          - pattern: '$DB->real_escape_string(...)'
+          - pattern: '$DB->quote(...)'
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: mysqli_query($C, $X, ...)
+              - pattern: mysql_query($X, ...)
+              - pattern: pg_query($C, $X)
+              - pattern: '$DB->query($X, ...)'
+              - pattern: '$DB->exec($X)'
+              - pattern: '$DB->prepare($X, ...)'
+          - focus-metavariable: $X
+  - id: scanoria-php-taint-path
+    languages: [php]
+    severity: ERROR
+    message: Une entrée de la requête forme un chemin de fichier (traversée de répertoires) ; normaliser et vérifier qu'il reste sous le dossier attendu.
+    metadata: { cwe: "CWE-22", severity: high, category: path-traversal, taint: true }
+    mode: taint
+    options: { interfile: true, taint_assume_safe_indexes: true, taint_assume_safe_booleans: true, taint_assume_safe_numbers: true, taint_assume_safe_comparisons: true }
+    pattern-sources:
+      - pattern-either:
+          - pattern: $_GET
+          - pattern: $_POST
+          - pattern: $_REQUEST
+          - pattern: $_COOKIE
+          - pattern: $_FILES
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: intval(...)
+          - pattern: (int) $X
+          - pattern: (float) $X
+          - pattern: count(...)
+          - pattern: basename(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: file_get_contents($X, ...)
+              - pattern: readfile($X, ...)
+              - pattern: fopen($X, ...)
+              - pattern: file_put_contents($X, ...)
+              - pattern: unlink($X, ...)
+          - focus-metavariable: $X
+  - id: scanoria-php-taint-xss
+    languages: [php]
+    severity: WARNING
+    message: Une entrée de la requête est écrite dans la page sans échappement (XSS) ; utiliser htmlspecialchars.
+    metadata: { cwe: "CWE-79", severity: medium, category: xss, taint: true }
+    mode: taint
+    options: { interfile: true, taint_assume_safe_indexes: true, taint_assume_safe_booleans: true, taint_assume_safe_numbers: true, taint_assume_safe_comparisons: true }
+    pattern-sources:
+      - pattern-either:
+          - pattern: $_GET
+          - pattern: $_POST
+          - pattern: $_REQUEST
+          - pattern: $_COOKIE
+          - pattern: $_FILES
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: intval(...)
+          - pattern: (int) $X
+          - pattern: (float) $X
+          - pattern: count(...)
+          - pattern: htmlspecialchars(...)
+          - pattern: htmlentities(...)
+          - pattern: strip_tags(...)
+          - pattern: json_encode(...)
+          - pattern: urlencode(...)
+          - pattern: rawurlencode(...)
+    pattern-sinks:
+      - pattern-either:
+          - pattern: echo $X;
+          - pattern: print($X)
+  - id: scanoria-php-taint-deserialization
+    languages: [php]
+    severity: ERROR
+    message: Une entrée de la requête est désérialisée par unserialize (injection d'objet).
+    metadata: { cwe: "CWE-502", severity: high, category: deserialization, taint: true }
+    mode: taint
+    options: { interfile: true, taint_assume_safe_indexes: true, taint_assume_safe_booleans: true, taint_assume_safe_numbers: true, taint_assume_safe_comparisons: true }
+    pattern-sources:
+      - pattern-either:
+          - pattern: $_GET
+          - pattern: $_POST
+          - pattern: $_REQUEST
+          - pattern: $_COOKIE
+          - pattern: $_FILES
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: unserialize($X)
+          - focus-metavariable: $X

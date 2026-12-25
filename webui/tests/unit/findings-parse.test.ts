@@ -198,6 +198,32 @@ describe('findings : documents hostiles', () => {
     expect(f.message!.length).toBeLessThanOrEqual(4000)
   })
 
+  it('1.6.1 : chemin de la donnée (codeFlows), masqué, borné, écarté si une étape est fausse ou pour un secret', () => {
+    const at = (uri: unknown, startLine: unknown, text = 'x = y', kinds?: unknown) => ({ kinds, location: { physicalLocation: { artifactLocation: { uri }, region: { startLine, snippet: { text } } } } })
+    const parse = (steps: unknown, rule = 'r', extra: Record<string, unknown> = {}) =>
+      parseSarif(sarif([{ ...result(rule, 'b.js', 'x'), ...extra, codeFlows: [{ threadFlows: [{ locations: steps }] }] }]), ctx).findings[0]!.dataFlow
+    const jwt = fakeJwt()
+    const flow = parse([at('file:///src/a.js', 3, `q = req.query.q // ${jwt}`), at('a.js', 5, 'run(q)', ['call']), at('b.js', 7), at('b.js', 9, 'exec(q)')])!
+    expect(flow.map(s => [s.kind, s.path, s.line])).toEqual([['source', 'a.js', 3], ['call', 'a.js', 5], ['step', 'b.js', 7], ['sink', 'b.js', 9]])
+    expect(flow[0]!.snippet).toContain('req.query.q')
+    expect(JSON.stringify(flow)).not.toContain(jwt)
+    const hex = randomBytes(20).toString('hex')
+    expect(JSON.stringify(parse([at('k.js', 1, `const v = '${hex}'`), at('b.js', 2)]))).not.toContain(hex)
+    for (const bad of [[at('a.js', 1)], [at('a.js', 1), at('../../etc/passwd', 2)], [at('a.js', 1), at('b.js', 0)], [at(4, 1), at('b.js', 1)],
+      Array.from({ length: 41 }, () => at('a.js', 1)), 'texte', [null, 3]]) expect(parse(bad)).toBeUndefined()
+    const steps = [at('a.js', 1), at('b.js', 2)]
+    expect(parse(steps)).toHaveLength(2)
+    expect(parseSarif({ ...sarif([{ ...result('k', 'b.js', 'x'), codeFlows: [{ threadFlows: [{ locations: steps }] }] }]) }, { moduleId: 'gitleaks', moduleCategories: ['secrets'] }).findings[0]!.dataFlow).toBeUndefined()
+  })
+
+  it('1.6.1 : suivi entre fichiers incomplet lu dans les propriétés de l’enveloppe, jamais d’un document externe', () => {
+    const doc = (interfile: unknown, rules?: unknown) => sarif([], [], { properties: { scanoria: { interfile, interfile_late_rules: rules } } })
+    expect(parseSarif(doc('partial', ['scanoria-a', 3, '<b>x</b>']), ctx).interfile).toEqual({ state: 'partial', rules: ['scanoria-a'] })
+    expect(parseSarif(doc('failed'), ctx).interfile).toEqual({ state: 'failed', rules: [] })
+    expect(parseSarif(doc('complete'), ctx).interfile).toBeUndefined()
+    expect(parseSarif(doc('partial'), { ...ctx, external: { source: 'x', toolLabel: null } as never }).interfile).toBeUndefined()
+  })
+
   it('1.4.9 : annotation du code (suppressions SARIF), jamais pour un secret, un avis malveillant ni un document externe', () => {
     const parse = (suppressions: unknown, c: ParseContext = ctx, rule = 'r') =>
       parseSarif(sarif([{ ...result(rule, 'a.js', 'x'), suppressions }]), c).findings.map(f => f.suppressed)

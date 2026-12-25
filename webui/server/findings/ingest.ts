@@ -17,7 +17,7 @@ import { enqueueFindingTasks } from '../ai/hooks'
 import type { Queryable } from '../utils/db'
 import { readModuleHints } from './manifest'
 import { normalizePath } from './normalize'
-import { parseCycloneDx, parseSarif, type ParsedFinding, type ParseIssue } from './parse'
+import { parseCycloneDx, parseSarif, type ParsedFinding, type ParseIssue, type ParseOutput } from './parse'
 import { resolveSeverities } from './severity'
 import { outputErrorReason as sharedReason } from '#shared/output-error'
 import { computeCoverage, mergeCoverageGaps, type CoverageGap } from './coverage'
@@ -228,21 +228,22 @@ async function upsert(db: Queryable, scan: ScanRow, findings: (ParsedFinding & {
       suppressed: f.suppressed ?? false,
       not_applicable: f.notApplicable ?? null,
       origin_commit: f.originCommit ?? null,
+      data_flow: f.dataFlow ?? null,
     }))
     // Réapparition : « corrigé » ou acceptation échue redevient « nouveau » (§ 12.6) ;
     // faux positif et acceptation en cours sont conservés.
     const res = await db.query<UpsertRow>(
       `INSERT INTO findings AS f (project_id, fingerprint, tool, rule_id, category, severity, native_severity,
               title, message, path, start_line, end_line, snippet, cwe, vuln_ids, package, malicious,
-              secret_type, secret_state, first_scan_id, first_commit, last_scan_id, last_commit, origin, historical, origin_commit, suppressed, not_applicable)
+              secret_type, secret_state, first_scan_id, first_commit, last_scan_id, last_commit, origin, historical, origin_commit, suppressed, not_applicable, data_flow)
        SELECT $1, x.fingerprint, x.tool, x.rule_id, x.category, x.severity, x.native_severity,
               x.title, x.message, x.path, x.start_line, x.end_line, x.snippet, x.cwe, x.vuln_ids, x.package, x.malicious,
               x.secret_type, CASE WHEN x.secret_type IS NOT NULL THEN 'to-revoke' END, $2, $3, $2, $3, $5, x.historical, x.origin_commit, $6 AND x.suppressed,
-              CASE WHEN $6 THEN x.not_applicable END
+              CASE WHEN $6 THEN x.not_applicable END, NULLIF(x.data_flow, 'null'::jsonb)
          FROM jsonb_to_recordset($4::jsonb) AS x(fingerprint text, tool text, rule_id text, category text, severity text,
               native_severity text, title text, message text, path text, start_line integer, end_line integer, snippet text,
               cwe text[], vuln_ids text[], package jsonb, malicious boolean, secret_type text,
-              historical boolean, origin_commit text, suppressed boolean, not_applicable text)
+              historical boolean, origin_commit text, suppressed boolean, not_applicable text, data_flow jsonb)
        ON CONFLICT (project_id, fingerprint) DO UPDATE SET
               tool = EXCLUDED.tool, rule_id = EXCLUDED.rule_id, category = EXCLUDED.category,
               severity = EXCLUDED.severity, native_severity = EXCLUDED.native_severity,
@@ -254,7 +255,8 @@ async function upsert(db: Queryable, scan: ScanRow, findings: (ParsedFinding & {
               -- de code) perd son type et son suivi F7 ; un secret garde les siens.
               secret_type = CASE WHEN EXCLUDED.category = 'secrets' THEN COALESCE(f.secret_type, EXCLUDED.secret_type) END,
               secret_state = CASE WHEN EXCLUDED.category = 'secrets' THEN COALESCE(f.secret_state, EXCLUDED.secret_state) END,
-              historical = EXCLUDED.historical, origin_commit = COALESCE(EXCLUDED.origin_commit, f.origin_commit),
+              -- 1.6.1 : une PR n'analyse que les fichiers modifiés ; elle n'efface pas un chemin connu.
+              data_flow = CASE WHEN $6 THEN EXCLUDED.data_flow ELSE COALESCE(EXCLUDED.data_flow, f.data_flow) END, historical = EXCLUDED.historical, origin_commit = COALESCE(EXCLUDED.origin_commit, f.origin_commit),
               -- 1.4.9 : une PR ou une autre branche ne change jamais l'annotation lue sur la branche par défaut.
               suppressed = CASE WHEN $6 THEN EXCLUDED.suppressed ELSE f.suppressed END,
               not_applicable = CASE WHEN $6 THEN EXCLUDED.not_applicable ELSE f.not_applicable END,
@@ -319,6 +321,7 @@ export async function ingestModuleOutputs(db: Db, input: IngestInput): Promise<I
   const ctx = { moduleId: input.moduleId, moduleCategories: (input.categories ?? hints.categories).filter(c => (CATEGORIES as readonly string[]).includes(c)), external: input.external }
 
   const parsed: ParsedFinding[] = []
+  let interfile: ParseOutput['interfile']
   for (const kind of ['sarif', 'cyclonedx'] as const) {
     const rel = input.outputs[kind]
     if (!rel) continue
@@ -335,6 +338,7 @@ export async function ingestModuleOutputs(db: Db, input: IngestInput): Promise<I
     const out = kind === 'sarif' ? parseSarif(doc, ctx) : parseCycloneDx(doc, ctx)
     for (const issue of out.issues) errors.push({ ...issue, output: kind })
     parsed.push(...out.findings)
+    interfile = out.interfile ?? interfile
     // 1.6.0 (T1) : accès à l'application testée, gardé même quand le test n'a pas pu avoir lieu.
     if (out.access) await recordAccess(db, scan.id, input.moduleId, out.access)
   }
@@ -362,6 +366,8 @@ export async function ingestModuleOutputs(db: Db, input: IngestInput): Promise<I
     // illisible empêche aussi de déclarer « corrigés » les résultats de ce module.
     const gaps: CoverageGap[] = []
     if (errors.some(e => e.code === 'truncated')) gaps.push({ kind: 'output-truncated', module: input.moduleId })
+    // 1.6.1 (Q1) : la passe principale est complète ; seul le suivi entre fichiers ne l'est pas.
+    if (interfile) gaps.push({ kind: 'interfile-partial', module: input.moduleId, reason: interfile.state, rules: interfile.rules })
     // 1.1.12 : toute erreur qui rend le module non concluant (worker.ts) est
     // consignée avec sa raison, plus seulement les sorties illisibles.
     const unreadable = errors.find(e => UNREADABLE.has(e.code)) ?? errors.find(e => e.code !== 'truncated')
@@ -374,7 +380,7 @@ export async function ingestModuleOutputs(db: Db, input: IngestInput): Promise<I
         ...(unreadable.sample ? { sample: unreadable.sample } : {}),
       })
     }
-    await mergeCoverageGaps(q, scan.id, gaps, ['output-truncated', 'output-error'], input.moduleId)
+    await mergeCoverageGaps(q, scan.id, gaps, ['output-truncated', 'output-error', 'interfile-partial'], input.moduleId)
     return res
   })
 

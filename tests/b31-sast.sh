@@ -97,19 +97,25 @@ read -r n uniq bad <<< "$R"
 expect "règles maison : identifiants uniques" "$uniq" "$n"
 expect "règles maison : préfixe scanoria-, CWE et gravité" "$bad" 0
 head -3 "$SAST/rules/opengrep/scanoria-base.yaml" | grep -q 'AGPL-3.0-or-later' && ok "règles maison : en-tête SPDX AGPL" || ko "règles maison : en-tête SPDX absent"
-# 1.1.13 : cas annotés de scanoria-js-sql-concat (fragments internes « ok », valeurs reçues
-# « ruleid »), vérifiés par le vrai moteur quand il est installé (banc -live sinon).
-SG=$(command -v opengrep || command -v semgrep || true)
-if [[ -n "$SG" ]]; then
-	# 1.2.1 (P2) : règles de teinte, un fichier par langage (le mode --test n'en prend qu'un).
-	for fx in sql-concat.ts taint.py taint.js; do
-		# 1.4.6 : Opengrep 2 n'a plus --metrics ni --test (sous-commande « test »).
-		if [[ $(basename "$SG") == opengrep ]]; then sgtest=("$SG" test); else sgtest=("$SG" --metrics=off --test); fi
-		"${sgtest[@]}" --config "$SAST/rules/opengrep/scanoria-base.yaml" "$ROOT/tests/fixtures/opengrep/$fx" > "$TMP/sg-test.log" 2>&1 \
-			&& ok "règles maison : cas annotés $fx vérifiés par $(basename "$SG")" || ko "règles maison : cas annotés $fx en échec ($(grep -iE 'missed|incorrect' "$TMP/sg-test.log" | head -2 | tr '\n' ' '))"
-	done
+# 1.1.13, 1.2.1, 1.6.1 : cas annotés (« ruleid », « ok », « flow »), forme et teinte, entre
+# fonctions et entre fichiers, par l'enveloppe et le vrai moteur (banc -live sans lui).
+if command -v opengrep > /dev/null; then
+	mkdir -p "$TMP/og/src" "$TMP/og/out" "$TMP/og/rules"
+	cp -R "$ROOT/tests/fixtures/opengrep/." "$TMP/og/src/"
+	python3 -I - "$SAST/sast_run.py" "$TMP/og" "$SAST/rules/opengrep/scanoria-base.yaml" <<-'EOF' > "$TMP/og.log" 2>&1 || true
+		import importlib.util, sys
+		spec = importlib.util.spec_from_file_location("sast_run", sys.argv[1])
+		s = importlib.util.module_from_spec(spec)
+		spec.loader.exec_module(s)
+		t = sys.argv[2]
+		s.SRC, s.OUT, s.RULES, s.GREP_WORK = t + "/src", t + "/out", t + "/rules", t + "/work"
+		s.BUILTIN_OPENGREP = sys.argv[3]
+		s.run_grep("opengrep", [])
+	EOF
+	if R=$(python3 -I "$ROOT/tests/lib/opengrep_cases.py" "$TMP/og/out/opengrep.sarif" "$TMP/og/src" 2>&1); then ok "règles maison : cas annotés vérifiés par opengrep ($R)"
+	else ko "règles maison : cas annotés en échec ($(head -5 <<< "$R" | tr '\n' ' '))"; fi
 else
-	echo "-- règles maison : cas SQL annotés non vérifiés (ni opengrep ni semgrep installé)"
+	echo "-- règles maison : cas annotés non vérifiés (opengrep non installé)"
 fi
 
 # --- 3. Enveloppe sast_run.py -----------------------------------------------------------------
@@ -167,6 +173,29 @@ print(json.dumps([
   "valeur-piege" in json.dumps(out), "fixes" in r[0], r[0]["message"]["text"], r[2]["message"]["text"],
   "originalUriBaseIds" in out["runs"][0], out["runs"][0]["properties"]["scanoria"]["wrapper"]]))
 ')
+# 1.6.1 (Q1) : chemin de la donnée borné et relatif, fusion d'une règle de teinte et d'une règle de forme.
+RFL=$(st '
+def at(uri, n, label):
+    return {"location": {"message": {"text": label}, "physicalLocation": {"artifactLocation": {"uri": uri}, "region": {"startLine": n, "snippet": {"text": "x" * 900}}}}}
+def res(rid, n, flow=None):
+    r = {"ruleId": rid, "message": {"text": "m"}, "locations": [{"physicalLocation": {"artifactLocation": {"uri": s.SRC + "/b.py"}, "region": {"startLine": n, "endLine": n}}}]}
+    if flow:
+        r["codeFlows"] = [{"threadFlows": [{"locations": flow}]}]
+    return r
+a, b = s.SRC + "/a.py", s.SRC + "/b.py"
+long = [at(a, 1, "Source: x")] + [at(a, n, "Propagator : y") for n in range(2, 90)] + [at(b, 9, "Sink: z")]
+doc = {"runs": [{"tool": {"driver": {"name": "o", "rules": [
+  {"id": "faible", "defaultConfiguration": {"level": "note"}, "properties": {"tags": ["CWE-601"]}}, {"id": "redir", "properties": {"tags": ["CWE-601"]}},
+  {"id": "forme", "properties": {"tags": ["CWE-22: Path"]}}, {"id": "teinte", "properties": {"tags": ["CWE-22: Autre libelle"]}}, {"id": "autre", "properties": {"tags": ["CWE-89"]}}]}},
+  "results": [res("forme", 9), res("teinte", 9, long), res("autre", 9, [at(a, 1, "Source: x"), at("../../etc/passwd", 1, "Sink: z")]), res("teinte", 20, [at(a, 1, "Source: x"), at(b, 20, "Sink: z")]),
+    res("faible", 30), res("redir", 30, [at(a, 1, "Source: x"), at(b, 30, "Sink: z")])]}]}
+s.join_flows(doc)
+rs = s.tidy_sarif(doc, "opengrep")["runs"][0]["results"]
+f = rs[0]["codeFlows"][0]["threadFlows"][0]["locations"]
+print(json.dumps([[r["ruleId"] for r in rs], rs[0]["properties"]["scanoria/flow-rule"], len(f), f[0]["kinds"], f[1]["kinds"], f[-1]["kinds"],
+  f[-1]["location"]["physicalLocation"]["artifactLocation"]["uri"], len(f[0]["location"]["physicalLocation"]["region"]["snippet"]["text"]), "codeFlows" in rs[1], len(rs[2]["codeFlows"])]))
+')
+expect "chemin de la donnée : fusion (jamais dans un résultat moins grave), bornes, étape hors de /src retirée" "$RFL" '[["forme", "autre", "teinte", "faible", "redir"], "teinte", 40, ["source"], ["step"], ["sink"], "b.py", 200, false, 1]'
 RCK=$(st '
 s.SRC = "/src"
 doc = {"version": "2.1.0", "runs": [{"tool": {"driver": {"name": "Checkov"}}, "results": [
@@ -191,12 +220,20 @@ cat > "$TMP/fakegrep" <<-'EOF'
 	#!/usr/bin/env python3
 	import json, os, sys
 	a = sys.argv[1:]
-	json.dump({"argv": a, "cwd": os.getcwd(), "files": sorted(os.listdir("."))}, open(os.environ["FAKE_LOG"], "w"))
-	mode = os.environ.get("FAKE_MODE", "ok")
-	if mode != "ok":
+	inter = "--enable-interfile" in a
+	log = os.environ["FAKE_LOG"] + (".inter" if inter else "")
+	json.dump({"argv": a, "cwd": os.getcwd(), "files": sorted(os.listdir("."))}, open(log, "w"))
+	print("SORTIE-TEXTE")
+	mode = os.environ.get("FAKE_INTER", "ok") if inter else os.environ.get("FAKE_MODE", "ok")
+	late = mode == "late" or (mode == "late1" and a[a.index("--interfile-depth") + 1] != "1")
+	if mode == "deep":
+	    mode = "ok" if a[a.index("--interfile-depth") + 1] == "1" else "2"
+	if mode not in ("ok", "late", "late1"):
 	    sys.exit(int(mode))
 	out = a[a.index("--sarif-output") + 1]
+	notes = [{"message": {"text": "Timeout when running work.scanoria-lente: 15s"}}] if inter and late else []
 	json.dump({"version": "2.1.0", "runs": [{"tool": {"driver": {"name": "fake", "rules": [{"id": "interne-eval"}]}},
+	           "invocations": [{"toolExecutionNotifications": notes}],
 	           "results": [{"ruleId": "interne-eval", "message": {"text": "eval"}, "locations": [{"physicalLocation":
 	           {"artifactLocation": {"uri": a[-1] + "/app.py"}, "region": {"startLine": 1}}}]}]}]}, open(out, "w"))
 	sys.exit(1)
@@ -223,6 +260,23 @@ expect "semgrep : jeux montés seulement, métriques coupées, règles OSS" "$R 
 	'0 [["interne.yaml"],true,true]'
 R=$(st 'print(rc(s.run_grep, "semgrep", []))')
 expect "semgrep sans jeu (banc d'essai) : règles maison à défaut" "$R $(jq -c .files "$TMP/fake.json")" '0 ["scanoria-base.yaml"]'
+# 1.6.1 (Q1) : passe entre fichiers seulement si une règle le demande, jamais fatale, état noté.
+expect "opengrep : seconde passe pour les règles maison" "$(jq -c '[(.argv | index("--interfile-depth") != null), (.argv[-1] == ($w + "/src"))]' --arg w "$TMP/w" "$TMP/fake.json.inter")" "[true,true]"
+rm -f "$TMP/fake.json.inter"
+R=$(st "$GREP_SETUP"'print(rc(s.run_grep, "opengrep", ["--builtin=false"]))')
+expect "opengrep : jeu sans « interfile », une seule passe" "$R $([[ -e "$TMP/fake.json.inter" ]] && echo oui || echo non)" "0 non"
+INTER='
+r = rc(s.run_grep, "opengrep", [])
+run_ = json.load(open(s.OUT + "/opengrep.sarif"))["runs"][0]
+p = run_["properties"]["scanoria"]
+print(json.dumps([r, len(run_["results"]), p.get("interfile"), p.get("interfile_late_rules"), sorted(os.listdir(s.OUT))]))'
+for spec in 'ok|[0, 1, "complete", null, ["opengrep.sarif"]]' '2|[0, 1, "failed", null, ["opengrep.sarif"]]' \
+	'late1|[0, 1, "partial", ["scanoria-lente"], ["opengrep.sarif"]]' 'late|[0, 1, "partial", ["scanoria-lente"], ["opengrep.sarif"]]'; do
+	expect "opengrep : passe entre fichiers « ${spec%%|*} », résultats principaux gardés" "$(FAKE_INTER=${spec%%|*} st "$INTER")" "${spec#*|}"
+done
+expect "opengrep : budget du module épuisé, passe entre fichiers non lancée et dite" "$(rm -f "$TMP/fake.json.inter"; st "s.MODULE_BUDGET = 0$INTER")$([[ -e "$TMP/fake.json.inter" ]] && echo oui)" '[0, 1, "failed", null, ["opengrep.sarif"]]'
+expect "opengrep : première passe en échec, seconde moins profonde gardée" "$(FAKE_INTER=deep st "$INTER")" '[0, 1, "partial", null, ["opengrep.sarif"]]'
+expect "opengrep : sortie texte du moteur (lignes de code) hors du journal" "$(st "$INTER" 2>&1 | grep -c SORTIE-TEXTE)" 0
 for code in 2 7; do
 	R=$(FAKE_MODE=$code st "$GREP_SETUP"'print(rc(s.run_grep, "opengrep", []))')
 	expect "opengrep : sortie $code avec un jeu de règles → règles invalides (code 3)" "$R" 3

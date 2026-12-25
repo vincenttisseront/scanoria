@@ -13,6 +13,7 @@ import { mineClause } from './owners'
 import { compareVersions } from '../sbom/versions'
 import { COUNTERS, listReasons, maskReasonSql, noMasked, viewClause, type FindingView, type ListReasons, type MaskedCounts, type MaskReason } from './todo-view'
 import { testNoiseSql, testsClause, type TestsFilter } from './test-noise'
+import type { DataFlowStep } from './parse'
 
 /** Statut effectif : une acceptation échue redevient « nouveau » d'elle-même. */
 export const EFFECTIVE_STATUS = `CASE WHEN f.status = 'accepted' AND f.status_until < current_date THEN 'new' ELSE f.status END`
@@ -340,6 +341,8 @@ export interface FindingDetail extends FindingRow {
   message: string | null
   end_line: number | null
   snippet: string | null
+  /** 1.6.1 (Q1) : chemin de la donnée, de l'entrée au puits. */
+  data_flow: DataFlowStep[] | null
   cwe: string[]
   status_reason: string | null
   status_by: string | null
@@ -356,7 +359,7 @@ export interface FindingDetail extends FindingRow {
 
 export async function getFinding(db: Queryable, id: string): Promise<FindingDetail | null> {
   const r = await db.query<FindingDetail>(
-    `SELECT ${listColumns()}, f.message, f.end_line, f.snippet, f.cwe, f.status_reason,
+    `SELECT ${listColumns()}, f.message, f.end_line, f.snippet, f.data_flow, f.cwe, f.status_reason,
             ub.username AS status_by, ${TS('f.status_at')} AS status_at,
             us.username AS secret_state_by, ${TS('f.secret_state_at')} AS secret_state_at,
             f.first_commit, f.last_commit,
