@@ -1478,6 +1478,12 @@ const setSecret = (state: 'to-revoke' | 'false-positive') => post('secret', { st
             @confirmed="reloadAll"
           />
 
+          <!-- 1.6.10 (Q3) : le défaut confirmé existe-t-il ailleurs ? -->
+          <FindingsVariants
+            v-if="detail.status === 'confirmed' && !detail.secret_type && !detail.package"
+            :finding-id="detail.id"
+          />
+
           <FindingsFindingAi
             :finding-id="detail.id"
             :project-id="detail.project_id"

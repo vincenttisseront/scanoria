@@ -198,7 +198,7 @@ describe.skipIf(!DATABASE_URL)('générateur de règles I12 (PostgreSQL réel, f
     expect((await c.call(`/api/ai/rules/test?subject_id=${subject}&request_id=${failed}`, { client: operator })).data)
       .toMatchObject({ done: true, passed: false, errors: ['E_RULESET_ENGINE_MISSING'] })
     expect(fb.calls.add).toBe(0)
-    const saved = await c.call('/api/ai/rules/save', { method: 'POST', client: admin, json: { subject_id: subject, test_request_id: test.id, new_ruleset: { slug: 'maison', name: 'Règles maison' }, confirmed: true } })
+    const saved = await c.call('/api/ai/rules/save', { method: 'POST', client: admin, json: { subject_id: subject, test_request_id: test.id, new_ruleset: { slug: 'maison', name: 'Règles maison' }, confirmed: true, finding_id: findingId } })
     expect(saved.status).toBe(200)
     expect(saved.data).toMatchObject({ version: 1, engine: 'opengrep', rule_id: 'no-eval', model: 'qwen-test:14b' })
     expect(fb.rulesets[0]!.versions[0]).toMatchObject({ origin: 'ai' })

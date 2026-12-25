@@ -183,6 +183,7 @@ async function confirmSave() {
   saving.value = true
   try {
     const body: Record<string, unknown> = { subject_id: subjectId.value, test_request_id: testRequestId.value, confirmed: true }
+    if (props.findingId && form.source === 'finding') body.finding_id = props.findingId
     if (save.target === NEW) body.new_ruleset = { slug: save.slug, name: save.name.trim() }
     else body.ruleset_id = save.target
     const r = await api<{ version: number }>('/api/ai/rules/save', { method: 'POST', body })

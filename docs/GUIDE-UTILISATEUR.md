@@ -245,6 +245,13 @@ Chaque résultat a un statut : `nouveau`, `confirmé`, `faux positif`,
   ses résultats quittent « À corriger », sauf ceux qui sont critiques, exploités,
   des secrets ou bloquants. **Le verdict ne change pas.** Pour toute
   l'appliance, il faut être administrateur.
+- **Variantes** (menu *Suivi*) : les endroits qui ressemblent à un défaut de code
+  que vous avez confirmé, dans le même projet puis dans les autres (emplacement
+  et règle seulement, jamais le code). « Même code » est le rapprochement le plus
+  sûr ; « même règle », le plus large. Un opérateur peut en confirmer plusieurs à
+  la fois, avec un motif. Une règle proposée par l'IA depuis la fiche et
+  enregistrée par un administrateur y est suivie : le jeu de règles doit faire
+  partie d'un profil pour servir.
 - **Couverture du code** (menu *Suivi*) : ce que vos outils savent vraiment
   chercher, d'après la dernière analyse de la branche par défaut. Un langage n'est
   couvert que si un outil a des règles pour lui ; la page en donne le nombre par
