@@ -20,6 +20,8 @@ export const REACT_ROUTES = [
   '/system/severities',
   '/system/users',
   '/system/mcp',
+  '/applications',
+  '/applications/:id',
   '/oauth/consent',
 ] as const
 

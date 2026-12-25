@@ -11,7 +11,10 @@ La cible arrive du runner (contrat 50), jamais de la commande :
   SCANORIA_DAST_URL         URL déclarée par un administrateur (seule cible) ;
   SCANORIA_DAST_HOST, _PORT hôte et port ouverts par nftables ;
   SCANORIA_DAST_MODE        « passive » (défaut) ou « active » (confirmé) ;
-  SCANORIA_DAST_AUTH_HEADER « Nom: valeur » facultatif, jamais recopié.
+  SCANORIA_DAST_AUTH_HEADER « Nom: valeur » facultatif, jamais recopié ;
+  SCANORIA_DAST_KIND        « permanent » ou « ephemeral » (cadence, guard.py) ;
+  SCANORIA_DAST_TARGET_ID   identifiant de la cible, envoyé dans l'en-tête
+                            X-Scanoria-Scan pour reconnaître le test.
 Le conteneur n'a d'accès réseau que vers cette cible ; ni DNS, ni Internet.
 
 Modes :
@@ -21,6 +24,11 @@ Modes :
   Nuclei  passif : modèles HTTP et TLS sans les étiquettes intrusive, dos,
           fuzz, bruteforce ni oast ; actif : tous les modèles HTTP et TLS sauf
           dos. Jamais de modèles headless, code, javascript ni file.
+
+Garde (1.6.0, guard.py) : la cible est sondée avant et pendant l'outil. Test
+refusé ou application qui souffre : l'outil est arrêté et l'exécution déclarée
+en échec, donc non concluante (G13), avec la raison dans
+run.properties.scanoria.access.
 
 Sortie : SARIF 2.1.0 converti ici depuis le format natif de l'outil (rapport
 JSON traditionnel de ZAP, JSONL de Nuclei) : règle préfixée (zap/<plugin>,
@@ -37,12 +45,17 @@ import html
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.parse
 
-TOOL_VERSION = "1.0.0"
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import guard as dast_guard  # noqa: E402
+
+TOOL_VERSION = "1.1.0"
 TMP = None   # dossier privé (0700) créé par main() dans le /tmp du conteneur
 OUT_DIR = "/out"
 NUCLEI_TEMPLATES = "/feeds/nuclei-templates"
@@ -70,6 +83,10 @@ METHOD_TOKEN_RE = re.compile(r"[A-Z][A-Z-]{1,15}\Z")
 # (network, tcp, websocket) : ils envoient ce qu'ils veulent, méthode comprise.
 SCRIPTED_BLOCKS = ("javascript", "code", "flow", "headless", "network", "tcp", "websocket", "multi", "dns", "whois", "file")
 MAX_TEMPLATE = 1 << 20
+# Nuclei par lots : la cadence est revue entre deux lots, et le test s'arrête avant le délai du module
+# (1 800 s) en gardant ses constats ; ce qui reste est noté comme non testé.
+NUCLEI_BATCH = 400
+NUCLEI_BUDGET_S = 1560
 
 
 class ConfigError(Exception):
@@ -214,20 +231,76 @@ def convert_zap(doc, secrets=()):
     return sarif("ZAP", version, "https://www.zaproxy.org", ordered, results)
 
 
-def zap_plan(url, host, port, mode, report_dir):
+def new_guard(url, auth):
+    return dast_guard.Guard(url, os.environ.get("SCANORIA_DAST_KIND"), auth, target_id())
+
+
+def target_id():
+    v = os.environ.get("SCANORIA_DAST_TARGET_ID", "")
+    return v if re.fullmatch(r"[0-9a-f-]{36}", v) else ""
+
+
+def run_tool(cmd, env, g, timeout=None):
+    """Lance l'outil dans son groupe de processus ; l'arrête si la garde le demande ou au délai.
+
+    Rend (code de sortie ou None s'il a été arrêté)."""
+    p = subprocess.Popen(cmd, env=env, stdin=subprocess.DEVNULL, start_new_session=True)
+    end = time.monotonic() + timeout if timeout else None
+    while True:
+        try:
+            return p.wait(timeout=0.5)
+        except subprocess.TimeoutExpired:
+            if not g.stopped.is_set() and (end is None or time.monotonic() < end):
+                continue
+        for sig in (signal.SIGTERM, signal.SIGKILL):
+            try:
+                os.killpg(p.pid, sig)
+                p.wait(timeout=10)
+                break
+            except ProcessLookupError:
+                break
+            except subprocess.TimeoutExpired:
+                continue
+        p.wait()
+        return None
+
+
+def with_access(doc, g, **extra):
+    """Ajoute l'accès à la cible au SARIF ; un test refusé ou arrêté est une exécution en échec."""
+    run = doc["runs"][0]
+    run["properties"]["scanoria"]["access"] = g.report(**extra)
+    if not g.conclusive:
+        run["invocations"] = [{"executionSuccessful": False}]
+    line = "dast_run: target %s%s, %d probes, %d refused, rate %d/s" % (
+        g.state, " (%s)" % g.reason if g.reason else "", g.probes, g.refused, g.rate)
+    sys.stderr.write(line + "\n")
+    return doc
+
+
+def zap_plan(url, host, port, mode, report_dir, pace="recette", ident=""):
     scheme = urllib.parse.urlsplit(url).scheme
     include = "^%s://%s(:%d)?(/.*)?$" % (scheme, re.escape(host), port)
-    jobs = [
+    calm = pace == "production"
+    jobs = []
+    if ident:
+        jobs.append({"type": "replacer", "parameters": {"deleteAllRules": False},
+                     "rules": [{"description": "scanoria-id", "url": "", "matchType": "req_header",
+                                "matchString": dast_guard.ID_HEADER, "matchRegex": False,
+                                "replacementString": ident}]})
+    jobs += [
         {"type": "passiveScan-config", "parameters": {"maxAlertsPerRule": 10, "scanOnlyInScope": True,
                                                        "enableTags": False}},
         {"type": "spider", "parameters": {"context": "target", "url": url, "maxDuration": 5, "maxDepth": 5,
                                           "maxChildren": 50, "acceptCookies": True, "handleODataParametersVisited": False,
-                                          "parseRobotsTxt": True, "parseSitemapXml": True}},
+                                          "parseRobotsTxt": True, "parseSitemapXml": True,
+                                          "threadCount": 1 if calm else 2}},
         {"type": "passiveScan-wait", "parameters": {"maxDuration": 5}},
     ]
     if mode == "active":
-        jobs.append({"type": "activeScan", "parameters": {"context": "target", "maxRuleDurationInMins": 5,
-                                                         "maxScanDurationInMins": 30}})
+        params = {"context": "target", "maxRuleDurationInMins": 5, "maxScanDurationInMins": 30}
+        if calm:
+            params.update({"threadPerHost": 1, "delayInMs": 50})
+        jobs.append({"type": "activeScan", "parameters": params})
     jobs.append({"type": "report", "parameters": {"template": "traditional-json", "reportDir": report_dir,
                                                   "reportFile": "zap-report", "displayReport": False}})
     return {"env": {"contexts": [{"name": "target", "urls": [url], "includePaths": [include],
@@ -238,12 +311,16 @@ def zap_plan(url, host, port, mode, report_dir):
 
 def run_zap(out):
     url, host, port, mode, auth = target()
+    g = new_guard(url, auth)
+    if not g.preflight():
+        write(out, with_access(sarif("ZAP", "", "https://www.zaproxy.org", [], [], ok=False), g))
+        return RC_OK
     home, report_dir = os.path.join(TMP, "zap-home"), os.path.join(TMP, "zap-report")
     os.makedirs(home, 0o700, exist_ok=True)
     os.makedirs(report_dir, 0o700, exist_ok=True)
     plan = os.path.join(TMP, "zap-plan.yaml")
     with open(plan, "w", encoding="utf-8") as f:
-        json.dump(zap_plan(url, host, port, mode, report_dir), f)   # JSON : YAML valide
+        json.dump(zap_plan(url, host, port, mode, report_dir, g.pace_kind, target_id()), f)   # JSON : YAML valide
     env = dict(os.environ)
     env.pop("SCANORIA_DAST_AUTH_HEADER", None)
     if auth:
@@ -252,8 +329,14 @@ def run_zap(out):
     cmd = [ZAP_BIN, "-cmd", "-silent", "-notel", "-dir", home,
            "-config", "start.checkForUpdates=false", "-config", "start.dayLastChecked=never",
            "-autorun", plan]
-    rc = subprocess.call(cmd, env=env, stdin=subprocess.DEVNULL)
+    g.start()
+    rc = run_tool(cmd, env, g)
+    g.finish()
     report = os.path.join(report_dir, "zap-report.json")
+    if rc is None:
+        # Arrêté par la garde : ZAP n'écrit son rapport qu'à la fin, il n'y a donc aucun constat à garder.
+        write(out, with_access(sarif("ZAP", "", "https://www.zaproxy.org", [], [], ok=False), g))
+        return RC_OK
     if not os.path.isfile(report):
         sys.stderr.write("dast_run: ZAP produced no report (exit %d)\n" % rc)
         return RC_TOOL
@@ -261,7 +344,7 @@ def run_zap(out):
     if rc not in (0, 2):
         # 2 : avertissements du plan (failOnWarning à faux) ; tout autre code est un échec (G13).
         doc["runs"][0]["invocations"] = [{"executionSuccessful": False}]
-    write(out, doc)
+    write(out, with_access(doc, g))
     return RC_OK if rc in (0, 2) else RC_TOOL
 
 
@@ -389,17 +472,32 @@ def template_line_method(line):
 
 
 def passive_templates(templates, dirs=("http", "ssl")):
-    """Fichier listant les modèles du mode passif (option -t de Nuclei), dans /tmp."""
+    """Modèles du mode passif, triés."""
     keep = []
     for d in dirs:
         for base, subdirs, files in os.walk(os.path.join(templates, d)):
             subdirs[:] = sorted(x for x in subdirs if not x.startswith("."))
             keep += [os.path.join(base, n) for n in sorted(files)
                      if n.endswith((".yaml", ".yml")) and passive_template(os.path.join(base, n))]
-    path = os.path.join(TMP, "nuclei-passive.txt")
-    with open(path, "w", encoding="utf-8") as f:
-        f.write("".join(k + "\n" for k in keep))
-    return path, len(keep)
+    return keep
+
+
+def template_list(templates, dirs=("http", "ssl")):
+    """Tous les modèles HTTP et TLS (mode actif), triés : les lots sont les mêmes d'un passage à l'autre."""
+    out = []
+    for d in dirs:
+        for base, subdirs, files in os.walk(os.path.join(templates, d)):
+            subdirs[:] = sorted(x for x in subdirs if not x.startswith("."))
+            out += [os.path.join(base, n) for n in sorted(files) if n.endswith((".yaml", ".yml"))]
+    return out
+
+
+def read_native(path):
+    if not os.path.isfile(path):
+        return []
+    with open(path, "rb") as f:
+        data = f.read(MAX_NATIVE + 1)
+    return data[:MAX_NATIVE].decode("utf-8", "replace").splitlines()
 
 
 def run_nuclei(out):
@@ -411,37 +509,52 @@ def run_nuclei(out):
     if not os.path.isdir(os.path.join(templates, "http")):
         sys.stderr.write("dast_run: Nuclei templates missing in %s\n" % templates)
         return RC_CONFIG
-    native = os.path.join(TMP, "nuclei.jsonl")
     if mode == "passive":
-        selected, count = passive_templates(templates)
-        if not count:
+        selected = passive_templates(templates)
+        if not selected:
             sys.stderr.write("dast_run: no passive Nuclei template in %s\n" % templates)
             return RC_CONFIG
-        tsel = ["-t", selected]
     else:
-        tsel = ["-t", os.path.join(templates, "http") + "/", "-t", os.path.join(templates, "ssl") + "/"]
-    cmd = ["nuclei", "-u", url] + tsel + [
-           "-etags", PASSIVE_EXCLUDED_TAGS if mode == "passive" else ACTIVE_EXCLUDED_TAGS,
-           "-duc", "-ni", "-silent", "-nc", "-omit-raw", "-no-stdin",
-           "-rate-limit", "50", "-concurrency", "10", "-timeout", "10", "-retries", "1",
-           "-max-host-error", "30", "-jsonl-export", native]
-    if auth:
-        cmd += ["-secret-file", nuclei_secret_file(host, port, auth)]
-    env = dict(os.environ)
-    env.pop("SCANORIA_DAST_AUTH_HEADER", None)
-    env["DISABLE_NUCLEI_TEMPLATES_PUBLIC_DOWNLOAD"] = "true"
-    env["DISABLE_CLOUD_UPLOAD"] = "true"
-    rc = subprocess.call(cmd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
-    lines = []
-    if os.path.isfile(native):
-        with open(native, "rb") as f:
-            data = f.read(MAX_NATIVE + 1)
-        lines = data[:MAX_NATIVE].decode("utf-8", "replace").splitlines()
+        selected = template_list(templates)
+    g = new_guard(url, auth)
+    started = time.monotonic()
+    lines, failed, tested = [], False, 0
+    if g.preflight():
+        env = dict(os.environ)
+        env.pop("SCANORIA_DAST_AUTH_HEADER", None)
+        env["DISABLE_NUCLEI_TEMPLATES_PUBLIC_DOWNLOAD"] = "true"
+        env["DISABLE_CLOUD_UPLOAD"] = "true"
+        common = ["-etags", PASSIVE_EXCLUDED_TAGS if mode == "passive" else ACTIVE_EXCLUDED_TAGS,
+                  "-duc", "-ni", "-silent", "-nc", "-omit-raw", "-no-stdin",
+                  "-concurrency", "10", "-timeout", "10", "-retries", "1", "-max-host-error", "30"]
+        if target_id():
+            common += ["-H", "%s: %s" % (dast_guard.ID_HEADER, target_id())]
+        if auth:
+            common += ["-secret-file", nuclei_secret_file(host, port, auth)]
+        g.start()
+        for i in range(0, len(selected), NUCLEI_BATCH):
+            left = NUCLEI_BUDGET_S - (time.monotonic() - started)
+            if g.stopped.is_set() or left <= 0:
+                break
+            batch = selected[i:i + NUCLEI_BATCH]
+            listing = os.path.join(TMP, "nuclei-%d.txt" % i)
+            native = os.path.join(TMP, "nuclei-%d.jsonl" % i)
+            with open(listing, "w", encoding="utf-8") as f:
+                f.write("".join(t + "\n" for t in batch))
+            cmd = ["nuclei", "-u", url, "-t", listing, "-rate-limit", str(g.rate), "-jsonl-export", native] + common
+            rc = run_tool(cmd, env, g, left)
+            lines += read_native(native)
+            if rc is None:
+                break   # arrêté par la garde ou au délai : le lot n'est pas compté comme testé
+            failed = failed or rc != 0
+            tested += len(batch)
+        g.finish()
     doc = convert_nuclei(lines, nuclei_version(), secret_values(auth))
-    if rc != 0:
+    if failed or tested < len(selected):
+        # Lot en échec, ou délai atteint avant la fin : test incomplet, donc non concluant (G13).
         doc["runs"][0]["invocations"] = [{"executionSuccessful": False}]
-    write(out, doc)
-    return RC_OK if rc == 0 else RC_TOOL
+    write(out, with_access(doc, g, tested=tested, planned=len(selected)))
+    return RC_TOOL if failed else RC_OK
 
 
 # --------------------------------------------------------------------------

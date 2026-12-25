@@ -1239,8 +1239,10 @@ def run_module(job, entry, spec, ws, rdir, reg, secrets, ctx=None):
                 # 0.10 (D) : avec le relais, le nom de la cible est dans le fichier hosts du relais.
                 args = dl.args(args, add_hosts=not dast_ai)
                 if dast_ai:
+                    plain = dl.env_plain()   # déjà passé par dl.args
                     for k, v in sorted(aidast.target_env(job).items()):
-                        args += ["--env", "%s=%s" % (k, v)]
+                        if k not in plain:
+                            args += ["--env", "%s=%s" % (k, v)]
                 forge_env = dict(forge_env or {}, **dl.secret_env())
             secrets = list(secrets or []) + dl.secrets()
             entry["dast"] = dl.summary()

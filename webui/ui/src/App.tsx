@@ -25,6 +25,8 @@ import AuditPage from './pages/Audit'
 import SeveritiesPage from './pages/Severities'
 import UsersPage from './pages/Users'
 import McpPage from './pages/Mcp'
+import ApplicationsPage from './pages/Applications'
+import ApplicationPage from './pages/Application'
 import LoginPage from './pages/Login'
 import OAuthConsentPage from './pages/OAuthConsent'
 
@@ -48,6 +50,8 @@ export const PAGES: PageDef[] = [
   { path: '/system/severities', Component: SeveritiesPage },
   { path: '/system/users', Component: UsersPage, role: 'admin' },
   { path: '/system/mcp', Component: McpPage },
+  { path: '/applications', Component: ApplicationsPage },
+  { path: '/applications/:id', Component: ApplicationPage },
   { path: '/oauth/consent', Component: OAuthConsentPage, bare: true },
 ]
 

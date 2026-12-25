@@ -1,0 +1,200 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Vincent Tisseront
+//
+// Une application en ligne (1.6.0, T1) : ce que le dernier test a atteint, outil
+// par outil, comment autoriser l'appliance quand une protection l'a bloquée, ce
+// qui reste à corriger et l'historique des tests.
+
+import { useState } from 'react'
+import { useParams } from 'react-router'
+import { Badge } from '@astryxdesign/core/Badge'
+import { Banner } from '@astryxdesign/core/Banner'
+import { Button } from '@astryxdesign/core/Button'
+import { Code } from '@astryxdesign/core/Code'
+import { HStack } from '@astryxdesign/core/HStack'
+import { Icon } from '@astryxdesign/core/Icon'
+import { IconButton } from '@astryxdesign/core/IconButton'
+import { Item } from '@astryxdesign/core/Item'
+import { Link } from '@astryxdesign/core/Link'
+import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList'
+import { Skeleton } from '@astryxdesign/core/Skeleton'
+import { Text } from '@astryxdesign/core/Text'
+import { useToast } from '@astryxdesign/core/Toast'
+import { VStack } from '@astryxdesign/core/VStack'
+import { Copy, RefreshCw } from 'lucide-react'
+import { accessConclusive, accessReasonText, SCAN_ID_HEADER, type ModuleAccess, type OnlineApplication, type OnlineScan } from '#shared/online'
+import { scanState } from '../components/dashboard/RecentScans'
+import { ErrorAlert } from '../components/ErrorAlert'
+import { AccessBadge, OpenFindings, shownState } from '../components/online/access'
+import { Panel } from '../components/Panel'
+import { useFormat } from '../lib/format'
+import { useI18n } from '../lib/i18n'
+import { useSession } from '../lib/session'
+import { useLiveQuery } from '../lib/useLiveQuery'
+import { PageFrame } from '../shell/PageFrame'
+
+interface Detail { application: OnlineApplication, scans: OnlineScan[] }
+
+/** Faits mesurés d'un outil ; une mesure absente n'est pas affichée. */
+function ModuleFacts({ m }: { m: ModuleAccess }) {
+  const { t, tn, locale } = useI18n()
+  const facts: [string, string][] = []
+  if (m.rate !== null) facts.push([t('online.rate'), [t('online.rateValue', { rate: m.rate }), m.slowdowns ? tn('online.slowdowns', m.slowdowns) : ''].filter(Boolean).join(', ')])
+  if (m.baseline_ms !== null && m.during_ms !== null) facts.push([t('online.response'), t('online.responseValue', { before: m.baseline_ms, during: m.during_ms })])
+  if (m.refused !== null && m.probes) facts.push([t('online.probes'), t('online.probesValue', { refused: m.refused, probes: m.probes })])
+  if (m.tested !== null && m.planned !== null) facts.push([t('online.tested'), t('online.testedValue', { tested: m.tested, planned: m.planned })])
+  return (
+    <VStack gap={2} as="li" data-testid={`access-${m.module_id}`}>
+      <HStack gap={2} vAlign="center" wrap="wrap">
+        <Text weight="medium">{m.module_id}</Text>
+        <AccessBadge state={m.state} />
+        {m.reason && <Text type="supporting" color="secondary">{accessReasonText(m.reason, locale)}</Text>}
+      </HStack>
+      {facts.length > 0 && (
+        <MetadataList columns="multi">
+          {facts.map(([label, value]) => <MetadataListItem key={label} label={label}>{value}</MetadataListItem>)}
+        </MetadataList>
+      )}
+    </VStack>
+  )
+}
+
+/** Conseils pour laisser passer l'appliance, seulement quand une protection a refusé des requêtes. */
+function AllowAdvice({ targetId }: { targetId: string }) {
+  const { t } = useI18n()
+  const showToast = useToast()
+  const header = `${SCAN_ID_HEADER}: ${targetId}`
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(header)
+      showToast({ body: t('online.copied') })
+    }
+    catch {
+      // presse-papiers indisponible : l'en-tête reste sélectionnable
+    }
+  }
+  return (
+    <Panel title={t('online.allowTitle')} testId="allow-advice">
+      <Text as="p" display="block">{t('online.allowIntro')}</Text>
+      <Text as="p" display="block">{t('online.allowAddress')}</Text>
+      <Text as="p" display="block" color="secondary">{t('online.allowHeader')}</Text>
+      <HStack gap={2} vAlign="center">
+        <Code>{header}</Code>
+        <IconButton label={t('online.copy')} variant="ghost" size="sm" icon={<Icon icon={Copy} />} onClick={() => void copy()} />
+      </HStack>
+    </Panel>
+  )
+}
+
+function ScanRow({ scan }: { scan: OnlineScan }) {
+  const { t, te } = useI18n()
+  const fmt = useFormat()
+  const state = scanState(scan)
+  return (
+    <Item
+      as="li"
+      href={`/scans/${encodeURIComponent(scan.id)}`}
+      label={t('online.scan', { number: scan.number })}
+      description={[fmt.date(scan.finished_at ?? scan.queued_at), te(state.key) ? t(state.key) : scan.status, scan.mode && t(`online.modes.${scan.mode}`)].filter(Boolean).join(' · ')}
+      endContent={scan.access ? <AccessBadge state={scan.access} /> : undefined}
+      data-testid={`history-${scan.id}`}
+    />
+  )
+}
+
+function Content({ detail, reload }: { detail: Detail, reload: () => Promise<void> }) {
+  const { t } = useI18n()
+  const fmt = useFormat()
+  const app = detail.application
+  const last = app.last_scan
+  const state = shownState(app)
+  const concluded = last?.access ? accessConclusive(last.access) : false
+  const refused = last?.modules.some(m => m.state === 'blocked' || m.state === 'filtered')
+  return (
+    <>
+      <Banner
+        status={state === 'reached' ? 'success' : concluded || !last || !last.access ? 'info' : 'warning'}
+        title={t(`online.states.${state}`)}
+        description={t(`online.stateHelp.${state}`)}
+        collapsible={false}
+        data-testid="access-summary"
+      />
+      <Panel title={t('online.facts')} actions={<TestButton app={app} onStarted={reload} />}>
+        <MetadataList columns="multi">
+          <MetadataListItem label={t('online.url')}><Text wordBreak="break-all">{app.url}</Text></MetadataListItem>
+          <MetadataListItem label={t('online.kind')}>{t(`online.kinds.${app.kind}`)}</MetadataListItem>
+          <MetadataListItem label={t('online.mode')}>{t(`online.modes.${app.mode}`)}</MetadataListItem>
+          <MetadataListItem label={t('online.project')}>
+            {app.project_id ? <Link href={`/projects/${encodeURIComponent(app.project_id)}`}>{app.project_name ?? app.project_id}</Link> : t('online.noProject')}
+          </MetadataListItem>
+        </MetadataList>
+      </Panel>
+      {refused && <AllowAdvice targetId={app.id} />}
+      <Panel title={t('online.accessTitle')} help={t('online.accessHelp')} testId="access">
+        {last?.modules.length
+          ? <VStack as="ul" gap={5}>{last.modules.map(m => <ModuleFacts key={m.module_id} m={m} />)}</VStack>
+          : <Text as="p" display="block" color="secondary">{t(last ? 'online.accessNone' : 'online.stateHelp.never')}</Text>}
+      </Panel>
+      <Panel
+        title={t('online.findingsTitle')}
+        testId="open-findings"
+        actions={app.findings_scan_id ? <Button label={t('online.findingsOpen')} href={`/findings?scan_id=${encodeURIComponent(app.findings_scan_id)}&category=dast`} size="sm" variant="ghost" /> : undefined}
+      >
+        <OpenFindings counts={app.findings} />
+        {app.findings_at && <Text type="supporting" color="secondary">{t('online.findingsFrom', { date: fmt.date(app.findings_at) })}</Text>}
+      </Panel>
+      <Panel title={t('online.historyTitle')} testId="history">
+        {detail.scans.length
+          ? <VStack as="ul" gap={0}>{detail.scans.map(s => <ScanRow key={s.id} scan={s} />)}</VStack>
+          : <Text as="p" display="block" color="secondary">{t('online.historyEmpty')}</Text>}
+      </Panel>
+    </>
+  )
+}
+
+/** Test en lecture seule, à la demande d'un opérateur ; le mode actif garde sa confirmation dans « Cibles DAST ». */
+function TestButton({ app, onStarted }: { app: OnlineApplication, onStarted: () => Promise<void> }) {
+  const { t, te } = useI18n()
+  const { api, can, errorMessage } = useSession()
+  const showToast = useToast()
+  const [busy, setBusy] = useState(false)
+  if (app.running) return <Badge variant="info" label={t('online.running')} />
+  if (!can('operator') || app.state !== 'active' || !app.project_id) return null
+  async function start() {
+    setBusy(true)
+    try {
+      await api(`/api/dast/targets/${encodeURIComponent(app.id)}/scans`, { method: 'POST', body: { mode: 'passive' } })
+      showToast({ body: t('online.testStarted', { name: app.name }) })
+      await onStarted()
+    }
+    catch (err) {
+      const reason = (err as { data?: { data?: { reason?: string } } })?.data?.data?.reason
+      showToast({ type: 'error', body: reason && te(`dast.reasons.${reason}`) ? t(`dast.reasons.${reason}`) : errorMessage(err) })
+    }
+    finally {
+      setBusy(false)
+    }
+  }
+  return <Button label={t('online.test')} variant="primary" size="sm" isLoading={busy} onClick={() => void start()} />
+}
+
+export default function ApplicationPage() {
+  const { t } = useI18n()
+  const { id = '' } = useParams()
+  const detail = useLiveQuery<Detail>(`/api/applications/${encodeURIComponent(id)}`, 15_000)
+  return (
+    <PageFrame
+      title={detail.data?.application.name ?? t('online.title')}
+      actions={(
+        <>
+          <Button label={t('online.back')} href="/applications" variant="ghost" size="sm" />
+          <IconButton label={t('online.refresh')} variant="ghost" icon={<Icon icon={RefreshCw} />} isLoading={detail.loading} onClick={() => void detail.reload()} />
+        </>
+      )}
+    >
+      {detail.failed && !detail.data && <ErrorAlert title={t('online.notFound')} />}
+      {!detail.data && !detail.failed && <Skeleton height={240} />}
+      {detail.data && <Content detail={detail.data} reload={detail.reload} />}
+    </PageFrame>
+  )
+}

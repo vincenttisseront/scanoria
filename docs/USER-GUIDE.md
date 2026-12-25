@@ -80,6 +80,13 @@ Common profiles:
 
 **Scans** shows the queue, the history and the log of each scan.
 
+**Online applications** shows, for each declared target, what the last test
+really reached: *reached*, *partly filtered*, *login required*, *test blocked*
+by a protection, *test stopped* so as not to disturb the application, or
+*unreachable*. A blocked or stopped test never counts as good: the page says
+why, and how to let the appliance through your firewall. The findings shown come
+from the last test that reached the application.
+
 ## 4. Reading findings
 
 **Findings** gathers what all tools found, in a common format: tool, rule,

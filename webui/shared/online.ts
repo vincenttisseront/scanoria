@@ -1,0 +1,128 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Vincent Tisseront
+//
+// Applications en ligne (série 1.6). T1 : accès d'un test dynamique à
+// l'application, déclaré par la garde des modules DAST de l'appliance
+// (scan-tools/dast/guard.py) dans run.properties.scanoria.access. Listes
+// fermées : rien de la réponse de l'application n'arrive jusqu'ici.
+
+export const ACCESS_STATES = ['reached', 'filtered', 'auth-required', 'blocked', 'degraded', 'unreachable'] as const
+export type AccessState = (typeof ACCESS_STATES)[number]
+export const ACCESS_REASONS = ['challenge', 'throttled', 'refused', 'errors', 'already-failing', 'slow', 'no-response', 'login'] as const
+export type AccessReason = (typeof ACCESS_REASONS)[number]
+export const ACCESS_PACES = ['production', 'recette'] as const
+
+export interface OnlineAccess {
+  state: AccessState
+  reason: AccessReason | null
+  pace: (typeof ACCESS_PACES)[number] | null
+  /** Cadence retenue à la fin du test (requêtes par seconde). */
+  rate: number | null
+  slowdowns: number | null
+  probes: number | null
+  refused: number | null
+  baseline_ms: number | null
+  during_ms: number | null
+  last_status: number | null
+  /** Modèles Nuclei passés et prévus. */
+  tested: number | null
+  planned: number | null
+}
+
+/** Le test a-t-il vraiment porté sur l'application ? Sinon le module est non concluant (G13). */
+export function accessConclusive(state: AccessState): boolean {
+  return state === 'reached' || state === 'filtered' || state === 'auth-required'
+}
+
+/** Du plus grave au moins grave : l'état d'une application est le pire de ses modules. */
+const WORST: readonly AccessState[] = ['unreachable', 'blocked', 'degraded', 'auth-required', 'filtered', 'reached']
+export function worstAccess(states: readonly AccessState[]): AccessState | null {
+  return WORST.find(s => states.includes(s)) ?? null
+}
+
+const oneOf = <T extends string>(list: readonly T[], v: unknown): T | null => ((list as readonly unknown[]).includes(v) ? v as T : null)
+const count = (v: unknown, max = 1_000_000_000): number | null => (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= max ? v : null)
+
+/** Lecture tolérante mais fermée : un état inconnu n'est jamais lu comme « atteinte ». */
+export function parseAccess(raw: unknown): OnlineAccess | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const r = raw as Record<string, unknown>
+  const state = oneOf(ACCESS_STATES, r.state)
+  if (!state) return null
+  return {
+    state,
+    reason: oneOf(ACCESS_REASONS, r.reason),
+    pace: oneOf(ACCESS_PACES, r.pace),
+    rate: count(r.rate, 10_000),
+    slowdowns: count(r.slowdowns),
+    probes: count(r.probes),
+    refused: count(r.refused),
+    baseline_ms: count(r.baseline_ms),
+    during_ms: count(r.during_ms),
+    last_status: count(r.last_status, 599),
+    tested: count(r.tested),
+    planned: count(r.planned),
+  }
+}
+
+const REASON_TEXT: Record<AccessReason, { fr: string, en: string }> = {
+  'challenge': { fr: 'un pare-feu applicatif présente une page de blocage ou de vérification', en: 'a web application firewall shows a blocking or verification page' },
+  'throttled': { fr: 'l\'application limite le nombre de requêtes (429)', en: 'the application limits the number of requests (429)' },
+  'refused': { fr: 'toutes les requêtes sont refusées (403)', en: 'every request is refused (403)' },
+  'errors': { fr: 'erreurs répétées de l\'application pendant le test', en: 'repeated application errors during the test' },
+  'already-failing': { fr: 'l\'application était déjà en erreur avant le test', en: 'the application was already failing before the test' },
+  'slow': { fr: 'temps de réponse trop dégradé, même à la cadence minimale', en: 'response time too degraded, even at the lowest rate' },
+  'no-response': { fr: 'aucune réponse avant le test', en: 'no response before the test' },
+  'login': { fr: 'l\'application demande une connexion (401)', en: 'the application asks for a login (401)' },
+}
+
+export function accessReasonText(reason: string | null | undefined, locale: 'fr' | 'en'): string {
+  const known = oneOf(ACCESS_REASONS, reason)
+  return known ? REASON_TEXT[known][locale] : (locale === 'fr' ? 'raison inconnue' : 'unknown reason')
+}
+
+/** En-tête envoyé par ZAP et Nuclei, à autoriser dans le pare-feu de l'application. */
+export const SCAN_ID_HEADER = 'X-Scanoria-Scan'
+
+/** Accès d'un module au dernier test. */
+export interface ModuleAccess extends OnlineAccess {
+  module_id: string
+}
+
+export interface OnlineScan {
+  id: string
+  number: number
+  status: string
+  verdict: 'passed' | 'failed' | 'inconclusive' | null
+  mode: 'passive' | 'active' | null
+  queued_at: string
+  finished_at: string | null
+  access: AccessState | null
+  modules: ModuleAccess[]
+}
+
+export interface SeverityCounts { critical: number, high: number, medium: number, low: number, info: number }
+
+/** Une application en ligne : cible DAST déclarée et ce que ses tests en disent. */
+export interface OnlineApplication {
+  id: string
+  name: string
+  url: string
+  kind: 'permanent' | 'ephemeral'
+  mode: 'passive' | 'active'
+  state: string
+  project_id: string | null
+  project_name: string | null
+  /** Dernier test terminé ; null : jamais testée. */
+  last_scan: OnlineScan | null
+  /** Un test est en file ou en cours. */
+  running: boolean
+  /**
+   * Résultats encore ouverts vus par le dernier test concluant ; null tant
+   * qu'aucun test n'a atteint l'application (jamais « 0 » dans ce cas).
+   */
+  findings: SeverityCounts | null
+  /** Test dont viennent ces résultats. */
+  findings_scan_id: string | null
+  findings_at: string | null
+}

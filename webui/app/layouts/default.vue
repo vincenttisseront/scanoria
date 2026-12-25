@@ -172,6 +172,8 @@ const navItems = computed<NavEntry[]>(() => {
     { label: t('projects.nav'), icon: 'i-lucide-folder-git-2', to: '/projects', active: under('/projects') },
     { label: t('scans.nav'), icon: 'i-lucide-scan-search', to: '/scans', active: under('/scans') && !under('/scans/health') },
     { label: t('nav.findings'), icon: 'i-lucide-list-checks', to: '/findings', active: under('/findings') && !under('/findings/approvals') },
+    // Page React (1.6.0) : jamais active ici.
+    { label: t('online.nav'), icon: 'i-lucide-globe', to: '/applications' },
     { label: t('veille.nav'), icon: 'i-lucide-rss', to: '/veille', active: under('/veille') },
     ...group('follow', t('nav.groups.follow'), 'i-lucide-clipboard-list', [
       session.can('admin') && { label: t('triage.approvals.nav'), icon: 'i-lucide-stamp', to: '/findings/approvals', active: under('/findings/approvals'), badge: pendingBadge },

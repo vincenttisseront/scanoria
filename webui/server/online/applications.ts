@@ -1,0 +1,134 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Vincent Tisseront
+//
+// Applications en ligne (série 1.6) : une cible DAST déclarée, vue par ce que
+// ses tests ont donné. Lecture seule. Règle de la page : un test qui n'a pas
+// atteint l'application ne dit rien d'elle. Ses résultats viennent donc du
+// dernier test concluant, et restent absents (null, jamais 0) s'il n'y en a pas.
+
+import type { Queryable } from '../utils/db'
+import { UUID_V4_RE } from '#shared/schemas'
+import {
+  accessConclusive, parseAccess, worstAccess,
+  type ModuleAccess, type OnlineApplication, type OnlineScan, type SeverityCounts,
+} from '#shared/online'
+
+export const SCAN_HISTORY = 20
+
+interface TargetRow {
+  id: string
+  name: string
+  url: string
+  kind: 'permanent' | 'ephemeral'
+  mode: 'passive' | 'active'
+  state: string
+  project_id: string | null
+  project_name: string | null
+}
+interface ScanRow {
+  id: string
+  target_id: string
+  number: number
+  status: string
+  verdict: OnlineScan['verdict']
+  mode: OnlineScan['mode']
+  queued_at: Date
+  finished_at: Date | null
+  /** Tous les modules DAST lancés ont fini « ok » : le test a eu lieu en entier. */
+  complete: boolean
+  access: { module_id: string, state: string, detail: Record<string, unknown> }[]
+}
+
+const TARGETS = `SELECT t.id::text, t.name, t.url, t.kind, t.mode,
+       CASE WHEN t.state = 'active' AND t.expires_at <= now() THEN 'expired'
+            WHEN t.state = 'active' AND t.addresses = '{}' THEN 'pending' ELSE t.state END AS state,
+       t.project_id::text, p.name AS project_name
+  FROM dast_targets t LEFT JOIN projects p ON p.id = t.project_id
+ WHERE t.state <> 'removed'`
+
+/** Derniers tests de chaque cible, du plus récent au plus ancien. */
+const SCANS = `SELECT s.*, COALESCE((SELECT jsonb_agg(jsonb_build_object('module_id', a.module_id, 'state', a.state, 'detail', a.detail) ORDER BY a.module_id)
+                         FROM dast_access a WHERE a.scan_id = s.id), '[]'::jsonb) AS access,
+       EXISTS (SELECT 1 FROM scan_modules m JOIN dast_access a ON a.scan_id = m.scan_id AND a.module_id = m.module_id
+                WHERE m.scan_id = s.id AND m.status = 'ok') AS complete
+  FROM (SELECT id, dast_target_id::text AS target_id, number, status, verdict, dast_mode AS mode, queued_at, finished_at,
+               row_number() OVER (PARTITION BY dast_target_id ORDER BY queued_at DESC, number DESC) AS rank
+          FROM scans WHERE dast_target_id = ANY($1::uuid[])) s
+ WHERE s.rank <= $2 ORDER BY s.rank`
+
+function toScan(r: ScanRow): OnlineScan {
+  const modules: ModuleAccess[] = r.access.flatMap((a) => {
+    const access = parseAccess({ ...a.detail, state: a.state })
+    return access ? [{ module_id: a.module_id, ...access }] : []
+  })
+  return {
+    id: r.id, number: r.number, status: r.status, verdict: r.verdict, mode: r.mode,
+    queued_at: r.queued_at.toISOString(), finished_at: r.finished_at?.toISOString() ?? null,
+    access: worstAccess(modules.map(m => m.state)), modules,
+  }
+}
+
+const isDone = (s: { status: string }) => s.status === 'done' || s.status === 'error'
+
+/** Dernier test terminé dont au moins un module a atteint l'application. */
+function conclusive(scans: ScanRow[]): ScanRow | undefined {
+  return scans.find(s => s.status === 'done' && s.complete && toScan(s).modules.some(m => accessConclusive(m.state)))
+}
+
+async function countFindings(db: Queryable, scanIds: string[]): Promise<Map<string, SeverityCounts>> {
+  const out = new Map(scanIds.map(id => [id, { critical: 0, high: 0, medium: 0, low: 0, info: 0 }]))
+  if (!scanIds.length) return out
+  const { rows } = await db.query<{ scan_id: string, severity: keyof SeverityCounts, n: number }>(
+    `SELECT sf.scan_id::text, f.severity, count(*)::int AS n
+       FROM scan_findings sf JOIN findings f ON f.id = sf.finding_id
+      WHERE sf.scan_id = ANY($1::uuid[]) AND f.category = 'dast'
+        AND (f.status IN ('new', 'confirmed') OR (f.status = 'accepted' AND f.status_until < current_date))
+      GROUP BY 1, 2`, [scanIds])
+  for (const r of rows) {
+    const c = out.get(r.scan_id)
+    if (c && r.severity in c) c[r.severity] = r.n
+  }
+  return out
+}
+
+function build(t: TargetRow, scans: ScanRow[], counts: Map<string, SeverityCounts>): OnlineApplication {
+  const last = scans.find(isDone)
+  const source = conclusive(scans)
+  return {
+    ...t,
+    last_scan: last ? toScan(last) : null,
+    running: scans.some(s => !isDone(s) && s.status !== 'cancelled'),
+    findings: source ? counts.get(source.id) ?? null : null,
+    findings_scan_id: source?.id ?? null,
+    findings_at: source ? (source.finished_at ?? source.queued_at).toISOString() : null,
+  }
+}
+
+async function load(db: Queryable, targets: TargetRow[]) {
+  const { rows } = await db.query<ScanRow>(SCANS, [targets.map(t => t.id), SCAN_HISTORY])
+  const byTarget = new Map<string, ScanRow[]>()
+  for (const r of rows) byTarget.set(r.target_id, [...(byTarget.get(r.target_id) ?? []), r])
+  const sources = [...byTarget.values()].flatMap(s => conclusive(s)?.id ?? [])
+  return { byTarget, counts: await countFindings(db, sources) }
+}
+
+export async function listApplications(db: Queryable): Promise<OnlineApplication[]> {
+  const { rows } = await db.query<TargetRow>(`${TARGETS} ORDER BY t.name LIMIT 500`)
+  const { byTarget, counts } = await load(db, rows)
+  return rows.map(t => build(t, byTarget.get(t.id) ?? [], counts))
+}
+
+export interface ApplicationDetail {
+  application: OnlineApplication
+  scans: OnlineScan[]
+}
+
+export async function getApplication(db: Queryable, id: string): Promise<ApplicationDetail | null> {
+  if (!UUID_V4_RE.test(id)) return null
+  const { rows } = await db.query<TargetRow>(`${TARGETS} AND t.id = $1`, [id])
+  const t = rows[0]
+  if (!t) return null
+  const { byTarget, counts } = await load(db, [t])
+  const scans = byTarget.get(t.id) ?? []
+  return { application: build(t, scans, counts), scans: scans.map(toScan) }
+}
