@@ -93,6 +93,12 @@ previous test**, and an operator can set the start window there or turn
 monitoring off. You are only told when there is something new (notification
 "Change on an online application").
 
+To test what lies behind a **login** too, an administrator adds a test account
+on the application page: user name, password, login page and marker, a text
+visible only once logged in. Use an account reserved for tests, with limited
+rights, without second factor or captcha. If the login fails, the application
+is not reported as tested, and the page says why.
+
 ## 4. Reading findings
 
 **Findings** gathers what all tools found, in a common format: tool, rule,

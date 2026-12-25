@@ -16,7 +16,9 @@ import { trimEnd } from './text'
 
 export const SECRET_KINDS = ['token', 'ssh-key', 'ai-token', 'app-key', 'webhook-secret', 'oauth-secret', 'deploy-token', 'registry-token', 'smtp-password', 'tracker-token', 'runner-token', 'target-auth', 'dojo-token',
   // 1.0 (socle, migration 025) : identité (A), sauvegardes (C), Matrix (D).
-  'ldap-bind', 'idp-secret', 'backup-key', 'smb-password', 's3-secret', 'matrix-token'] as const
+  'ldap-bind', 'idp-secret', 'backup-key', 'smb-password', 's3-secret', 'matrix-token',
+  // 1.6.7 : mot de passe d'un compte de test (T3).
+  'target-login'] as const
 export type SecretKind = (typeof SECRET_KINDS)[number]
 
 const VERSION = 0x01
@@ -133,7 +135,7 @@ export async function encryptSecret(db: Queryable, input: EncryptInput): Promise
   const id = randomUUID()
   await db.query(
     `INSERT INTO credentials (id, kind, username, secret_enc, hint, created_by) VALUES ($1, $2, $3, $4, $5, $6)`,
-    [id, input.kind, input.username ?? null, sealSecret(key, id, input.value), secretHint(input.value), input.createdBy ?? null],
+    [id, input.kind, input.username ?? null, sealSecret(key, id, input.value), input.kind === 'target-login' ? '…' : secretHint(input.value), input.createdBy ?? null],
   )
   return id
 }

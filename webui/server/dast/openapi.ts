@@ -31,6 +31,10 @@ export const DAST_OPS: Record<string, Record<string, Op>> = {
   '/api/applications': { get: { summary: '1.6.0: online applications (declared DAST targets) with their last finished test, how far it reached the application (reached, filtered, auth-required, blocked, degraded, unreachable) and the open findings of the last conclusive test (null, never 0, when no test ever reached it)', role: 'viewer' } },
   '/api/applications/{id}': { get: { summary: '1.6.0: one online application: access of each module (rate, probes, refused probes, response times) and its last 20 tests', role: 'viewer' } },
   '/api/applications/{id}/changes': { get: { summary: '1.6.2: what changed in one test ?scan_id=<uuid> compared, tool by tool, with its previous test that reached the application in the same mode; findings are reported gone only by a tool that saw the whole application', role: 'viewer' } },
+  '/api/applications/{id}/account': {
+    put: { summary: '1.6.7: test account replayed by the confined browser before each test {username, password?, login_path, marker}; without password the stored one is kept for the same username. The password is never returned. Human administrators only, audited', role: 'admin' },
+    delete: { summary: '1.6.7: removes the test account and erases its password. Human administrators only, audited', role: 'admin' },
+  },
   '/api/applications/{id}/monitoring': { put: { summary: '1.6.2: weekly read-only monitoring {enabled, hour_from, hour_to} (start hours, appliance time; equal hours: any time). Human operators only, audited', role: 'operator' } },
   '/api/projects/{id}/dast-readiness': { get: { summary: '1.1.40: DAST preparation of a scan launch ?profile=<slug>: whether the profile covers dast, installed DAST modules with their target constraints, active targets of the project (resolved, active mode confirmed), AI connector state → {covers_dast, ai_connector, modules, targets, default_target_id}', role: 'operator' } },
 }

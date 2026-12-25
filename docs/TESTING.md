@@ -117,6 +117,12 @@ Nuclei avec un faux binaire, plan ZAP d'une application permanente. Console :
 `online`, `applications-api` et `applications` (React) ; surveillance et écarts
 (1.6.2) : `surveillance-applications`.
 
+`tests/b71-parcours-connecte.sh` (sans root, vrai Chromium comme b61) : connexion
+d'un compte de test (1.6.7) sur de petites applications locales (une ou deux
+étapes, application à page unique, identifiant refusé, captcha, second facteur,
+autre origine, repère déjà public), session tenue puis perdue pendant le test,
+secrets jamais recopiés. Console : `compte-de-test` et `applications`.
+
 ### Agents IA, MCP et prompt de correction (1.4.14)
 
 `tests/b69-contexte.sh` (sans root) : contexte d'un résultat relu dans les

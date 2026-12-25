@@ -14,7 +14,7 @@ import { accessConclusive, type AccessState, type ChangeItem, type OnlineChanges
 export const CHANGE_ITEMS = 100
 const RANK: Record<string, number> = { critical: 0, high: 1, medium: 2, low: 3, info: 4 }
 
-interface ModuleRow { module_id: string, state: AccessState, ok: boolean, previous: string | null }
+interface ModuleRow { module_id: string, state: AccessState, held: boolean, ok: boolean, previous: string | null }
 interface FindingRow extends ChangeItem { side: 'now' | 'before' }
 
 const bySeverity = (a: ChangeItem, b: ChangeItem) =>
@@ -26,7 +26,7 @@ export async function changesOf(db: Queryable, targetId: string, scanId: string)
     'SELECT status FROM scans WHERE id = $1 AND dast_target_id = $2', [scanId, targetId])).rows[0]
   if (!scan) return null
   const { rows: modules } = await db.query<ModuleRow>(
-    `SELECT a.module_id, a.state, COALESCE(m.status = 'ok', false) AS ok,
+    `SELECT a.module_id, a.state, (a.detail->'session'->>'during') IS DISTINCT FROM 'false' AS held, COALESCE(m.status = 'ok', false) AS ok,
             (SELECT ps.id::text FROM scans ps
                JOIN dast_access pa ON pa.scan_id = ps.id AND pa.module_id = a.module_id AND (pa.state = 'reached' OR pa.state = a.state)
                JOIN scan_modules pm ON pm.scan_id = ps.id AND pm.module_id = a.module_id AND pm.status = 'ok'
@@ -41,7 +41,9 @@ export async function changesOf(db: Queryable, targetId: string, scanId: string)
     if (!m.ok || !accessConclusive(m.state)) out.not_compared.push({ module_id: m.module_id, reason: 'not-reached' })
     else if (!m.previous) out.not_compared.push({ module_id: m.module_id, reason: 'first-test' })
     else {
-      out.compared.push({ module_id: m.module_id, previous_scan_id: m.previous, complete: m.state === 'reached' })
+      // Session du compte de test jamais revérifiée pendant le test : une absence ne prouve rien.
+      const whole = m.state === 'reached' && m.held
+      out.compared.push({ module_id: m.module_id, previous_scan_id: m.previous, complete: whole })
       const { rows } = await db.query<FindingRow>(
         `SELECT f.id::text, f.tool, f.rule_id, f.severity, f.title, f.path, CASE WHEN n.finding_id IS NOT NULL THEN 'now' ELSE 'before' END AS side
            FROM (SELECT finding_id FROM scan_findings WHERE scan_id = $1) n
@@ -51,7 +53,7 @@ export async function changesOf(db: Queryable, targetId: string, scanId: string)
         [scanId, m.previous, m.module_id])
       for (const { side, ...f } of rows) {
         if (side === 'now') out.introduced.push(f)
-        else if (m.state === 'reached') out.gone.push(f)
+        else if (whole) out.gone.push(f)
       }
     }
   }

@@ -21,6 +21,7 @@ import type { Queryable } from '../utils/db'
 import { getConfig } from '../utils/config'
 import { writeAudit, type AuditActor } from '../utils/audit'
 import { deleteSecret, encryptSecret, rotateSecret } from '../utils/secrets'
+import { dropAccounts } from '../online/account'
 import { submitRequest, type Requester } from '../utils/requests'
 import { hasRole, uuidSchema, type Role } from '#shared/schemas'
 import {
@@ -349,6 +350,7 @@ export async function removeDastTarget(db: Queryable, id: string, actor: AuditAc
             auth_credential_id = NULL
        WHERE id = $1`, [id])
   if (rows[0]?.cred) await deleteSecret(db, rows[0].cred)
+  await dropAccounts(db, id)
   const requestId = await submitResolve(db, id, actor, deps)
   await writeAudit(db, { actor, action: 'dast.target.remove', outcome: 'success', targetType: 'dast-target', targetId: id, requestId, details: { name: t.name } })
   return { target: (await getDastTarget(db, id))!, requestId }

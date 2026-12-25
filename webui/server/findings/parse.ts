@@ -103,7 +103,7 @@ export const NOT_APPLICABLE = ['loopback', 'reduced-capabilities', 'compose-over
 export type NotApplicable = typeof NOT_APPLICABLE[number]
 
 export interface ParseIssue {
-  code: 'invalid-document' | 'path-outside' | 'truncated' | 'invalid-result' | 'tool-error' | 'target-blocked' | 'target-degraded' | 'target-unreachable'
+  code: 'invalid-document' | 'path-outside' | 'truncated' | 'invalid-result' | 'tool-error' | 'target-blocked' | 'target-degraded' | 'target-unreachable' | 'target-login-failed'
   detail?: string
   /**
    * 1.1.12 : premier élément en cause (chemin refusé, résultat sans règle…),

@@ -35,7 +35,7 @@ export const MAX_OUTPUT_BYTES = 64 * 1024 * 1024
 const OUTPUT_PATH_RE = /^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)*$/
 const BATCH = 500
 /** Erreurs qui rendent la sortie d'un module inexploitable (rien ne peut passer « corrigé »). */
-const UNREADABLE = new Set<string>(['output-unreadable', 'output-too-large', 'output-path', 'invalid-json', 'invalid-document', 'tool-error', 'target-blocked', 'target-degraded', 'target-unreachable'])
+const UNREADABLE = new Set<string>(['output-unreadable', 'output-too-large', 'output-path', 'invalid-json', 'invalid-document', 'tool-error', 'target-blocked', 'target-degraded', 'target-unreachable', 'target-login-failed'])
 
 export interface IngestInput {
   scanId: string

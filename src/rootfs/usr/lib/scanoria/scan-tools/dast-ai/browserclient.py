@@ -13,7 +13,7 @@ import json
 import os
 import socket
 
-ACTIONS = ("status", "goto", "back", "read", "click", "fill", "select", "press", "requests", "http")
+ACTIONS = ("status", "goto", "back", "read", "click", "fill", "select", "press", "requests", "http", "session")
 DEFAULT_SOCKET = "/run/scanoria-browser/broker.sock"
 MAX_REPLY = 512 * 1024
 

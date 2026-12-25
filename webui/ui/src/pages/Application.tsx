@@ -22,10 +22,11 @@ import { Text } from '@astryxdesign/core/Text'
 import { useToast } from '@astryxdesign/core/Toast'
 import { VStack } from '@astryxdesign/core/VStack'
 import { Copy, RefreshCw } from 'lucide-react'
-import { accessConclusive, accessReasonText, SCAN_ID_HEADER, type ModuleAccess, type Monitoring, type OnlineApplication, type OnlineScan } from '#shared/online'
+import { accessConclusive, accessReasonText, SCAN_ID_HEADER, type ModuleAccess, type Monitoring, type OnlineApplication, type OnlineScan, type TestAccount } from '#shared/online'
 import { scanState } from '../components/dashboard/RecentScans'
 import { ErrorAlert } from '../components/ErrorAlert'
 import { AccessBadge, OpenFindings, shownState } from '../components/online/access'
+import { AccountPanel } from '../components/online/account'
 import { ChangesPanel, MonitoredBadge, MonitoringPanel } from '../components/online/monitoring'
 import { Panel } from '../components/Panel'
 import { useFormat } from '../lib/format'
@@ -34,7 +35,7 @@ import { useSession } from '../lib/session'
 import { useLiveQuery } from '../lib/useLiveQuery'
 import { PageFrame } from '../shell/PageFrame'
 
-interface Detail { application: OnlineApplication, scans: OnlineScan[], monitoring: Monitoring | null }
+interface Detail { application: OnlineApplication, scans: OnlineScan[], monitoring: Monitoring | null, account: TestAccount | null }
 
 /** Faits mesurés d'un outil ; une mesure absente n'est pas affichée. */
 function ModuleFacts({ m }: { m: ModuleAccess }) {
@@ -44,6 +45,7 @@ function ModuleFacts({ m }: { m: ModuleAccess }) {
   if (m.baseline_ms !== null && m.during_ms !== null) facts.push([t('online.response'), t('online.responseValue', { before: m.baseline_ms, during: m.during_ms })])
   if (m.refused !== null && m.probes) facts.push([t('online.probes'), t('online.probesValue', { refused: m.refused, probes: m.probes })])
   if (m.tested !== null && m.planned !== null) facts.push([t('online.tested'), t('online.testedValue', { tested: m.tested, planned: m.planned })])
+  if (m.session && m.state !== 'login-failed') facts.push([t('online.session'), m.session.during ? tn('online.sessionChecks', m.session.checks) : t('online.sessionStart')])
   return (
     <VStack gap={2} as="li" data-testid={`access-${m.module_id}`}>
       <HStack gap={2} vAlign="center" wrap="wrap">
@@ -150,6 +152,7 @@ function Content({ detail, reload }: { detail: Detail, reload: () => Promise<voi
         {app.findings_at && <Text type="supporting" color="secondary">{t('online.findingsFrom', { date: fmt.date(app.findings_at) })}</Text>}
       </Panel>
       <ChangesPanel targetId={app.id} scans={detail.scans} />
+      <AccountPanel targetId={app.id} url={app.url} account={detail.account} onSaved={reload} />
       {detail.monitoring && <MonitoringPanel targetId={app.id} monitoring={detail.monitoring} onSaved={reload} />}
       <Panel title={t('online.historyTitle')} testId="history">
         {detail.scans.length

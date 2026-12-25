@@ -6,9 +6,11 @@
 // (scan-tools/dast/guard.py) dans run.properties.scanoria.access. Listes
 // fermées : rien de la réponse de l'application n'arrive jusqu'ici.
 
-export const ACCESS_STATES = ['reached', 'filtered', 'auth-required', 'blocked', 'degraded', 'unreachable'] as const
+export const ACCESS_STATES = ['reached', 'filtered', 'auth-required', 'blocked', 'degraded', 'unreachable', 'login-failed'] as const
 export type AccessState = (typeof ACCESS_STATES)[number]
-export const ACCESS_REASONS = ['challenge', 'throttled', 'refused', 'errors', 'already-failing', 'slow', 'no-response', 'login', 'home-refused', 'redirected'] as const
+export const ACCESS_REASONS = ['challenge', 'throttled', 'refused', 'errors', 'already-failing', 'slow', 'no-response', 'login', 'home-refused', 'redirected',
+  // 1.6.7 (T3) : connexion du compte de test.
+  'no-form', 'second-factor', 'captcha', 'other-origin', 'marker-public', 'marker-missing', 'login-refused', 'no-session', 'session-unusable', 'session-lost', 'page-error', 'timeout'] as const
 export type AccessReason = (typeof ACCESS_REASONS)[number]
 export const ACCESS_PACES = ['production', 'recette'] as const
 
@@ -27,6 +29,8 @@ export interface OnlineAccess {
   /** Modèles Nuclei passés et prévus. */
   tested: number | null
   planned: number | null
+  /** Compte de test (T3) : session revérifiée pendant le test ou non, et combien de fois ; null sans compte. */
+  session: { during: boolean, checks: number } | null
 }
 
 /** Le test a-t-il vraiment porté sur l'application ? Sinon le module est non concluant (G13). */
@@ -35,13 +39,19 @@ export function accessConclusive(state: AccessState): boolean {
 }
 
 /** Du plus grave au moins grave : l'état d'une application est le pire de ses modules. */
-const WORST: readonly AccessState[] = ['unreachable', 'blocked', 'degraded', 'auth-required', 'filtered', 'reached']
+const WORST: readonly AccessState[] = ['unreachable', 'login-failed', 'blocked', 'degraded', 'auth-required', 'filtered', 'reached']
 export function worstAccess(states: readonly AccessState[]): AccessState | null {
   return WORST.find(s => states.includes(s)) ?? null
 }
 
 const oneOf = <T extends string>(list: readonly T[], v: unknown): T | null => ((list as readonly unknown[]).includes(v) ? v as T : null)
 const count = (v: unknown, max = 1_000_000_000): number | null => (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= max ? v : null)
+
+function parseSession(v: unknown): OnlineAccess['session'] {
+  if (!v || typeof v !== 'object') return null
+  const s = v as Record<string, unknown>
+  return { during: s.during === true, checks: count(s.checks) ?? 0 }
+}
 
 /** Lecture tolérante mais fermée : un état inconnu n'est jamais lu comme « atteinte ». */
 export function parseAccess(raw: unknown): OnlineAccess | null {
@@ -62,6 +72,7 @@ export function parseAccess(raw: unknown): OnlineAccess | null {
     last_status: count(r.last_status, 599),
     tested: count(r.tested),
     planned: count(r.planned),
+    session: parseSession(r.session),
   }
 }
 
@@ -75,6 +86,18 @@ const REASON_TEXT: Record<AccessReason, { fr: string, en: string }> = {
   'no-response': { fr: 'aucune réponse avant le test', en: 'no response before the test' },
   'home-refused': { fr: 'la page d\'accueil est refusée (403), le reste répond', en: 'the home page is refused (403), the rest answers' },
   'redirected': { fr: 'l\'adresse déclarée renvoie vers une autre adresse, à déclarer à sa place', en: 'the declared address redirects to another one, which should be declared instead' },
+  'no-form': { fr: 'aucun formulaire de connexion trouvé à l\'adresse indiquée', en: 'no login form found at the given address' },
+  'second-factor': { fr: 'un second facteur est demandé au compte de test', en: 'a second factor is asked of the test account' },
+  'captcha': { fr: 'un captcha protège la connexion', en: 'a captcha protects the login' },
+  'other-origin': { fr: 'la connexion se fait sur une autre adresse que l\'application', en: 'the login happens on another address than the application' },
+  'marker-public': { fr: 'le repère est visible sans être connecté, il ne prouve rien', en: 'the marker is visible without being logged in, so it proves nothing' },
+  'marker-missing': { fr: 'connexion envoyée, mais le repère n\'apparaît pas', en: 'login sent, but the marker does not appear' },
+  'login-refused': { fr: 'identifiant ou mot de passe refusé', en: 'user name or password refused' },
+  'no-session': { fr: 'l\'application n\'a ouvert aucune session reconnue', en: 'the application opened no recognised session' },
+  'session-unusable': { fr: 'session trop longue ou illisible pour les outils', en: 'session too long or unreadable for the tools' },
+  'session-lost': { fr: 'session fermée pendant le test', en: 'session closed during the test' },
+  'page-error': { fr: 'la page de connexion est en erreur', en: 'the login page is failing' },
+  'timeout': { fr: 'la connexion a pris trop de temps', en: 'the login took too long' },
   'login': { fr: 'l\'application demande une connexion ', en: 'the application asks for a login' },
 }
 
@@ -103,6 +126,15 @@ export interface OnlineScan {
   modules: ModuleAccess[]
   /** Lancé par la surveillance (T2). */
   monitored: boolean
+}
+
+/** Compte de test d'une application (T3) ; le mot de passe n'est jamais rendu. */
+export interface TestAccount {
+  /** null pour qui n'est pas opérateur. */
+  username: string | null
+  login_path: string
+  marker: string
+  updated_at: string
 }
 
 export interface SeverityCounts { critical: number, high: number, medium: number, low: number, info: number }

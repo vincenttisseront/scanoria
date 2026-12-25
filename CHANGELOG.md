@@ -10,6 +10,16 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.6.7 — non publiée
+
+### Ajouté
+
+- **Connexion de test pour les applications en ligne** : un administrateur déclare un compte réservé aux tests, la page de connexion et un repère visible seulement une fois connecté. Avant chaque test, un navigateur isolé de l'appliance se connecte, vérifie le repère, puis donne la session à ZAP et à Nuclei. La session est revérifiée pendant le test. L'agent navigateur utilise le même compte.
+- **Une connexion manquée ou perdue n'est plus prise pour un test réussi** : le verdict est non concluant et la console dit pourquoi (identifiant refusé, second facteur, captcha, repère absent, session fermée…).
+- Le mot de passe est chiffré, jamais affiché, et transmis au seul navigateur isolé : ni aux outils, ni à l'IA. Les liens de déconnexion ne sont pas suivis.
+
+L'agent navigateur doit être installé depuis le catalogue. Une connexion par un autre site (OIDC, SAML), un second facteur ou un captcha ne sont pas pris en charge.
+
 ## 1.6.6 — non publiée
 
 ### Ajouté

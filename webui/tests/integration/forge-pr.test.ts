@@ -395,7 +395,9 @@ describe.skipIf(!DATABASE_URL)('forges, PR et webhooks (chantier D, PostgreSQL)'
       expect(m.manifest.redirect_url).toBe(`${CONSOLE}/forges/github`)
       expect(m.manifest.default_permissions).not.toHaveProperty('administration')
       expect(await verifyManifestState(m.state, 8)).toBeNull()
-      expect(await verifyManifestState(`${m.state.slice(0, -2)}AA`, 7)).toBeNull()
+      // Un caractère changé loin de la fin : le tout dernier porte des bits ignorés au décodage.
+      const altered = m.state.at(-10) === 'A' ? 'B' : 'A'
+      expect(await verifyManifestState(m.state.slice(0, -10) + altered + m.state.slice(-9), 7)).toBeNull()
       expect(await verifyManifestState(m.state, 7, Date.now() + 31 * 60_000)).toBeNull()
       const state = (await verifyManifestState(m.state, 7))!
       expect(state.forge_id).toBe(m.forge_id)

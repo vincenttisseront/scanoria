@@ -16,7 +16,7 @@ export type ShownState = AccessState | 'unknown' | 'never'
 
 export const STATE_VARIANT = {
   'reached': 'success', 'filtered': 'warning', 'auth-required': 'info', 'blocked': 'error',
-  'degraded': 'warning', 'unreachable': 'error', 'unknown': 'neutral', 'never': 'neutral',
+  'degraded': 'warning', 'unreachable': 'error', 'login-failed': 'error', 'unknown': 'neutral', 'never': 'neutral',
 } as const satisfies Record<ShownState, string>
 
 export function shownState(app: Pick<OnlineApplication, 'last_scan'>): ShownState {

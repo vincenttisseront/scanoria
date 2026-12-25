@@ -112,6 +112,13 @@ depuis le test précédent**, et un opérateur peut y régler la plage de dépar
 couper la surveillance. Vous n'êtes prévenu que s'il y a du nouveau
 (notification « Changement sur une application en ligne »).
 
+Pour tester aussi ce qui est derrière une **connexion**, un administrateur
+ajoute un compte de test sur la page de l'application : identifiant, mot de
+passe, page de connexion et repère, un texte visible seulement une fois
+connecté. Utilisez un compte réservé aux tests, aux droits limités, sans second
+facteur ni captcha. Si la connexion échoue, l'application n'est pas dite
+testée, et la page en donne la raison.
+
 ## 4. Lire les résultats
 
 **Résultats** réunit ce que tous les outils ont trouvé, dans un format

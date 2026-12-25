@@ -10,8 +10,8 @@ import { apiError, requireRole } from '../../../utils/http'
 import { getApplication } from '../../../online/applications'
 
 export default defineEventHandler(async (event) => {
-  requireRole(event, 'viewer')
-  const detail = await getApplication(getPool(), getRouterParam(event, 'id') ?? '')
+  const { user } = requireRole(event, 'viewer')
+  const detail = await getApplication(getPool(), getRouterParam(event, 'id') ?? '', user.role !== 'viewer')
   if (!detail) throw apiError(404, 'E_NOT_FOUND')
   return detail
 })

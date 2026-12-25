@@ -10,8 +10,9 @@ import type { Queryable } from '../utils/db'
 import { UUID_V4_RE } from '#shared/schemas'
 import {
   accessConclusive, parseAccess, worstAccess,
-  type AccessState, type ModuleAccess, type Monitoring, type OnlineApplication, type OnlineScan, type SeverityCounts,
+  type AccessState, type ModuleAccess, type Monitoring, type OnlineApplication, type OnlineScan, type SeverityCounts, type TestAccount,
 } from '#shared/online'
+import { accountOf } from './account'
 import { monitoringOf } from './monitor'
 
 export const SCAN_HISTORY = 20
@@ -79,7 +80,7 @@ function conclusive(scans: ScanRow[]): ScanRow | undefined {
 }
 
 /** Un outil manqué ou une application en partie cachée : l'absence de résultat ne vaut que pour la partie vue. */
-const partial = (s: ScanRow) => s.access.some(a => !a.ok || a.state !== 'reached')
+const partial = (s: ScanRow) => s.access.some(a => !a.ok || a.state !== 'reached' || parseAccess({ ...a.detail, state: a.state })?.session?.during === false)
 
 async function countFindings(db: Queryable, scanIds: string[]): Promise<Map<string, SeverityCounts>> {
   const out = new Map(scanIds.map(id => [id, { critical: 0, high: 0, medium: 0, low: 0, info: 0 }]))
@@ -129,14 +130,15 @@ export interface ApplicationDetail {
   application: OnlineApplication
   scans: OnlineScan[]
   monitoring: Monitoring | null
+  account: TestAccount | null
 }
 
-export async function getApplication(db: Queryable, id: string): Promise<ApplicationDetail | null> {
+export async function getApplication(db: Queryable, id: string, withUsername = false): Promise<ApplicationDetail | null> {
   if (!UUID_V4_RE.test(id)) return null
   const { rows } = await db.query<TargetRow>(`${TARGETS} AND t.id = $1`, [id])
   const t = rows[0]
   if (!t) return null
   const { byTarget, counts } = await load(db, [t])
   const scans = byTarget.get(t.id) ?? []
-  return { application: build(t, scans, counts), scans: scans.map(toScan), monitoring: await monitoringOf(db, t.id) }
+  return { application: build(t, scans, counts), scans: scans.map(toScan), monitoring: await monitoringOf(db, t.id), account: await accountOf(db, t.id, withUsername) }
 }

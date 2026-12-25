@@ -38,7 +38,7 @@ import contextlib
 
 from . import airelay, applicability, catalogverify, codeowners, common, feeds, fetch, forgenet, gitmirror, modules, resultcache, \
     sbom, schedule, schema, sourcecontext, svcnet, testbed, vigilance, workspace
-from . import activity, aidast, browser, dastnet, depscope, imagesrc, maintenance, resolvenet, treeindex
+from . import activity, aidast, browser, dastnet, dastsession, depscope, imagesrc, maintenance, resolvenet, treeindex
 from . import patch as patch_mod
 from .common import Fail
 from . import rulesets as rulesets_mod
@@ -1220,13 +1220,31 @@ def run_module(job, entry, spec, ws, rdir, reg, secrets, ctx=None):
         except (Fail, OSError) as f:
             stack.close()
             return finish("error", _err("E_DAST_NETWORK", "infra", getattr(f, "message", str(f))))
+        session = None
+        if dastsession.wanted(job, m):
+            # 1.6.7 (T3) : connexion du compte de test rejouée et vérifiée avant l'outil, puis navigateur retiré.
+            try:
+                session = dastsession.open_session(job, dl, ws)
+            except (Fail, OSError) as f:
+                stack.close()
+                code = getattr(f, "code", browser.E_BROWSER)
+                # Module absent : à installer, une relance n'y changerait rien.
+                return finish("error", _err(code, "input" if code == "E_DAST_LOGIN_BROWSER" else "infra", getattr(f, "message", str(f))))
+            except BaseException:
+                stack.close()
+                raise
+            journal.emit("module.session", mod=mid, state=session["state"], reason=session.get("reason"))
+        elif dast_ai and dastsession.login_of(job):
+            journal.emit("module.session", mod=mid, state="not-used", reason=None)   # outil qui parle à une API
         try:
             if browser.uses(m):
                 # 1.1 (contrat 60) : la cible (réseau, nom épinglé, authentification) va au seul
                 # navigateur compagnon ; l'agent garde --network=none et le relais, plus la socket.
                 try:
                     comp = stack.enter_context(browser.Companion(
-                        m, ws, dl.args(["--network=none"], add_hosts=True), secret_env=dl.secret_env(),
+                        m, ws, dl.args(["--network=none"], add_hosts=True) + (
+                            ["--env", "SCANORIA_DAST_LOGIN"] if dastsession.login_of(job) else []),
+                        secret_env=dict(dl.secret_env(), **dastsession.companion_env(job)),
                         budget_s=timeout + 60, keep_dir=mdir))
                 except (Fail, OSError) as f:
                     stack.close()
@@ -1244,7 +1262,14 @@ def run_module(job, entry, spec, ws, rdir, reg, secrets, ctx=None):
                         if k not in plain:
                             args += ["--env", "%s=%s" % (k, v)]
                 forge_env = dict(forge_env or {}, **dl.secret_env())
-            secrets = list(secrets or []) + dl.secrets()
+                if session:
+                    given = dastsession.tool_env(job, session, dl.secret_env())
+                    for k in sorted(given):
+                        if k not in forge_env:
+                            args += ["--env", k]   # valeur héritée de l'environnement de podman
+                    forge_env.update(given)
+                    secrets = list(secrets or []) + dastsession.session_secrets(session)
+            secrets = list(secrets or []) + dl.secrets() + dastsession.secrets(job)
             entry["dast"] = dl.summary()
         except BaseException:
             stack.close()   # compagnon, pare-feu et réseau de la cible jamais laissés derrière

@@ -23,7 +23,7 @@ describe('accès à une application en ligne', () => {
     expect(parseAccess({ state: 'parfait' })).toBeNull()
     expect(parseAccess({ state: 'blocked', reason: '<b>x</b>', rate: '15', probes: -1, last_status: 1000, tested: 1.5, pace: 'folle' })).toEqual({
       state: 'blocked', reason: null, pace: null, rate: null, slowdowns: null, probes: null, refused: null,
-      baseline_ms: null, during_ms: null, last_status: null, tested: null, planned: null,
+      baseline_ms: null, during_ms: null, last_status: null, tested: null, planned: null, session: null,
     })
     expect(parseAccess({ state: 'reached', reason: null, pace: 'production', rate: 25, probes: 12, last_status: 200 })).toMatchObject({ state: 'reached', pace: 'production', rate: 25, probes: 12, last_status: 200 })
   })
@@ -31,7 +31,7 @@ describe('accès à une application en ligne', () => {
   it('pire état retenu ; bloqué, arrêté et injoignable ne sont pas concluants', () => {
     expect(worstAccess([])).toBeNull()
     expect(worstAccess(['reached', 'blocked', 'filtered'])).toBe('blocked')
-    expect(ACCESS_STATES.filter(s => !accessConclusive(s))).toEqual(['blocked', 'degraded', 'unreachable'])
+    expect(ACCESS_STATES.filter(s => !accessConclusive(s))).toEqual(['blocked', 'degraded', 'unreachable', 'login-failed'])
   })
 
   it('chaque raison a son texte dans les deux langues ; une raison inconnue le dit', () => {
@@ -63,5 +63,7 @@ describe('accès à une application en ligne', () => {
     expect(outputErrorReason({ code: 'target-blocked', detail: 'throttled' }, 'fr')).toBe('application non testée : l\'application limite le nombre de requêtes (429)')
     expect(outputErrorReason({ code: 'target-degraded', detail: 'slow' }, 'en')).toContain('test stopped so as not to disturb the application: response time')
     expect(outputErrorReason({ code: 'target-unreachable' }, 'fr')).toContain('injoignable')
+    expect(outputErrorReason({ code: 'target-login-failed', detail: 'captcha' }, 'fr')).toContain('un captcha protège la connexion')
+    expect(parseAccess({ state: 'reached', session: { during: true, checks: 3, autre: 'x' } })?.session).toEqual({ during: true, checks: 3 })
   })
 })

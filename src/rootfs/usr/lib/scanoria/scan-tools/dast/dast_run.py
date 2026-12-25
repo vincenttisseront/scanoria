@@ -77,6 +77,7 @@ PASSIVE_EXCLUDED_TAGS = "intrusive,dos,fuzz,fuzzing,bruteforce,brute-force,oast,
 ACTIVE_EXCLUDED_TAGS = "dos"
 # Mode passif : seuls les modèles dont toutes les requêtes sont en GET ou HEAD (champ « method »
 # et lignes de requête brutes « raw ») ; un modèle à méthode variable (« {{…}} ») est écarté.
+TEMPLATE_LOGOUT_RE = re.compile(rb"(?i)(?:\{\{(?:BaseURL|RootURL)\}\}|(?:GET|HEAD|POST) )[^\n]*[/=._-](?:log-?_?out|sign-?_?out|logoff)(?![a-z0-9])")
 SELF_CONTAINED_RE = re.compile(r"(?m)^self-contained:\s*true\b")
 TAGS_RE = re.compile(r"(?m)^\s{1,8}tags:[ \t]*(\S.*)$")
 PASSIVE_METHODS = ("GET", "HEAD")
@@ -91,6 +92,11 @@ NUCLEI_BATCH = 400
 NUCLEI_BUDGET_S = 1560
 # ZAP n'a pas de limite de débit réglable en cours de route : la cadence de la garde n'est pas la sienne.
 ZAP_PACE = {"rate": None, "slowdowns": None}
+# Authentification de la cible, puis session du compte de test (1.6.7, T3).
+AUTH_VARS = ("SCANORIA_DAST_AUTH_HEADER", "SCANORIA_DAST_SESSION_HEADER")
+# Mêmes liens de déconnexion que scan-tools/browser/login.cjs, en expression Java (chemin ou requête).
+LOGOUT_PATHS = (r"(?i)^https?://[^/]+/.*?(?<![a-z0-9])(?:log-?_?out|sign-?_?out|logoff|d(?:e|%C3%A9)connexion"
+                r"|se-deconnecter|disconnect)(?![a-z0-9]).*$")
 
 
 class ConfigError(Exception):
@@ -112,7 +118,7 @@ def clean(text, limit=MAX_TEXT, secrets=()):
 
 
 def target():
-    """(url, hôte, port, mode, (nom, valeur) ou None) lus dans l'environnement."""
+    """(url, hôte, port, mode, [(nom, valeur)]) lus dans l'environnement."""
     url = os.environ.get("SCANORIA_DAST_URL", "")
     u = urllib.parse.urlsplit(url)
     if u.scheme not in ("http", "https") or not u.hostname or u.username or u.password:
@@ -124,18 +130,41 @@ def target():
     mode = os.environ.get("SCANORIA_DAST_MODE", "passive")
     if mode not in ("passive", "active"):
         raise ConfigError("invalid SCANORIA_DAST_MODE")
-    auth = None
-    raw = os.environ.get("SCANORIA_DAST_AUTH_HEADER")
-    if raw:
-        m = HEADER_RE.match(raw)
-        if not m:
-            raise ConfigError("invalid SCANORIA_DAST_AUTH_HEADER")
-        auth = (m.group(1), m.group(2).strip())
+    auth = []
+    for var in AUTH_VARS:
+        raw = os.environ.get(var)
+        if raw:
+            m = HEADER_RE.match(raw)
+            if not m:
+                raise ConfigError("invalid %s" % var)
+            auth.append((m.group(1), m.group(2).strip()))
     return url, host.lower(), int(port), mode, auth
 
 
 def secret_values(auth):
-    return [auth[1]] if auth and len(auth[1]) >= 4 else []
+    out = []
+    for _, value in auth or []:
+        # Un cookie de session peut réapparaître seul dans un constat : ses valeurs sont masquées aussi.
+        out += [v for v in [value] + [p.split("=", 1)[-1] for p in re.split(r";\s*", value)] if len(v) >= 4]
+    return sorted(set(out), key=len, reverse=True)
+
+
+def session():
+    """État de la connexion du compte de test, donné par le runner (1.6.7, T3) ; None sans compte."""
+    raw = os.environ.get("SCANORIA_DAST_SESSION")
+    if not raw:
+        return None
+    v = json.loads(raw)
+    if not isinstance(v, dict) or v.get("state") not in ("verified", "failed"):
+        raise ConfigError("invalid SCANORIA_DAST_SESSION")
+    return v
+
+
+def tool_environment():
+    env = dict(os.environ)
+    for var in AUTH_VARS + ("SCANORIA_DAST_SESSION",):
+        env.pop(var, None)
+    return env
 
 
 def url_location(url):
@@ -236,7 +265,7 @@ def convert_zap(doc, secrets=()):
 
 
 def new_guard(url, auth):
-    return dast_guard.Guard(url, os.environ.get("SCANORIA_DAST_KIND"), auth, target_id())
+    return dast_guard.Guard(url, os.environ.get("SCANORIA_DAST_KIND"), auth, target_id(), session=session())
 
 
 def target_id():
@@ -280,16 +309,18 @@ def with_access(doc, g, **extra):
     return doc
 
 
-def zap_plan(url, host, port, mode, report_dir, pace="recette", ident=""):
+def zap_plan(url, host, port, mode, report_dir, pace="recette", ident="", headers=()):
     scheme = urllib.parse.urlsplit(url).scheme
     include = "^%s://%s(:%d)?(/.*)?$" % (scheme, re.escape(host), port)
     calm = pace == "production"
     jobs = []
-    if ident:
+    # En-têtes ajoutés à toute requête vers la cible : identification, puis session du compte de test.
+    added = ([(dast_guard.ID_HEADER, ident)] if ident else []) + list(headers)
+    if added:
         jobs.append({"type": "replacer", "parameters": {"deleteAllRules": False},
-                     "rules": [{"description": "scanoria-id", "url": "", "matchType": "req_header",
-                                "matchString": dast_guard.ID_HEADER, "matchRegex": False,
-                                "replacementString": ident}]})
+                     "rules": [{"description": "scanoria-%d" % i, "url": include if name != dast_guard.ID_HEADER else "",
+                                "matchType": "req_header", "matchString": name, "matchRegex": False,
+                                "replacementString": value} for i, (name, value) in enumerate(added)]})
     jobs += [
         {"type": "passiveScan-config", "parameters": {"maxAlertsPerRule": 10, "scanOnlyInScope": True,
                                                        "enableTags": False}},
@@ -307,7 +338,8 @@ def zap_plan(url, host, port, mode, report_dir, pace="recette", ident=""):
     jobs.append({"type": "report", "parameters": {"template": "traditional-json", "reportDir": report_dir,
                                                   "reportFile": "zap-report", "displayReport": False}})
     return {"env": {"contexts": [{"name": "target", "urls": [url], "includePaths": [include],
-                                  "excludePaths": []}],
+                                  # Connecté, un lien de déconnexion fermerait la session en plein test.
+                                  "excludePaths": [LOGOUT_PATHS] if headers else []}],
                     "parameters": {"failOnError": True, "failOnWarning": False, "progressToStdout": True}},
             "jobs": jobs}
 
@@ -322,13 +354,14 @@ def run_zap(out):
     os.makedirs(home, 0o700, exist_ok=True)
     os.makedirs(report_dir, 0o700, exist_ok=True)
     plan = os.path.join(TMP, "zap-plan.yaml")
-    with open(plan, "w", encoding="utf-8") as f:
-        json.dump(zap_plan(url, host, port, mode, report_dir, g.pace_kind, target_id()), f)   # JSON : YAML valide
-    env = dict(os.environ)
-    env.pop("SCANORIA_DAST_AUTH_HEADER", None)
-    if auth:
+    # 0600 : le plan porte la session du compte de test.
+    with os.fdopen(os.open(plan, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600), "w", encoding="utf-8") as f:
+        json.dump(zap_plan(url, host, port, mode, report_dir, g.pace_kind, target_id(), auth[1:] if len(auth) > 1 else
+                           (auth if g.session else ())), f)   # JSON : YAML valide
+    env = tool_environment()
+    if auth and (len(auth) > 1 or not g.session):
         # Authentification par en-tête native de ZAP, limitée à l'hôte de la cible.
-        env.update({"ZAP_AUTH_HEADER": auth[0], "ZAP_AUTH_HEADER_VALUE": auth[1], "ZAP_AUTH_HEADER_SITE": host})
+        env.update({"ZAP_AUTH_HEADER": auth[0][0], "ZAP_AUTH_HEADER_VALUE": auth[0][1], "ZAP_AUTH_HEADER_SITE": host})
     cmd = [ZAP_BIN, "-cmd", "-silent", "-notel", "-dir", home,
            "-config", "start.checkForUpdates=false", "-config", "start.dayLastChecked=never",
            "-autorun", plan]
@@ -429,7 +462,7 @@ def nuclei_secret_file(host, port, auth):
     path = os.path.join(TMP, "nuclei-secrets.yaml")
     domains = [host] + (["%s:%d" % (host, port)] if port not in (80, 443) else [])
     doc = {"static": [{"type": "header", "domains": domains,
-                       "headers": [{"key": auth[0], "value": auth[1]}]}]}
+                       "headers": [{"key": name, "value": value} for name, value in auth]}]}
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         json.dump(doc, f)   # JSON : YAML valide
@@ -488,6 +521,15 @@ def concerns_target(path, excluded):
     return tags is None or not excluded & {t.strip(" \"'").lower() for t in tags.group(1).split(",")}
 
 
+def signs_out(path):
+    """Vrai pour un modèle qui appelle une page de déconnexion : écarté quand un compte de test est connecté."""
+    try:
+        with open(path, "rb") as f:
+            return TEMPLATE_LOGOUT_RE.search(f.read(MAX_TEMPLATE)) is not None
+    except OSError:
+        return True
+
+
 def template_list(templates, dirs=("http", "ssl"), passive=False):
     """Modèles HTTP et TLS à passer, triés : les lots sont les mêmes d'un passage à l'autre."""
     excluded = set((PASSIVE_EXCLUDED_TAGS if passive else ACTIVE_EXCLUDED_TAGS).split(","))
@@ -532,12 +574,13 @@ def run_nuclei(out):
         if not selected:
             sys.stderr.write("dast_run: no Nuclei template in %s\n" % templates)
             return RC_CONFIG
+    if session():
+        selected = [t for t in selected if not signs_out(t)]
     g = new_guard(url, auth)
     started = time.monotonic()
     lines, failed, tested = [], False, 0
     if g.preflight():
-        env = dict(os.environ)
-        env.pop("SCANORIA_DAST_AUTH_HEADER", None)
+        env = tool_environment()
         env["DISABLE_NUCLEI_TEMPLATES_PUBLIC_DOWNLOAD"] = "true"
         env["DISABLE_CLOUD_UPLOAD"] = "true"
         common = ["-etags", PASSIVE_EXCLUDED_TAGS if mode == "passive" else ACTIVE_EXCLUDED_TAGS,
