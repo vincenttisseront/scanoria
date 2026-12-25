@@ -109,7 +109,7 @@ function Content({ detail, reload }: { detail: Detail, reload: () => Promise<voi
   const last = app.last_scan
   const state = shownState(app)
   const concluded = last?.access ? accessConclusive(last.access) : false
-  const refused = last?.modules.some(m => m.state === 'blocked' || m.state === 'filtered')
+  const refused = last?.modules.some(m => (m.state === 'blocked' && m.reason !== 'redirected') || m.state === 'filtered')
   return (
     <>
       <Banner
@@ -140,7 +140,7 @@ function Content({ detail, reload }: { detail: Detail, reload: () => Promise<voi
         testId="open-findings"
         actions={app.findings_scan_id ? <Button label={t('online.findingsOpen')} href={`/findings?scan_id=${encodeURIComponent(app.findings_scan_id)}&category=dast`} size="sm" variant="ghost" /> : undefined}
       >
-        <OpenFindings counts={app.findings} />
+        <OpenFindings counts={app.findings} partial={app.findings_partial} />
         {app.findings_at && <Text type="supporting" color="secondary">{t('online.findingsFrom', { date: fmt.date(app.findings_at) })}</Text>}
       </Panel>
       <Panel title={t('online.historyTitle')} testId="history">

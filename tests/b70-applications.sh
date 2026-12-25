@@ -99,7 +99,16 @@ check("limitation de débit : bloquée", not go and (g.state, g.reason) == ("blo
 g, go = pre(lambda p: (403, {}, b"non"))
 check("tout en 403, page inexistante comprise : bloquée", not go and (g.state, g.reason) == ("blocked", "refused"), g.report())
 g, go = pre(lambda p: (403 if p == "/" else 404, {}, b"non"))
-check("accueil interdit mais application visible : test permis", go and g.conclusive, g.report())
+check("accueil interdit mais application visible : test permis, et dit partiel", go and (g.state, g.reason) == ("filtered", "home-refused"), g.report())
+g, go = pre(lambda p: (302, {"Location": "/login?next=/"}, b""))
+check("renvoi vers la connexion : connexion demandée, jamais « atteinte »", go and g.state == "auth-required", g.state)
+g, go = pre(lambda p: (302, {"Location": "https://idp.exemple.test/realms/x/protocol/openid-connect/auth?client_id=a"}, b""))
+check("renvoi vers un fournisseur d'identité : connexion demandée", go and g.state == "auth-required", g.state)
+g, go = pre(lambda p: (301, {"Location": "https://www.exemple.test/"}, b""))
+check("renvoi vers une autre adresse : non testée", not go and (g.state, g.reason) == ("blocked", "redirected"), g.report())
+g, go = pre(lambda p: (302, {"Location": "/fr/"}, b"") if p == "/" else (404, {}, b""))
+check("renvoi dans l'application : atteinte", go and g.state == "reached", g.report())
+check("motif de connexion : pas dans « authors » ni « blogin »", not guard.LOGIN_RE.search("/authors/blogin"))
 g, go = pre(lambda p: (500, {}, b""))
 check("application déjà en erreur : aucun test", not go and (g.state, g.reason) == ("degraded", "already-failing"), g.report())
 g, go = pre(lambda p: (401, {}, b""))
@@ -206,7 +215,22 @@ def reach(*statuses):
 check("agent navigateur : que des 403, bloquée", (reach(403, 403)["state"], reach(403, 403)["reason"]) == ("blocked", "refused"), reach(403, 403))
 check("agent navigateur : 429, limitée", reach(429)["reason"] == "throttled")
 check("agent navigateur : une page lue suffit", reach(403, 200)["state"] == "reached")
-check("agent navigateur : aucune page ouverte, accès non mesuré", reach() is None and reach(None) is None)
+check("agent navigateur : aucune page ouverte, injoignable", reach()["state"] == "unreachable")
+check("agent navigateur : que des erreurs, arrêté", (reach(500, 502)["state"], reach(500, 502)["reason"]) == ("degraded", "errors"))
+check("agent navigateur : que des 401, connexion demandée", reach(401)["state"] == "auth-required")
+check("agent navigateur : codes inconnus, accès non mesuré", reach(None) is None)
+g = during()
+rc = dast_run.run_tool(["sh", "-c", "(trap '' TERM; sleep 60 & echo $! > %s; wait) & wait" % pidfile], dict(os.environ), g, 0.5)
+pid = int(open(pidfile).read())
+for _ in range(30):
+    if gone(pid):
+        break
+    time.sleep(0.1)
+check("petit-enfant qui ignore l'arrêt : tué avec son groupe", rc is None and gone(pid), pid)
+for n in os.listdir(tmp + "/feeds/http"):
+    os.unlink(tmp + "/feeds/http/" + n)
+os.environ["SCANORIA_DAST_MODE"] = "active"
+check("mode actif sans modèle : refusé, jamais « 0 sur 0 »", dast_run.run_nuclei(tmp + "/vide.sarif") == dast_run.RC_CONFIG)
 PYEOF
 
 PASS=$(grep -c + "$TMP/tally" || true)

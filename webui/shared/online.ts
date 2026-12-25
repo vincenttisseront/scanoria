@@ -8,7 +8,7 @@
 
 export const ACCESS_STATES = ['reached', 'filtered', 'auth-required', 'blocked', 'degraded', 'unreachable'] as const
 export type AccessState = (typeof ACCESS_STATES)[number]
-export const ACCESS_REASONS = ['challenge', 'throttled', 'refused', 'errors', 'already-failing', 'slow', 'no-response', 'login'] as const
+export const ACCESS_REASONS = ['challenge', 'throttled', 'refused', 'errors', 'already-failing', 'slow', 'no-response', 'login', 'home-refused', 'redirected'] as const
 export type AccessReason = (typeof ACCESS_REASONS)[number]
 export const ACCESS_PACES = ['production', 'recette'] as const
 
@@ -73,7 +73,9 @@ const REASON_TEXT: Record<AccessReason, { fr: string, en: string }> = {
   'already-failing': { fr: 'l\'application était déjà en erreur avant le test', en: 'the application was already failing before the test' },
   'slow': { fr: 'temps de réponse trop dégradé, même à la cadence minimale', en: 'response time too degraded, even at the lowest rate' },
   'no-response': { fr: 'aucune réponse avant le test', en: 'no response before the test' },
-  'login': { fr: 'l\'application demande une connexion (401)', en: 'the application asks for a login (401)' },
+  'home-refused': { fr: 'la page d\'accueil est refusée (403), le reste répond', en: 'the home page is refused (403), the rest answers' },
+  'redirected': { fr: 'l\'adresse déclarée renvoie vers une autre adresse, à déclarer à sa place', en: 'the declared address redirects to another one, which should be declared instead' },
+  'login': { fr: 'l\'application demande une connexion ', en: 'the application asks for a login' },
 }
 
 export function accessReasonText(reason: string | null | undefined, locale: 'fr' | 'en'): string {
@@ -122,6 +124,8 @@ export interface OnlineApplication {
    * qu'aucun test n'a atteint l'application (jamais « 0 » dans ce cas).
    */
   findings: SeverityCounts | null
+  /** Ce test n'a vu qu'une partie de l'application (filtrée, connexion demandée, outil bloqué ou en échec). */
+  findings_partial: boolean
   /** Test dont viennent ces résultats. */
   findings_scan_id: string | null
   findings_at: string | null

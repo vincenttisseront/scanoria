@@ -103,7 +103,7 @@ describe.skipIf(!DATABASE_URL)('applications en ligne (PostgreSQL réel)', () =>
     expect(app.running).toBe(true)
     // Pire accès des modules, et un module atteint mais en erreur ne rend pas le test concluant.
     expect(app.last_scan).toMatchObject({ id: bad, access: 'degraded' })
-    expect(app.findings_scan_id).toBe(good)
+    expect(app).toMatchObject({ findings_scan_id: good, findings_partial: false })
     const n = app.findings!
     expect(n.critical + n.high + n.medium + n.low + n.info).toBeGreaterThanOrEqual(2)
     expect(n.medium).toBe(2)
@@ -116,6 +116,12 @@ describe.skipIf(!DATABASE_URL)('applications en ligne (PostgreSQL réel)', () =>
     expect(scans.map(s => s.status)).toEqual(['running', 'done', 'done'])
     expect(scans[1]!.modules.map(m => m.module_id)).toEqual(['nuclei', 'zap'])
     for (const id of [target.ancienne, 'pas-un-id', crypto.randomUUID()]) expect((await h.call(`/api/applications/${id}`, { client: viewer })).status).toBe(404)
+  })
+
+  it('partie seulement de l\'application vue : dit partiel', async () => {
+    const s = await scan('suspendue', 1)
+    await output(s, 'zap', { state: 'auth-required', reason: 'login' })
+    expect((await list()).get('suspendue')).toMatchObject({ findings_partial: true, findings: { critical: 0, high: 0 } })
   })
 
   it('une analyse sans cible n\'enregistre aucun accès', async () => {

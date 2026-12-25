@@ -43,7 +43,10 @@ function ApplicationRow({ app }: { app: OnlineApplication }) {
           <Text type="supporting" color="secondary" wordBreak="break-all">
             {[app.url, t(`online.kinds.${app.kind}`), last && t('online.lastTest', { ago: fmt.ago(last.finished_at ?? last.queued_at) })].filter(Boolean).join(' · ')}
           </Text>
-          <OpenFindings counts={app.findings} />
+          <OpenFindings counts={app.findings} partial={app.findings_partial} />
+          {app.findings_at && app.findings_scan_id !== last?.id && (
+            <Text type="supporting" color="secondary">{t('online.findingsFrom', { date: fmt.date(app.findings_at) })}</Text>
+          )}
         </VStack>
       )}
       endContent={(

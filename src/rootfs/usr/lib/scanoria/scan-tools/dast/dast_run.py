@@ -87,6 +87,8 @@ MAX_TEMPLATE = 1 << 20
 # (1 800 s) en gardant ses constats ; ce qui reste est noté comme non testé.
 NUCLEI_BATCH = 400
 NUCLEI_BUDGET_S = 1560
+# ZAP n'a pas de limite de débit réglable en cours de route : la cadence de la garde n'est pas la sienne.
+ZAP_PACE = {"rate": None, "slowdowns": None}
 
 
 class ConfigError(Exception):
@@ -256,9 +258,8 @@ def run_tool(cmd, env, g, timeout=None):
             try:
                 os.killpg(p.pid, sig)
                 p.wait(timeout=10)
-                break
             except ProcessLookupError:
-                break
+                break   # plus personne dans le groupe
             except subprocess.TimeoutExpired:
                 continue
         p.wait()
@@ -271,8 +272,8 @@ def with_access(doc, g, **extra):
     run["properties"]["scanoria"]["access"] = g.report(**extra)
     if not g.conclusive:
         run["invocations"] = [{"executionSuccessful": False}]
-    line = "dast_run: target %s%s, %d probes, %d refused, rate %d/s" % (
-        g.state, " (%s)" % g.reason if g.reason else "", g.probes, g.refused, g.rate)
+    line = "dast_run: target %s%s, %d probes, %d refused" % (
+        g.state, " (%s)" % g.reason if g.reason else "", g.probes, g.refused)
     sys.stderr.write(line + "\n")
     return doc
 
@@ -313,7 +314,7 @@ def run_zap(out):
     url, host, port, mode, auth = target()
     g = new_guard(url, auth)
     if not g.preflight():
-        write(out, with_access(sarif("ZAP", "", "https://www.zaproxy.org", [], [], ok=False), g))
+        write(out, with_access(sarif("ZAP", "", "https://www.zaproxy.org", [], [], ok=False), g, **ZAP_PACE))
         return RC_OK
     home, report_dir = os.path.join(TMP, "zap-home"), os.path.join(TMP, "zap-report")
     os.makedirs(home, 0o700, exist_ok=True)
@@ -335,7 +336,7 @@ def run_zap(out):
     report = os.path.join(report_dir, "zap-report.json")
     if rc is None:
         # Arrêté par la garde : ZAP n'écrit son rapport qu'à la fin, il n'y a donc aucun constat à garder.
-        write(out, with_access(sarif("ZAP", "", "https://www.zaproxy.org", [], [], ok=False), g))
+        write(out, with_access(sarif("ZAP", "", "https://www.zaproxy.org", [], [], ok=False), g, **ZAP_PACE))
         return RC_OK
     if not os.path.isfile(report):
         sys.stderr.write("dast_run: ZAP produced no report (exit %d)\n" % rc)
@@ -344,7 +345,7 @@ def run_zap(out):
     if rc not in (0, 2):
         # 2 : avertissements du plan (failOnWarning à faux) ; tout autre code est un échec (G13).
         doc["runs"][0]["invocations"] = [{"executionSuccessful": False}]
-    write(out, with_access(doc, g))
+    write(out, with_access(doc, g, **ZAP_PACE))
     return RC_OK if rc in (0, 2) else RC_TOOL
 
 
@@ -516,6 +517,9 @@ def run_nuclei(out):
             return RC_CONFIG
     else:
         selected = template_list(templates)
+        if not selected:
+            sys.stderr.write("dast_run: no Nuclei template in %s\n" % templates)
+            return RC_CONFIG
     g = new_guard(url, auth)
     started = time.monotonic()
     lines, failed, tested = [], False, 0

@@ -30,6 +30,8 @@ Une application qui sert de vrais utilisateurs ne se teste pas comme une recette
 | T10 | Vérification immédiate d'une nouvelle faille exploitée | à suivre |
 | T9 | Version en ligne comparée à la version validée | à suivre |
 
+![Liste des applications en ligne](captures/applications-en-ligne/liste.webp)
+
 ## 4. T1 : mode production sûr et détection de blocage
 
 ### 4.1 Constat
@@ -41,9 +43,9 @@ Mesure faite le 2026-12-25 avec Nuclei 3.11.1 et les réglages de la 1.4.21, con
 | État | Sens | Concluant |
 |---|---|---|
 | `reached` | l'application a répondu normalement du début à la fin | oui |
-| `filtered` | elle répond, mais une protection écarte les requêtes sensibles | oui, et dit |
-| `auth-required` | elle demande une connexion (401) : seule sa porte est testée | oui, et dit |
-| `blocked` | page de blocage ou de vérification, 429 ou 403 sur tout | non |
+| `filtered` | elle répond, mais une protection écarte une partie des requêtes | oui, et dit |
+| `auth-required` | elle demande une connexion (401 ou renvoi vers une page de connexion) : seule sa porte est testée | oui, et dit |
+| `blocked` | page de blocage ou de vérification, 429 ou 403 sur tout, ou renvoi vers une autre adresse que la cible | non |
 | `degraded` | test arrêté : erreurs répétées, ou lenteur même à la cadence minimale | non |
 | `unreachable` | aucune réponse avant le test | non |
 
@@ -59,6 +61,8 @@ La cadence de Nuclei est revue entre deux lots de 400 modèles. ZAP n'a pas de l
 
 ### 4.4 Reconnaître et autoriser l'appliance
 ZAP et Nuclei envoient l'en-tête `X-Scanoria-Scan: <identifiant de la cible>`. Quelques requêtes brutes de Nuclei n'ont pas cet en-tête. Il sert à reconnaître le test dans les journaux, **pas à l'autoriser** : n'importe qui peut l'envoyer. La règle sûre porte sur l'adresse publique de sortie du réseau de l'appliance.
+
+![Une application dont le test a été bloqué](captures/applications-en-ligne/bloquee.webp)
 
 ### 4.5 Limites connues
 - Une protection qui rend une fausse page en 200, sans marque connue, n'est pas reconnue.

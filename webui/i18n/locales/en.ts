@@ -5547,6 +5547,7 @@ export default {
     running: 'Test running',
     findingsUnknown: 'Findings unknown: no test reached the application',
     findingsNone: 'Nothing to fix',
+    findingsNonePartial: 'Nothing found in the tested part',
     findingsFrom: 'Findings of the test of {date}, the last one that reached the application.',
     findingsTitle: 'To fix',
     findingsOpen: 'See the findings',

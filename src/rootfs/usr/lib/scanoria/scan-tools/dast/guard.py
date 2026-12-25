@@ -13,9 +13,13 @@ le passage de l'outil, et répond à deux questions que l'outil ne pose pas :
 
 États rendus (run.properties.scanoria.access) :
   reached        l'application a répondu normalement du début à la fin ;
-  filtered       elle répond, mais un pare-feu écarte les requêtes sensibles ;
-  auth-required  elle demande une connexion (401) : seule sa porte est testée ;
-  blocked        le test est refusé (avant ou pendant) : non concluant ;
+  filtered       elle répond, mais une protection écarte une partie des
+                 requêtes (accueil interdit, ou page de blocage sur les
+                 requêtes sensibles) ;
+  auth-required  elle demande une connexion (401 ou renvoi vers une page de
+                 connexion) : seule sa porte est testée ;
+  blocked        le test est refusé (avant ou pendant), ou renvoyé vers une
+                 autre adresse que la cible : non concluant ;
   degraded       le test est arrêté pour ne pas gêner l'application : non
                  concluant ;
   unreachable    aucune réponse avant le test : non concluant.
@@ -25,6 +29,7 @@ redirection. Seuls des compteurs, des codes HTTP et des durées sortent d'ici.
 """
 
 import http.client
+import re
 import secrets
 import ssl
 import statistics
@@ -46,6 +51,8 @@ CHALLENGE_MARKS = ("cf-chl", "cf-error-details", "attention required! | cloudfla
                    "akamai reference", "errors.edgesuite.net", "the requested url was rejected. please consult",
                    "sucuri website firewall", "mod_security", "modsecurity", "awswafcaptcha", "aws-waf-token",
                    "request blocked", "web application firewall")
+# Renvoi vers une page de connexion ou un fournisseur d'identité.
+LOGIN_RE = re.compile(r"(?:^|[/._?&=-])(?:log-?in|log-?on|sign-?in|sso|saml2?|oauth2?|oidc|openid|authorize|auth|connexion|cas)(?:$|[/._?&=-])")
 # Cadence (requêtes par seconde) : prudente sur une application permanente, celle d'avant sur une recette.
 PACES = {"production": {"start": 15, "min": 5, "max": 25, "every_s": 5},
          "recette": {"start": 50, "min": 10, "max": 50, "every_s": 5}}
@@ -56,8 +63,12 @@ def pace_name(kind):
     return "recette" if kind == "ephemeral" else "production"
 
 
-def classify(status, headers, body):
-    """Classe d'une réponse : ok, auth, challenge, throttled, refused ou error."""
+def origin(u):
+    return u.scheme, u.hostname, u.port or (443 if u.scheme == "https" else 80)
+
+
+def classify(status, headers, body, url=""):
+    """Classe d'une réponse : ok, auth, elsewhere, challenge, throttled, refused ou error."""
     h = {k.lower(): (v or "").lower() for k, v in headers}
     if "cf-mitigated" in h or h.get("x-amzn-waf-action") in ("challenge", "captcha"):
         return "challenge"
@@ -71,6 +82,15 @@ def classify(status, headers, body):
         return "auth"
     if status == 403:
         return "refused"
+    if status in (301, 302, 303, 307, 308) and url:
+        try:
+            to = urllib.parse.urlsplit(urllib.parse.urljoin(url, h.get("location", "")))
+            if LOGIN_RE.search("%s%s?%s" % (to.hostname or "", to.path, to.query)):
+                return "auth"
+            if origin(to) != origin(urllib.parse.urlsplit(url)):
+                return "elsewhere"   # une autre adresse que la cible déclarée : elle n'est pas testée
+        except ValueError:
+            pass
     return "error" if status >= 500 else "ok"
 
 
@@ -80,6 +100,8 @@ class Guard:
         self.scheme, self.host = u.scheme, u.hostname
         self.port = u.port or (443 if u.scheme == "https" else 80)
         self.path = (u.path or "/") + ("?" + u.query if u.query else "")
+        self.base = (u.path or "/").rsplit("/", 1)[0] + "/"
+        self.url = "%s://%s%s" % (u.scheme, u.netloc, self.path)
         self.auth, self.target_id = auth, target_id
         self.pace_kind = pace_name(kind)
         self.pace = PACES[self.pace_kind]
@@ -121,7 +143,7 @@ class Guard:
             conn.request("GET", path or self.path, headers=self.headers())
             r = conn.getresponse()
             body = r.read(MAX_BODY)
-            cls, status = classify(r.status, r.getheaders(), body), r.status
+            cls, status = classify(r.status, r.getheaders(), body, self.url), r.status
         except (OSError, http.client.HTTPException, ValueError):
             cls, status = "unreachable", None
         finally:
@@ -143,16 +165,20 @@ class Guard:
         for cls in ("challenge", "throttled"):
             if classes.count(cls) >= 2:
                 return self._stop("blocked", cls)
-        control = self.probe("/scanoria-%s" % secrets.token_hex(8))[0]
+        control = self.probe(self.base + "scanoria-%s" % secrets.token_hex(8))[0]
+        if classes.count("elsewhere") >= 2:
+            return self._stop("blocked", "redirected")
         if classes.count("refused") >= 2 and control in ("refused", "challenge", "throttled"):
             # Même une page qui n'existe pas est refusée : rien de l'application n'est visible.
             return self._stop("blocked", "refused")
         if classes.count("error") + classes.count("unreachable") >= 2:
             return self._stop("degraded", "already-failing")
         self.baseline_class = max(set(classes), key=classes.count)
-        if self.baseline_class == "auth" and control == "auth":
+        if self.baseline_class == "auth":
             self.state, self.reason = "auth-required", "login"
-        elif control != "challenge" and self.probe("/.env")[0] == "challenge":
+        elif self.baseline_class == "refused":
+            self.state, self.reason = "filtered", "home-refused"
+        elif control != "challenge" and self.probe(self.base + ".env")[0] == "challenge":
             self.state, self.reason = "filtered", "challenge"
         return True
 
@@ -209,7 +235,7 @@ class Guard:
         """Arrête la surveillance ; une dernière sonde voit un blocage posé en toute fin de test."""
         self._halt.set()
         if self._thread:
-            self._thread.join(TIMEOUT_S * 2)
+            self._thread.join()   # borné : une sonde dure au plus quelques délais de socket
         if self.stopped.is_set():
             return
         last = [self.probe() for _ in range(STRIKES)]

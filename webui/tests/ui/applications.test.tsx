@@ -21,7 +21,7 @@ const scan = (modules: ModuleAccess[], over: Partial<OnlineScan> = {}): OnlineSc
 })
 const app = (over: Partial<OnlineApplication> = {}): OnlineApplication => ({
   id: ID, name: 'Portail', url: 'https://portail.exemple.test/', kind: 'permanent', mode: 'passive', state: 'active', project_id: 'p1', project_name: 'Portail client',
-  last_scan: scan([access()]), running: false, findings: { critical: 0, high: 2, medium: 1, low: 0, info: 0 }, findings_scan_id: 's1', findings_at: '2026-12-25T08:10:00Z', ...over,
+  last_scan: scan([access()]), running: false, findings: { critical: 0, high: 2, medium: 1, low: 0, info: 0 }, findings_partial: false, findings_scan_id: 's1', findings_at: '2026-12-25T08:10:00Z', ...over,
 })
 const detail = (a: OnlineApplication) => route('GET', `/api/applications/${ID}`, () => ({ application: a, scans: a.last_scan ? [a.last_scan] : [] }))
 const blocked = app({ last_scan: scan([access({ state: 'blocked', reason: 'challenge', refused: 3, probes: 3, tested: 0 })], { verdict: 'inconclusive' }), findings: null, findings_scan_id: null, findings_at: null })
@@ -31,6 +31,7 @@ describe('liste des applications', () => {
     route('GET', '/api/applications', () => ({ items: [
       app(), { ...blocked, id: 'b', name: 'Boutique', running: true },
       app({ id: 'n', name: 'Neuve', last_scan: null, findings: null, state: 'pending' }),
+      app({ id: 'x', name: 'Extranet', findings: { critical: 0, high: 0, medium: 0, low: 0, info: 0 }, findings_partial: true, findings_scan_id: 's0' }),
       app({ id: 'v', name: 'Vide', findings: { critical: 0, high: 0, medium: 0, low: 0, info: 0 }, last_scan: scan([], { access: null }) }),
     ] }))
     await renderApp('/applications', { user: user('operator') })
@@ -44,6 +45,8 @@ describe('liste des applications', () => {
     expect(text('n')).toContain('adresse en cours de vérification')
     expect(text('v')).toContain('Accès non mesuré')
     expect(text('v')).toContain('Rien à corriger')
+    expect(text('x')).toContain('Rien trouvé dans la partie testée')
+    expect(text('x')).toContain('le dernier qui a atteint l’application')
     expect(screen.getByRole('link', { name: 'Gérer les cibles' }).getAttribute('href')).toBe('/system/dast')
   })
 

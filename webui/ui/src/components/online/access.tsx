@@ -32,11 +32,11 @@ export function AccessBadge({ state }: { state: ShownState }) {
 const BADGE = { critical: 'error', high: 'orange', medium: 'warning', low: 'info', info: 'neutral' } as const
 
 /** « 2 hautes, 5 moyennes » : seulement les gravités présentes. */
-export function OpenFindings({ counts }: { counts: SeverityCounts | null }) {
+export function OpenFindings({ counts, partial = false }: { counts: SeverityCounts | null, partial?: boolean }) {
   const { t, tn } = useI18n()
   if (!counts) return <Text type="supporting" color="secondary">{t('online.findingsUnknown')}</Text>
   const present = SEVERITIES.filter(s => counts[s] > 0)
-  if (!present.length) return <Text type="supporting" color="secondary">{t('online.findingsNone')}</Text>
+  if (!present.length) return <Text type="supporting" color="secondary">{t(partial ? 'online.findingsNonePartial' : 'online.findingsNone')}</Text>
   return (
     <HStack gap={1} wrap="wrap">
       {present.map(s => <Badge key={s} variant={BADGE[s]} label={tn(`dashboard.figures.severity.${s}`, counts[s])} />)}

@@ -10,7 +10,7 @@ import type { Queryable } from '../utils/db'
 import { UUID_V4_RE } from '#shared/schemas'
 import {
   accessConclusive, parseAccess, worstAccess,
-  type ModuleAccess, type OnlineApplication, type OnlineScan, type SeverityCounts,
+  type AccessState, type ModuleAccess, type OnlineApplication, type OnlineScan, type SeverityCounts,
 } from '#shared/online'
 
 export const SCAN_HISTORY = 20
@@ -34,9 +34,7 @@ interface ScanRow {
   mode: OnlineScan['mode']
   queued_at: Date
   finished_at: Date | null
-  /** Tous les modules DAST lancés ont fini « ok » : le test a eu lieu en entier. */
-  complete: boolean
-  access: { module_id: string, state: string, detail: Record<string, unknown> }[]
+  access: { module_id: string, state: string, ok: boolean, detail: Record<string, unknown> }[]
 }
 
 const TARGETS = `SELECT t.id::text, t.name, t.url, t.kind, t.mode,
@@ -47,10 +45,10 @@ const TARGETS = `SELECT t.id::text, t.name, t.url, t.kind, t.mode,
  WHERE t.state <> 'removed'`
 
 /** Derniers tests de chaque cible, du plus récent au plus ancien. */
-const SCANS = `SELECT s.*, COALESCE((SELECT jsonb_agg(jsonb_build_object('module_id', a.module_id, 'state', a.state, 'detail', a.detail) ORDER BY a.module_id)
-                         FROM dast_access a WHERE a.scan_id = s.id), '[]'::jsonb) AS access,
-       EXISTS (SELECT 1 FROM scan_modules m JOIN dast_access a ON a.scan_id = m.scan_id AND a.module_id = m.module_id
-                WHERE m.scan_id = s.id AND m.status = 'ok') AS complete
+const SCANS = `SELECT s.*, COALESCE((SELECT jsonb_agg(jsonb_build_object('module_id', a.module_id, 'state', a.state, 'detail', a.detail,
+                                                             'ok', COALESCE(m.status = 'ok', false)) ORDER BY a.module_id)
+                         FROM dast_access a LEFT JOIN scan_modules m ON m.scan_id = a.scan_id AND m.module_id = a.module_id
+                        WHERE a.scan_id = s.id), '[]'::jsonb) AS access
   FROM (SELECT id, dast_target_id::text AS target_id, number, status, verdict, dast_mode AS mode, queued_at, finished_at,
                row_number() OVER (PARTITION BY dast_target_id ORDER BY queued_at DESC, number DESC) AS rank
           FROM scans WHERE dast_target_id = ANY($1::uuid[])) s
@@ -70,10 +68,16 @@ function toScan(r: ScanRow): OnlineScan {
 
 const isDone = (s: { status: string }) => s.status === 'done' || s.status === 'error'
 
-/** Dernier test terminé dont au moins un module a atteint l'application. */
+type AccessRow = ScanRow['access'][number]
+const concluded = (a: AccessRow) => a.ok && accessConclusive(a.state as AccessState)
+
+/** Dernier test terminé dont au moins un module a atteint l'application et fini son travail. */
 function conclusive(scans: ScanRow[]): ScanRow | undefined {
-  return scans.find(s => s.status === 'done' && s.complete && toScan(s).modules.some(m => accessConclusive(m.state)))
+  return scans.find(s => s.status === 'done' && s.access.some(concluded))
 }
+
+/** Un outil manqué ou une application en partie cachée : l'absence de résultat ne vaut que pour la partie vue. */
+const partial = (s: ScanRow) => s.access.some(a => !a.ok || a.state !== 'reached')
 
 async function countFindings(db: Queryable, scanIds: string[]): Promise<Map<string, SeverityCounts>> {
   const out = new Map(scanIds.map(id => [id, { critical: 0, high: 0, medium: 0, low: 0, info: 0 }]))
@@ -99,6 +103,7 @@ function build(t: TargetRow, scans: ScanRow[], counts: Map<string, SeverityCount
     last_scan: last ? toScan(last) : null,
     running: scans.some(s => !isDone(s) && s.status !== 'cancelled'),
     findings: source ? counts.get(source.id) ?? null : null,
+    findings_partial: source ? partial(source) : false,
     findings_scan_id: source?.id ?? null,
     findings_at: source ? (source.finished_at ?? source.queued_at).toISOString() : null,
   }

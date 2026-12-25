@@ -5547,6 +5547,7 @@ export default {
     running: 'Test en cours',
     findingsUnknown: 'Résultats inconnus : aucun test n’a atteint l’application',
     findingsNone: 'Rien à corriger',
+    findingsNonePartial: 'Rien trouvé dans la partie testée',
     findingsFrom: 'Résultats du test du {date}, le dernier qui a atteint l’application.',
     findingsTitle: 'À corriger',
     findingsOpen: 'Voir les résultats',

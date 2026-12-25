@@ -779,16 +779,24 @@ def main(argv):
 
 
 def access(agent):
-    """Accès à la cible (1.6.0, T1), comme la garde de ZAP et Nuclei : si l'exploration n'a ouvert que des
-    pages refusées, le test n'a pas eu lieu. None quand rien n'a été ouvert (déjà dit par le résumé)."""
+    """Accès à la cible (1.6.0, T1), comme la garde de ZAP et Nuclei : si l'exploration n'a ouvert aucune page,
+    ou seulement des pages refusées ou en erreur, le test n'a pas eu lieu. None : codes inconnus, non mesuré."""
+    if not agent.statuses:
+        return {"state": "unreachable", "reason": "no-response", "probes": 0, "refused": 0}
     seen = [s for s in agent.statuses if isinstance(s, int)]
     if not seen:
         return None
-    refused = [s for s in seen if s in (403, 429, 503)]
-    blocked = len(refused) == len(seen)
-    return {"state": "blocked" if blocked else "reached",
-            "reason": ("throttled" if refused[-1] == 429 else "refused") if blocked else None,
-            "probes": len(seen), "refused": len(refused), "last_status": seen[-1]}
+    refused = [s for s in seen if s in (403, 429)]
+    failing = [s for s in seen if s >= 500]
+    state, reason = "reached", None
+    if len(refused) + len(failing) == len(seen):
+        if len(failing) > len(refused):
+            state, reason = "degraded", "errors"
+        else:
+            state, reason = "blocked", "throttled" if refused[-1] == 429 else "refused"
+    elif all(s == 401 for s in seen):
+        state, reason = "auth-required", "login"
+    return {"state": state, "reason": reason, "probes": len(seen), "refused": len(refused), "last_status": seen[-1]}
 
 
 def summary(agent, mask):
