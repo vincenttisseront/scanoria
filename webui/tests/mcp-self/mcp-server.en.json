@@ -231,6 +231,7 @@
               "to-revoke",
               "annotated",
               "not-applicable",
+              "demoted",
               "already-fixed",
               "awaiting-fix",
               "minor",

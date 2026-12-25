@@ -333,7 +333,7 @@ docs/                    # ARCHITECTURE, MODULES, SECURITE, TESTING, RELEASING, 
 - **Dépôt public, mais non annoncé** : rien dans le dépôt ne doit trahir une infrastructure réelle (principe 3), et aucun secret n'y entre jamais ; gitleaks bloque la CI au moindre doute.
 
 ## 13. Itérations
-Chaque fonctionnalité retenue de la section 15 (F1–F20, G1–G20, H1–H10, I1–I26, J1–J16, K1–K16, M1–M8, P1–P7, V1–V10, W1–W20) est rattachée à une itération.
+Chaque fonctionnalité retenue de la section 15 (F1–F20, G1–G20, H1–H10, I1–I26, J1–J16, K1–K16, M1–M8, P1–P7, Q1–Q10, V1–V10, W1–W20) est rattachée à une itération.
 
 | Version | Contenu |
 |---|---|
@@ -352,6 +352,7 @@ Chaque fonctionnalité retenue de la section 15 (F1–F20, G1–G20, H1–H10, I
 | 1.2 | **Chemin critique** (étude `docs/CHEMIN-CRITIQUE.md`), une version par étape : **zones critiques (P1)**, **chemins d'attaque (P2)**, **chaînes toxiques et règles de gate facultatives (P3)**, **chaîne d'approvisionnement renforcée avec GuardDog (P4)**, **CI/CD multi-forges avec poutine (P5)**, **posture des comptes et dépôts avec Legitify (P6)**, **DAST guidé par le chemin critique (P7)** |
 | 1.3 | **Veille vulnérabilités** (étude `docs/VEILLE.md`), une version par étape : **OSV toutes les heures (W1)**, **avis modifiés ou retirés (W15)**, **fins de vie (W8)** ; puis **CVE V5 et Vulnrichment (W2)**, **EUVD (W4)**, **maturité d'exploitation (W7)**, **indice de menace (W14)** ; puis **page Veille (W12)**, **alerte immédiate (W13)**, **abonnements par défaut (W17)**, **couverture de veille (W20)** ; puis **CERT-FR (W5)**, **NVD et CPE (W3)**, **produits hors SBOM (W16)** ; puis **CSAF et VEX des éditeurs (W6)** ; puis **signaux des registres (W9)**, **notes de version amont (W10)**, **alertes des forges (W11)** ; enfin **résumé de veille IA (W18)** et **lot hors ligne de veille (W19)** |
 | 1.4 | **Scanoria comme serveur MCP** (étude `docs/MCP.md`), après la dernière 1.3.x : **point MCP (M1)**, **jetons MCP personnels (M2)**, **outils en lecture (M3)**, **garde-fous MCP (M5)**, **page « Accès MCP » (M8)** et configuration Claude Code (M7) ; puis **outils d'action (M4)** : lancer une analyse, attendre le verdict, demander une exception ; enfin **OAuth 2.1 intégré (M6)**, pont stdio et tunnel MCP documentés (M7) |
+| 1.5 | **Pertinence des analyses**, une version par étape, chacune avec ses écrans : **fiabilité mesurée par règle (Q9)** ; **failles suivies entre fonctions et fichiers (Q1)** ; **validité des secrets hors ligne (Q6)** ; **portée production ou développement (Q4)** ; **fonctions de protection du projet (Q7)** ; **couverture réelle par langage et défauts témoins (Q2)** ; **CVE jusqu'à la fonction (Q5)** ; **variantes d'un résultat confirmé (Q3)** ; **contre-expertise par IA (Q8)** ; **preuve croisée SAST et DAST (Q10)** |
 
 ## 14. Décisions
 **Prises**
@@ -387,11 +388,12 @@ Chaque fonctionnalité retenue de la section 15 (F1–F20, G1–G20, H1–H10, I
 
 - **Scanoria comme serveur MCP M1–M8** (2026-12-19, décision de Vincent, étude `docs/MCP.md`) : toute la série 1.4 retenue, après la série 1.3. Serveur dans l'appliance (*Streamable HTTP*, `https://<nom>/mcp`), sans nouveau nom ni certificat. **D1** : jetons MCP personnels à durée limitée en 1.4.0, puis OAuth 2.1 intégré en 1.4.4 (numéro décalé par les correctifs 1.4.1 et 1.4.3), connecté à l'authentification existante (locale, LDAP, OIDC). **D2** : Claude peut lire, lancer une analyse et demander une exception ; tout appel MCP est **non humain**, plafonné au rôle `operator`, et n'approuve jamais rien (J15) ; aucun outil de tri, de réglage, de DAST actif ni de déploiement. **D3** : accès par le réseau local (Claude Code, pont stdio) ; claude.ai et Claude Desktop par le **tunnel MCP de Claude Enterprise**, documenté et posé hors de l'appliance ; **aucune exposition publique**. Un projet « aucun envoi à l'IA » est invisible par MCP.
 - **Audit des agents IA et prompt de correction** (2026-12-22, demande de Vincent, d'après une comparaison avec un scanner SaaS), version 1.4.14 : module `agent-check` de l'appliance (réglages d'agents de codage, serveurs MCP, hooks, agents en CI ; gravités ≤ medium, sans IA) et prompt de correction à copier dans un agent, rédigé sans IA, pour un résultat ou une analyse. L'appliance n'envoie rien ; données du dépôt délimitées et masquées comme pour MCP ; refusé pour un projet « aucun envoi à l'IA ». Règles « application SaaS », score par projet et relecture IA de la logique métier : proposés, non retenus à ce jour.
+- **Pertinence des analyses Q1–Q10** (2026-12-25, décision de Vincent : « go pour les 10, en plus de la partie fonctionnelle gère les nouveaux écrans ») : toute la série 1.5 retenue, chaque fonctionnalité avec son écran. Aucune ne change seule un verdict ni une gravité ; « inconnu » n'est jamais « sans risque » ; un nouveau résultat réel suit les quality gates habituels. L'analyse d'appels d'OSV-Scanner est écartée pour Q5 : elle exécute du code du dépôt (`build.rs`) et ne marche pas hors ligne.
 
 **Ouvertes**
 - Aucune à ce jour.
 
-## 15. Fonctionnalités retenues (F1–F20, G1–G20, H1–H10, I1–I26, J1–J16, K1–K16, M1–M8, P1–P7, V1–V10, W1–W20)
+## 15. Fonctionnalités retenues (F1–F20, G1–G20, H1–H10, I1–I26, J1–J16, K1–K16, M1–M8, P1–P7, Q1–Q10, V1–V10, W1–W20)
 
 ### Console
 | # | Fonctionnalité | Ce qu'elle doit faire |
@@ -612,6 +614,22 @@ Retenues le 2026-12-19 (décision de Vincent). Détail : `docs/MCP.md`. But : qu
 | M6 | OAuth 2.1 intégré | Code + PKCE, Client ID Metadata Documents, audience RFC 8707, métadonnées RFC 9728 et RFC 8414 ; connexion par l'authentification existante, sans réglage nouveau |
 | M7 | Kit et documentation | Configuration Claude Code et Claude Desktop dans le kit F20 (AC interne comprise), pont stdio `scanoria-mcp`, tunnel MCP de Claude Enterprise documenté ; aucune exposition publique |
 | M8 | Page « Accès MCP » | Interrupteur global, jetons de tous les utilisateurs pour l'administrateur, journal des appels MCP, modale d'information au premier jeton (ce que Claude lira et qui quitte le réseau depuis le poste) |
+
+### Pertinence des analyses (Q1–Q10)
+Retenues le 2026-12-25 (décision de Vincent). But : moins de bruit et moins de failles manquées, avec des chiffres mesurés. Aucune n'agit seule sur un verdict ou une gravité.
+
+| # | Fonctionnalité | Ce qu'elle doit faire |
+|---|---|---|
+| Q1 | Failles suivies entre fonctions et fichiers | Suivi des données d'Opengrep entre fonctions puis entre fichiers ; règles d'injection converties en règles de teinte ; chemin de la donnée affiché étape par étape sur la fiche résultat |
+| Q2 | Couverture réelle par langage | Nombre de règles actives par langage et par type de faille ; langage compté comme couvert seulement s'il a des règles ; défauts témoins posés dans une copie temporaire du projet, analysés sans être exécutés, hors verdict |
+| Q3 | Variantes d'un résultat confirmé | Même défaut cherché ailleurs dans le projet, puis dans les autres (métadonnées seulement, section 3.5) ; règle proposée par I12, gardée après validation |
+| Q4 | Portée production ou développement | Dépendance ou fichier livré, de développement seulement, ou indéterminé (lockfiles, étapes de Dockerfile, `.dockerignore`) ; joue sur la priorité et « À corriger » ; un paquet malveillant bloque toujours |
+| Q5 | CVE vérifiées jusqu'à la fonction | Fonctions vulnérables lues dans les avis Go et RustSec, ou déduites du correctif (moins fiable, dit comme tel), cherchées dans le code sans exécution |
+| Q6 | Validité des secrets hors ligne | Expiration d'un jeton ou d'un certificat, clé d'exemple connue, somme de contrôle : calculées dans le conteneur confiné, seule la conclusion en sort, jamais la valeur |
+| Q7 | Fonctions de protection du projet | Fonctions de nettoyage déduites des faux positifs, par type de faille, validées par un administrateur avec un motif ; déclaration dans `.scanoria.yml` = demande |
+| Q8 | Contre-expertise par IA | Seconde passe qui tente de réfuter puis de prouver un résultat à partir du chemin de Q1 ; désaccord = « à vérifier par une personne » ; ne ferme rien ; mesurée par I23 |
+| Q9 | Fiabilité mesurée par règle | Jugements des personnes comptés par outil et par règle, par projet et pour l'appliance ; rien avant 5 jugements ; ni règle de tri ni compte non humain ; règle bruyante signalée avec deux remèdes : règle de tri F4 limitée à un dossier, ou mise de côté datée et motivée, hors de « À corriger » mais jamais hors du verdict |
+| Q10 | Preuve croisée SAST et DAST | Résultat de code et résultat dynamique sur la même route reliés : « prouvé », en tête de liste ; l'absence de preuve ne baisse jamais la priorité |
 
 ### Délais d'analyse (V1–V10)
 Retenus le 2026-11-24. Référence : **2 vCPU / 4 Go** (D6). Gains estimés, **mesurés** par une batterie de référence en CI (conteneurs bornés à 2 vCPU / 4 Go, même jeu de dépôts à chaque version) ; une régression de plus de 15 % est signalée. Aucune optimisation n'affaiblit G11 (reproductibilité), G13 (échec par défaut) ni le confinement (section 6.4). Complètent G17 et G18.

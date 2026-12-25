@@ -103,6 +103,8 @@ The list and the exports open on **To fix**: only what needs action. The
   range is wrong and no other tool reports the vulnerability;
 - **Quality and good practices**: code quality, unpinned package versions,
   missing HEALTHCHECK…; the "quality" filter shows quality findings too;
+- **Rule set aside**: a person set this rule aside until a given date because it
+  is unreliable here (section 5);
 - **Low and informational**: filtering on these severities shows them too.
 
 All vulnerabilities of one version of a component take **one row**, with the
@@ -158,6 +160,16 @@ until …` or `fixed`.
   end date. An administrator approves or refuses it; it becomes blocking
   again when it expires. You cannot approve your own request, nor an
   exception about your own commit.
+- **Rule reliability** (*Follow-up* menu): what tools and their rules are worth,
+  judging by your triage. A confirmed finding, an accepted risk or a revoked
+  secret counts for the rule, a false positive counts against it. Nothing is
+  concluded below 5 judgements, and neither triage rules nor "agent" or "bot"
+  accounts count. For a *noisy* rule (at least 80% false positives), the page
+  suggests a triage rule limited to the folder of its false positives, or
+  **setting it aside** with a reason and an end date: its findings leave "To
+  fix", except those that are critical, exploited, secrets or blocking. **The
+  verdict does not change.** Only an administrator can do it for the whole
+  appliance.
 - **My findings**: findings assigned to you by the repository's
   `CODEOWNERS` file.
 
