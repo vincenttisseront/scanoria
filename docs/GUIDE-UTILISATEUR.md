@@ -130,6 +130,10 @@ le certificat expire, les versions de TLS acceptées et les failles connues.
 Vous êtes prévenu 30 jours puis 7 jours avant l'échéance. La partie « Nom de
 domaine » signale une adresse qui a changé ou un alias abandonné.
 
+Avec le module « Scripts servis par une application », le même onglet liste les
+bibliothèques JavaScript que vos utilisateurs reçoivent vraiment, leurs failles
+et la version qui les corrige, ainsi que les scripts venus d'un autre site.
+
 ## 4. Lire les résultats
 
 **Résultats** réunit ce que tous les outils ont trouvé, dans un format

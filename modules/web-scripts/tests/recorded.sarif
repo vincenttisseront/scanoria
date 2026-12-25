@@ -1,0 +1,291 @@
+{
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "Scanoria web-scripts",
+          "version": "1.0.0",
+          "informationUri": "https://github.com/vincenttisseront/scanoria",
+          "rules": [
+            {
+              "id": "web-scripts/bootstrap",
+              "name": "Vulnerable JavaScript library online",
+              "shortDescription": {
+                "text": "Vulnerable JavaScript library online: bootstrap"
+              },
+              "fullDescription": {
+                "text": "The application serves a version of bootstrap that has known vulnerabilities to its users."
+              },
+              "help": {
+                "text": "The application serves a version of bootstrap that has known vulnerabilities to its users. Update the library in the code, then deploy."
+              },
+              "properties": {
+                "severity": "medium",
+                "tags": [
+                  "dast",
+                  "CWE-1395"
+                ]
+              }
+            },
+            {
+              "id": "web-scripts/jquery",
+              "name": "Vulnerable JavaScript library online",
+              "shortDescription": {
+                "text": "Vulnerable JavaScript library online: jquery"
+              },
+              "fullDescription": {
+                "text": "The application serves a version of jquery that has known vulnerabilities to its users."
+              },
+              "help": {
+                "text": "The application serves a version of jquery that has known vulnerabilities to its users. Update the library in the code, then deploy."
+              },
+              "properties": {
+                "severity": "medium",
+                "tags": [
+                  "dast",
+                  "CWE-1395"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "invocations": [
+        {
+          "executionSuccessful": true
+        }
+      ],
+      "properties": {
+        "scanoria": {
+          "wrapper": "1.1.0",
+          "truncated": false,
+          "online": {
+            "scripts": {
+              "pages": 1,
+              "complete": true,
+              "libraries": [
+                {
+                  "name": "bootstrap",
+                  "version": "3.3.7",
+                  "by": "url",
+                  "third_party": true,
+                  "urls": [
+                    "https://cdn.exemple.test/bootstrap/3.3.7/js/bootstrap.min.js"
+                  ],
+                  "fixed_in": null,
+                  "vulns_total": 8,
+                  "vulns": [
+                    {
+                      "ids": [
+                        "CVE-2018-20676",
+                        "GHSA-3mgp-fx93-9xv5"
+                      ],
+                      "severity": "medium",
+                      "summary": "In Bootstrap before 3.4.0, XSS is possible in the tooltip data-viewport attribute."
+                    },
+                    {
+                      "ids": [
+                        "CVE-2018-20677",
+                        "GHSA-ph58-4vrj-w6hr"
+                      ],
+                      "severity": "medium",
+                      "summary": "In Bootstrap before 3.4.0, XSS is possible in the affix configuration target property."
+                    },
+                    {
+                      "ids": [
+                        "CVE-2018-14040",
+                        "GHSA-3wqf-4x89-9g79"
+                      ],
+                      "severity": "medium",
+                      "summary": "XSS in collapse data-parent attribute"
+                    },
+                    {
+                      "ids": [
+                        "CVE-2018-14042",
+                        "GHSA-7mvr-5x2g-wfc8"
+                      ],
+                      "severity": "medium",
+                      "summary": "XSS in data-container property of tooltip"
+                    },
+                    {
+                      "ids": [
+                        "CVE-2016-10735",
+                        "GHSA-4p24-vmcr-4gqj"
+                      ],
+                      "severity": "medium",
+                      "summary": "XSS is possible in the data-target attribute."
+                    },
+                    {
+                      "ids": [
+                        "CVE-2019-8331",
+                        "GHSA-9v3m-8fp8-mj99"
+                      ],
+                      "severity": "medium",
+                      "summary": "XSS in data-template, data-content and data-title properties of tooltip/popover"
+                    },
+                    {
+                      "ids": [
+                        "CVE-2024-6485",
+                        "GHSA-vxmc-5x29-h64v"
+                      ],
+                      "severity": "medium",
+                      "summary": "Bootstrap Cross-Site Scripting (XSS) vulnerability for data-* attributes"
+                    },
+                    {
+                      "ids": [],
+                      "severity": "low",
+                      "summary": "Bootstrap before 4.0.0 is end-of-life and no longer maintained."
+                    }
+                  ]
+                },
+                {
+                  "name": "jquery",
+                  "version": "1.12.4",
+                  "by": "content",
+                  "third_party": false,
+                  "urls": [
+                    "/js/vendor.js"
+                  ],
+                  "fixed_in": "3.5.0",
+                  "vulns_total": 6,
+                  "vulns": [
+                    {
+                      "ids": [],
+                      "severity": "medium",
+                      "summary": "parseHTML() executes scripts in event handlers"
+                    },
+                    {
+                      "ids": [
+                        "CVE-2015-9251",
+                        "GHSA-rmxg-73gg-4p98"
+                      ],
+                      "severity": "medium",
+                      "summary": "3rd party CORS request may execute"
+                    },
+                    {
+                      "ids": [
+                        "CVE-2019-11358",
+                        "GHSA-6c3j-c64m-qhgq"
+                      ],
+                      "severity": "medium",
+                      "summary": "jQuery before 3.4.0, as used in Drupal, Backdrop CMS, and other products, mishandles jQuery.extend(true, {}, ...) because of Object.prototype pollution"
+                    },
+                    {
+                      "ids": [
+                        "CVE-2020-11023",
+                        "GHSA-jpcq-cgw6-v4j6"
+                      ],
+                      "severity": "medium",
+                      "summary": "passing HTML containing <option> elements from untrusted sources - even after sanitizing it - to one of jQuery's DOM manipulation methods (i.e. .html(), .append(), and others) may execute untrusted code."
+                    },
+                    {
+                      "ids": [
+                        "CVE-2020-11022",
+                        "GHSA-gxr4-xjj5-5px2"
+                      ],
+                      "severity": "medium",
+                      "summary": "Regex in its jQuery.htmlPrefilter sometimes may introduce XSS"
+                    },
+                    {
+                      "ids": [],
+                      "severity": "low",
+                      "summary": "jQuery 1.x and 2.x are End-of-Life and no longer receiving security updates"
+                    }
+                  ]
+                }
+              ],
+              "libraries_total": 2,
+              "scripts": [
+                {
+                  "path": "/js/app.js",
+                  "state": "unknown"
+                },
+                {
+                  "path": "/js/vendor.js",
+                  "state": "recognised"
+                }
+              ],
+              "scripts_total": 2,
+              "states": {
+                "unread": 0,
+                "partial": 0,
+                "unknown": 1,
+                "recognised": 1
+              },
+              "third_parties": [
+                {
+                  "host": "cdn.exemple.test",
+                  "scripts": 1,
+                  "without_integrity": 1
+                }
+              ],
+              "third_total": 1
+            }
+          },
+          "access": {
+            "state": "reached",
+            "reason": null,
+            "pace": "recette",
+            "rate": 50,
+            "slowdowns": 0,
+            "probes": 8,
+            "refused": 0,
+            "baseline_ms": 0,
+            "during_ms": 0,
+            "last_status": 200
+          }
+        }
+      },
+      "results": [
+        {
+          "ruleId": "web-scripts/bootstrap",
+          "level": "warning",
+          "message": {
+            "text": "bootstrap 3.3.7 is served by the application (from the address of the script); 8 known vulnerabilities: CVE-2018-20676, GHSA-3mgp-fx93-9xv5, CVE-2018-20677, GHSA-ph58-4vrj-w6hr, CVE-2018-14040, GHSA-3wqf-4x89-9g79, CVE-2018-14042, GHSA-7mvr-5x2g-wfc8"
+          },
+          "partialFingerprints": {
+            "scanoriaDast/v1": "624033d66bdb682eaad0c768592e1902"
+          },
+          "properties": {
+            "url": "https://cdn.exemple.test/bootstrap/3.3.7/js/bootstrap.min.js",
+            "severity": "medium"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "bootstrap/3.3.7/js/bootstrap.min.js"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "web-scripts/jquery",
+          "level": "warning",
+          "message": {
+            "text": "jquery 1.12.4 is served by the application (read in the script); 6 known vulnerabilities: CVE-2015-9251, GHSA-rmxg-73gg-4p98, CVE-2019-11358, GHSA-6c3j-c64m-qhgq, CVE-2020-11023, GHSA-jpcq-cgw6-v4j6, CVE-2020-11022, GHSA-gxr4-xjj5-5px2; fixed in 3.5.0"
+          },
+          "partialFingerprints": {
+            "scanoriaDast/v1": "bdb78ebe5f708ce125f18150b521897d"
+          },
+          "properties": {
+            "url": "https://192.0.2.10:8443/js/vendor.js",
+            "severity": "medium"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "js/vendor.js"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

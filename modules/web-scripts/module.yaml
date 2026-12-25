@@ -1,0 +1,57 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Vincent Tisseront
+#
+# Module web-scripts (1.6.13, T7) : bibliothèques JavaScript réellement servies par
+# une application en ligne autorisée. Lecture seule : les pages, puis les scripts
+# de l'application, jamais exécutés. Un script tiers est listé, jamais demandé.
+# Outil de l'appliance (scan-tools/dast, bibliothèque standard) et base de
+# Retire.js montée en lecture seule (feed retire-db).
+#
+# Gravités ≤ medium : aucun verdict ne change avec le gate par défaut.
+id: web-scripts
+name: Scripts servis par une application
+description:
+  fr: Relève les bibliothèques JavaScript qu'une application en ligne envoie à ses utilisateurs, signale les versions vulnérables et liste les scripts venus d'un autre site.
+  en: Lists the JavaScript libraries an online application sends to its users, reports vulnerable versions and lists scripts loaded from another site.
+type: scanner
+categories: [dast]
+license:
+  spdx: AGPL-3.0-or-later
+  url: https://spdx.org/licenses/AGPL-3.0-or-later.html
+  restrictions: none
+  verified_at: "2026-12-25"
+upstream:
+  homepage: https://www.python.org/
+  source: https://github.com/docker-library/python
+image: docker.io/library/python@sha256:7249d5587b78209a006dc4a3b5340678f84ea729239193aa559962cd8c1fce50
+version: "1.0.0"
+resources: { min_ram_mb: 256, min_cpu: 1, disk_mb: 200 }
+hostname: null
+requires: { modules: [git-fetch], feeds: [retire-db], appliance: ">=1.6.13" }
+conflicts: []
+needs: { sysctl: {}, postgres: false }
+options:
+  type: object
+  additionalProperties: false
+  properties: {}
+scan:
+  inputs: [repo, archive]
+  command: ["python3", "-I", "/scanoria/web_scripts.py", "--out=/out/scripts.sarif"]
+  tool: dast
+  env:
+    PYTHONDONTWRITEBYTECODE: "1"
+    SCANORIA_RETIRE_DB: /feeds/retire-db
+  timeout_s: 1200
+  network: target
+  exit_codes_ok: [0]
+outputs:
+  sarif: { path: /out/scripts.sarif, version: "2.1.0" }
+testbed:
+  path: testbed/
+  expect:
+    # /js/vendor.js porte l'en-tête de jQuery 1.12.4.
+    - { rule: web-scripts/jquery, category: dast, min: 1 }
+    # Script d'un tiers, jamais demandé : version lue dans son adresse.
+    - { rule: web-scripts/bootstrap, category: dast, min: 1 }
+health: { command: ["python3", "--version"] }
+upgrade: { policy: on-demand }

@@ -1237,8 +1237,10 @@ WATCH_FORMATS = ("cvelist-zip", "euvd-dumps", "exploitdb-csv", "msf-json", "nucl
 # 1.3.3 (W5, W3) et 1.3.4 (W6) : sources incrémentales, qui repartent de la base active
 # (advisoryfeeds.py, csaffeed.py).
 ADVISORY_FORMATS = ("certfr-json", "nvd-api", "csaf-providers")
-INTEL_FORMATS = ("epss-csv", "kev-json", "eol-json") + WATCH_FORMATS + ADVISORY_FORMATS
+# retire-json (1.6.13, T7) n'est pas exportée : le module web-scripts lit la base montée.
+INTEL_FORMATS = ("epss-csv", "kev-json", "eol-json", "retire-json") + WATCH_FORMATS + ADVISORY_FORMATS
 MAX_EOL_JSON = 64 << 20
+MAX_RETIRE_JSON = 32 << 20
 MAX_RELEASES_JSON = 16 << 20
 MAX_CVELIST_ZIP = 2 << 30
 MAX_WATCH_FILE = {"euvd-dumps": 128 << 20, "exploitdb-csv": 64 << 20, "msf-json": 96 << 20,
@@ -1395,7 +1397,7 @@ def fetch_intel(m, ref, work, deadline, options=None):
     if fmt in ADVISORY_FORMATS:
         return fetch_advisory(m, fmt, ref, work, deadline, options)
     dest = os.path.join(work, "download")
-    limit = {"epss-csv": MAX_EPSS_GZ, "kev-json": MAX_KEV_JSON, "eol-json": MAX_EOL_JSON}[fmt]
+    limit = {"epss-csv": MAX_EPSS_GZ, "kev-json": MAX_KEV_JSON, "eol-json": MAX_EOL_JSON, "retire-json": MAX_RETIRE_JSON}[fmt]
     _expect_200(curl(ref, dest, limit, deadline.left()), fmt)
     data = os.path.join(work, "data")
     os.mkdir(data, 0o700)
@@ -1404,6 +1406,8 @@ def fetch_intel(m, ref, work, deadline, options=None):
         details = parse_epss(dest, out)
     elif fmt == "kev-json":
         details = parse_kev(dest, out)
+    elif fmt == "retire-json":
+        details = parse_retire_file(dest, out)
     else:
         details = parse_eol_file(dest, out)
     os.unlink(dest)
@@ -1563,6 +1567,17 @@ def parse_eol_file(path, out):
         return eolfeed.parse_eol(doc, out)
     except eolfeed.Invalid as e:
         raise DownloadError("end-of-life document refused (%s)" % e)
+
+
+def parse_retire_file(path, out):
+    """Bibliothèques JavaScript vulnérables (1.6.13, T7) : base de Retire.js."""
+    from . import retirefeed
+    try:
+        return retirefeed.parse_retire(common.load_json_file(path, MAX_RETIRE_JSON), out)
+    except (OSError, common.JsonError):
+        raise DownloadError("library document is not valid JSON")
+    except retirefeed.Invalid as e:
+        raise DownloadError("library document refused (%s)" % e)
 
 
 def export_path(mid):

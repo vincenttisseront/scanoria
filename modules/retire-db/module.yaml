@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Vincent Tisseront
+#
+# Bibliothèques JavaScript vulnérables (module feed, 1.6.13, T7). Le helper
+# télécharge chaque jour le document complet du projet Retire.js, le valide
+# (retirefeed.py) et le réduit à une ligne par bibliothèque. Aucune requête ne
+# cite une bibliothèque vue dans nos projets ou nos applications. Lue par le
+# seul module web-scripts. Licence relevée le 2026-12-25 dans le paquet npm
+# retire 6.1.3 (Apache-2.0).
+id: retire-db
+name: Base Retire.js
+description:
+  fr: Bibliothèques JavaScript connues pour être vulnérables (projet Retire.js), mises à jour chaque jour.
+  en: JavaScript libraries known to be vulnerable (Retire.js project), updated daily.
+type: feed
+categories: [dast]
+license:
+  spdx: Apache-2.0
+  url: https://github.com/RetireJS/retire.js/blob/master/LICENSE.md
+  restrictions: none
+  verified_at: "2026-12-25"
+upstream:
+  homepage: https://retirejs.github.io/retire.js/
+  source: https://github.com/RetireJS/retire.js
+version: "5"
+resources: { min_ram_mb: 64, min_cpu: 0.1, disk_mb: 20 }
+hostname: null
+requires: { modules: [], feeds: [], appliance: ">=1.6.13" }
+conflicts: []
+options:
+  type: object
+  additionalProperties: false
+  properties: {}
+feed:
+  format: retire-json
+  mount: /feeds/retire-db
+  max_age_days: 14
+  source:
+    kind: https
+    ref: "https://raw.githubusercontent.com/RetireJS/retire.js/master/repository/jsrepository-v5.json"
+  schedule: daily

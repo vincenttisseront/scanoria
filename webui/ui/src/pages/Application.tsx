@@ -30,6 +30,7 @@ import { AccessBadge, OpenFindings, shownState } from '../components/online/acce
 import { AccountPanel } from '../components/online/account'
 import { ChangesPanel, MonitoredBadge, MonitoringPanel } from '../components/online/monitoring'
 import { RoutesPanel, type RoutesView } from '../components/online/routes'
+import { ScriptsPanel, type ScriptsView } from '../components/online/scripts'
 import { DnsPanel, TlsPanel, type DnsView, type TlsView } from '../components/online/tls'
 import { Panel } from '../components/Panel'
 import { useFormat } from '../lib/format'
@@ -38,7 +39,7 @@ import { useSession } from '../lib/session'
 import { useLiveQuery } from '../lib/useLiveQuery'
 import { PageFrame } from '../shell/PageFrame'
 
-interface Detail { application: OnlineApplication, scans: OnlineScan[], monitoring: Monitoring | null, account: TestAccount | null, routes: RoutesView | null, tls: TlsView | null, dns: DnsView | null, ready: string[] }
+interface Detail { application: OnlineApplication, scans: OnlineScan[], monitoring: Monitoring | null, account: TestAccount | null, routes: RoutesView | null, tls: TlsView | null, scripts: ScriptsView | null, dns: DnsView | null, ready: string[] }
 
 /** Faits mesurés d'un outil ; une mesure absente n'est pas affichée. */
 function ModuleFacts({ m }: { m: ModuleAccess }) {
@@ -142,6 +143,7 @@ function Content({ detail, reload }: { detail: Detail, reload: () => Promise<voi
         <>
           <TlsPanel tls={detail.tls} ready={detail.ready.includes('sslyze')} />
           <DnsPanel dns={detail.dns} />
+          <ScriptsPanel scripts={detail.scripts} ready={detail.ready.includes('web-scripts')} />
           <RoutesPanel routes={detail.routes} ready={detail.ready.includes('online-check')} />
         </>
       )}

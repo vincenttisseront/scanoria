@@ -14,9 +14,12 @@ import {
 } from '#shared/online'
 import { accountOf } from './account'
 import { monitoringOf } from './monitor'
-import { lastRoutes, ONLINE_CHECK, readyModules, type RoutesView } from './routes'
-import { lastDns, lastTls, TLS_MODULE, type TlsView } from './tls'
-import type { DnsReport } from '#shared/online-tls'
+import { FACT_MODULE, lastFact, type FactSource } from './facts'
+import { readyModules } from './routes'
+import { lastDns } from './tls'
+import type { RoutesReport } from '#shared/online-routes'
+import type { ScriptsReport } from '#shared/online-scripts'
+import type { DnsReport, TlsReport } from '#shared/online-tls'
 
 export const SCAN_HISTORY = 20
 
@@ -134,8 +137,9 @@ export interface ApplicationDetail {
   scans: OnlineScan[]
   monitoring: Monitoring | null
   account: TestAccount | null
-  routes: RoutesView | null
-  tls: TlsView | null
+  routes: (RoutesReport & FactSource) | null
+  tls: (TlsReport & FactSource) | null
+  scripts: (ScriptsReport & FactSource) | null
   dns: (DnsReport & { at: string }) | null
   /** Modules des contrôles en ligne installés et actifs. */
   ready: string[]
@@ -150,6 +154,7 @@ export async function getApplication(db: Queryable, id: string, withUsername = f
   const scans = byTarget.get(t.id) ?? []
   return {
     application: build(t, scans, counts), scans: scans.map(toScan), monitoring: await monitoringOf(db, t.id), account: await accountOf(db, t.id, withUsername),
-    routes: await lastRoutes(db, t.id), tls: await lastTls(db, t.id), dns: await lastDns(db, t.id), ready: await readyModules([ONLINE_CHECK, TLS_MODULE]),
+    routes: await lastFact(db, t.id, 'routes'), tls: await lastFact(db, t.id, 'tls'), scripts: await lastFact(db, t.id, 'scripts'), dns: await lastDns(db, t.id),
+    ready: await readyModules(Object.values(FACT_MODULE)),
   }
 }

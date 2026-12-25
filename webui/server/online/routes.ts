@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Vincent Tisseront
 //
-// T4 (1.6.9) : routes du code transmises au module online-check, et dernier
-// relevé d'une application.
+// T4 (1.6.3) : routes du code transmises au module online-check ; modules des
+// contrôles en ligne installés.
 
 import { readModulesState } from '../utils/catalog'
 import { getConfig } from '../utils/config'
 import type { Queryable } from '../utils/db'
-import { parseRoutes, type RoutesReport } from '#shared/online-routes'
 import type { ScanJob } from '../scans/contract'
 
 export const ONLINE_CHECK = 'online-check'
@@ -38,19 +37,6 @@ export async function codeRoutes(db: Queryable, projectId: string): Promise<Rout
     items.push(item)
   }
   return { commit: r.commit_sha, items }
-}
-
-export interface RoutesView extends RoutesReport { scan_id: string, scan_number: number, at: string }
-
-/** Dernier relevé de l'application ; null : le module n'a encore rien relevé. */
-export async function lastRoutes(db: Queryable, targetId: string): Promise<RoutesView | null> {
-  const { rows } = await db.query<{ id: string, number: number, at: Date, data: unknown }>(
-    `SELECT s.id::text, s.number, COALESCE(s.finished_at, s.queued_at) AS at, f.data
-       FROM dast_facts f JOIN scans s ON s.id = f.scan_id
-      WHERE s.dast_target_id = $1 AND f.kind = 'routes' ORDER BY s.queued_at DESC, s.number DESC LIMIT 1`, [targetId])
-  const r = rows[0]
-  const report = r ? parseRoutes(r.data) : null
-  return r && report ? { ...report, scan_id: r.id, scan_number: r.number, at: r.at.toISOString() } : null
 }
 
 /** Parmi ces modules, ceux installés et actifs ; pour les autres, l'écran dit quoi installer. */

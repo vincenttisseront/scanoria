@@ -183,7 +183,7 @@ export function watchMatches(w: WatchTarget, ecosystem: unknown, name: unknown):
  * vérifiée par les tests). Les bases des scanners (trivy-db, grype-db)
  * suivent leurs scanners.
  */
-export const WATCH_FEEDS = ['osv-db', 'epss', 'kev', 'eol', 'cvelist', 'euvd', 'exploitdb', 'metasploit-meta', 'nuclei-cves', 'cert-fr', 'nvd-cpe', 'csaf'] as const
+export const WATCH_FEEDS = ['osv-db', 'epss', 'kev', 'eol', 'cvelist', 'euvd', 'exploitdb', 'metasploit-meta', 'nuclei-cves', 'cert-fr', 'nvd-cpe', 'csaf', 'retire-db'] as const
 
 /** W19 (G16) : instantané pris sans pouvoir lire l'état des bases ; le gate les compte toutes sans date (G13). */
 export const WATCH_FEEDS_UNKNOWN = '*'

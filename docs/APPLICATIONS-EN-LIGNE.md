@@ -24,7 +24,7 @@ Une application qui sert de vrais utilisateurs ne se teste pas comme une recette
 | T3 | Parcours connecté vérifié (compte de test, navigateur confiné) | 1.6.7 |
 | T4 | Routes du code comparées aux routes en ligne | 1.6.9 |
 | T8 | TLS, certificats et DNS | 1.6.11 |
-| T7 | Scripts et bibliothèques réellement servis | à suivre |
+| T7 | Scripts et bibliothèques réellement servis | 1.6.13 |
 | T6 | Sessions et droits par rôle, avec deux comptes de test | à suivre |
 | T5 | Tests d'API à partir de leur description | à suivre |
 | T10 | Vérification immédiate d'une nouvelle faille exploitée | à suivre |
@@ -120,3 +120,17 @@ Limites : le choix des adresses à ne pas demander se fait sur leurs mots ; un l
 ![Certificat, chiffrement et nom de domaine](captures/applications-en-ligne/tls.webp)
 
 Limites : la lecture DNS se fait depuis l'appliance ; un DNS interne peut répondre autrement que celui d'Internet. Un alias sans adresse n'est pas la preuve qu'un tiers peut le réserver. Seule l'adresse épinglée est testée : derrière un répartiteur, un autre serveur peut avoir d'autres réglages. L'échéance vient du dernier relevé : sans module actif, les alertes suivent ce dernier relevé, et la page le dit.
+
+## 9. T7 : scripts et bibliothèques réellement servis
+
+- **Module `web-scripts`** (outil de l'appliance, `scan-tools/dast/web_scripts.py`) : il visite les pages (40 en production, 120 en recette), relève les scripts qu'un navigateur chargerait (`script`, `modulepreload`, `preload`), puis lit ceux de l'application (60 ou 150 au plus, 4 Mio chacun). Rien n'est exécuté et le compte de test n'est jamais utilisé.
+- **Base `retire-db`** : document `jsrepository-v5.json` de Retire.js (Apache-2.0), téléchargé en entier chaque jour par le helper, validé et réduit. Elle voyage dans les lots signés et suit la fraîcheur obligatoire (G16, 14 jours). Aucune requête ne cite une bibliothèque vue chez nous.
+- **Reconnaissance** : adresse, nom de fichier, contenu et empreinte, comme Retire.js 6. Vérifiée à la livraison sur 236 fichiers de dix bibliothèques publiques : mêmes bibliothèques, versions et failles que l'outil d'origine. Les règles de Retire.js qui exécutent le script ou analysent son code ne sont pas reprises. La comparaison d'un script est interrompue après 20 secondes ; il est alors « lu en partie ».
+- **Scripts d'un tiers** : comptés par site, jamais demandés. Leur version n'est connue que si leur adresse la dit, et l'écran le précise.
+- **Résultats** : `web-scripts/<bibliothèque>`, un par version en ligne, `medium` au plus : rien ne prouve que la fonction vulnérable est utilisée. La gravité de chaque faille est montrée sur la page de l'application.
+
+![Scripts envoyés aux utilisateurs](captures/applications-en-ligne/scripts.webp)
+
+Un script dont l'adresse annonce une action (« delete », « logout ») n'est jamais demandé : il est compté comme non lu. Un relevé arrêté par la limite de temps, de pages ou de scripts est affiché comme incomplet.
+
+Limites, rappelées sur l'écran : un script chargé par un autre script pendant l'exécution, ou écrit directement dans la page, n'est pas vu. Une bibliothèque fondue dans un fichier construit peut perdre son en-tête et rester « non reconnue ». Une page derrière la connexion n'est pas visitée.
