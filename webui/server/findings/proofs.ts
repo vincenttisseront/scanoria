@@ -46,7 +46,7 @@ const MAX_PAIRS = 100_000
 /** Segments d'un chemin ; null : segment variable (:id, {id}, <int:id>, [id]), '*' : tout le reste. */
 function routeSegments(path: string): (string | null)[] {
   return path.split('/').filter(Boolean).map((s) => {
-    if (s === '*' || s === '**' || /^\[\[?\.\.\./.test(s) || /^\{\w*[*]|\*\}$|^:\w+\*$|^<path:/.test(s) || /^\{\*/.test(s) || /^\*/.test(s)) return '*'
+    if (s.startsWith('*') || s.startsWith('<path:') || s.endsWith('*}') || /^\[\[?\.\.\./.test(s) || /^\{\w*\*/.test(s) || /^:\w+\*$/.test(s)) return '*'
     return /[:{<[(*?\\]/.test(s) ? null : s
   })
 }
