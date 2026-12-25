@@ -25,7 +25,7 @@ export type ReachLocationCtx = z.infer<typeof ReachLocationSchema>
 
 export const ReachContext = z.strictObject({
   index: z.strictObject({
-    languages: z.array(z.enum(['javascript', 'typescript', 'python', 'go', 'java'])).max(10),
+    languages: z.array(z.enum(['javascript', 'typescript', 'python', 'go', 'java', 'rust'])).max(10),
     files: z.number().int().min(0).max(10_000_000),
     truncated: z.boolean(),
   }),
@@ -50,6 +50,7 @@ export function ecosystemLanguages(ecosystem: string | null | undefined): string
     case 'pypi': return ['python']
     case 'go': case 'golang': return ['go']
     case 'maven': return ['java']
+    case 'cargo': case 'crates.io': return ['rust']
     default: return []
   }
 }
@@ -87,6 +88,9 @@ export function moduleMatches(ecosystem: string | null | undefined, name: string
     }
     case 'go': case 'golang':
       return module === name || module.startsWith(`${name}/`)
+    case 'cargo': case 'crates.io':
+      // Le premier segment d'un chemin Rust est le nom de la caisse, tirets devenus « _ ».
+      return module.split('::')[0] === name.replaceAll('-', '_')
     case 'maven': {
       // groupe:artefact (ou groupe/artefact) : les paquets Java commencent par le groupe, ou par
       // son parent (com.fasterxml.jackson.core:jackson-databind → com.fasterxml.jackson.databind).

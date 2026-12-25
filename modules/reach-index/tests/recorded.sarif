@@ -6,7 +6,7 @@
    "tool": {
     "driver": {
      "name": "reach-index",
-     "version": "1.1.0",
+     "version": "1.2.0",
      "rules": [
       {
        "id": "reach-index/import",
@@ -45,9 +45,10 @@
       "go",
       "java",
       "javascript",
-      "python"
+      "python",
+      "rust"
      ],
-     "files": 5,
+     "files": 6,
      "truncated": false,
      "errors": 0,
      "skipped": 0
@@ -332,6 +333,146 @@
       "language": "javascript",
       "module": "minimist",
       "symbol": "minimist"
+     }
+    },
+    {
+     "ruleId": "reach-index/import",
+     "kind": "informational",
+     "level": "none",
+     "message": {
+      "text": "import mpsc"
+     },
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "src/main.rs"
+        },
+        "region": {
+         "startLine": 6,
+         "snippet": {
+          "text": "use tokio::sync::{mpsc, oneshot::{self, Receiver}};"
+         }
+        }
+       }
+      }
+     ],
+     "properties": {
+      "language": "rust",
+      "module": "tokio::sync::mpsc",
+      "symbol": "mpsc"
+     }
+    },
+    {
+     "ruleId": "reach-index/import",
+     "kind": "informational",
+     "level": "none",
+     "message": {
+      "text": "import oneshot"
+     },
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "src/main.rs"
+        },
+        "region": {
+         "startLine": 6,
+         "snippet": {
+          "text": "use tokio::sync::{mpsc, oneshot::{self, Receiver}};"
+         }
+        }
+       }
+      }
+     ],
+     "properties": {
+      "language": "rust",
+      "module": "tokio::sync::oneshot",
+      "symbol": "oneshot"
+     }
+    },
+    {
+     "ruleId": "reach-index/import",
+     "kind": "informational",
+     "level": "none",
+     "message": {
+      "text": "import Receiver"
+     },
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "src/main.rs"
+        },
+        "region": {
+         "startLine": 6,
+         "snippet": {
+          "text": "use tokio::sync::{mpsc, oneshot::{self, Receiver}};"
+         }
+        }
+       }
+      }
+     ],
+     "properties": {
+      "language": "rust",
+      "module": "tokio::sync::oneshot::Receiver",
+      "symbol": "Receiver"
+     }
+    },
+    {
+     "ruleId": "reach-index/call",
+     "kind": "informational",
+     "level": "none",
+     "message": {
+      "text": "call tokio::sync::oneshot::channel"
+     },
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "src/main.rs"
+        },
+        "region": {
+         "startLine": 13,
+         "snippet": {
+          "text": "let (envoi, reception) = oneshot::channel::<u8>();"
+         }
+        }
+       }
+      }
+     ],
+     "properties": {
+      "language": "rust",
+      "module": "tokio::sync::oneshot",
+      "symbol": "tokio::sync::oneshot::channel"
+     }
+    },
+    {
+     "ruleId": "reach-index/call",
+     "kind": "informational",
+     "level": "none",
+     "message": {
+      "text": "call time::now_local"
+     },
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "src/main.rs"
+        },
+        "region": {
+         "startLine": 14,
+         "snippet": {
+          "text": "println!(\"{} {}\", time::now_local(), texte.len());"
+         }
+        }
+       }
+      }
+     ],
+     "properties": {
+      "language": "rust",
+      "module": "time",
+      "symbol": "time::now_local"
      }
     },
     {

@@ -108,7 +108,8 @@ class Http(BaseHTTPRequestHandler):
     do_PUT = body
 ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
 ctx.load_cert_chain(os.path.join(work, "cert.pem"), os.path.join(work, "key.pem"))
-udp = socketserver.ThreadingUDPServer(("127.0.0.1", 0), Udp)
+# Un datagramme à la fois : un fil par datagramme les enregistrait parfois dans le désordre.
+udp = socketserver.UDPServer(("127.0.0.1", 0), Udp)
 tcp = Srv(("127.0.0.1", 0), Stream)
 tls = TlsSrv(("127.0.0.1", 0), TlsStream)
 https = ThreadingHTTPServer(("127.0.0.1", 0), Http)

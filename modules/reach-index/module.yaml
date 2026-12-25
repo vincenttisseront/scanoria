@@ -3,7 +3,7 @@
 #
 # Module reach-index (0.5, I11) : index des imports et des appels du dépôt,
 # relevé SANS RIEN EXÉCUTER (ast Python, analyse lexicale pour JavaScript /
-# TypeScript, Go et Java), pour l'atteignabilité assistée des vulnérabilités
+# TypeScript, Go, Java et Rust), pour l'atteignabilité assistée des vulnérabilités
 # de dépendances. Outil de l'appliance (scan-tools/reach-index, bibliothèque
 # standard), monté en lecture seule sur /scanoria et lancé par le python3 de
 # l'image officielle python (PSF-2.0, Debian) : image 3.13-slim relevée en
@@ -16,8 +16,8 @@
 id: reach-index
 name: Index d'atteignabilité
 description:
-  fr: Relève, sans rien exécuter, où le code importe et appelle ses dépendances, pour l'avis d'atteignabilité proposé par l'IA.
-  en: Finds, without running anything, where the code imports and calls its dependencies, for the AI reachability opinion.
+  fr: Relève, sans rien exécuter, où le code importe et appelle ses dépendances, pour dire si la fonction vulnérable d'une CVE est appelée et pour l'avis d'atteignabilité proposé par l'IA.
+  en: Finds, without running anything, where the code imports and calls its dependencies, to tell whether the vulnerable function of a CVE is called and for the AI reachability opinion.
 type: scanner
 categories: [sca]
 license:
@@ -50,6 +50,7 @@ scan:
   # aucun de ces fichiers, le module n'est pas lancé (« not-applicable »).
   applies_to:
     detect: [python, javascript, go, java]
+    paths: ["**/*.rs"]
   timeout_s: 600
   network: none
   exit_codes_ok: [0]
@@ -58,10 +59,11 @@ outputs:
 testbed:
   path: testbed/
   expect:
-    # Imports : minimist et lodash (JavaScript), yaml (Python), snakeyaml (Java), un module Go.
-    - { rule: reach-index/import, min: 5 }
-    # Appels : minimist (cli.js), yaml.load (app.py), new Yaml() (App.java), parse.Do (main.go).
-    - { rule: reach-index/call, min: 4 }
+    # Imports : minimist et lodash (JavaScript), yaml (Python), snakeyaml (Java), un module Go, time (Rust).
+    - { rule: reach-index/import, min: 6 }
+    # Appels : minimist (cli.js), yaml.load (app.py), new Yaml() (App.java), parse.Do (main.go),
+    # time::now_local (main.rs).
+    - { rule: reach-index/call, min: 5 }
     # Import interne : src/cli.js → src/report.js (1.1.0, chemin critique P2).
     - { rule: reach-index/local, min: 1 }
 health: { command: ["python3", "--version"] }

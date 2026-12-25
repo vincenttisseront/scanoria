@@ -111,7 +111,7 @@ describe('I11 : index reach-index, donnée hostile', () => {
 
   it('lit l\'index enregistré du banc d\'essai', () => {
     const idx = parseReachSarif(recorded())!
-    expect(idx.languages.sort()).toEqual(['go', 'java', 'javascript', 'python'])
+    expect(idx.languages.sort()).toEqual(['go', 'java', 'javascript', 'python', 'rust'])
     expect(idx.truncated).toBe(false)
     expect(idx.entries.some(e => e.kind === 'call' && e.module === 'minimist' && e.path === 'src/cli.js')).toBe(true)
     expect(idx.entries.some(e => e.kind === 'call' && e.module === 'lodash')).toBe(false)
@@ -172,7 +172,9 @@ describe('I11 : index reach-index, donnée hostile', () => {
     expect(moduleMatches('cargo', 'serde', 'serde')).toBe(true)
     expect(moduleMatches('npm', '', 'x')).toBe(false)
     expect(ecosystemLanguages('PyPI')).toEqual(['python'])
-    expect(ecosystemLanguages('cargo')).toEqual([])
+    expect(ecosystemLanguages('cargo')).toEqual(['rust'])
+    expect(ecosystemLanguages('composer')).toEqual([])
+    expect(moduleMatches('cargo', 'aes-gcm', 'aes_gcm::Aes256Gcm')).toBe(true)
   })
 
   it('contexte : symboles vulnérables d\'abord, secrets masqués, injection gardée comme donnée, 16 Ko au plus', () => {

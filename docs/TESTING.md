@@ -82,6 +82,10 @@ de recette, rapport d'URL et décision de production. Tests console :
 
 ### Chaîne d'approvisionnement (1.2.3, P4)
 
+`tests/b74-fonctions-cve.sh` (sans root) : fonctions vulnérables lues dans les
+avis OSV (Q5) : listes Go et RustSec, noms relevés dans le texte d'un avis,
+index et export, avis hostiles.
+
 `tests/b73-couverture.sh` (sans root) : couverture réelle du code (Q2) : règles
 comptées par langage face à une vraie lecture du YAML, défauts témoins posés dans
 une copie supprimée ensuite, moteur en échec. Le vrai moteur : `b31-live.sh`.

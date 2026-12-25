@@ -14,6 +14,7 @@ import type { TableColumn, TableRow } from '@nuxt/ui'
 import { h, resolveComponent } from 'vue'
 import { CATEGORIES, FINDING_STATUSES, SEVERITIES } from '#shared/analysis'
 import { SCOPE_FILTERS, type ScopeInfo } from '#shared/scope'
+import { CALL_STATES, type VulnerableCall } from '#shared/vulnerable-call'
 import { VALIDITY_GROUPS, type SecretValidity } from '#shared/secret-validity'
 
 // 1.4.9 : raisons qui masquent un résultat de la vue « À corriger » (server/findings/todo-view.ts).
@@ -55,6 +56,8 @@ interface FindingRow {
   /** 1.6.3 (Q6) : validité relevée hors ligne ; null sans conclusion. */
   secret_validity?: SecretValidity | null
   scope?: ScopeInfo | null
+  /** 1.6.8 (Q5) : fonction vulnérable cherchée dans le code. */
+  vulnerable_call?: VulnerableCall | null
   status: string
   status_until: string | null
   is_new: boolean
@@ -138,6 +141,7 @@ const filters = reactive({
   secret: q.secret === 'true',
   validity: VALIDITY_GROUPS.some(g => g === q.validity) ? str(q.validity) : 'all',
   scope: SCOPE_FILTERS.some(g => g === q.scope) ? str(q.scope) : 'all',
+  call: CALL_STATES.some(g => g === q.call) ? str(q.call) : 'all',
   malicious: q.malicious === 'true',
   epss_min: ['0.01', '0.1', '0.5'].includes(str(q.epss_min)) ? str(q.epss_min) : 'all',
   kev: q.kev === 'true',
@@ -206,6 +210,7 @@ function query(): Record<string, unknown> {
   if (filters.malicious) out.malicious = 'true'
   if (filters.validity !== 'all') out.validity = filters.validity
   if (filters.scope !== 'all') out.scope = filters.scope
+  if (filters.call !== 'all') out.call = filters.call
   if (filters.epss_min !== 'all') out.epss_min = filters.epss_min
   if (filters.kev) out.kev = 'true'
   if (filters.grouped) out.grouped = 'true'
@@ -279,7 +284,7 @@ watch(filters, () => {
 onBeforeUnmount(() => clearTimeout(debounce))
 
 function resetFilters() {
-  Object.assign(filters, { project_id: 'all', scan_id: '', tool: '', severity: 'all', category: 'all', status: 'todo', q: '', is_new: false, secret: false, validity: 'all', scope: 'all', malicious: false, epss_min: 'all', kev: false, grouped: true, by_package: true, origin: 'all', mine: false, owner: '', tests: 'hide' })
+  Object.assign(filters, { project_id: 'all', scan_id: '', tool: '', severity: 'all', category: 'all', status: 'todo', q: '', is_new: false, secret: false, validity: 'all', scope: 'all', call: 'all', malicious: false, epss_min: 'all', kev: false, grouped: true, by_package: true, origin: 'all', mine: false, owner: '', tests: 'hide' })
 }
 
 /**
@@ -349,6 +354,7 @@ const UBadge = resolveComponent('UBadge')
 const UIcon = resolveComponent('UIcon')
 const SeverityBadge = resolveComponent('FindingsSeverityBadge')
 const ScopeBadge = resolveComponent('FindingsScope')
+const CallBadge = resolveComponent('FindingsVulnerableCall')
 const SecretValidityBadge = resolveComponent('FindingsSecretValidity')
 const IntelBadges = resolveComponent('FindingsIntelBadges')
 const CorrelationBadge = resolveComponent('FindingsCorrelationBadge')
@@ -399,6 +405,7 @@ const columns = computed<TableColumn<FindingRow>[]>(() => [
         r.malicious ? h(UBadge, { color: 'error', variant: 'solid', size: 'sm', icon: 'i-lucide-skull', label: t('findings.badges.malicious') }) : null,
         r.secret_type ? h(UBadge, { color: 'warning', variant: 'soft', size: 'sm', icon: 'i-lucide-key-round', label: t('findings.badges.secret') }) : null,
         r.secret_type && r.secret_validity ? h(SecretValidityBadge, { validity: r.secret_validity, compact: true }) : null,
+        r.vulnerable_call?.state === 'called' ? h(CallBadge, { call: r.vulnerable_call, compact: true }) : null,
         r.scope && r.scope.scope !== 'production' ? h(ScopeBadge, { scope: r.scope, compact: true }) : null,
         r.is_new ? h(UBadge, { color: 'info', variant: 'soft', size: 'sm', label: t('findings.badges.new') }) : null,
       ].filter(Boolean)
@@ -467,7 +474,7 @@ const severityCounts = computed(() => {
   const rows = filters.project_id === 'all' ? summary.value : summary.value.filter(p => p.project_id === filters.project_id)
   return Object.fromEntries(SEVERITIES.map(s => [s, rows.reduce((n, p) => n + p[s], 0)])) as Record<(typeof SEVERITIES)[number], number>
 })
-const ADVANCED = ['category', 'origin', 'tool', 'is_new', 'secret', 'validity', 'scope', 'malicious', 'mine', 'epss_min', 'kev', 'grouped', 'by_package'] as const
+const ADVANCED = ['category', 'origin', 'tool', 'is_new', 'secret', 'validity', 'scope', 'call', 'malicious', 'mine', 'epss_min', 'kev', 'grouped', 'by_package'] as const
 const isActive = (k: (typeof ADVANCED)[number]) => {
   const v = filters[k]
   return k === 'grouped' || k === 'by_package' ? v === false : typeof v === 'boolean' ? v : k === 'tool' ? TOOL_ID.test(String(v).trim()) : v !== 'all'
@@ -499,6 +506,7 @@ const chips = computed<Chip[]>(() => {
   if (filters.secret) add('secret', t('findings.filters.onlySecrets'), () => (filters.secret = false))
   if (filters.validity !== 'all') add('validity', t(`findings.validity.group.${filters.validity}`), () => (filters.validity = 'all'))
   if (filters.scope !== 'all') add('scope', `${t('findings.scope.filter')} : ${t(`findings.scope.name.${filters.scope}`)}`, () => (filters.scope = 'all'))
+  if (filters.call !== 'all') add('call', t(`findings.call.filterName.${filters.call}`), () => (filters.call = 'all'))
   if (filters.malicious) add('malicious', t('findings.filters.onlyMalicious'), () => (filters.malicious = false))
   if (filters.mine) add('mine', t('triage.owners.mine'), () => (filters.mine = false))
   if (filters.owner) add('owner', t('triage.owners.filtered', { owner: filters.owner }), () => (filters.owner = ''))
@@ -923,6 +931,14 @@ const setSecret = (state: 'to-revoke' | 'false-positive') => post('secret', { st
               data-testid="filter-scope"
             />
           </UFormField>
+          <UFormField :label="t('findings.call.filter')">
+            <USelect
+              v-model="filters.call"
+              :items="[{ label: t('findings.call.all'), value: 'all' }, ...CALL_STATES.map(g => ({ label: t(`findings.call.filterName.${g}`), value: g }))]"
+              class="w-full"
+              data-testid="filter-call"
+            />
+          </UFormField>
         </div>
         <USeparator />
         <FindingsIntelFilters
@@ -1262,6 +1278,7 @@ const setSecret = (state: 'to-revoke' | 'false-positive') => post('secret', { st
             :secret-state="detail.secret_state"
             :epss="detail.epss"
             :kev="detail.kev"
+            :call="detail.vulnerable_call"
             @jump="jump"
           />
           <p
@@ -1370,6 +1387,18 @@ const setSecret = (state: 'to-revoke' | 'false-positive') => post('secret', { st
               </dt>
               <dd>
                 <FindingsScope :scope="detail.scope" />
+              </dd>
+            </div>
+            <div
+              v-if="detail.package && detail.vuln_ids.length && !detail.malicious && ['sca', 'sbom'].includes(detail.category)"
+              id="finding-call"
+              class="sm:col-span-2"
+            >
+              <dt class="text-muted">
+                {{ t('findings.call.filter') }}
+              </dt>
+              <dd>
+                <FindingsVulnerableCall :call="detail.vulnerable_call" />
               </dd>
             </div>
             <div v-if="detail.vuln_ids.length">

@@ -179,6 +179,11 @@ until …` or `fixed`.
   end date. An administrator approves or refuses it; it becomes blocking
   again when it expires. You cannot approve your own request, nor an
   exception about your own commit.
+- **Vulnerable function** (sheet, filter, "function called" badge): for a
+  dependency CVE, tells whether your code calls the function targeted by the
+  advisory, with the locations. "Deduced from the advisory text" means less
+  reliable. "Not called directly" never means "no risk": another dependency may
+  call it. Severity and verdict do not change.
 - **Scope** (sheet, *Scope* filter, SBOM): a dependency used only for
   development, according to the lock files and images of the repository, leaves
   the *To fix* view (*Development dependencies* view) and ranks after what is

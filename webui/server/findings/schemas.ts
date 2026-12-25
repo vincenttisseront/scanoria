@@ -10,6 +10,7 @@ import { FINDING_VIEWS } from './todo-view'
 import { isValidDay } from './exceptions'
 import { SCOPE_FILTERS } from '#shared/scope'
 import { VALIDITY_GROUPS } from '#shared/secret-validity'
+import { CALL_STATES } from '#shared/vulnerable-call'
 
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const uuid = z.string().regex(UUID_RE)
@@ -33,6 +34,7 @@ export const findingQuerySchema = z.strictObject({
   secret: bool.optional(),
   malicious: bool.optional(),
   validity: z.enum(VALIDITY_GROUPS).optional(),
+  call: z.enum(CALL_STATES).optional(),
   scope: z.enum(SCOPE_FILTERS).optional(),
   q: z.string().trim().min(1).max(200).optional(),
   // 0.5 : EPSS minimal et KEV (H3), regroupement des résultats recoupés (F16).
