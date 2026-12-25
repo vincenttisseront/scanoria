@@ -352,6 +352,8 @@ describe('findings : normalisation', () => {
   it('catégories', () => {
     expect(inferCategory({ moduleCategories: ['sast'], tags: [], hasVuln: false, hasPackage: false })).toBe('sast')
     expect(inferCategory({ moduleCategories: ['container'], tags: [], hasVuln: true, hasPackage: true })).toBe('container')
+    // Une CVE vue par un test d'application reste un résultat de l'application (Nuclei).
+    expect(inferCategory({ moduleCategories: ['dast'], tags: [], hasVuln: true, hasPackage: false })).toBe('dast')
     expect(inferCategory({ moduleCategories: ['sca', 'secrets'], tags: ['secret'], hasVuln: false, hasPackage: false })).toBe('secrets')
     expect(inferCategory({ moduleCategories: ['licenses'], tags: ['license'], hasVuln: false, hasPackage: false })).toBe('licenses')
     expect(inferCategory({ moduleCategories: [], tags: [], hasVuln: false, hasPackage: false })).toBe('quality')

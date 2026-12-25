@@ -30,6 +30,7 @@ résultat ».
 """
 
 import ipaddress
+import json
 import os
 import re
 import socket
@@ -43,6 +44,7 @@ NFT_TABLE = "scanoria_dast"
 NFT_TEMPLATE = os.path.join(common.SHARE_DIR, "nftables", "scanoria-dast.nft")
 NETWORK_RE = re.compile(r"scanoria-dast-(testbed)?[0-9a-f]{2,8}-[0-9]{1,2}\Z")
 PROBE_TIMEOUT = 10
+ROUTES_MODULE = "online-check"   # seul module qui reçoit les routes du code
 TMP_SIZE = "1g"
 
 
@@ -253,8 +255,8 @@ class Lease:
             out += ["--add-host", "%s:%s" % (name, addr)]
         for k, v in sorted(self.env_plain().items()):
             out += ["--env", "%s=%s" % (k, v)]
-        if self.d.get("auth_header"):
-            out += ["--env", "SCANORIA_DAST_AUTH_HEADER"]   # valeur héritée de l'environnement de podman
+        for k in sorted(self.secret_env()):
+            out += ["--env", k]   # valeur héritée de l'environnement de podman
         return out
 
     def env_plain(self):
@@ -265,7 +267,11 @@ class Lease:
 
     def secret_env(self):
         h = self.d.get("auth_header")
-        return {"SCANORIA_DAST_AUTH_HEADER": h} if h else {}
+        out = {"SCANORIA_DAST_AUTH_HEADER": h} if h else {}
+        if self.m.get("id") == ROUTES_MODULE and isinstance(self.d.get("routes"), dict):
+            # 1.6.9 (T4) : routes du code, par nom comme le reste (trop longues pour l'argv).
+            out["SCANORIA_DAST_ROUTES"] = json.dumps(self.d["routes"], separators=(",", ":"))
+        return out
 
     def secrets(self):
         h = self.d.get("auth_header")
@@ -322,6 +328,16 @@ def _self_signed(work, ip):
     if r.returncode != 0:
         raise DastNetError("E_DAST_NETWORK", "infra", "cannot create the testbed certificate")
     return cert, key
+
+
+def testbed_routes(src):
+    """Routes du code du banc d'essai (testbed/routes.json, 1.6.9), comme la console les transmet."""
+    try:
+        fd = os.open(os.path.join(src, "routes.json"), os.O_RDONLY | os.O_NOFOLLOW)
+    except OSError:
+        return {}
+    with os.fdopen(fd, encoding="utf-8") as f:
+        return {"SCANORIA_DAST_ROUTES": f.read(64 << 10)}
 
 
 class TestbedLease:

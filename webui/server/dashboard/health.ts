@@ -168,7 +168,8 @@ export async function lastVerdicts(db: Queryable): Promise<LastVerdict[]> {
             to_char(s.finished_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS finished_at
        FROM scans s JOIN projects p ON p.id = s.project_id
       WHERE p.archived_at IS NULL AND s.status = 'done' AND s.verdict IS NOT NULL
-      ORDER BY s.project_id, s.finished_at DESC NULLS LAST`)).rows
+      -- Un test d'application en ligne ne juge pas le code : il ne compte qu'à défaut d'analyse.
+      ORDER BY s.project_id, (s.trigger = 'dast'), s.finished_at DESC NULLS LAST`)).rows
 }
 
 /** Collecte en base : résultats ouverts, derniers verdicts, dernière sauvegarde. */

@@ -1,0 +1,10 @@
+{
+  "commit": "0000000000000000000000000000000000000000",
+  "items": [
+    { "method": "GET", "path": "/", "auth": "not-seen" },
+    { "method": "GET", "path": "/admin.html", "auth": "seen" },
+    { "method": "GET", "path": "/ancienne.html", "auth": "not-seen" },
+    { "method": "POST", "path": "/contact", "auth": "not-seen" },
+    { "method": "GET", "path": "/produits/{id}/supprimer", "auth": "seen" }
+  ]
+}

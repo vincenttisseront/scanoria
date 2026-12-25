@@ -1,0 +1,202 @@
+{
+ "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+ "version": "2.1.0",
+ "runs": [
+  {
+   "tool": {
+    "driver": {
+     "name": "Scanoria online-check",
+     "version": "1.0.0",
+     "informationUri": "https://github.com/vincenttisseront/scanoria",
+     "rules": [
+      {
+       "id": "online-check/guard-missing-online",
+       "name": "Protected in the code, open online",
+       "shortDescription": {
+        "text": "Protected in the code, open online"
+       },
+       "fullDescription": {
+        "text": "The code of this route shows an authentication guard, but the online application answers without signing in. The guard may be bypassed, disabled by configuration, or missing from the version online."
+       },
+       "help": {
+        "text": "The code of this route shows an authentication guard, but the online application answers without signing in. The guard may be bypassed, disabled by configuration, or missing from the version online."
+       },
+       "properties": {
+        "severity": "medium",
+        "tags": [
+         "dast",
+         "CWE-306"
+        ]
+       }
+      },
+      {
+       "id": "online-check/undeclared-route-open",
+       "name": "Sensitive address online, unknown to the code",
+       "shortDescription": {
+        "text": "Sensitive address online, unknown to the code"
+       },
+       "fullDescription": {
+        "text": "This address looks reserved or technical and answers without signing in, but it was not found among the routes of the code: added by a proxy, a framework or a component, or left from an older version."
+       },
+       "help": {
+        "text": "This address looks reserved or technical and answers without signing in, but it was not found among the routes of the code: added by a proxy, a framework or a component, or left from an older version."
+       },
+       "properties": {
+        "severity": "low",
+        "tags": [
+         "dast",
+         "CWE-1059"
+        ]
+       }
+      }
+     ]
+    }
+   },
+   "invocations": [
+    {
+     "executionSuccessful": true
+    }
+   ],
+   "properties": {
+    "scanoria": {
+     "wrapper": "1.1.0",
+     "truncated": false,
+     "online": {
+      "routes": {
+       "code": [
+        {
+         "path": "/",
+         "method": "GET",
+         "code": "not-seen",
+         "online": "open",
+         "status": 200
+        },
+        {
+         "path": "/admin.html",
+         "method": "GET",
+         "code": "seen",
+         "online": "open",
+         "status": 200,
+         "flag": "guard-missing-online"
+        },
+        {
+         "path": "/ancienne.html",
+         "method": "GET",
+         "code": "not-seen",
+         "online": "absent",
+         "status": 404
+        },
+        {
+         "path": "/contact",
+         "method": "POST",
+         "code": "not-seen",
+         "online": "skipped",
+         "status": null,
+         "why": "method"
+        },
+        {
+         "path": "/produits/{id}/supprimer",
+         "method": "GET",
+         "code": "seen",
+         "online": "skipped",
+         "status": null,
+         "why": "action"
+        }
+       ],
+       "online": [
+        {
+         "path": "/article/supprimer",
+         "method": "GET",
+         "code": "none",
+         "online": "skipped",
+         "status": null,
+         "why": "action"
+        },
+        {
+         "path": "/debug.html",
+         "method": "GET",
+         "code": "none",
+         "online": "open",
+         "status": 200,
+         "flag": "undeclared-route-open"
+        },
+        {
+         "path": "/produits.html",
+         "method": "GET",
+         "code": "none",
+         "online": "open",
+         "status": 200
+        }
+       ],
+       "online_total": 3,
+       "complete": true,
+       "requests": 9,
+       "declared": true,
+       "gated": false
+      }
+     },
+     "access": {
+      "state": "reached",
+      "reason": null,
+      "pace": "recette",
+      "rate": 500,
+      "slowdowns": 0,
+      "probes": 8,
+      "refused": 0,
+      "baseline_ms": 0,
+      "during_ms": 0,
+      "last_status": 200
+     }
+    }
+   },
+   "results": [
+    {
+     "ruleId": "online-check/guard-missing-online",
+     "level": "warning",
+     "message": {
+      "text": "Protected in the code, open online: GET /admin.html answers 200 without signing in"
+     },
+     "partialFingerprints": {
+      "scanoriaDast/v1": "cedbcab93d535346ccf6920402863226"
+     },
+     "properties": {
+      "url": "https://192.0.2.10:8443/admin.html",
+      "severity": "medium"
+     },
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "admin.html"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "ruleId": "online-check/undeclared-route-open",
+     "level": "note",
+     "message": {
+      "text": "Sensitive address online, unknown to the code: GET /debug.html answers 200 without signing in"
+     },
+     "partialFingerprints": {
+      "scanoriaDast/v1": "85b3ba4e4ebda8447c8accaf7ee0de74"
+     },
+     "properties": {
+      "url": "https://192.0.2.10:8443/debug.html",
+      "severity": "low"
+     },
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "debug.html"
+        }
+       }
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

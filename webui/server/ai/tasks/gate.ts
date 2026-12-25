@@ -178,7 +178,7 @@ async function loadInput(db: Queryable, projectId: string): Promise<SuggestGateI
       `SELECT count(*) FILTER (WHERE ps.signals <> '{}'::jsonb)::int AS flagged,
               count(*) FILTER (WHERE ps.signals ?| $2::text[])::int AS blocking
          FROM sbom_components c JOIN package_signals ps ON ps.purl = c.purl
-        WHERE c.scan_id = (SELECT s.id FROM scans s WHERE s.project_id = $1 AND s.status = 'done'
+        WHERE c.scan_id = (SELECT s.id FROM scans s WHERE s.project_id = $1 AND s.status = 'done' AND s.trigger <> 'dast'
                             ORDER BY s.finished_at DESC NULLS LAST LIMIT 1)`, [projectId, [...BLOCKING_SIGNALS]]),
   ])
   const byLevel = new Map<number, number>()

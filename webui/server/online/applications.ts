@@ -14,6 +14,7 @@ import {
 } from '#shared/online'
 import { accountOf } from './account'
 import { monitoringOf } from './monitor'
+import { lastRoutes, onlineCheckReady, type RoutesView } from './routes'
 
 export const SCAN_HISTORY = 20
 
@@ -131,6 +132,9 @@ export interface ApplicationDetail {
   scans: OnlineScan[]
   monitoring: Monitoring | null
   account: TestAccount | null
+  routes: RoutesView | null
+  /** Module online-check installé et actif. */
+  online_check: boolean
 }
 
 export async function getApplication(db: Queryable, id: string, withUsername = false): Promise<ApplicationDetail | null> {
@@ -140,5 +144,5 @@ export async function getApplication(db: Queryable, id: string, withUsername = f
   if (!t) return null
   const { byTarget, counts } = await load(db, [t])
   const scans = byTarget.get(t.id) ?? []
-  return { application: build(t, scans, counts), scans: scans.map(toScan), monitoring: await monitoringOf(db, t.id), account: await accountOf(db, t.id, withUsername) }
+  return { application: build(t, scans, counts), scans: scans.map(toScan), monitoring: await monitoringOf(db, t.id), account: await accountOf(db, t.id, withUsername), routes: await lastRoutes(db, t.id), online_check: await onlineCheckReady() }
 }

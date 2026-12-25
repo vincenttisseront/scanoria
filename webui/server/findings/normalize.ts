@@ -238,6 +238,8 @@ export function inferCategory(opts: {
   // retenue seulement si le module la déclare, jamais au-dessus des secrets.
   const explicit = tags.find(t => t.startsWith(EXPLICIT_CATEGORY_TAG))?.slice(EXPLICIT_CATEGORY_TAG.length)
   if (explicit && (mod as string[]).includes(explicit)) return explicit as Category | 'quality'
+  // Constat d'un outil dynamique : une CVE vue en ligne reste un résultat de l'application, pas une dépendance.
+  if (mod.length && mod.every(c => c === 'dast')) return 'dast'
   if (opts.hasVuln || opts.hasPackage || tags.includes('vulnerability')) return mod.includes('container') && !mod.includes('sca') ? 'container' : 'sca'
   if (tags.some(t => t === 'misconfiguration' || t === 'iac')) return 'iac'
   if (tags.some(t => t === 'license' || t === 'licenses')) return 'licenses'

@@ -8,6 +8,8 @@
 import { fireEvent } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import type { ModuleAccess, Monitoring, OnlineApplication, OnlineChanges, OnlineScan, TestAccount } from '#shared/online'
+import type { OnlineRoute } from '#shared/online-routes'
+import type { RoutesView } from '../../ui/src/components/online/routes'
 import { apiFail, callsTo, renderApp, route, screen, settle, user } from './helpers'
 
 const ID = '6f1c2f0e-1111-4222-8333-944455556666'
@@ -25,9 +27,9 @@ const app = (over: Partial<OnlineApplication> = {}): OnlineApplication => ({
 })
 const WEEKLY: Monitoring = { enabled: true, hour_from: 1, hour_to: 5, reason: null, next_at: '2027-01-01T00:00:00Z' }
 const NO_CHANGE: OnlineChanges = { scan_id: 's1', introduced: [], gone: [], introduced_total: 0, gone_total: 0, compared: [{ module_id: 'nuclei', previous_scan_id: 's0', complete: true }], not_compared: [] }
-function detail(a: OnlineApplication, monitoring: Monitoring | null = WEEKLY, changes: Partial<OnlineChanges> = {}, more: OnlineScan[] = [], account: TestAccount | null = null) {
+function detail(a: OnlineApplication, monitoring: Monitoring | null = WEEKLY, changes: Partial<OnlineChanges> = {}, more: OnlineScan[] = [], account: TestAccount | null = null, facts: { routes?: RoutesView | null, online_check?: boolean } = {}) {
   route('GET', `/api/applications/${ID}/changes`, () => ({ ...NO_CHANGE, ...changes }))
-  route('GET', `/api/applications/${ID}`, () => ({ application: a, scans: [...(a.last_scan ? [a.last_scan] : []), ...more], monitoring, account }))
+  route('GET', `/api/applications/${ID}`, () => ({ application: a, scans: [...(a.last_scan ? [a.last_scan] : []), ...more], monitoring, account, routes: null, online_check: false, ...facts }))
 }
 const blocked = app({ last_scan: scan([access({ state: 'blocked', reason: 'challenge', refused: 3, probes: 3, tested: 0 })], { verdict: 'inconclusive' }), findings: null, findings_scan_id: null, findings_at: null })
 
@@ -234,5 +236,61 @@ describe('connexion de test (1.6.7, T3)', () => {
     await renderApp(`/applications/${ID}`)
     expect(screen.getByTestId('access-nuclei').textContent).toContain('puis 12 fois pendant le test')
     expect(screen.getByTestId('access-zap').textContent).toContain('au début du test seulement')
+  })
+})
+
+describe('routes du code et routes en ligne (1.6.9, T4)', () => {
+  const r = (path: string, over: Partial<OnlineRoute> = {}): OnlineRoute => ({ method: 'GET', path, code: 'not-seen', online: 'open', status: 200, why: null, flag: null, under: null, ...over })
+  const report = (over: Partial<RoutesView> = {}): RoutesView => ({
+    code: [r('/'), r('/admin', { code: 'seen', flag: 'guard-missing-online' }), r('/compte', { code: 'seen', online: 'protected', status: 302 }),
+      r('/ancienne', { online: 'absent', status: 404 }), r('/panier', { method: 'POST', online: 'skipped', status: null, why: 'method' })],
+    online: [r('/debug', { code: 'none' })], online_total: 3, complete: true, declared: true, gated: false, scan_id: 's1', scan_number: 12, at: '2026-12-25T08:10:00Z', ...over,
+  })
+  const show = async (label: RegExp) => {
+    fireEvent.click(screen.getByRole('combobox', { name: 'Afficher' }))
+    await settle()
+    fireEvent.click(screen.getByRole('option', { name: label }))
+    await settle()
+  }
+
+  it('écarts d\'abord, puis chaque groupe avec ce qu\'il veut dire', async () => {
+    detail(app(), WEEKLY, {}, [], null, { routes: report(), online_check: true })
+    await renderApp(`/applications/${ID}`)
+    const panel = screen.getByTestId('routes')
+    expect(panel.textContent).toContain('1 route à regarder')
+    expect(screen.getByTestId('routes-list').textContent).toContain('GET /admin')
+    expect(screen.getByTestId('routes-list').textContent).toContain('Elle répond pourtant sans connexion')
+    expect(screen.getByTestId('routes-list').textContent).not.toContain('/compte')
+    await show(/Non demandées \(1\)/)
+    expect(screen.getByTestId('routes-list').textContent).toContain('POST /panier')
+    expect(panel.textContent).toContain('Elles ne sont ni saines ni en défaut')
+    await show(/Inconnues du code \(1\)/)
+    expect(screen.getByTestId('routes-list').textContent).toContain('GET /debug')
+    expect(panel.textContent).toContain('2 autres adresses ne sont pas affichées')
+    fireEvent.change(screen.getByRole('textbox', { name: 'Chercher une adresse' }), { target: { value: 'rien' } })
+    await settle()
+    expect(screen.queryByTestId('routes-list')).toBeNull()
+  })
+
+  it('relevé incomplet ou sans routes du code : dit, jamais présenté comme bon', async () => {
+    detail(app(), WEEKLY, {}, [], null, { routes: report({ code: [], online: [], online_total: 0, complete: false, declared: false, gated: true }), online_check: false })
+    await renderApp(`/applications/${ID}`)
+    const text = screen.getByTestId('routes').textContent
+    expect(text).toContain('Rien n’a été comparé')
+    expect(text).not.toContain('Aucun écart')
+    expect(text).toContain('déjà franchi cette étape')
+    expect(text).toContain('Relevé incomplet')
+    expect(text).toContain('n’est plus actif')
+  })
+
+  it('module absent : quoi installer ; module présent : au prochain test', async () => {
+    detail(app())
+    const v = await renderApp(`/applications/${ID}`)
+    expect(screen.getByTestId('routes').textContent).toContain('Installez le module')
+    expect(screen.getByRole('link', { name: 'Ouvrir le catalogue' }).getAttribute('href')).toBe('/catalog')
+    v.unmount()
+    detail(app(), WEEKLY, {}, [], null, { online_check: true })
+    await renderApp(`/applications/${ID}`)
+    expect(screen.getByTestId('routes').textContent).toContain('Pas encore de relevé')
   })
 })

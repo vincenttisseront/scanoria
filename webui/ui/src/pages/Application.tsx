@@ -28,6 +28,7 @@ import { ErrorAlert } from '../components/ErrorAlert'
 import { AccessBadge, OpenFindings, shownState } from '../components/online/access'
 import { AccountPanel } from '../components/online/account'
 import { ChangesPanel, MonitoredBadge, MonitoringPanel } from '../components/online/monitoring'
+import { RoutesPanel, type RoutesView } from '../components/online/routes'
 import { Panel } from '../components/Panel'
 import { useFormat } from '../lib/format'
 import { useI18n } from '../lib/i18n'
@@ -35,7 +36,7 @@ import { useSession } from '../lib/session'
 import { useLiveQuery } from '../lib/useLiveQuery'
 import { PageFrame } from '../shell/PageFrame'
 
-interface Detail { application: OnlineApplication, scans: OnlineScan[], monitoring: Monitoring | null, account: TestAccount | null }
+interface Detail { application: OnlineApplication, scans: OnlineScan[], monitoring: Monitoring | null, account: TestAccount | null, routes: RoutesView | null, online_check: boolean }
 
 /** Faits mesurés d'un outil ; une mesure absente n'est pas affichée. */
 function ModuleFacts({ m }: { m: ModuleAccess }) {
@@ -152,6 +153,7 @@ function Content({ detail, reload }: { detail: Detail, reload: () => Promise<voi
         {app.findings_at && <Text type="supporting" color="secondary">{t('online.findingsFrom', { date: fmt.date(app.findings_at) })}</Text>}
       </Panel>
       <ChangesPanel targetId={app.id} scans={detail.scans} />
+      <RoutesPanel routes={detail.routes} ready={detail.online_check} />
       <AccountPanel targetId={app.id} url={app.url} account={detail.account} onSaved={reload} />
       {detail.monitoring && <MonitoringPanel targetId={app.id} monitoring={detail.monitoring} onSaved={reload} />}
       <Panel title={t('online.historyTitle')} testId="history">

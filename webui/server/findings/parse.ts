@@ -8,6 +8,7 @@
 
 import { accessConclusive, parseAccess, type OnlineAccess } from '#shared/online'
 import { parseMeasuredCoverage, type MeasuredCoverage } from '#shared/code-coverage'
+import { parseRoutes, type RoutesReport } from '#shared/online-routes'
 import { maskToken, redact } from './redact'
 import { redactForFingerprint } from './redact-v1'
 import {
@@ -136,6 +137,8 @@ export interface ParseOutput {
   access?: OnlineAccess
   /** 1.6.6 (Q2) : règles chargées par langage et défauts témoins, mesurés par l'enveloppe. */
   codeCoverage?: MeasuredCoverage
+  /** 1.6.9 (T4) : routes du code comparées aux routes en ligne. */
+  routes?: RoutesReport
 }
 
 type Obj = Record<string, unknown>
@@ -307,6 +310,7 @@ export function parseSarif(doc: unknown, ctx: ParseContext): ParseOutput {
   let interfile: ParseOutput['interfile']
   let access: OnlineAccess | undefined
   let codeCoverage: MeasuredCoverage | null = null
+  let routes: RoutesReport | undefined
   for (const run of doc.runs.slice(0, 32)) {
     if (!isObj(run)) continue
     // Troncature déclarée par l'outil lui-même (run.properties.scanoria.truncated,
@@ -322,6 +326,7 @@ export function parseSarif(doc: unknown, ctx: ParseContext): ParseOutput {
     // T1 : un test refusé ou arrêté porte sa propre raison, plus précise que « exécution en échec ».
     const reach = ctx.external ? null : parseAccess(runProps.access)
     if (reach) access = reach
+    if (ctx.moduleId === 'online-check' && !ctx.external && isObj(runProps.online)) routes = parseRoutes(runProps.online.routes) ?? undefined
     if (reach && !accessConclusive(reach.state)) issues.push({ code: `target-${reach.state}` as ParseIssue['code'], ...(reach.reason ? { detail: reach.reason } : {}) })
     else if (arr(run.invocations).some(i => isObj(i) && i.executionSuccessful === false)) failedRuns++
     const tool = isObj(run.tool) ? run.tool : {}
@@ -417,7 +422,7 @@ export function parseSarif(doc: unknown, ctx: ParseContext): ParseOutput {
   if (outside) issues.push({ code: 'path-outside', detail: `${outside}`, ...(outsideSample ? { sample: outsideSample } : {}) })
   if (invalid) issues.push({ code: 'invalid-result', detail: `${invalid}`, ...(invalidSample ? { sample: invalidSample } : {}) })
   if (failedRuns) issues.push({ code: 'tool-error', detail: `${failedRuns}` })
-  return { findings: dedupe(drafts.map(d => finish(ctx, d))), issues, ...(interfile ? { interfile } : {}), ...(access ? { access } : {}), ...(codeCoverage ? { codeCoverage } : {}) }
+  return { findings: dedupe(drafts.map(d => finish(ctx, d))), issues, ...(interfile ? { interfile } : {}), ...(access ? { access } : {}), ...(codeCoverage ? { codeCoverage } : {}), ...(routes ? { routes } : {}) }
 }
 
 /** CycloneDX (1.4 à 1.6) : seules les vulnérabilités deviennent des résultats. */

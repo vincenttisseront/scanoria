@@ -132,31 +132,37 @@ class Guard:
             h[name] = value
         return h
 
-    def probe(self, path=None, keep=False):
-        """(classe, code HTTP ou None, durée en ms) d'un GET ; jamais de redirection suivie."""
+    def connection(self):
         if self.scheme == "https":
             # Le certificat n'est pas vérifié, comme par ZAP et Nuclei : l'adresse est déjà épinglée par le
             # helper root, et un certificat autosigné est un constat du test, pas un empêchement.
-            # S5527 et S4830 acceptées par le propriétaire du projet le 2026-12-25, pour cette sonde seulement.
+            # S5527 et S4830 acceptées par le propriétaire du projet le 2026-12-25, pour la garde seulement.
             # À revoir avant le 2027-06-25.
             ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)  # NOSONAR S5527, motif ci-dessus
             ctx.check_hostname = False
             ctx.verify_mode = ssl.CERT_NONE  # NOSONAR S4830, motif ci-dessus
-            conn = http.client.HTTPSConnection(self.host, self.port, timeout=TIMEOUT_S, context=ctx)
-        else:
-            conn = http.client.HTTPConnection(self.host, self.port, timeout=TIMEOUT_S)
-        t0 = self.clock()
-        self.probes += 1
+            return http.client.HTTPSConnection(self.host, self.port, timeout=TIMEOUT_S, context=ctx)
+        return http.client.HTTPConnection(self.host, self.port, timeout=TIMEOUT_S)
+
+    def fetch(self, path, limit=MAX_BODY):
+        """(code HTTP ou None, en-têtes, corps borné) d'un GET ; jamais de redirection suivie."""
+        conn = self.connection()
         try:
-            conn.request("GET", path or self.path, headers=self.headers())
+            conn.request("GET", path, headers=self.headers())
             r = conn.getresponse()
-            body = r.read(MAX_SESSION_BODY if keep else MAX_BODY)
-            self.last_body = body if keep else b""
-            cls, status = classify(r.status, r.getheaders(), body, self.url), r.status
+            return r.status, r.getheaders(), r.read(limit)
         except (OSError, http.client.HTTPException, ValueError):
-            cls, status = "unreachable", None
+            return None, [], b""
         finally:
             conn.close()
+
+    def probe(self, path=None, keep=False):
+        """(classe, code HTTP ou None, durée en ms) d'un GET."""
+        t0 = self.clock()
+        self.probes += 1
+        status, headers, body = self.fetch(path or self.path, MAX_SESSION_BODY if keep else MAX_BODY)
+        self.last_body = body if keep else b""
+        cls = "unreachable" if status is None else classify(status, headers, body, self.url)
         ms = int((self.clock() - t0) * 1000)
         if cls in ("challenge", "throttled", "refused"):
             self.refused += 1
