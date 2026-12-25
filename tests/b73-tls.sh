@@ -117,15 +117,16 @@ if [[ -n "${SCANORIA_SSLYZE_PYTHON:-}" ]]; then
 	PID=$!
 	trap 'kill "$PID" 2> /dev/null; rm -rf "$TMP"' EXIT
 	sleep 1
-	SCANORIA_DAST_URL=https://127.0.0.1:19443/ SCANORIA_DAST_KIND=ephemeral "$SCANORIA_SSLYZE_PYTHON" -B -W ignore - "$LIB" "$TMP" 2> /dev/null << 'PYEOF' && ok "vraie lecture SSLyze" || ko "vraie lecture SSLyze"
+	if SCANORIA_DAST_URL=https://127.0.0.1:19443/ SCANORIA_DAST_KIND=ephemeral "$SCANORIA_SSLYZE_PYTHON" -B -W ignore - "$LIB" "$TMP" 2> /dev/null << 'PYEOF'
 import sys
 sys.path.insert(0, sys.argv[1] + "/scan-tools/dast")
 import dast_run, tls_check
 dast_run.OUT_DIR = sys.argv[2]
 sys.exit(tls_check.main(["--out=" + sys.argv[2] + "/vrai.sarif"]))
 PYEOF
+	then ok "vraie lecture SSLyze"; else ko "vraie lecture SSLyze"; fi
 	[[ -n "${RECORD:-}" ]] && sed 's/127\.0\.0\.1:19443/192.0.2.10:8443/g; s/127\.0\.0\.1/192.0.2.10/g' "$TMP/vrai.sarif" | jq . > "$ROOT/modules/sslyze/tests/recorded.sarif"
-	[[ "$(jq -c '[.runs[0].results[].ruleId]' "$TMP/vrai.sarif")" == '["sslyze/certificate-expiring","sslyze/certificate-self-signed"]' ]] && ok "vraie lecture : résultats du banc d'essai" || ko "vraie lecture : résultats du banc d'essai"
+	if [[ "$(jq -c '[.runs[0].results[].ruleId]' "$TMP/vrai.sarif")" == '["sslyze/certificate-expiring","sslyze/certificate-self-signed"]' ]]; then ok "vraie lecture : résultats du banc d'essai"; else ko "vraie lecture : résultats du banc d'essai"; fi
 fi
 
 PASS=$(grep -c + "$TMP/tally" || true)
