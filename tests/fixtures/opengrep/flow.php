@@ -7,10 +7,16 @@ $host = $_GET['host'];
 system('ping ' . $host);
 // ok: scanoria-php-taint-command
 system('ping ' . escapeshellarg($host));
-// ruleid: scanoria-php-taint-code
+// ruleid: scanoria-php-taint-command
+system('ping ' . escapeshellcmd($host));
+// ruleid: scanoria-php-taint-include
 include('pages/' . $_GET['p'] . '.php');
+// ok: scanoria-php-taint-include
+include('pages/' . basename($_GET['p']) . '.php');
+// ruleid: scanoria-php-taint-code
+eval(basename($_GET['c']));
 // ok: scanoria-php-taint-code
-include('pages/home.php');
+eval('return 1;');
 $q = "SELECT * FROM t WHERE n = '" . $_POST['n'] . "'";
 // ruleid: scanoria-php-taint-sql
 mysqli_query($db, $q);

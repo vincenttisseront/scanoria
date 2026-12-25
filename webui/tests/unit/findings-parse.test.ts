@@ -207,6 +207,8 @@ describe('findings : documents hostiles', () => {
     expect(flow.map(s => [s.kind, s.path, s.line])).toEqual([['source', 'a.js', 3], ['call', 'a.js', 5], ['step', 'b.js', 7], ['sink', 'b.js', 9]])
     expect(flow[0]!.snippet).toContain('req.query.q')
     expect(JSON.stringify(flow)).not.toContain(jwt)
+    const hex = randomBytes(20).toString('hex')
+    expect(JSON.stringify(parse([at('k.js', 1, `const v = '${hex}'`), at('b.js', 2)]))).not.toContain(hex)
     for (const bad of [[at('a.js', 1)], [at('a.js', 1), at('../../etc/passwd', 2)], [at('a.js', 1), at('b.js', 0)], [at(4, 1), at('b.js', 1)],
       Array.from({ length: 41 }, () => at('a.js', 1)), 'texte', [null, 3]]) expect(parse(bad)).toBeUndefined()
     const steps = [at('a.js', 1), at('b.js', 2)]

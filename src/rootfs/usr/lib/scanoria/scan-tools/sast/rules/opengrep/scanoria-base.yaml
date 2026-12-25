@@ -1539,7 +1539,6 @@ rules:
           - pattern: (float) $X
           - pattern: count(...)
           - pattern: escapeshellarg(...)
-          - pattern: escapeshellcmd(...)
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -1553,8 +1552,34 @@ rules:
   - id: scanoria-php-taint-code
     languages: [php]
     severity: ERROR
-    message: Une entrée de la requête est exécutée ou incluse comme du code (exécution de code arbitraire).
+    message: Une entrée de la requête est exécutée comme du code (exécution de code arbitraire).
     metadata: { cwe: "CWE-95", severity: high, category: injection, taint: true }
+    mode: taint
+    options: { interfile: true, taint_assume_safe_indexes: true, taint_assume_safe_booleans: true, taint_assume_safe_numbers: true, taint_assume_safe_comparisons: true }
+    pattern-sources:
+      - pattern-either:
+          - pattern: $_GET
+          - pattern: $_POST
+          - pattern: $_REQUEST
+          - pattern: $_COOKIE
+          - pattern: $_FILES
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: intval(...)
+          - pattern: (int) $X
+          - pattern: (float) $X
+          - pattern: count(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: eval($X)
+              - pattern: assert($X)
+          - focus-metavariable: $X
+  - id: scanoria-php-taint-include
+    languages: [php]
+    severity: ERROR
+    message: Une entrée de la requête choisit un fichier PHP inclus (exécution de code arbitraire) ; choisir dans une liste fixe.
+    metadata: { cwe: "CWE-98", severity: high, category: injection, taint: true }
     mode: taint
     options: { interfile: true, taint_assume_safe_indexes: true, taint_assume_safe_booleans: true, taint_assume_safe_numbers: true, taint_assume_safe_comparisons: true }
     pattern-sources:
@@ -1574,8 +1599,6 @@ rules:
     pattern-sinks:
       - patterns:
           - pattern-either:
-              - pattern: eval($X)
-              - pattern: assert($X)
               - pattern: include($X)
               - pattern: include_once($X)
               - pattern: require($X)

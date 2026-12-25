@@ -239,7 +239,8 @@ function finish(ctx: ParseContext, d: Draft): ParsedFinding {
     ...(d.suppressed && !ctx.external && !secret && !d.vulnIds.some(i => i.startsWith('MAL-')) ? { suppressed: true } : {}),
     // Jamais lu dans un document externe (J6) : seul le runner a vu les sources.
     ...(d.notApplicable && !ctx.external && !secret && !d.vulnIds.length ? { notApplicable: d.notApplicable } : {}),
-    ...(d.dataFlow && !secretLike ? { dataFlow: d.dataFlow.map(s => ({ ...s, snippet: cleanText(mask(s.snippet), 300) })) } : {}),
+    // Lignes d'autres fichiers : masquage agressif, une constante aléatoire peut y figurer.
+    ...(d.dataFlow && !secretLike ? { dataFlow: d.dataFlow.map(s => ({ ...s, snippet: cleanText(redact(s.snippet, { aggressive: true }), 300) })) } : {}),
     originCommit: d.originCommit,
     // Seulement l'étiquette « secret » : un CWE-798 d'Opengrep ou de Semgrep garde sa gravité (1.1.11).
     ...(secretTagged && !secret ? { severityCap: 'medium' as const } : {}),

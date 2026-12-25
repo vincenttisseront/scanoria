@@ -37,8 +37,8 @@ describe.skipIf(!DATABASE_URL)('chemin de la donnée (PostgreSQL)', () => {
     root = await mkdtemp(join(tmpdir(), 'scanoria-flow-'))
     setConfig(loadConfig({ NUXT_DATABASE_URL: db.url }))
     projectId = (await db.pool.query<{ id: string }>(
-      `INSERT INTO projects (slug, name, source_kind, profile_id, gate_id)
-       VALUES ('app', 'Application', 'archive', (SELECT id FROM profiles WHERE slug = 'rapide'), (SELECT id FROM gates WHERE slug = 'defaut')) RETURNING id`)).rows[0]!.id
+      `INSERT INTO projects (slug, name, source_kind, default_branch, profile_id, gate_id)
+       VALUES ('app', 'Application', 'archive', 'main', (SELECT id FROM profiles WHERE slug = 'rapide'), (SELECT id FROM gates WHERE slug = 'defaut')) RETURNING id`)).rows[0]!.id
   })
   afterAll(async () => {
     await closePool()
@@ -46,11 +46,11 @@ describe.skipIf(!DATABASE_URL)('chemin de la donnée (PostgreSQL)', () => {
     if (root) await rm(root, { recursive: true, force: true })
   })
 
-  async function scan(number: number, flow: boolean, interfile: string) {
+  async function scan(number: number, flow: boolean, interfile: string, ref = 'main') {
     const id = (await db.pool.query<{ id: string }>(
       `INSERT INTO scans (project_id, number, trigger, priority, ref, profile_id, gate_id, status, job_id, started_at)
-       VALUES ($1, $2, 'manual', 50, 'main', (SELECT id FROM profiles WHERE slug = 'rapide'), (SELECT id FROM gates WHERE slug = 'defaut'), 'ingesting', gen_random_uuid(), now())
-       RETURNING id`, [projectId, number])).rows[0]!.id
+       VALUES ($1, $2, 'manual', 50, $3, (SELECT id FROM profiles WHERE slug = 'rapide'), (SELECT id FROM gates WHERE slug = 'defaut'), 'ingesting', gen_random_uuid(), now())
+       RETURNING id`, [projectId, number, ref])).rows[0]!.id
     await db.pool.query(`INSERT INTO scan_modules (scan_id, module_id, module_version, status) VALUES ($1, 'opengrep', '2.0.0', 'ok')`, [id])
     const dir = join(root, id)
     await mkdir(join(dir, 'opengrep'), { recursive: true })
@@ -86,6 +86,9 @@ describe.skipIf(!DATABASE_URL)('chemin de la donnée (PostgreSQL)', () => {
     expect(findingInput(row!).data_flow).toEqual(FLOW.map(s => ({ kind: s.kind, at: `${s.path}:${s.line}`, code: s.snippet })))
     expect(findingInput({ ...row!, secret_type: 'x' }).data_flow).toBeUndefined()
 
+    // Une autre branche n'efface pas un chemin connu ; la branche par défaut, si.
+    await scan(3, false, 'complete', 'essai')
+    expect((await getFinding(db.pool, id))!.data_flow).toEqual(FLOW)
     expect((await scan(2, false, 'complete')).gap).toEqual([])
     const after = (await getFinding(db.pool, id))!
     expect(after.data_flow).toBeNull()

@@ -185,15 +185,17 @@ def res(rid, n, flow=None):
 a, b = s.SRC + "/a.py", s.SRC + "/b.py"
 long = [at(a, 1, "Source: x")] + [at(a, n, "Propagator : y") for n in range(2, 90)] + [at(b, 9, "Sink: z")]
 doc = {"runs": [{"tool": {"driver": {"name": "o", "rules": [
+  {"id": "faible", "defaultConfiguration": {"level": "note"}, "properties": {"tags": ["CWE-601"]}}, {"id": "redir", "properties": {"tags": ["CWE-601"]}},
   {"id": "forme", "properties": {"tags": ["CWE-22: Path"]}}, {"id": "teinte", "properties": {"tags": ["CWE-22: Autre libelle"]}}, {"id": "autre", "properties": {"tags": ["CWE-89"]}}]}},
-  "results": [res("forme", 9), res("teinte", 9, long), res("autre", 9, [at(a, 1, "Source: x"), at("../../etc/passwd", 1, "Sink: z")]), res("teinte", 20, [at(a, 1, "Source: x"), at(b, 20, "Sink: z")])]}]}
+  "results": [res("forme", 9), res("teinte", 9, long), res("autre", 9, [at(a, 1, "Source: x"), at("../../etc/passwd", 1, "Sink: z")]), res("teinte", 20, [at(a, 1, "Source: x"), at(b, 20, "Sink: z")]),
+    res("faible", 30), res("redir", 30, [at(a, 1, "Source: x"), at(b, 30, "Sink: z")])]}]}
 s.join_flows(doc)
 rs = s.tidy_sarif(doc, "opengrep")["runs"][0]["results"]
 f = rs[0]["codeFlows"][0]["threadFlows"][0]["locations"]
 print(json.dumps([[r["ruleId"] for r in rs], rs[0]["properties"]["scanoria/flow-rule"], len(f), f[0]["kinds"], f[1]["kinds"], f[-1]["kinds"],
   f[-1]["location"]["physicalLocation"]["artifactLocation"]["uri"], len(f[0]["location"]["physicalLocation"]["region"]["snippet"]["text"]), "codeFlows" in rs[1], len(rs[2]["codeFlows"])]))
 ')
-expect "chemin de la donnée : fusion, bornes, étape hors de /src retirée" "$RFL" '[["forme", "autre", "teinte"], "teinte", 40, ["source"], ["step"], ["sink"], "b.py", 200, false, 1]'
+expect "chemin de la donnée : fusion (jamais dans un résultat moins grave), bornes, étape hors de /src retirée" "$RFL" '[["forme", "autre", "teinte", "faible", "redir"], "teinte", 40, ["source"], ["step"], ["sink"], "b.py", 200, false, 1]'
 RCK=$(st '
 s.SRC = "/src"
 doc = {"version": "2.1.0", "runs": [{"tool": {"driver": {"name": "Checkov"}}, "results": [
@@ -224,6 +226,8 @@ cat > "$TMP/fakegrep" <<-'EOF'
 	print("SORTIE-TEXTE")
 	mode = os.environ.get("FAKE_INTER", "ok") if inter else os.environ.get("FAKE_MODE", "ok")
 	late = mode == "late" or (mode == "late1" and a[a.index("--interfile-depth") + 1] != "1")
+	if mode == "deep":
+	    mode = "ok" if a[a.index("--interfile-depth") + 1] == "1" else "2"
 	if mode not in ("ok", "late", "late1"):
 	    sys.exit(int(mode))
 	out = a[a.index("--sarif-output") + 1]
@@ -270,6 +274,8 @@ for spec in 'ok|[0, 1, "complete", null, ["opengrep.sarif"]]' '2|[0, 1, "failed"
 	'late1|[0, 1, "partial", ["scanoria-lente"], ["opengrep.sarif"]]' 'late|[0, 1, "partial", ["scanoria-lente"], ["opengrep.sarif"]]'; do
 	expect "opengrep : passe entre fichiers « ${spec%%|*} », résultats principaux gardés" "$(FAKE_INTER=${spec%%|*} st "$INTER")" "${spec#*|}"
 done
+expect "opengrep : budget du module épuisé, passe entre fichiers non lancée et dite" "$(rm -f "$TMP/fake.json.inter"; st "s.MODULE_BUDGET = 0$INTER")$([[ -e "$TMP/fake.json.inter" ]] && echo oui)" '[0, 1, "failed", null, ["opengrep.sarif"]]'
+expect "opengrep : première passe en échec, seconde moins profonde gardée" "$(FAKE_INTER=deep st "$INTER")" '[0, 1, "partial", null, ["opengrep.sarif"]]'
 expect "opengrep : sortie texte du moteur (lignes de code) hors du journal" "$(st "$INTER" 2>&1 | grep -c SORTIE-TEXTE)" 0
 for code in 2 7; do
 	R=$(FAKE_MODE=$code st "$GREP_SETUP"'print(rc(s.run_grep, "opengrep", []))')

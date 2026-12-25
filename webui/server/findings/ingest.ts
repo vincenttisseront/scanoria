@@ -254,7 +254,8 @@ async function upsert(db: Queryable, scan: ScanRow, findings: (ParsedFinding & {
               -- de code) perd son type et son suivi F7 ; un secret garde les siens.
               secret_type = CASE WHEN EXCLUDED.category = 'secrets' THEN COALESCE(f.secret_type, EXCLUDED.secret_type) END,
               secret_state = CASE WHEN EXCLUDED.category = 'secrets' THEN COALESCE(f.secret_state, EXCLUDED.secret_state) END,
-              data_flow = EXCLUDED.data_flow, historical = EXCLUDED.historical, origin_commit = COALESCE(EXCLUDED.origin_commit, f.origin_commit),
+              -- 1.5.1 : une PR n'analyse que les fichiers modifiés ; elle n'efface pas un chemin connu.
+              data_flow = CASE WHEN $6 THEN EXCLUDED.data_flow ELSE COALESCE(EXCLUDED.data_flow, f.data_flow) END, historical = EXCLUDED.historical, origin_commit = COALESCE(EXCLUDED.origin_commit, f.origin_commit),
               -- 1.4.9 : une PR ou une autre branche ne change jamais l'annotation lue sur la branche par défaut.
               suppressed = CASE WHEN $6 THEN EXCLUDED.suppressed ELSE f.suppressed END,
               not_applicable = CASE WHEN $6 THEN EXCLUDED.not_applicable ELSE f.not_applicable END,

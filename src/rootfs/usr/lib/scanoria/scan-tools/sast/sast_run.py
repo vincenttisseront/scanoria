@@ -33,6 +33,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 TOOL_VERSION = "1.0.0"
 SRC = "/src"
@@ -308,6 +309,8 @@ def stage_configs(configs, work=None):
 # (profondeur d'appels, délai par règle, délai de la passe) : la seconde passe ne
 # sert que si une règle a dépassé son délai, à une profondeur moindre.
 INTERFILE_PASSES = ((3, 15, 240), (1, 30, 180))
+# Le module a 1800 s (module.yaml) : rien de facultatif ne commence s'il ne finit pas avant ce repère.
+MODULE_BUDGET = 1500
 INTERFILE_RE = re.compile(r"(?m)\binterfile\s*:\s*true\b")
 RULE_TIMEOUT_RE = re.compile(r"^Timeout when running (\S+?):")
 CGROUP_MEMORY = "/sys/fs/cgroup/memory.max"
@@ -364,10 +367,16 @@ def cwes_of(rule):
     return {t.upper().split(":")[0].strip() for t in tags if isinstance(t, str) and t.upper().startswith("CWE-")}
 
 
+def level_rank(res, rule):
+    level = res.get("level") or ((rule or {}).get("defaultConfiguration") or {}).get("level") or "warning"
+    return {"none": 0, "note": 1, "warning": 2, "error": 3}.get(level, 2)
+
+
 def join_flows(doc):
     """Une règle de teinte et une règle de forme sur la même ligne pour le même CWE sont le
     même défaut. Le résultat de la règle de forme reste (son tri, ses exceptions, ses
-    annotations nosemgrep le visent) et reçoit le chemin de la donnée."""
+    annotations nosemgrep le visent) et reçoit le chemin de la donnée. Jamais dans un résultat
+    moins grave : la gravité du défaut serait perdue."""
     run_ = first_run(doc)
     rules = {r.get("id"): r for r in (run_["tool"].get("driver") or {}).get("rules") or [] if isinstance(r, dict)}
     shapes = {}
@@ -382,7 +391,8 @@ def join_flows(doc):
         if place and res.get("codeFlows"):
             for cwe in sorted(cwes_of(rules.get(res.get("ruleId")))):
                 host = host or next((h for (_, first, last), h in shapes.get((place[0], cwe), [])
-                                     if first <= place[2] and place[1] <= last), None)
+                                     if first <= place[2] and place[1] <= last
+                                     and level_rank(h, rules.get(h.get("ruleId"))) >= level_rank(res, rules.get(res.get("ruleId")))), None)
         if host is None:
             out.append(res)
         elif not host.get("codeFlows"):
@@ -401,11 +411,14 @@ def rule_timeouts(doc):
     return sorted(out)
 
 
-def interfile_pass(argv, doc):
+def interfile_pass(argv, doc, started):
     """Passe(s) entre fichiers. Un échec ne fait jamais échouer l'analyse : la passe
     principale est déjà complète, et l'état est noté pour la couverture (G15)."""
-    late = []
+    late, done = [], False
     for n, (depth, per_rule, total) in enumerate(INTERFILE_PASSES, 1):
+        total = min(total, MODULE_BUDGET - int(time.monotonic() - started))
+        if total < 10:
+            break
         native = os.path.join(OUT, "opengrep.interfile-%d.sarif" % n)
         cmd = argv[:-1] + ["--sarif-output", native, "--enable-interfile", "--interfile-depth", str(depth), "--interfile-timeout", str(per_rule)]
         mem = memory_limit_mb()
@@ -420,14 +433,15 @@ def interfile_pass(argv, doc):
             if os.path.lexists(native):
                 os.unlink(native)
         if extra is None:
-            return "partial" if n > 1 else "failed", late
+            # Délai ou mémoire : la passe suivante, moins profonde, peut encore aboutir.
+            continue
         add_flows(doc, extra)
-        now = rule_timeouts(extra)
+        done, now = True, rule_timeouts(extra)
         if not now:
-            # Règles encore trop lentes en profondeur, suivies à un appel de distance.
-            return "partial" if late else "complete", late
+            # Après une première passe incomplète, le suivi s'est arrêté à un appel de distance.
+            return "partial" if n > 1 else "complete", late
         late = now
-    return "partial", late
+    return "partial" if done else "failed", late
 
 
 def run_grep(engine, args):
@@ -447,6 +461,7 @@ def run_grep(engine, args):
     else:
         argv += ["--taint-intrafile", "--dataflow-traces"]
     argv.append(SRC)
+    started = time.monotonic()
     # Sortie texte écartée : elle recopie des lignes de code, secrets compris, dans le journal.
     rc = run(argv[:-1] + ["--sarif-output", native, SRC], cwd=GREP_WORK, stdout=subprocess.DEVNULL)
     # 0 : rien ; 1 : résultats (--error) ; autre : règles invalides ou échec.
@@ -459,10 +474,10 @@ def run_grep(engine, args):
     state = None
     if engine == "opengrep":
         if any(INTERFILE_RE.search(read_text(os.path.join(GREP_WORK, c))) for c in names):
-            state = interfile_pass(argv, doc)
+            state = interfile_pass(argv, doc, started)
         join_flows(doc)
     doc = tidy_sarif(doc, engine)
-    if state:
+    if state and doc.get("runs"):
         props = first_run(doc)["properties"]["scanoria"]
         props["interfile"] = state[0]
         if state[1]:
