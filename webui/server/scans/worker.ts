@@ -942,7 +942,7 @@ export class ScanWorker {
       .catch((e: unknown) => this.log(`scan ${scanId}: PR baseline: ${(e as Error).message}`))
     // P1 (1.2) : chemin critique, avant le verdict (1.2.2, P3 : lu par les règles critical_*
     // du gate, inactives par défaut), les tâches IA et la publication ; ne bloque jamais la fin.
-    if (this.integrations.recordCriticality || this.integrations.recordSecretValidity || this.integrations.recordFindingScopes) {
+    if (this.integrations.recordCriticality || this.integrations.recordSecretValidity || this.integrations.recordFindingScopes || this.integrations.recordVulnerableCalls) {
       try {
         const p = await this.pool.query<{ project_id: string }>(`SELECT project_id FROM scans WHERE id = $1 AND status = 'ingesting'`, [scanId])
         if (p.rows[0]) {
@@ -951,6 +951,8 @@ export class ScanWorker {
           await this.integrations.recordSecretValidity?.(this.pool, args)
           // 1.6.4 (Q4) : idem, priorité et vue « À corriger » seulement.
           await this.integrations.recordFindingScopes?.(this.pool, args)
+          // 1.6.8 (Q5) : idem ; ses fonctions servent aussi à l'avis d'atteignabilité (I11).
+          await this.integrations.recordVulnerableCalls?.(this.pool, args)
           await this.integrations.recordCriticality?.(this.pool, args)
         }
       }

@@ -6,13 +6,16 @@ Fiche d'un résultat, en tête du panneau latéral : trois repères lisibles
 d'un coup d'œil, chacun renvoyant à sa section détaillée plus bas.
 - Correctif suggéré : version corrigée d'une dépendance (donnée de l'outil),
   révocation d'un secret (F7), ou état du correctif proposé et vérifié (I4).
-- Atteignabilité (I11) pour une vulnérabilité de dépendance : avis de l'IA
-  s'il existe, sinon « non évaluée ». Il ne lève jamais un blocage.
+- Atteignabilité pour une vulnérabilité de dépendance : appel de la fonction
+  vulnérable relevé dans le code (Q5), sinon avis de l'IA (I11), sinon
+  « non évaluée ». Elle ne lève jamais un blocage.
 - Exploitation : drapeau KEV et probabilité EPSS (H3).
 Lecture seule : rien n'est demandé ni changé depuis ces repères.
 -->
 
 <script setup lang="ts">
+import type { VulnerableCall } from '#shared/vulnerable-call'
+
 interface Pkg { ecosystem: string | null, name: string, version: string | null, fixed: string[] }
 const props = defineProps<{
   findingId: string
@@ -23,14 +26,15 @@ const props = defineProps<{
   secretState: string | null
   epss?: number | null
   kev?: boolean
+  call?: VulnerableCall | null
 }>()
-const emit = defineEmits<{ jump: [section: 'fix' | 'reach' | 'secret' | 'package'] }>()
+const emit = defineEmits<{ jump: [section: 'fix' | 'reach' | 'secret' | 'package' | 'call'] }>()
 
 const { t, locale } = useI18n()
 const { api } = useApi()
 
 type Tone = 'success' | 'warning' | 'error' | 'neutral' | 'info'
-interface Fact { key: string, label: string, value: string, hint?: string, tone: Tone, icon: string, section?: 'fix' | 'reach' | 'secret' | 'package' }
+interface Fact { key: string, label: string, value: string, hint?: string, tone: Tone, icon: string, section?: 'fix' | 'reach' | 'secret' | 'package' | 'call' }
 
 // I4 : catégories qui reçoivent un correctif (les dépendances passent par Renovate, H8).
 const FIX_CATEGORIES = ['sast', 'iac', 'ci', 'lint', 'container']
@@ -86,6 +90,12 @@ const REACH_TONE: Record<string, Tone> = { probable: 'warning', improbable: 'suc
 const reachFact = computed<Fact | null>(() => {
   if (!isDependency.value) return null
   const base = { key: 'reach', label: t('ai.reach.title'), icon: 'i-lucide-route' }
+  const c = props.call
+  // Un appel relevé est un fait : il passe avant l'avis de l'IA.
+  if (c?.state === 'called' && !c.tests_only) {
+    const at = c.locations[0]
+    return { ...base, value: t(`findings.call.title.${c.note === 'package' ? 'package' : 'called'}`), hint: at ? `${at.path}:${at.line}` : undefined, tone: 'error', section: 'call' }
+  }
   const r = reach.value
   if (!r) return { ...base, value: t('findings.facts.reachUnknown'), tone: 'neutral' }
   if (!r.enabled || r.opt_out) return { ...base, value: t('findings.facts.reachUnknown'), hint: t(r.opt_out ? 'findings.facts.reachOptOut' : 'findings.facts.reachNoAi'), tone: 'neutral' }
@@ -146,7 +156,7 @@ const TONE_CLASS: Record<Tone, string> = {
       <span class="text-sm font-semibold leading-snug break-words text-highlighted">{{ f.value }}</span>
       <span
         v-if="f.hint"
-        class="text-xs text-muted"
+        class="text-xs break-words text-muted"
       >{{ f.hint }}</span>
     </component>
   </div>

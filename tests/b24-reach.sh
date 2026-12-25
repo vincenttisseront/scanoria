@@ -59,7 +59,7 @@ expect "banc d'essai : sortie SARIF 2.1.0" "$(jq -r .version "$TMP/out/tb.sarif"
 expect "banc d'essai : outil reach-index" "$(jq -r '.runs[0].tool.driver.name' "$TMP/out/tb.sarif")" reach-index
 expect "banc d'essai : résultats « informational », sans gravité" \
 	"$(jq -r '[.runs[0].results[] | select(.kind != "informational" or .level != "none")] | length' "$TMP/out/tb.sarif")" 0
-expect "banc d'essai : langages relevés" "$(jq -r '.runs[0].properties["scanoria/reach-index"].languages | join(",")' "$TMP/out/tb.sarif")" go,java,javascript,python
+expect "banc d'essai : langages relevés" "$(jq -r '.runs[0].properties["scanoria/reach-index"].languages | join(",")' "$TMP/out/tb.sarif")" go,java,javascript,python,rust
 E=$(entries "$TMP/out/tb.sarif" | cut -d' ' -f1,2,4,5)
 has "$E" "call src/cli.js minimist minimist" && ok "minimist : appelé (src/cli.js)" || ko "minimist : appel non relevé"
 has "$E" "import src/report.js lodash _" && ok "lodash : importé (src/report.js)" || ko "lodash : import non relevé"
@@ -67,9 +67,12 @@ has "$E" "import src/report.js lodash _" && ok "lodash : importé (src/report.js
 has "$E" "call app.py yaml yaml.load" && ok "PyYAML : yaml.load appelé (app.py)" || ko "PyYAML : appel non relevé"
 has "$E" "call java/App.java org.yaml.snakeyaml.Yaml org.yaml.snakeyaml.Yaml" && ok "snakeyaml : new Yaml() relevé" || ko "snakeyaml : appel non relevé"
 has "$E" "call cmd/main.go exemple.test/lib/parse exemple.test/lib/parse.Do" && ok "Go : parse.Do relevé" || ko "Go : appel non relevé"
+has "$E" "call src/main.rs time time::now_local" && ok "Rust : time::now_local relevé" || ko "Rust : appel non relevé"
+has "$E" "call src/main.rs tokio::sync::oneshot tokio::sync::oneshot::channel" && ok "Rust : chemin complet par « use » groupé et ::<T>" || ko "Rust : oneshot::channel non relevé"
+[[ $(grep -c '^call src/main.rs .*\(fs\|config\|fake\)' <<< "$E" || true) -eq 0 ]] && ok "Rust : bibliothèque standard, module du dépôt, chaîne et commentaire ignorés" || ko "Rust : appel inventé"
 # Lignes exactes : l'avis de l'IA cite ces emplacements.
 L=$(entries "$TMP/out/tb.sarif")
-for f in src/cli.js app.py cmd/main.go java/App.java; do
+for f in src/cli.js app.py cmd/main.go java/App.java src/main.rs; do
 	bad=0
 	while read -r kind path line _; do
 		[[ "$path" == "$f" ]] || continue
@@ -138,6 +141,31 @@ expect "injection : jamais dans le module ni le symbole" \
 expect "caractères de contrôle retirés des extraits" \
 	"$(jq -r '[.runs[0].results[].locations[0].physicalLocation.region.snippet.text | select(test("[\u0000-\u0008\u000b-\u001f\u007f]"))] | length' "$TMP/out/h.sarif")" 0
 
+# --- 2 ter. Go et Rust : ce qui ferait dire « jamais importé » ou « pas appelée » à tort (Q5) -
+Q="$TMP/q5"
+mkdir -p "$Q"
+cat > "$Q/t.rs" <<'EOF'
+fn f(x: &str) { use serde_json::from_str; from_str(x); }
+fn g(b: &[u8]) { let v: chrono::NaiveDate = b.map(hex::decode); rmp::from_slice::<HashMap<String, Vec<u8>>>(b); }
+use libre::*;
+EOF
+cat > "$Q/m.go" <<'EOF'
+package main
+import ("exemple.test/foo-go"; "exemple.test/lib/parse")
+func main() { foo.Bar(); h := parse.Do; parse.Gen[int](1); h() }
+EOF
+run_tool "$Q" "$TMP/out/q.sarif" > /dev/null
+QE=$(entries "$TMP/out/q.sarif")
+for want in "call t.rs 1 serde_json serde_json::from_str" "import t.rs 2 chrono::NaiveDate NaiveDate" "import t.rs 2 hex::decode decode" \
+	"call t.rs 2 rmp rmp::from_slice" "import t.rs 3 libre::* *" "import m.go 2 exemple.test/foo-go ." \
+	"import m.go 3 exemple.test/lib/parse exemple.test/lib/parse.Do" "import m.go 3 exemple.test/lib/parse exemple.test/lib/parse.Gen"; do
+	has "$QE" "$want" && ok "relevé : $want" || ko "non relevé : $want"
+done
+printf 'use trop::{%s};\n' "$(seq -f 'a%g' -s, 1 600)" > "$Q/long.rs"
+mkdir "$Q/build"
+run_tool "$Q" "$TMP/out/q2.sarif" > /dev/null
+expect "déclaration trop longue et dossier build : index incomplet" "$(jq -c '.runs[0].properties["scanoria/reach-index"] | [.errors, .skipped]' "$TMP/out/q2.sarif")" "[1,1]"
+
 # --- 2 bis. Graphe des imports internes (1.1.0, chemin critique P2) -------------------------
 L="$TMP/local"
 mkdir -p "$L/src/pkg/sub" "$L/web/lib" "$L/scripts" "$TMP/ext"
@@ -163,7 +191,7 @@ LE=$(jq -r '.runs[0].results[] | select(.ruleId == "reach-index/local")
 	| .locations[0].physicalLocation.artifactLocation.uri + " " + .properties.module' "$TMP/out/l.sarif" | sort | tr '\n' ';')
 expect "imports internes : relatifs Python, paquet sous src/, script voisin, ESM .js → .ts, index, require ; bibliothèque standard jamais locale" "$LE" \
 	"scripts/run.py scripts/helpers.py;src/pkg/views.py src/pkg/db.py;src/pkg/views.py src/pkg/sub/util.py;web/main.ts web/lib/a.ts;web/main.ts web/lib/b.js;web/main.ts web/lib/c/index.ts;"
-expect "imports internes : version de l'outil" "$(jq -r '.runs[0].tool.driver.version' "$TMP/out/l.sarif")" 1.1.0
+expect "imports internes : version de l'outil" "$(jq -r '.runs[0].tool.driver.version' "$TMP/out/l.sarif")" 1.2.0
 
 # --- 3. Bornes et arguments -------------------------------------------------------------------
 B="$TMP/big"

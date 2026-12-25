@@ -29,7 +29,7 @@ const MAX_INDEX_BYTES = 32 * 1024 * 1024
 const MAX_ENTRIES = 200_000
 /** Vulnérabilités évaluées automatiquement par analyse ; les autres à la demande. */
 export const MAX_REACH_TASKS = 100
-const LANGUAGES = new Set(['javascript', 'typescript', 'python', 'go', 'java'])
+const LANGUAGES = new Set(['javascript', 'typescript', 'python', 'go', 'java', 'rust'])
 
 export interface ReachEntry {
   kind: 'import' | 'call'
@@ -184,8 +184,9 @@ export async function readScanIndex(scansDir: string, jobId: string): Promise<Re
   }
 }
 
-const symbolsOf = (pkg: unknown): string[] => {
-  const s = (pkg as { symbols?: unknown } | null)?.symbols
+/** Fonctions vulnérables nommées par l'avis (Q5), relevées avant le verdict. */
+const symbolsOf = (call: unknown): string[] => {
+  const s = (call as { functions?: unknown } | null)?.functions
   return Array.isArray(s) ? s.filter((x): x is string => typeof x === 'string' && x.length > 0).slice(0, 20) : []
 }
 
@@ -205,8 +206,8 @@ export async function enqueueReachability(db: Queryable, input: { scanId: string
     if (!jobId) return 0
     const index = await readScanIndex(input.scansDir, jobId)
     if (!index) return 0
-    const { rows } = await db.query<{ id: string, package: unknown, severity: string }>(
-      `SELECT f.id, f.package, f.severity FROM scan_findings sf JOIN findings f ON f.id = sf.finding_id
+    const { rows } = await db.query<{ id: string, package: unknown, severity: string, vulnerable_call: unknown }>(
+      `SELECT f.id, f.package, f.severity, f.vulnerable_call FROM scan_findings sf JOIN findings f ON f.id = sf.finding_id
         WHERE sf.scan_id = $1 AND f.project_id = $2 AND f.category = 'sca' AND f.severity IN ('critical', 'high')
           AND f.status <> 'fixed' AND f.package IS NOT NULL AND cardinality(f.vuln_ids) > 0
         ORDER BY (f.severity = 'critical') DESC, f.id LIMIT $3`,
@@ -220,7 +221,7 @@ export async function enqueueReachability(db: Queryable, input: { scanId: string
         kind: 'assess-reachability', subjectType: 'finding', subjectId: f.id, projectId: input.projectId,
         // Critical avant high : le plafond de la file écarte d'abord les moins urgents.
         priority: f.severity === 'critical' ? AI_PRIORITY.precompute : AI_PRIORITY.precompute - 3,
-        context: reachContext(index, pkg, symbolsOf(f.package)),
+        context: reachContext(index, pkg, symbolsOf(f.vulnerable_call)),
       })
       if (id) n++
     }

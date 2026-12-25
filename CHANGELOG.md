@@ -10,6 +10,17 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.6.8 — non publiée
+
+### Ajouté
+
+- **CVE vérifiées jusqu'à la fonction** (Q5) : pour une dépendance vulnérable, la fiche dit si votre code appelle la fonction visée par l'avis de sécurité, avec le fichier et la ligne. Une pastille « fonction appelée » et le filtre *Fonction vulnérable* sont dans la liste des résultats. Le code est lu, jamais exécuté, et rien ne sort de l'appliance.
+- Les fonctions viennent des listes tenues par les bases Go et RustSec. Pour npm, PyPI et Maven, elles sont déduites du texte de l'avis : la fiche le dit, et ce relevé sert seulement à conclure « appelée », jamais l'inverse.
+- Le code **Rust** est maintenant lu pour savoir où une dépendance est importée et appelée.
+- L'avis d'atteignabilité proposé par l'IA reçoit le nom des fonctions vulnérables quand il est connu.
+
+Une fonction vulnérable appelée hors des tests fait passer le résultat un peu plus haut dans la liste. **Ni la gravité ni le verdict ne changent**, et rien n'est jamais baissé : une autre dépendance peut appeler la fonction. Quand la lecture ne permet pas de conclure (méthodes d'objet, import en bloc, code incomplet), la fiche le dit. La conclusion apparaît à la première analyse qui suit la mise à jour quotidienne de la base OSV et celle du module *Index d'atteignabilité*.
+
 ## 1.6.7 — non publiée
 
 ### Ajouté

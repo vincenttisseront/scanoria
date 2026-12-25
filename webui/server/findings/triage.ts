@@ -18,6 +18,8 @@ import type { SecretValidity, ValidityGroup } from '#shared/secret-validity'
 import { validityClause } from './secret-validity'
 import type { ScopeFilter, ScopeInfo } from '#shared/scope'
 import { scopeClause } from './scope'
+import type { CallState, VulnerableCall } from '#shared/vulnerable-call'
+import { callClause } from './vulnerable-call'
 
 /** Statut effectif : une acceptation échue redevient « nouveau » d'elle-même. */
 export const EFFECTIVE_STATUS = `CASE WHEN f.status = 'accepted' AND f.status_until < current_date THEN 'new' ELSE f.status END`
@@ -39,6 +41,8 @@ export interface FindingFilter {
   validity?: ValidityGroup
   /** 1.6.4 (Q4) : production, développement, hors image, sans conclusion. */
   scope?: ScopeFilter
+  /** 1.6.8 (Q5) : fonction vulnérable appelée, composant importé, jamais importé, sans conclusion. */
+  call?: CallState
   q?: string
   /** H3 (0.5) : EPSS minimal (0 à 1), CVE du catalogue KEV. */
   epss_min?: number
@@ -84,6 +88,8 @@ export interface FindingRow {
   secret_validity?: SecretValidity | null
   /** 1.6.4 (Q4) : portée, null sans conclusion (traité comme livré). */
   scope?: ScopeInfo | null
+  /** 1.6.8 (Q5) : fonction vulnérable cherchée dans le code ; null : jamais regardé. */
+  vulnerable_call?: VulnerableCall | null
   /** 1.1.11 : vu seulement dans l'historique Git ; commit où l'outil l'a vu. */
   historical?: boolean
   origin_commit?: string | null
@@ -140,6 +146,7 @@ export function findingsWhere(f: Omit<FindingFilter, 'limit' | 'offset'>, params
   if (f.secret !== undefined) clauses.push(`f.secret_type IS ${f.secret ? 'NOT ' : ''}NULL`)
   if (f.validity) clauses.push(validityClause(f.validity))
   if (f.scope) clauses.push(scopeClause(f.scope))
+  if (f.call) clauses.push(callClause(f.call))
   if (f.malicious !== undefined) add('f.malicious = ?', f.malicious)
   if (f.epss_min !== undefined) add('round(intel.epss::numeric, 6) >= ?::numeric', f.epss_min)
   if (f.kev !== undefined) clauses.push(f.kev ? 'intel.kev' : 'NOT intel.kev')
@@ -162,7 +169,7 @@ export function findingsWhere(f: Omit<FindingFilter, 'limit' | 'offset'>, params
 
 const listColumns = (list?: ListReasons) => `f.id, f.project_id, p.slug AS project_slug, p.name AS project_name, f.fingerprint, f.tool, f.rule_id,
   f.category, f.severity, f.native_severity, f.title, f.path, f.start_line, f.vuln_ids, f.package, f.malicious,
-  f.secret_type, f.secret_state, f.secret_validity, f.scope, f.historical, f.origin_commit, ${EFFECTIVE_STATUS} AS status, to_char(f.status_until, 'YYYY-MM-DD') AS status_until,
+  f.secret_type, f.secret_state, f.secret_validity, f.scope, f.vulnerable_call, f.historical, f.origin_commit, ${EFFECTIVE_STATUS} AS status, to_char(f.status_until, 'YYYY-MM-DD') AS status_until,
   (${IS_NEW}) AS is_new,
   ${TS('f.created_at')} AS first_seen_at, ${TS('f.updated_at')} AS updated_at,
   ${INTEL_COLUMNS}, f.correlation_key,
@@ -196,7 +203,9 @@ const CRIT_JOIN = 'LEFT JOIN finding_criticality fc ON fc.finding_id = f.id AND 
  */
 /** 1.6.4 (Q4) : ce qui n'est pas livré passe après son équivalent livré ; sans conclusion, rien ne change. */
 const SCOPE_POINTS = `CASE f.scope->>'scope' WHEN 'development' THEN 0.2 WHEN 'not-shipped' THEN 0.1 ELSE 0 END`
-const PRIORITY = `COALESCE(fc.score, 0) * 0.075 - ${SCOPE_POINTS} + CASE WHEN ${VULN_ROW} THEN COALESCE(round(intel.epss::numeric, 6), 0) * 10 + ${exploitPointsSql('intel')} / 25.0 + ${SEV_RANK} / 10.0 ELSE ${SEV_RANK} / 10.0 END`
+/** 1.6.8 (Q5) : une fonction vulnérable appelée hors des tests relève la priorité ; rien ne la baisse. */
+const CALL_POINTS = `CASE WHEN f.vulnerable_call->>'state' = 'called' AND f.vulnerable_call->>'tests_only' = 'false' THEN CASE f.vulnerable_call->>'source' WHEN 'advisory' THEN 0.2 ELSE 0.1 END ELSE 0 END`
+const PRIORITY = `COALESCE(fc.score, 0) * 0.075 + ${CALL_POINTS} - ${SCOPE_POINTS} + CASE WHEN ${VULN_ROW} THEN COALESCE(round(intel.epss::numeric, 6), 0) * 10 + ${exploitPointsSql('intel')} / 25.0 + ${SEV_RANK} / 10.0 ELSE ${SEV_RANK} / 10.0 END`
 
 function orderBy(): string {
   return 'ORDER BY x.malicious DESC, x.exploited DESC, x.priority DESC, x.sev_rank DESC, x.updated_at DESC, x.id'
