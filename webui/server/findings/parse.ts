@@ -6,6 +6,7 @@
 // nettoyés et masqués (aucun secret), aucun HTML interprété (l'interface
 // échappe tout). Fonctions pures, sans accès à la base.
 
+import { accessConclusive, parseAccess, type OnlineAccess } from '#shared/online'
 import { maskToken, redact } from './redact'
 import { redactForFingerprint } from './redact-v1'
 import {
@@ -66,7 +67,7 @@ export const NOT_APPLICABLE = ['loopback', 'reduced-capabilities', 'compose-over
 export type NotApplicable = typeof NOT_APPLICABLE[number]
 
 export interface ParseIssue {
-  code: 'invalid-document' | 'path-outside' | 'truncated' | 'invalid-result' | 'tool-error'
+  code: 'invalid-document' | 'path-outside' | 'truncated' | 'invalid-result' | 'tool-error' | 'target-blocked' | 'target-degraded' | 'target-unreachable'
   detail?: string
   /**
    * 1.1.12 : premier élément en cause (chemin refusé, résultat sans règle…),
@@ -93,6 +94,8 @@ const SECRET_HINT_RE = /secret|passw(?:or)?d|passwd|token|api[-_ ]?key|credentia
 export interface ParseOutput {
   findings: ParsedFinding[]
   issues: ParseIssue[]
+  /** 1.6.0 (T1) : accès à l'application testée, déclaré par un module DAST de l'appliance. */
+  access?: OnlineAccess
 }
 
 type Obj = Record<string, unknown>
@@ -258,6 +261,7 @@ export function parseSarif(doc: unknown, ctx: ParseContext): ParseOutput {
   let total = 0
   let declaredTruncated = false
   let failedRuns = 0
+  let access: OnlineAccess | undefined
   for (const run of doc.runs.slice(0, 32)) {
     if (!isObj(run)) continue
     // Troncature déclarée par l'outil lui-même (run.properties.scanoria.truncated,
@@ -266,7 +270,11 @@ export function parseSarif(doc: unknown, ctx: ParseContext): ParseOutput {
     if (runProps.truncated === true) declaredTruncated = true
     // G13 : une exécution déclarée en échec (invocations[].executionSuccessful = false)
     // n'est jamais lue comme « aucun résultat » ; elle devient une lacune de couverture.
-    if (arr(run.invocations).some(i => isObj(i) && i.executionSuccessful === false)) failedRuns++
+    // T1 : un test refusé ou arrêté porte sa propre raison, plus précise que « exécution en échec ».
+    const reach = ctx.external ? null : parseAccess(runProps.access)
+    if (reach) access = reach
+    if (reach && !accessConclusive(reach.state)) issues.push({ code: `target-${reach.state}` as ParseIssue['code'], ...(reach.reason ? { detail: reach.reason } : {}) })
+    else if (arr(run.invocations).some(i => isObj(i) && i.executionSuccessful === false)) failedRuns++
     const tool = isObj(run.tool) ? run.tool : {}
     const driver = isObj(tool.driver) ? tool.driver : {}
     const rules: Obj[] = arr(driver.rules).filter(isObj)
@@ -359,7 +367,7 @@ export function parseSarif(doc: unknown, ctx: ParseContext): ParseOutput {
   if (outside) issues.push({ code: 'path-outside', detail: `${outside}`, ...(outsideSample ? { sample: outsideSample } : {}) })
   if (invalid) issues.push({ code: 'invalid-result', detail: `${invalid}`, ...(invalidSample ? { sample: invalidSample } : {}) })
   if (failedRuns) issues.push({ code: 'tool-error', detail: `${failedRuns}` })
-  return { findings: dedupe(drafts.map(d => finish(ctx, d))), issues }
+  return { findings: dedupe(drafts.map(d => finish(ctx, d))), issues, ...(access ? { access } : {}) }
 }
 
 /** CycloneDX (1.4 à 1.6) : seules les vulnérabilités deviennent des résultats. */

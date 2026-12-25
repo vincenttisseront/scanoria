@@ -28,13 +28,14 @@ import { closeStaleFindings } from './stale-findings'
 import { recordEolFindings } from './eol'
 import { recordOutdatedFindings } from './outdated'
 import { recordNvdFindings } from './nvd'
+import { recordAccess } from '../online/access'
 import { INVENTORY_MODULE, inventoryFromSarif, storeAgentInventory } from '../ai/agent-inventory'
 
 export const MAX_OUTPUT_BYTES = 64 * 1024 * 1024
 const OUTPUT_PATH_RE = /^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)*$/
 const BATCH = 500
 /** Erreurs qui rendent la sortie d'un module inexploitable (rien ne peut passer « corrigé »). */
-const UNREADABLE = new Set<string>(['output-unreadable', 'output-too-large', 'output-path', 'invalid-json', 'invalid-document', 'tool-error'])
+const UNREADABLE = new Set<string>(['output-unreadable', 'output-too-large', 'output-path', 'invalid-json', 'invalid-document', 'tool-error', 'target-blocked', 'target-degraded', 'target-unreachable'])
 
 export interface IngestInput {
   scanId: string
@@ -334,6 +335,8 @@ export async function ingestModuleOutputs(db: Db, input: IngestInput): Promise<I
     const out = kind === 'sarif' ? parseSarif(doc, ctx) : parseCycloneDx(doc, ctx)
     for (const issue of out.issues) errors.push({ ...issue, output: kind })
     parsed.push(...out.findings)
+    // 1.6.0 (T1) : accès à l'application testée, gardé même quand le test n'a pas pu avoir lieu.
+    if (out.access) await recordAccess(db, scan.id, input.moduleId, out.access)
   }
   // Deux sorties du même module peuvent décrire le même résultat : une seule ligne.
   const unique = await withSbomPaths(db, scan, [...new Map(parsed.map(f => [f.fingerprint, f])).values()])

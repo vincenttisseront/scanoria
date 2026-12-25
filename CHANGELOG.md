@@ -10,6 +10,20 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.6.0 — non publiée
+
+### Ajouté
+
+- **Page « Applications en ligne »** : pour chaque application déclarée comme cible DAST, ce que le dernier test a réellement atteint, ce qui reste à corriger, le détail de chaque outil et l'historique des tests. Un opérateur peut y lancer un test en lecture seule.
+- **Un test bloqué par un pare-feu n'est plus pris pour un test sans résultat.** ZAP et Nuclei sont maintenant entourés d'une garde qui reconnaît une page de blocage ou de vérification (Cloudflare et autres), une limitation de débit ou un refus général. Le test s'arrête alors après quelques requêtes, le verdict est non concluant, et la console dit pourquoi et comment autoriser l'appliance. L'agent navigateur signale de même qu'il n'a vu que des refus.
+- En-tête `X-Scanoria-Scan` envoyé par ZAP et Nuclei, pour reconnaître les tests dans les journaux de l'application.
+
+### Modifié
+
+- **Les tests sur une application permanente vont plus doucement** : 15 requêtes par seconde au départ, 25 au plus pour Nuclei (50 auparavant), et une exploration à un seul fil pour ZAP. Si l'application ralentit, la cadence baisse, puis le test s'arrête. Une recette éphémère garde la cadence d'avant.
+- Nuclei tourne par lots. S'il ne peut pas tout passer dans le temps permis, ses constats sont gardés et le module est non concluant, au lieu d'être coupé sans résultat.
+- Nuclei n'exécute plus les modèles « autonomes », qui interrogeaient des sites tiers (recherche de comptes sur des réseaux sociaux…) sans rapport avec l'application testée.
+
 ## 1.5.0 — non publiée
 
 ### Ajouté

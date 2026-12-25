@@ -1178,6 +1178,12 @@ couverture, jamais « absente » (G13).
   `dos`, `fuzz`, `bruteforce`, `oast`, `default-login`). Le mode actif demande une modale de
   confirmation d'un administrateur, tracée dans l'audit, puis une analyse
   qui le demande ; sinon le runner refuse (`E_DAST_TARGET_REFUSED`).
+- **Garde (1.6.0, `docs/APPLICATIONS-EN-LIGNE.md`)** : `guard.py` sonde la
+  cible avant et pendant ZAP et Nuclei. Pare-feu applicatif, limitation de
+  débit, erreurs répétées ou lenteur : la cadence baisse, puis l'outil est
+  arrêté et l'exécution déclarée en échec, donc non concluante (G13), avec la
+  raison dans `run.properties.scanoria.access`. La console en garde l'état par
+  module (table `dast_access`) et le montre dans **Applications en ligne**.
 - **Sorties** : l'enveloppe `scan-tools/dast/dast_run.py` construit le plan
   de ZAP ou la commande de Nuclei depuis la cible, puis convertit le rapport
   JSON de ZAP et le JSONL de Nuclei en SARIF 2.1.0, sans requête, réponse,
