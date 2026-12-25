@@ -18,7 +18,7 @@ import { writeAudit } from '../utils/audit'
 import { intelJoin } from '../intel/lookup'
 import { isoDay, isValidDay, MAX_EXCEPTION_DAYS } from './exceptions'
 import { redact } from './redact'
-import { blockingSql, maskReasonSql, neverMaskedSql } from './todo-view'
+import { PER_TOOL_ONLY, blockingSql, maskReasonSql, neverMaskedSql } from './todo-view'
 import { commonDirGlob } from './triage-rules'
 
 /** Jugements nécessaires avant de conclure sur une règle. */
@@ -58,8 +58,6 @@ export interface RuleReliability {
 export interface ToolReliability { tool: string, real: number, false_positive: number, open: number, state: ReliabilityState }
 
 const TS = (col: string) => `to_char(${col} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')`
-/** Catégories dont l'identifiant de règle est une vulnérabilité, pas une règle. */
-const PER_TOOL_ONLY = `('sca', 'container', 'sbom')`
 /** Règles rendues au plus ; les plus jugées d'abord. */
 export const MAX_RULES = 1000
 
@@ -116,13 +114,11 @@ export async function ruleJudgements(db: Queryable, q: { tool: string, rule_id: 
                     f.status_reason AS reason, f.human_label_by, f.human_label_at AS at ${from} AND f.human_label IS NOT NULL
               ORDER BY f.human_label_at DESC, f.id LIMIT 20) j
        LEFT JOIN users u ON u.id = j.human_label_by ORDER BY j.at DESC, j.id`, params)
-  const paths = await db.query<{ path: string | null, label: string }>(
-    `SELECT f.path, f.human_label AS label ${from} AND f.human_label IS NOT NULL LIMIT 2000`, params)
-  const dir = commonDirGlob(paths.rows.filter(r => r.label === 'false-positive').map(r => r.path))
+  const paths = await db.query<{ path: string | null }>(`SELECT DISTINCT f.path ${from} AND f.human_label = 'false-positive'`, params)
+  const dir = commonDirGlob(paths.rows.map(r => r.path))
   // Un vrai défaut dans le même dossier : une règle par chemin le cacherait aussi.
-  const prefix = dir?.slice(0, -2)
-  const safe = prefix && !paths.rows.some(r => r.label === 'real' && r.path?.startsWith(prefix))
-  return { items: items.rows, false_positive_dir: safe ? dir : null }
+  const hidesReal = dir && (await db.query(`SELECT 1 ${from} AND f.human_label = 'real' AND starts_with(f.path, $4) LIMIT 1`, [...params, dir.slice(0, -2)])).rowCount
+  return { items: items.rows, false_positive_dir: hidesReal ? null : dir }
 }
 
 /** Mesure d'une seule règle dans un projet, pour la fiche d'un résultat (null : aucun jugement, ou vulnérabilité). */
@@ -192,13 +188,20 @@ export async function listDemotions(db: Queryable, projectId: string | null): Pr
 interface Who { id: number, username: string, role: string, ip?: string | null }
 const actorOf = (u: Who) => ({ type: 'user' as const, userId: u.id, username: u.username, ip: u.ip ?? null })
 
+/** Un compte non humain ne juge pas une règle (même esprit que J15). */
+async function requireHuman(db: Queryable, user: Who): Promise<void> {
+  if (!(await db.query(`SELECT 1 FROM users WHERE id = $1 AND kind = 'human'`, [user.id])).rowCount) throw new DemotionError('E_FORBIDDEN')
+}
+
 export async function createDemotion(db: Queryable, input: DemotionInput, user: Who): Promise<DemotionRow> {
   if (input.expires_on < isoDay() || input.expires_on > isoDay(MAX_EXCEPTION_DAYS)) throw new DemotionError('E_VALIDATION', 'expires_on')
   if (input.project_id === null && user.role !== 'admin') throw new DemotionError('E_FORBIDDEN')
-  // Un compte non humain ne juge pas une règle (même esprit que J15).
-  const human = await db.query(`SELECT 1 FROM users WHERE id = $1 AND kind = 'human'`, [user.id])
-  if (!human.rowCount) throw new DemotionError('E_FORBIDDEN')
+  await requireHuman(db, user)
   if (input.project_id && !(await db.query('SELECT 1 FROM projects WHERE id = $1', [input.project_id])).rowCount) throw new DemotionError('E_NOT_FOUND')
+  // Une vulnérabilité n'est pas une règle : elle relève des exceptions (F5).
+  const vulnerability = await db.query(
+    `SELECT 1 FROM findings WHERE tool = $1 AND rule_id = $2 HAVING count(*) > 0 AND bool_and(category IN ${PER_TOOL_ONLY})`, [input.tool, input.rule_id])
+  if (vulnerability.rowCount) throw new DemotionError('E_VALIDATION', 'rule_id')
   // Une mise de côté échue libère la place ; une active de même portée est un doublon.
   await db.query(`UPDATE rule_demotions SET revoked_at = now() WHERE revoked_at IS NULL AND expires_on < current_date
                     AND project_id IS NOT DISTINCT FROM $1 AND tool = $2 AND rule_id = $3`, [input.project_id, input.tool, input.rule_id])
@@ -220,6 +223,7 @@ export async function revokeDemotion(db: Queryable, id: string, user: Who): Prom
     'SELECT project_id, tool, rule_id FROM rule_demotions WHERE id = $1 AND revoked_at IS NULL FOR UPDATE', [id])).rows[0]
   if (!cur) throw new DemotionError('E_NOT_FOUND')
   if (cur.project_id === null && user.role !== 'admin') throw new DemotionError('E_FORBIDDEN')
+  await requireHuman(db, user)
   await db.query('UPDATE rule_demotions SET revoked_at = now(), revoked_by = $2 WHERE id = $1', [id, user.id])
   await writeAudit(db, { actor: actorOf(user), action: 'rule-demotion.revoke', outcome: 'success', targetType: 'rule-demotion', targetId: id, details: { ...cur } })
 }

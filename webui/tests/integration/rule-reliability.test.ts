@@ -109,6 +109,9 @@ describe.skipIf(!DATABASE_URL)('fiabilité des règles (PostgreSQL réel)', () =
     expect(await label(f)).toBeNull()
     await applyApprovedAcceptance(db.pool, f, { until: isoDay(5), reason: 'accepté', deciderId: users.admin! })
     expect(await label(f)).toBe('real')
+    // Exception levée : le défaut reste réel.
+    await setFindingStatus(db.pool, f, { status: 'new' }, users.admin!)
+    expect(await label(f)).toBe('real')
   })
 
   it('jugement : ni compte non humain, ni règle de tri en masse ; secrets et résultats IA compris', async () => {
@@ -175,6 +178,9 @@ describe.skipIf(!DATABASE_URL)('fiabilité des règles (PostgreSQL réel)', () =
     expect((await call('/api/rule-reliability/demotions', 'operator', { method: 'POST', json: { ...body, project_id: null } })).status).toBe(403)
     expect((await call('/api/rule-reliability/demotions', 'operator', { method: 'POST', json: { ...body, expires_on: isoDay(900) } })).status).toBe(400)
     expect((await call('/api/rule-reliability/demotions', 'operator', { method: 'POST', json: { ...body, project_id: crypto.randomUUID() } })).status).toBe(404)
+    await finding({ tool: 'trivy', rule_id: 'CVE-2026-1', category: 'sca' })
+    expect((await call('/api/rule-reliability/demotions', 'operator', { method: 'POST', json: { ...body, tool: 'trivy', rule_id: 'CVE-2026-1' } })).status).toBe(400)
+    await q(`DELETE FROM findings WHERE tool = 'trivy'`)
     const made = await call('/api/rule-reliability/demotions', 'operator', { method: 'POST', json: body })
     expect(made.status).toBe(201)
     expect((await call('/api/rule-reliability/demotions', 'operator', { method: 'POST', json: body })).data).toMatchObject({ data: { code: 'E_EXISTS' } })
@@ -188,6 +194,7 @@ describe.skipIf(!DATABASE_URL)('fiabilité des règles (PostgreSQL réel)', () =
     const global = await call('/api/rule-reliability/demotions', 'admin', { method: 'POST', json: { ...body, project_id: null } })
     expect((await todo()).items.map(i => i.id)).toEqual([critical])
     expect((await call(`/api/rule-reliability/demotions/${global.data.id as string}`, 'operator', { method: 'DELETE' })).status).toBe(403)
+    expect((await call(`/api/rule-reliability/demotions/${made.data.id as string}`, 'operator', { method: 'DELETE', as: 'bot' })).status).toBe(403)
     expect((await call(`/api/rule-reliability/demotions/${global.data.id as string}`, 'admin', { method: 'DELETE' })).status).toBe(200)
     expect((await call(`/api/rule-reliability/demotions/${made.data.id as string}`, 'operator', { method: 'DELETE' })).status).toBe(200)
     expect((await call(`/api/rule-reliability/demotions/${made.data.id as string}`, 'operator', { method: 'DELETE' })).status).toBe(404)
@@ -196,7 +203,7 @@ describe.skipIf(!DATABASE_URL)('fiabilité des règles (PostgreSQL réel)', () =
     const audit = await q<{ action: string, outcome: string }>(`SELECT action, outcome FROM audit_log WHERE action LIKE 'rule-demotion.%' ORDER BY id`)
     expect(audit.rows.map(r => `${r.action} ${r.outcome}`)).toEqual([
       'rule-demotion.create denied', 'rule-demotion.create denied', 'rule-demotion.create success', 'rule-demotion.create success',
-      'rule-demotion.revoke denied', 'rule-demotion.revoke success', 'rule-demotion.revoke success',
+      'rule-demotion.revoke denied', 'rule-demotion.revoke denied', 'rule-demotion.revoke success', 'rule-demotion.revoke success',
     ])
   })
 

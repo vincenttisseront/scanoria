@@ -131,11 +131,14 @@ function practiceSql(f: string): string {
   return `(${plainQualitySql(f)} OR ${rules.join(' OR ')})`
 }
 
+/** Catégories dont l'identifiant de règle est une vulnérabilité, pas une règle (Q9). */
+export const PER_TOOL_ONLY = `('sca', 'container', 'sbom')`
+
 /** 1.5.0 (Q9) : règle mise de côté, pour ce projet ou pour toute l'appliance (sous-requêtes non corrélées, voir blockingSql). */
 function demotedSql(f: string): string {
   const active = 'd.revoked_at IS NULL AND d.expires_on >= current_date'
-  return `(COALESCE((${f}.tool, ${f}.rule_id) IN (SELECT d.tool, d.rule_id FROM rule_demotions d WHERE d.project_id IS NULL AND ${active}), false)
-      OR COALESCE((${f}.project_id, ${f}.tool, ${f}.rule_id) IN (SELECT d.project_id, d.tool, d.rule_id FROM rule_demotions d WHERE d.project_id IS NOT NULL AND ${active}), false))`
+  return `(${f}.category NOT IN ${PER_TOOL_ONLY} AND (COALESCE((${f}.tool, ${f}.rule_id) IN (SELECT d.tool, d.rule_id FROM rule_demotions d WHERE d.project_id IS NULL AND ${active}), false)
+      OR COALESCE((${f}.project_id, ${f}.tool, ${f}.rule_id) IN (SELECT d.project_id, d.tool, d.rule_id FROM rule_demotions d WHERE d.project_id IS NOT NULL AND ${active}), false)))`
 }
 
 interface ViewFilter { severity?: string[], category?: string, secret?: boolean }

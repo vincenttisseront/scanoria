@@ -21,8 +21,11 @@ BEGIN
         who := NEW.ai_confirmed_by;
         label := 'real';
     -- Tri direct ou approbation d'une exception : une règle F4 garde triage_rule_id.
+    -- Retour à « nouveau » : la personne se ravise, sauf quand une exception est
+    -- levée (accepted → new) : le défaut reste réel, seul son report est retiré.
     ELSIF NEW.status_by IS NOT NULL AND NEW.triage_rule_id IS NULL
-          AND (NEW.status, NEW.status_by, NEW.status_at) IS DISTINCT FROM (OLD.status, OLD.status_by, OLD.status_at) THEN
+          AND (NEW.status, NEW.status_by, NEW.status_at) IS DISTINCT FROM (OLD.status, OLD.status_by, OLD.status_at)
+          AND NOT (OLD.status = 'accepted' AND NEW.status = 'new') THEN
         who := NEW.status_by;
         label := CASE NEW.status WHEN 'confirmed' THEN 'real' WHEN 'accepted' THEN 'real' WHEN 'false-positive' THEN 'false-positive' END;
     END IF;
