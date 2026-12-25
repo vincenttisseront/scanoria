@@ -230,6 +230,19 @@ check("petit-enfant qui ignore l'arrêt : tué avec son groupe", rc is None and 
 for n in os.listdir(tmp + "/feeds/http"):
     os.unlink(tmp + "/feeds/http/" + n)
 os.environ["SCANORIA_DAST_MODE"] = "active"
+# Modèles que Nuclei écarterait : un lot fait d'eux seuls sort en erreur (« no templates provided for scan »).
+choix = tmp + "/choix"
+os.makedirs(choix + "/http")
+for nom, texte in (("garde", "id: a\ninfo:\n  tags: tech,cve\nhttp:\n  - method: GET\n"),
+                   ("autonome", "id: b\ninfo:\n  tags: osint\nself-contained: true\nhttp:\n  - method: GET\n"),
+                   ("oast", "id: c\ninfo:\n  tags: cve, oast\nhttp:\n  - method: GET\n"),
+                   ("dos", "id: d\ninfo:\n  tags: dos\nhttp:\n  - method: GET\n"),
+                   ("ecrit", "id: e\nhttp:\n  - method: POST\n")):
+    with open("%s/http/%s.yaml" % (choix, nom), "w") as f:
+        f.write(texte)
+noms = lambda chemins: [os.path.basename(c)[:-5] for c in chemins]
+check("mode passif : ni modèle autonome, ni étiquette exclue, ni écriture", noms(dast_run.passive_templates(choix)) == ["garde"])
+check("mode actif : ni modèle autonome (site tiers), ni déni de service", noms(dast_run.template_list(choix)) == ["ecrit", "garde", "oast"])
 check("mode actif sans modèle : refusé, jamais « 0 sur 0 »", dast_run.run_nuclei(tmp + "/vide.sarif") == dast_run.RC_CONFIG)
 PYEOF
 

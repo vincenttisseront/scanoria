@@ -22,6 +22,7 @@ jamais reconstruits : une version rejetée est remplacée par la suivante.
 
 - **Les tests sur une application permanente vont plus doucement** : 15 requêtes par seconde au départ, 25 au plus pour Nuclei (50 auparavant), et une exploration à un seul fil pour ZAP. Si l'application ralentit, la cadence baisse, puis le test s'arrête. Une recette éphémère garde la cadence d'avant.
 - Nuclei tourne par lots. S'il ne peut pas tout passer dans le temps permis, ses constats sont gardés et le module est non concluant, au lieu d'être coupé sans résultat.
+- Nuclei n'exécute plus les modèles « autonomes », qui interrogeaient des sites tiers (recherche de comptes sur des réseaux sociaux…) sans rapport avec l'application testée.
 
 ## 1.4.21 — non publiée
 

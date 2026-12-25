@@ -77,6 +77,8 @@ PASSIVE_EXCLUDED_TAGS = "intrusive,dos,fuzz,fuzzing,bruteforce,brute-force,oast,
 ACTIVE_EXCLUDED_TAGS = "dos"
 # Mode passif : seuls les modèles dont toutes les requêtes sont en GET ou HEAD (champ « method »
 # et lignes de requête brutes « raw ») ; un modèle à méthode variable (« {{…}} ») est écarté.
+SELF_CONTAINED_RE = re.compile(r"(?m)^self-contained:\s*true\b")
+TAGS_RE = re.compile(r"(?m)^\s{1,8}tags:[ \t]*(\S.*)$")
 PASSIVE_METHODS = ("GET", "HEAD")
 METHOD_TOKEN_RE = re.compile(r"[A-Z][A-Z-]{1,15}\Z")
 # Mode passif : aucun modèle à script (JavaScript, code, flow, headless) ni à socket brute
@@ -472,25 +474,35 @@ def template_line_method(line):
     return None
 
 
-def passive_templates(templates, dirs=("http", "ssl")):
-    """Modèles du mode passif, triés."""
-    keep = []
-    for d in dirs:
-        for base, subdirs, files in os.walk(os.path.join(templates, d)):
-            subdirs[:] = sorted(x for x in subdirs if not x.startswith("."))
-            keep += [os.path.join(base, n) for n in sorted(files)
-                     if n.endswith((".yaml", ".yml")) and passive_template(os.path.join(base, n))]
-    return keep
+def concerns_target(path, excluded):
+    """Faux pour un modèle que Nuclei écarterait : étiquette exclue, ou modèle autonome (« self-contained »),
+    qui interroge un site tiers au lieu de la cible. Un lot qui n'en contiendrait pas d'autres ferait échouer Nuclei."""
+    try:
+        with open(path, "rb") as f:
+            text = f.read(MAX_TEMPLATE).decode("utf-8", "replace")
+    except OSError:
+        return False
+    if SELF_CONTAINED_RE.search(text):
+        return False
+    tags = TAGS_RE.search(text)
+    return tags is None or not excluded & {t.strip(" \"'").lower() for t in tags.group(1).split(",")}
 
 
-def template_list(templates, dirs=("http", "ssl")):
-    """Tous les modèles HTTP et TLS (mode actif), triés : les lots sont les mêmes d'un passage à l'autre."""
+def template_list(templates, dirs=("http", "ssl"), passive=False):
+    """Modèles HTTP et TLS à passer, triés : les lots sont les mêmes d'un passage à l'autre."""
+    excluded = set((PASSIVE_EXCLUDED_TAGS if passive else ACTIVE_EXCLUDED_TAGS).split(","))
     out = []
     for d in dirs:
         for base, subdirs, files in os.walk(os.path.join(templates, d)):
             subdirs[:] = sorted(x for x in subdirs if not x.startswith("."))
-            out += [os.path.join(base, n) for n in sorted(files) if n.endswith((".yaml", ".yml"))]
+            paths = [os.path.join(base, n) for n in sorted(files) if n.endswith((".yaml", ".yml"))]
+            out += [p for p in paths if concerns_target(p, excluded) and (not passive or passive_template(p))]
     return out
+
+
+def passive_templates(templates, dirs=("http", "ssl")):
+    """Modèles du mode passif, triés."""
+    return template_list(templates, dirs, passive=True)
 
 
 def read_native(path):
