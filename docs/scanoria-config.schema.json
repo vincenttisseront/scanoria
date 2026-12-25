@@ -254,6 +254,59 @@
         "add"
       ],
       "additionalProperties": false
+    },
+    "sanitizers": {
+      "maxItems": 50,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "function": {
+            "type": "string",
+            "maxLength": 404,
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,99}(?:(?:\\.|::)[A-Za-z_][A-Za-z0-9_]{0,99}){0,3}$"
+          },
+          "language": {
+            "type": "string",
+            "enum": [
+              "javascript",
+              "python",
+              "java",
+              "go",
+              "php"
+            ]
+          },
+          "cwe": {
+            "type": "string",
+            "enum": [
+              "CWE-22",
+              "CWE-78",
+              "CWE-79",
+              "CWE-89",
+              "CWE-95",
+              "CWE-98",
+              "CWE-502",
+              "CWE-601",
+              "CWE-918"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 2000
+          },
+          "until": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "function",
+          "language",
+          "cwe",
+          "reason"
+        ],
+        "additionalProperties": false
+      }
     }
   },
   "required": [

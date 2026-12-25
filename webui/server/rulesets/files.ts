@@ -12,6 +12,7 @@ import { constants } from 'node:fs'
 import { open, rename, unlink, utimes } from 'node:fs/promises'
 import { createHash, randomUUID } from 'node:crypto'
 import { join } from 'node:path'
+import { SANITIZERS_SLUG } from './store'
 
 export const rulesetsDir = (scansDir: string) => join(scansDir, 'jobs', 'rulesets')
 export const consoleScansDir = (env: NodeJS.ProcessEnv = process.env) => env.SCANORIA_SCANS_DIR || '/var/lib/scanoria/scans'
@@ -68,9 +69,11 @@ export async function stageRulesets(
   for (const r of modules.flatMap(m => m.rulesets ?? [])) {
     if (seen.has(r.sha256)) continue
     seen.add(r.sha256)
-    const q = await db.query<{ content: string }>(
-      `SELECT v.content FROM ruleset_versions v JOIN rulesets s ON s.id = v.ruleset_id
-        WHERE s.slug = $1 AND v.version = $2 AND v.sha256 = $3`, [r.slug, r.version, r.sha256])
+    const q = r.slug === SANITIZERS_SLUG
+      ? await db.query<{ content: string }>('SELECT content FROM sanitizer_sets WHERE sha256 = $1', [r.sha256])
+      : await db.query<{ content: string }>(
+          `SELECT v.content FROM ruleset_versions v JOIN rulesets s ON s.id = v.ruleset_id
+            WHERE s.slug = $1 AND v.version = $2 AND v.sha256 = $3`, [r.slug, r.version, r.sha256])
     const content = q.rows[0]?.content
     if (content === undefined || createHash('sha256').update(content, 'utf8').digest('hex') !== r.sha256) {
       bad.push(`${r.slug}@${r.version}`)

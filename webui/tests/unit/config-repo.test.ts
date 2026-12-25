@@ -90,6 +90,16 @@ describe('config : .scanoria.yml', () => {
     if (!r.ok) expect(r.issues[0]!.message).toBe('file too large')
   })
 
+  it('fonctions de protection (Q7) : langue, faille et nom contrôlés', () => {
+    const doc = (over: string) => parseRepoConfig(`version: 1\nsanitizers:\n  - { function: clean, language: python, cwe: CWE-89, reason: "liste fermée"${over} }\n`).ok
+    expect(doc('')).toBe(true)
+    expect(doc(', until: 2027-03-01')).toBe(true)
+    expect(doc(', approved: true')).toBe(false)
+    for (const [f, l, c] of [['A::b', 'python', 'CWE-89'], ['clean', 'python', 'CWE-98'], ['if', 'python', 'CWE-89'], ['a(b)', 'python', 'CWE-89']]) {
+      expect(parseRepoConfig(`version: 1\nsanitizers:\n  - { function: "${f}", language: ${l}, cwe: ${c}, reason: motif }\n`).ok).toBe(false)
+    }
+  })
+
   it('schéma JSON publié', () => {
     const s = repoConfigJsonSchema()
     expect(s.title).toBe('.scanoria.yml')

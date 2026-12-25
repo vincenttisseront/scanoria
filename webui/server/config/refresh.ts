@@ -18,6 +18,7 @@ import { writeAudit } from '../utils/audit'
 import { getForge, openForge } from '../forges'
 import { effectiveProfile } from '../profiles/resolve'
 import { fileRequests } from '../profiles/requests'
+import { requestFromConfig } from '../findings/sanitizers'
 import { REPO_CONFIG_FILE, REPO_CONFIG_MAX_BYTES, configRequests, parseRepoConfig, type ConfigIssue, type RepoConfig } from './repo-config'
 
 export const CONFIG_STATE_VERSION = 1
@@ -87,6 +88,13 @@ export async function refreshRepoConfig(db: Queryable, projectId: string, key: s
     await writeAudit(db, {
       actor: { type: 'system' }, action: 'config.requests', outcome: 'success', targetType: 'project', targetId: projectId,
       details: { file: REPO_CONFIG_FILE, key, created: outcome.created.map(c => ({ id: c.id, kind: c.kind, target: c.target })), skipped: outcome.skipped.length },
+    })
+  }
+  const sanitizers = await requestFromConfig(db, projectId, parsed.config.sanitizers ?? [], `${REPO_CONFIG_FILE} @ ${key.slice(0, 40)}`, now.toISOString().slice(0, 10))
+  if (sanitizers) {
+    await writeAudit(db, {
+      actor: { type: 'system' }, action: 'sanitizer.request', outcome: 'success', targetType: 'project', targetId: projectId,
+      details: { file: REPO_CONFIG_FILE, key, created: sanitizers },
     })
   }
   state = {

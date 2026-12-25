@@ -69,6 +69,8 @@ export interface DataFlowStep {
   path: string
   line: number
   snippet: string
+  /** 1.6.5 (Q7) : fonctions que traverse la valeur à cette étape. */
+  calls?: string[]
 }
 const MAX_FLOW_STEPS = 40
 
@@ -88,13 +90,15 @@ function readDataFlow(codeFlows: unknown): DataFlowStep[] | null {
     const at = line(region.startLine)
     if (!path || !at) return null
     const kind = i === 0 ? 'source' : i === locations.length - 1 ? 'sink' : isObj(item) && arr(item.kinds).includes('call') ? 'call' : 'step'
-    steps.push({ kind, path, line: at, snippet: text(region.snippet) ?? '' })
+    const props = isObj(item) && isObj(item.properties) ? item.properties : {}
+    const calls = arr(props.calls).filter((c): c is string => typeof c === 'string' && /^[\w$.:>-]{1,200}$/.test(c)).slice(0, 8)
+    steps.push({ kind, path, line: at, snippet: text(region.snippet) ?? '', ...(calls.length ? { calls } : {}) })
   }
   return steps
 }
 
 /** Raisons de sourcecontext.REASONS (runner), dans le même ordre. */
-export const NOT_APPLICABLE = ['loopback', 'reduced-capabilities', 'compose-overlay', 'public-web-port', 'docker-socket-proxy', 'constant-sql', 'tagged-base-image'] as const
+export const NOT_APPLICABLE = ['loopback', 'reduced-capabilities', 'compose-overlay', 'public-web-port', 'docker-socket-proxy', 'constant-sql', 'tagged-base-image', 'project-sanitizer'] as const
 export type NotApplicable = typeof NOT_APPLICABLE[number]
 
 export interface ParseIssue {

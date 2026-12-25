@@ -854,7 +854,7 @@ def annotate_history(path, src):
     return marked
 
 
-def annotate_context(path, src, mid):
+def annotate_context(path, src, mid, sanitizers=False):
     """1.4.19 : contexte de chaque résultat relu dans les sources (sourcecontext), avant
     l'attestation (V4). Rend le nombre de résultats notés ; une erreur ne change rien."""
     if mid not in sourcecontext.ANNOTATED_TOOLS or not os.path.isdir(src):
@@ -862,7 +862,7 @@ def annotate_context(path, src, mid):
     try:
         with open(path, "rb") as f:
             doc = common.loads_strict(f.read(testbed.MAX_OUTPUT + 1))
-        marked = sourcecontext.annotate(doc, src, mid)
+        marked = sourcecontext.annotate(doc, src, mid, sanitizers)
         data = common.dumps(doc).encode("utf-8") if marked else b""
     except (OSError, common.JsonError, TypeError, ValueError, AttributeError, RecursionError) as e:
         common.log("runner: source context of %s not read: %s" % (mid, str(e)[:200]))
@@ -1378,7 +1378,8 @@ def run_module(job, entry, spec, ws, rdir, reg, secrets, ctx=None):
             if kind == "sarif" and spec.get("history") and not use_sbom:
                 annotate_history(os.path.join(mdir, fname), os.path.join(ws, "src"))
             elif kind == "sarif" and not use_sbom:
-                annotate_context(os.path.join(mdir, fname), os.path.join(ws, "src"), mid)
+                annotate_context(os.path.join(mdir, fname), os.path.join(ws, "src"), mid,
+                                 any(r["slug"] == rulesets_mod.SANITIZERS for r in spec.get("rulesets") or []))
     except Fail as f:
         return finish("invalid-output", _err("E_INVALID_OUTPUT", "tool", f.message), rc)
     if "cyclonedx" in outputs and not sbom.consumes(m) and not use_sbom:

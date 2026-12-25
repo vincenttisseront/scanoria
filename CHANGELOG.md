@@ -10,6 +10,16 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.6.5 — non publiée
+
+### Ajouté
+
+- **Fonctions de protection du projet** (Q7) : déclarez les fonctions de votre code qui échappent, contrôlent ou nettoient une valeur, par langage et par type de faille. Dès l'analyse suivante, un résultat d'Opengrep dont la valeur passe par l'une d'elles quitte la vue **À corriger**, avec la raison sur sa fiche. Il n'est jamais supprimé, et **le verdict ne change pas**. Un second chemin sans protection vers le même endroit, ou une autre variable à côté de la valeur protégée, garde le résultat à corriger.
+- Nouvelle page **Fonctions de protection** (menu *Suivi → Protections*) : les fonctions que vos faux positifs suggèrent (au moins deux, et aucun vrai défaut), les demandes à valider et les fonctions validées. Avant toute déclaration, la page montre les résultats connus qui passent par la fonction, vrais défauts en tête.
+- Une fonction est validée par un **administrateur**, avec un motif et une date de fin. Un opérateur, un compte non humain ou la clé `sanitizers` de `.scanoria.yml` ne font que demander.
+
+Les fonctions s'appliquent aux règles de suivi des données livrées avec l'appliance (JavaScript, TypeScript, Python, Java, Go, PHP), pas à vos propres jeux de règles ni à Semgrep. L'appliance fait confiance au nom de la fonction : elle ne vérifie pas son contenu, et une fonction modifiée depuis reste validée jusqu'à sa date de fin.
+
 ## 1.6.4 — non publiée
 
 ### Ajouté

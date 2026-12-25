@@ -212,6 +212,13 @@ const OPS: Record<string, Record<string, Op>> = {
   '/api/usage/modules': { get: { summary: 'Real usage per installed module (F14) over 30 days and modules unused for N days (query unused_days, default 30); modules required by another are never unused', role: 'viewer' } },
   '/api/usage/modules/{id}': { get: { summary: 'Usage of one installed module (F14): scanner statistics, or memory, CPU and disk series over 7 and 30 days', role: 'viewer' } },
   '/api/health/scans': { get: { summary: 'Scan health per tool over 7 and 30 days (G20): failures by class, timeouts, out of memory, durations; recent failed scans', role: 'viewer' } },
+  '/api/sanitizers': {
+    get: { summary: '1.6.5: protection functions of projects (requested and approved, per language and CWE) and, with project_id, those suggested by its false positives', role: 'viewer' },
+    post: { summary: '1.6.5: declare a protection function with a reason and an end date: approved at once for a human administrator, requested otherwise. From the next scan, Opengrep findings that go through it leave the todo view; the verdict does not change', role: 'operator' },
+  },
+  '/api/sanitizers/evidence': { post: { summary: '1.6.5: findings of the project whose data goes through a function (open, false_positive, real, examples). Nothing is written', role: 'operator' } },
+  '/api/sanitizers/{id}/decision': { post: { summary: '1.6.5: approve or refuse a requested protection function, with a reason (human administrator)', role: 'admin' } },
+  '/api/sanitizers/{id}': { delete: { summary: '1.6.5: withdraw a protection function (admin) or one\'s own request; its findings return to the todo view at once', role: 'operator' } },
   '/api/rule-reliability': { get: { summary: '1.5.0: measured reliability of tools and tool rules, from the judgements of people (confirmed, accepted or revoked = real; false positive), for one project (project_id) or the whole appliance: tools, rules (real, false_positive, bulk_false_positive set by triage rules and left out of the rate, open, state noisy | mixed | reliable | learning below min_judged) and demotions (rules set aside)', role: 'viewer' } },
   '/api/rule-reliability/rule': { get: { summary: '1.5.0: latest judgements of one rule (tool, rule_id, project_id) and the common folder of its false positives, if no real finding is in it', role: 'viewer' } },
   '/api/rule-reliability/demotions/simulate': { post: { summary: '1.5.0: effect of setting a rule aside (project_id or null, tool, rule_id): findings leaving the todo view, and those kept (critical, exploited, secret, blocking). Nothing is written', role: 'operator' } },
