@@ -212,8 +212,8 @@ if [[ -n "${IMG[opengrep]:-}" ]]; then
 	rules=$(jq -r '[.runs[].results[]?.ruleId] | unique | join(" ")' "$S" 2> /dev/null || true)
 	[[ " $rules " == *" interne-print-secret "* ]] && ok "opengrep : règle du jeu trouvée, identifiant non préfixé" || ko "opengrep : règle du jeu absente ($rules)"
 	[[ " $rules " == *" scanoria-python-subprocess-shell "* ]] && ok "opengrep : règles maison conservées" || ko "opengrep : règles maison absentes ($rules)"
-	if T=$(python3 -I "$ROOT/tests/lib/opengrep_cases.py" "$S" "$ROOT/tests/fixtures/opengrep" 2>&1); then ok "opengrep : règles maison, cas annotés entre fonctions et entre fichiers ($T)"
-	else ko "opengrep : cas annotés en échec ($(head -5 <<< "$T" | tr '\n' ' '))"; fi
+	if CASES=$(python3 -I "$ROOT/tests/lib/opengrep_cases.py" "$S" "$ROOT/tests/fixtures/opengrep" 2>&1); then ok "opengrep : règles maison, cas annotés entre fonctions et entre fichiers ($CASES)"
+	else ko "opengrep : cas annotés en échec ($(head -5 <<< "$CASES" | tr '\n' ' '))"; fi
 	expect "opengrep : suivi entre fichiers complet" "$(jq -r '.runs[0].properties.scanoria.interfile' "$S" 2> /dev/null || true)" complete
 	BAD=$(put $'rules:\n  - id: casse\n    pattern: print(\n    message: x\n    languages: [python]\n    severity: WARNING\n')
 	R=$(scan opengrep "$TMP/og-src" "[{\"slug\": \"casse\", \"engine\": \"opengrep\", \"version\": 1, \"sha256\": \"$BAD\"}]")
