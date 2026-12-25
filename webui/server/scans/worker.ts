@@ -1001,6 +1001,8 @@ export class ScanWorker {
     catch (e) {
       this.log(`scan ${scanId}: AI task not queued: ${(e as Error).message}`)
     }
+    // 1.6.14 (Q10) : après la carte des routes de ce commit (enqueueAfterVerdict) ; ne lève jamais, jamais lu par le verdict.
+    await this.integrations.recordProofs?.(this.pool, { projectId: r.rows[0].project_id })
     await this.requestDiagnosis(scanId, r.rows[0].project_id)
     // 0.7 (D, contrat 30) : statut de commit, commentaire de PR et annotations ; ne lève jamais.
     // Retour dans la forge sans attendre (appels réseau) : la fin d'analyse n'en dépend pas.

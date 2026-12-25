@@ -226,6 +226,13 @@ def build(target, findings, mask):
         cvss = f.get("cvss") if isinstance(f.get("cvss"), (int, float)) and 0 <= f.get("cvss") <= 10 else None
         props = {"scanoria/xalgorix": {"endpoint": path, "tags": tags, "cvss": cvss,
                                        "cwe": str(f.get("cwe_id") or "")[:12] or None}}
+        if path.startswith("/"):
+            # 1.6.14 (Q10) : déclaré par le modèle, donc une preuve seulement après confirmation par une personne.
+            method = str(f.get("method") or "").upper()
+            props["scanoria/endpoint"] = {"method": method if method.isalpha() and len(method) <= 16 else None,
+                                          "path": path.split("?")[0], "param": None, "observed": False}
+        if rule_id != "xalgorix/finding":
+            props["cwe"] = rule_id[9:].upper()
         examples = [{"proof": dastai.excerpt(mask, f.get("exploitation_proof") or f.get("poc_description")),
                      "impact": dastai.excerpt(mask, f.get("impact")),
                      "remediation": dastai.excerpt(mask, f.get("remediation") or f.get("remediation_steps"))}]

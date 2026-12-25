@@ -10,7 +10,7 @@
 import type { ComponentType, SVGProps } from 'react'
 import {
   Activity, AppWindow, BellRing, BookOpen, Bot, Boxes, Bug, ClipboardList, Container, Copy, FileChartColumn, FileCode2, FileCog, Filter, FolderGit2, Gauge, Globe, HardDrive, HardDriveDownload, IdCard, Info, KeyRound, Languages, Layers, LayoutDashboard,
-  LayoutGrid, ListChecks, PackageCheck, PackageOpen, Plug, Radar, RefreshCw, Rss, Scale, ScanSearch, ScrollText,
+  LayoutGrid, Link2, ListChecks, PackageCheck, PackageOpen, Plug, Radar, RefreshCw, Rss, Scale, ScanSearch, ScrollText,
   Server, ShieldCheck, ShieldUser, Sparkles, Stamp, Target, Ticket, Users,
 } from 'lucide-react'
 import type { Role } from '#shared/schemas'
@@ -71,13 +71,14 @@ export function buildNav(c: NavContext): NavSection[] {
       entries: [
         link(c.t('projects.nav'), FolderGit2, '/projects', under('/projects')),
         link(c.t('scans.nav'), ScanSearch, '/scans', under('/scans') && !under('/scans/health')),
-        link(c.t('nav.findings'), ListChecks, '/findings', under('/findings') && !under('/findings/approvals') && !under('/findings/reliability') && !under('/findings/protections') && !under('/findings/coverage') && !under('/findings/variants')),
+        link(c.t('nav.findings'), ListChecks, '/findings', under('/findings') && !under('/findings/approvals') && !under('/findings/reliability') && !under('/findings/protections') && !under('/findings/coverage') && !under('/findings/variants') && !under('/findings/proofs')),
         link(c.t('online.nav'), Globe, '/applications', under('/applications')),
         link(c.t('veille.nav'), Rss, '/veille', under('/veille')),
         ...group('follow', c.t('nav.groups.follow'), ClipboardList, [
           c.can('admin') && link(c.t('triage.approvals.nav'), Stamp, '/findings/approvals', under('/findings/approvals'), pending),
           link(c.t('reliability.nav'), Target, '/findings/reliability', under('/findings/reliability')),
           link(c.t('variants.nav'), Copy, '/findings/variants', under('/findings/variants')),
+          link(c.t('proofs.nav'), Link2, '/findings/proofs', under('/findings/proofs')),
           link(c.t('protections.nav'), Filter, '/findings/protections', under('/findings/protections')),
           link(c.t('codeCoverage.nav'), Languages, '/findings/coverage', under('/findings/coverage')),
           link(c.t('components.nav'), Boxes, '/components', under('/components')),

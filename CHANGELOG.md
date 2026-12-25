@@ -10,6 +10,20 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.6.14 — non publiée
+
+### Ajouté
+
+- **Preuves croisées** (Q10) : quand un défaut lu dans le code est aussi constaté par un test de l'application en ligne, les deux résultats sont reliés. « Prouvé » : même nature de faille, même route, et la donnée suivie dans le code (Q1) entre par le champ attaqué ; ou l'application a répondu au test d'une CVE d'un de ses composants. « Probable » : même nature de faille, sur une route liée au fichier.
+- Nouvelle page *Suivi → Preuves croisées* : chaque défaut, l'adresse et le champ où il a été constaté, l'application et la date. Elle dit aussi, projet par projet, ce qui empêche de prouver : aucune application déclarée, jamais atteinte, testée en lecture seule, ou aucune route relevée dans le code.
+- Un résultat prouvé passe en tête de liste, juste après les paquets malveillants et les failles exploitées, et ne quitte pas « À corriger » tant qu'il est ouvert. La liste a une pastille et un filtre ; chaque fiche mène à l'autre côté du lien.
+
+### Modifié
+
+- Les tests d'application (ZAP, Nuclei, agent navigateur, Xalgorix) notent la route et le champ de chaque constat, jamais sa valeur. Les liens apparaissent après un nouveau test de l'application et une nouvelle analyse du code.
+
+Le rapprochement se fait dans l'appliance, sans IA. Un constat d'IA n'est une preuve qu'une fois confirmé par une personne ; un constat dont l'outil se dit peu sûr ne donne jamais mieux que « probable ». Ne pas être prouvé ne dit rien : la route n'a peut-être pas été testée. La gravité et le verdict ne changent pas.
+
 ## 1.6.13 — non publiée
 
 ### Ajouté

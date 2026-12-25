@@ -6,6 +6,7 @@
 // nettoyés et masqués (aucun secret), aucun HTML interprété (l'interface
 // échappe tout). Fonctions pures, sans accès à la base.
 
+import type { Endpoint } from '#shared/proofs'
 import { accessConclusive, parseAccess, type OnlineAccess } from '#shared/online'
 import { parseMeasuredCoverage, type MeasuredCoverage } from '#shared/code-coverage'
 import type { FactKind } from '#shared/online-routes'
@@ -65,6 +66,8 @@ export interface ParsedFinding {
   notApplicable?: NotApplicable
   /** 1.6.1 (Q1) : chemin de la donnée, de l'entrée au puits (SARIF codeFlows). */
   dataFlow?: DataFlowStep[]
+  /** 1.6.14 (Q10) : route touchée par un résultat dynamique, sans valeur ni paramètre d'URL. */
+  endpoint?: Endpoint
 }
 
 export interface DataFlowStep {
@@ -98,6 +101,21 @@ function readDataFlow(codeFlows: unknown): DataFlowStep[] | null {
     steps.push({ kind, path, line: at, snippet: text(region.snippet) ?? '', ...(calls.length ? { calls } : {}) })
   }
   return steps
+}
+
+/** Route d'un constat dynamique, écrite par les enveloppes DAST de l'appliance ; null si elle est absente ou mal formée. */
+function readEndpoint(raw: unknown): Endpoint | null {
+  if (!isObj(raw)) return null
+  const path = str(raw.path)
+  if (!path || !/^\/[^\s?#\p{Cc}]{0,1023}$/u.test(path)) return null
+  const method = str(raw.method)
+  const param = str(raw.param)
+  return {
+    method: method && /^[A-Z]{1,16}$/.test(method) ? method : null,
+    path,
+    param: param && /^[^\p{Cc}]{1,120}$/u.test(param) ? param : null,
+    observed: raw.observed === true,
+  }
 }
 
 /** Raisons de sourcecontext.REASONS (runner), dans le même ordre. */
@@ -172,6 +190,7 @@ function dedupe(findings: ParsedFinding[]): ParsedFinding[] {
 interface Draft {
   suppressed: boolean
   dataFlow?: DataFlowStep[] | null
+  endpoint?: Endpoint | null
   notApplicable?: NotApplicable
   ruleId: string
   title: string
@@ -255,6 +274,7 @@ function finish(ctx: ParseContext, d: Draft): ParsedFinding {
     ...(d.notApplicable && !ctx.external && !secret && !d.vulnIds.length ? { notApplicable: d.notApplicable } : {}),
     // Lignes d'autres fichiers : masquage agressif, une constante aléatoire peut y figurer.
     ...(d.dataFlow && !secretLike ? { dataFlow: d.dataFlow.map(s => ({ ...s, snippet: cleanText(redact(s.snippet, { aggressive: true }), 300) })) } : {}),
+    ...(d.endpoint && !ctx.external && category === 'dast' ? { endpoint: { ...d.endpoint, path: redact(d.endpoint.path, { aggressive: true }), param: d.endpoint.param && redact(d.endpoint.param, { aggressive: true }) } } : {}),
     originCommit: d.originCommit,
     // Seulement l'étiquette « secret » : un CWE-798 d'Opengrep ou de Semgrep garde sa gravité (1.1.11).
     ...(secretTagged && !secret ? { severityCap: 'medium' as const } : {}),
@@ -398,6 +418,7 @@ export function parseSarif(doc: unknown, ctx: ParseContext): ParseOutput {
       drafts.push({
         suppressed: suppressedInSource(res.suppressions),
         dataFlow: readDataFlow(res.codeFlows),
+        endpoint: readEndpoint(props['scanoria/endpoint']),
         notApplicable: NOT_APPLICABLE.find(r => r === props['scanoria/not-applicable']),
         ruleId,
         title: text(rule.shortDescription) ?? str(rule.name) ?? ruleId,

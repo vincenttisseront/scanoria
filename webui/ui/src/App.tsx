@@ -29,6 +29,7 @@ import SeveritiesPage from './pages/Severities'
 import UsersPage from './pages/Users'
 import CounterReviewPage from './pages/CounterReview'
 import VariantsPage from './pages/Variants'
+import ProofsPage from './pages/Proofs'
 import McpPage from './pages/Mcp'
 import ApplicationsPage from './pages/Applications'
 import ApplicationPage from './pages/Application'
@@ -51,6 +52,7 @@ export const PAGES: PageDef[] = [
   { path: '/findings/protections', Component: ProtectionsPage },
   { path: '/findings/coverage', Component: CodeCoveragePage },
   { path: '/findings/variants', Component: VariantsPage },
+  { path: '/findings/proofs', Component: ProofsPage },
   { path: '/findings/counter-review', Component: CounterReviewPage },
   { path: '/system/about', Component: AboutPage, public: true },
   { path: '/help/glossary', Component: GlossaryPage },

@@ -2662,6 +2662,18 @@ export default {
       none: 'Aucun projet.',
       select: 'Filtrer sur ce projet',
     },
+    proof: {
+      filter: 'Constaté en ligne',
+      all: 'Tous',
+      filterName: { proven: 'Prouvé en ligne', probable: 'Probable en ligne', any: 'Prouvé ou probable en ligne' },
+      level: { proven: 'prouvé en ligne', probable: 'probable en ligne' },
+      levelHelp: { proven: 'Un test de l’application a constaté cette faille, et la route touchée mène à ce code, ou l’application a répondu au test de cette CVE', probable: 'Une faille de même nature a été constatée sur une route liée à ce code' },
+      seenOnline: 'Constaté aussi sur l’application en ligne',
+      inCode: 'Code en cause',
+      param: 'champ {name}',
+      basis: { route: 'Même nature de faille, sur la route dont la fonction contient ce code.', import: 'Même nature de faille, sur une route dont le fichier importe celui-ci.', cve: 'L’application a répondu au test de cette CVE.' },
+      effect: 'Un résultat prouvé passe en tête de liste. La gravité et le verdict ne changent pas. La version en ligne peut différer du code analysé.',
+    },
     call: {
       filter: 'Fonction vulnérable',
       all: 'Toutes',
@@ -4499,6 +4511,30 @@ export default {
   // 0.7 (B) : tri en masse (F4), exceptions soumises à approbation (F5, J15),
   // responsables CODEOWNERS (F6), rédaction des exceptions par l'IA (I10).
   // 1.5.0 (Q9) : fiabilité mesurée par règle.
+  // 1.6.14 (Q10) : preuve croisée entre le code et l'application en ligne.
+  proofs: {
+    nav: 'Preuves croisées',
+    title: 'Preuves croisées',
+    help: 'Un défaut lu dans le code et constaté aussi sur l’application en ligne, sur la même route, est à corriger en premier. Un défaut absent de cette page n’est pas innocenté : sa route n’a peut-être pas été testée.',
+    list: 'Défauts constatés en ligne',
+    listHelp: 'Prouvé : la donnée suivie dans le code entre par le champ attaqué, sur la même route. Probable : même nature de faille sur une route liée.',
+    seen: 'Constaté sur',
+    truncated: 'Liste limitée aux 500 premiers liens.',
+    empty: { title: 'Aucun défaut du code constaté en ligne', help: 'Le rapprochement se fait à la fin de chaque analyse, du code comme de l’application. Il faut un test actif : en lecture seule, aucune attaque n’est envoyée.' },
+    projects: 'Ce qui peut être prouvé, par projet',
+    projectsHelp: 'Seules les failles qu’un test en ligne sait constater sont comptées : injections, scripts injectés, redirections, chemins de fichiers…',
+    candidates: { one: '{count} défaut vérifiable en ligne', other: '{count} défauts vérifiables en ligne' },
+    proven: { one: '{count} prouvé', other: '{count} prouvés' },
+    probable: { one: '{count} probable', other: '{count} probables' },
+    blocker: {
+      'none': 'L’application est testée en mode actif et ses routes sont connues.',
+      'no-application': 'Aucune application en ligne n’est déclarée pour ce projet.',
+      'never-reached': 'Aucun test n’a encore atteint l’application.',
+      'passive-only': 'L’application n’est testée qu’en lecture seule : aucune attaque n’est envoyée, donc rien ne peut être prouvé, sauf une CVE.',
+      'no-routes': 'Aucune route n’a été relevée dans le code : le lien ne peut pas être fait, sauf pour une CVE.',
+    },
+    next: { 'no-application': 'Ouvrir le projet', 'never-reached': 'Voir les applications', 'passive-only': 'Voir les applications', 'no-routes': 'Ouvrir le projet' },
+  },
   // 1.6.10 (Q3) : variantes d'un résultat confirmé.
   variants: {
     nav: 'Variantes',

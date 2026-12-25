@@ -54,7 +54,7 @@ import browserclient as bc  # noqa: E402
 import dastai  # noqa: E402
 
 TOOL = "browser-agent"
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 INFO_URI = "https://github.com/vincenttisseront/scanoria"
 MAX_PAGES, TESTBED_MAX_PAGES = 40, 4
 MAX_STEPS, TESTBED_MAX_STEPS = 60, 3
@@ -347,20 +347,25 @@ class Agent:
             self.last_refusal = "%s: %s" % (action, str(e)[:160])
             return None
 
-    def add(self, rule, severity, message, *, key, tag, examples=()):
+    def add(self, rule, severity, message, *, key, tag, examples=(), at=None):
         if key in self.results:
             return
         title, cwe = RULES[rule]
         props = {"scanoria/verification": tag}
         if cwe:
             props["cwe"] = cwe
+        if at:
+            # 1.6.14 (Q10) : route touchée, relue par la console ; jamais pour une simple déclaration du modèle.
+            method, path, param = at
+            props["scanoria/endpoint"] = {"method": (method or "GET").upper()[:16], "path": self.mask(path)[:1024],
+                                          "param": self.mask(param)[:120] if param else None, "observed": tag == "verified"}
         self.results[key] = dastai.result(
             TOOL, self.target, rule, severity=severity, message=self.mask(message),
             examples=[dastai.excerpt(self.mask, e) for e in examples if e], props=props, key=key)
 
-    def canary(self, rule, key, path, field):
+    def canary(self, rule, key, path, field, method="GET"):
         tok = "SCNR%s" % secrets.token_hex(4).upper()
-        self.canaries[tok] = (rule, key, path, field)
+        self.canaries[tok] = (rule, key, path, field, method)
         return tok
 
     def check_dialogs(self, dialogs, reflected_tok=None):
@@ -368,18 +373,19 @@ class Agent:
         antérieure (stockée)."""
         for d in dialogs or []:
             msg = str(d.get("message") or "")
-            for tok, (rule, key, path, field) in self.canaries.items():
+            for tok, (rule, key, path, field, method) in self.canaries.items():
                 if msg.strip() != tok:
                     continue
                 if tok == reflected_tok:
                     self.add(rule, "high", "Script injected in field '%s' of %s runs in the browser (reflected)."
-                             % (field, path), key=key, tag="verified",
+                             % (field, path), key=key, tag="verified", at=(method, path, field),
                              examples=["alert(%s) observed after submitting the field" % tok])
                 else:
                     # Stockée : le constat « réfléchie » relevé juste après l'envoi est le même problème.
                     self.results.pop(key, None)
                     self.add(rule, "high", "Script injected earlier in field '%s' of %s runs again when a page "
                              "is loaded (stored)." % (field, path), key=key + ":stored", tag="verified",
+                             at=(method, path, field),
                              examples=["alert(%s) observed on a later page load" % tok])
 
     # -- 1. exploration -------------------------------------------------------------------------
@@ -454,7 +460,7 @@ class Agent:
                     return
                 path = path_of(urllib.parse.urljoin(page_url, action or page_url))
                 key = "form:%s:%s:%s" % (method, path, field)
-                tok = self.canary("browser-agent/cwe-79", key, path, field)
+                tok = self.canary("browser-agent/cwe-79", key, path, field, method)
                 self.kind = "xss"
                 after = self.submit(page_url, action, names, field, "\"'><img src=x onerror=alert('%s')>" % tok)
                 if after is not None:
@@ -468,7 +474,7 @@ class Agent:
                     base = self.submit(page_url, action, names, field, BENIGN)
                     if base is not None and not SQL_ERROR_RE.search(base.get("snapshot") or ""):
                         self.add("browser-agent/cwe-89", "medium", "A quote in field '%s' of %s makes the "
-                                 "application return a database error." % (field, path),
+                                 "application return a database error." % (field, path), at=(method, path, field),
                                  key="sql:" + key, tag="needs-manual-verification", examples=[m.group(0)])
 
     def probe_params(self):
@@ -491,7 +497,7 @@ class Agent:
                 self.kind = "sql-baseline"
                 if m and not self.sql_error(url, name, "1"):
                     self.add("browser-agent/cwe-89", "medium", "A quote in parameter '%s' of %s makes the "
-                             "application return a database error." % (name, path),
+                             "application return a database error." % (name, path), at=("GET", path, name),
                              key="sql:" + key, tag="needs-manual-verification", examples=[m.group(0)])
                 if name.lower() in REDIRECT_PARAMS:
                     self.kind = "redirect"
@@ -499,7 +505,7 @@ class Agent:
                     loc = ((r or {}).get("http") or {}).get("headers", {}).get("location", "")
                     if host_of(loc) == REDIRECT_HOST:
                         self.add("browser-agent/cwe-601", "medium", "Parameter '%s' of %s redirects to any host."
-                                 % (name, path), key="redirect:" + key, tag="verified",
+                                 % (name, path), key="redirect:" + key, tag="verified", at=("GET", path, name),
                                  examples=["Location: " + loc])
 
     def sql_error(self, url, name, value):
