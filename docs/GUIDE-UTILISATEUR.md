@@ -125,6 +125,11 @@ le code mais ouverte en ligne, une adresse réservée visible de tous, une route
 introuvable. Rien n'est modifié : les routes qui pourraient changer des données
 sont listées comme « non demandées ».
 
+Avec le module « SSLyze », l'onglet **Contrôles** montre dans combien de jours
+le certificat expire, les versions de TLS acceptées et les failles connues.
+Vous êtes prévenu 30 jours puis 7 jours avant l'échéance. La partie « Nom de
+domaine » signale une adresse qui a changé ou un alias abandonné.
+
 ## 4. Lire les résultats
 
 **Résultats** réunit ce que tous les outils ont trouvé, dans un format

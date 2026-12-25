@@ -105,6 +105,11 @@ the code but open online, a reserved address anyone can see, a route that is not
 found. Nothing is changed: routes that could change data are listed as "not
 requested".
 
+With the module "SSLyze", the **Checks** tab shows in how many days the
+certificate expires, the accepted TLS versions and the known flaws. You are told
+30 days, then 7 days before the expiry. The "Domain name" part reports an
+address that changed or an abandoned alias.
+
 ## 4. Reading findings
 
 **Findings** gathers what all tools found, in a common format: tool, rule,

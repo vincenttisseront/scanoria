@@ -66,6 +66,7 @@ qui est risqué ou irréversible (licence restrictive, désinstallation).
 | `zap` | scanner (DAST, 0.10) | dast | 2.17.1 | Apache-2.0 | cible DAST autorisée |
 | `nuclei` | scanner (DAST, image construite, 0.10) | dast | 3.11.1 | MIT | `nuclei-templates`, cible DAST autorisée |
 | `online-check` | scanner (DAST, 1.6.9) | dast | 1.0.0 | AGPL-3.0-or-later | cible DAST autorisée |
+| `sslyze` | scanner (DAST, image construite, 1.6.11) | dast | 7.0.1 | AGPL-3.0-only | cible DAST autorisée |
 | `nuclei-templates` | feed (0.10) | dast | 10.5.3 | MIT | — |
 | `surface-index` | scanner compagnon (0.10, I22) | sast | 1.0.0 | AGPL-3.0-or-later | — |
 | `secret-check` | scanner compagnon (1.6.3, Q6) | secrets | 1.0.0 | AGPL-3.0-or-later | — |
@@ -1169,7 +1170,7 @@ sortie hors forge refusée, retrait ; job CI `ci-runners-live`).
 
 ## 11. DAST sur cibles autorisées (0.10, chantier A, § 6.5)
 
-Les modules `zap`, `nuclei` et `online-check` déclarent `scan.network: target`. Ils ne
+Les modules `zap`, `nuclei`, `online-check` et `sslyze` déclarent `scan.network: target`. Ils ne
 tournent que pour une analyse qui porte un bloc `dast` (cible et mode,
 contrat 50) ; sans lui, ils sont `skipped` (`E_DAST_NO_TARGET`). Une analyse
 dont le profil couvre `dast` sans cible attachée au projet ne les planifie
@@ -1183,6 +1184,9 @@ couverture, jamais « absente » (G13).
   projet ou partagée. L'authentification facultative (un en-tête, par
   exemple `Cookie` ou `Authorization`) est chiffrée en base, jamais rendue
   par l'API ni écrite dans un journal, un rapport ou le plan de l'analyse.
+- **DNS** (1.6.11) : à chaque test, une demande `check-dast-dns` fait relire par le
+  helper les alias, adresses et règles CAA du nom. Lecture seule : l'épinglage
+  n'en dépend pas et n'est jamais modifié.
 - **Épinglage** : chaque changement dépose une demande `resolve-dast-target`.
   Le helper root relit la ligne en base (rien ne vient de la demande),
   résout lui-même le nom et refuse le bouclage, le lien local, le CGNAT, les

@@ -10,6 +10,19 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.6.11 — non publiée
+
+### Ajouté
+
+- **Certificat et chiffrement des applications en ligne** : à chaque test, la page d'une application montre dans combien de jours son certificat expire, les noms qu'il couvre, les versions de TLS acceptées, les chiffrements faibles et les failles connues (Heartbleed, ROBOT…). Un contrôle qui n'a pas abouti est écrit « non vérifié », jamais « absent ».
+- **Alerte avant l'échéance** : un message part 30 jours puis 7 jours avant la fin du certificat, puis à son expiration, par les notifications de surveillance.
+- **Nom de domaine** : l'appliance lit les enregistrements DNS de l'application et signale une adresse qui a changé, un alias vers un nom disparu, une adresse IPv6 que les tests ne couvrent pas et l'absence de règle CAA.
+- Nouveau module **SSLyze** (`sslyze`), à installer depuis le catalogue. Ses résultats sont en gravité moyenne ou basse : avec les réglages par défaut, ils ne bloquent aucune release.
+
+### Modifié
+
+- La page d'une application est rangée en trois onglets : vue d'ensemble, contrôles, connexion et surveillance.
+
 ## 1.6.10 — non publiée
 
 ### Ajouté

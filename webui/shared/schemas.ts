@@ -67,6 +67,7 @@ export const REQUEST_TYPES = [
   'unregister-runner',
   // 0.10 (A, contrat 49) : cibles DAST autorisées.
   'resolve-dast-target',
+  'check-dast-dns',
   // 0.10 (C, contrat 52) : catalogues privés.
   'set-private-catalog',
   // 1.0 (C, contrat 57) : sauvegardes globales.
@@ -331,6 +332,7 @@ export const requestParamSchemas = {
   // 0.10 (A, contrat 49) : identifiant seulement ; le helper relit la ligne et résout le nom lui-même.
   // accept_change : déposé seulement après la confirmation d'un administrateur (nouvelle résolution).
   'resolve-dast-target': z.strictObject({ target_id: uuidSchema, accept_change: z.boolean().optional() }),
+  'check-dast-dns': z.strictObject({ target_id: uuidSchema }),
   // 0.10 (C, contrat 52) : identifiants seulement ; le helper relit la ligne private_catalogs.
   'set-private-catalog': z.strictObject({ catalog_id: uuidSchema, upload_id: z.string().regex(UUID_V4_RE).optional() }),
   // 1.0 (C) : la console crée la ligne backup_runs puis demande son exécution.

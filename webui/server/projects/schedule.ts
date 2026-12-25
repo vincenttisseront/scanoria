@@ -25,6 +25,7 @@ import { nightlyFullScans, pollPullRequests } from '../forges/poll'
 import { pollReleases } from '../release/poll'
 import { forgeAlertsPass } from '../forges/alerts'
 import { monitorPass } from '../online/monitor'
+import { certificatePass } from '../online/tls'
 import { getProject, projectClient, refreshDetection, type ProjectRow } from './service'
 import { branchState, logSkipped } from './unchanged'
 
@@ -245,6 +246,8 @@ export async function runProjectSchedules(db: ScheduleDb, now: Date, enqueue: En
   const online = await monitorPass(db, now, enqueue).catch(() => ({ enqueued: 0, errors: 1 }))
   result.enqueued += online.enqueued
   result.errors += online.errors
+  // 1.6.11 (T8) : certificat d'une application en ligne proche de son échéance ; un message par seuil.
+  result.errors += await certificatePass(db, now).then(() => 0, () => 1)
   // 1.3.5 (W11) : alertes de sécurité des forges, lecture seule, 6 h par projet au plus ; ne lève jamais.
   const alerts = await forgeAlertsPass(db, now).catch(() => null)
   if (alerts) result.errors += alerts.errors

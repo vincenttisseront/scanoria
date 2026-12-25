@@ -8,7 +8,8 @@
 
 import { accessConclusive, parseAccess, type OnlineAccess } from '#shared/online'
 import { parseMeasuredCoverage, type MeasuredCoverage } from '#shared/code-coverage'
-import { parseRoutes, type RoutesReport } from '#shared/online-routes'
+import { parseRoutes, type FactKind } from '#shared/online-routes'
+import { parseTls } from '#shared/online-tls'
 import { maskToken, redact } from './redact'
 import { redactForFingerprint } from './redact-v1'
 import {
@@ -137,8 +138,8 @@ export interface ParseOutput {
   access?: OnlineAccess
   /** 1.6.6 (Q2) : règles chargées par langage et défauts témoins, mesurés par l'enveloppe. */
   codeCoverage?: MeasuredCoverage
-  /** 1.6.9 (T4) : routes du code comparées aux routes en ligne. */
-  routes?: RoutesReport
+  /** 1.6.9 : relevé d'un contrôle en ligne de l'appliance (routes, TLS…), revalidé. */
+  fact?: { kind: FactKind, data: object }
 }
 
 type Obj = Record<string, unknown>
@@ -291,6 +292,13 @@ function suppressedInSource(v: unknown): boolean {
   return list.length > 0 && list.every(s => isObj(s) && s.kind === 'inSource' && (s.status === undefined || s.status === 'accepted'))
 }
 
+/** Relevé d'un contrôle de l'appliance : accepté du seul module qui le produit. */
+function onlineFact(moduleId: string, online: Record<string, unknown>): ParseOutput['fact'] {
+  const kind: FactKind | null = moduleId === 'online-check' ? 'routes' : moduleId === 'sslyze' ? 'tls' : null
+  const data = kind === 'routes' ? parseRoutes(online.routes) : kind === 'tls' ? parseTls(online.tls) : null
+  return kind && data ? { kind, data } : undefined
+}
+
 /** SARIF 2.1.0 → résultats. */
 export function parseSarif(doc: unknown, ctx: ParseContext): ParseOutput {
   const issues: ParseIssue[] = []
@@ -310,7 +318,7 @@ export function parseSarif(doc: unknown, ctx: ParseContext): ParseOutput {
   let interfile: ParseOutput['interfile']
   let access: OnlineAccess | undefined
   let codeCoverage: MeasuredCoverage | null = null
-  let routes: RoutesReport | undefined
+  let fact: ParseOutput['fact']
   for (const run of doc.runs.slice(0, 32)) {
     if (!isObj(run)) continue
     // Troncature déclarée par l'outil lui-même (run.properties.scanoria.truncated,
@@ -326,7 +334,7 @@ export function parseSarif(doc: unknown, ctx: ParseContext): ParseOutput {
     // T1 : un test refusé ou arrêté porte sa propre raison, plus précise que « exécution en échec ».
     const reach = ctx.external ? null : parseAccess(runProps.access)
     if (reach) access = reach
-    if (ctx.moduleId === 'online-check' && !ctx.external && isObj(runProps.online)) routes = parseRoutes(runProps.online.routes) ?? undefined
+    if (!ctx.external && isObj(runProps.online)) fact = onlineFact(ctx.moduleId, runProps.online) ?? fact
     if (reach && !accessConclusive(reach.state)) issues.push({ code: `target-${reach.state}` as ParseIssue['code'], ...(reach.reason ? { detail: reach.reason } : {}) })
     else if (arr(run.invocations).some(i => isObj(i) && i.executionSuccessful === false)) failedRuns++
     const tool = isObj(run.tool) ? run.tool : {}
@@ -422,7 +430,7 @@ export function parseSarif(doc: unknown, ctx: ParseContext): ParseOutput {
   if (outside) issues.push({ code: 'path-outside', detail: `${outside}`, ...(outsideSample ? { sample: outsideSample } : {}) })
   if (invalid) issues.push({ code: 'invalid-result', detail: `${invalid}`, ...(invalidSample ? { sample: invalidSample } : {}) })
   if (failedRuns) issues.push({ code: 'tool-error', detail: `${failedRuns}` })
-  return { findings: dedupe(drafts.map(d => finish(ctx, d))), issues, ...(interfile ? { interfile } : {}), ...(access ? { access } : {}), ...(codeCoverage ? { codeCoverage } : {}), ...(routes ? { routes } : {}) }
+  return { findings: dedupe(drafts.map(d => finish(ctx, d))), issues, ...(interfile ? { interfile } : {}), ...(access ? { access } : {}), ...(codeCoverage ? { codeCoverage } : {}), ...(fact ? { fact } : {}) }
 }
 
 /** CycloneDX (1.4 à 1.6) : seules les vulnérabilités deviennent des résultats. */

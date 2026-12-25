@@ -4,6 +4,7 @@
 
 Demande du helper :
   resolve-dast-target {target_id, accept_change?}
+  check-dast-dns {target_id}   lecture des enregistrements DNS (1.6.11, T8)
 
 Le helper ne fait confiance à rien dans la demande : il relit lui-même la ligne
 dast_targets (psql en tant que postgres, identifiant UUID validé), vérifie sa
@@ -347,3 +348,87 @@ def _resolve_target(c, tid, accept):
             "addresses": addrs, "previous": pinned, "changed": changed,
             "active_allowed": rec["active_allowed"],
             "resolved_at": rec["pinned_at"]}
+
+
+# --------------------------------------------------------------------------
+# Demande check-dast-dns (1.6.11, T8) : lecture seule
+# --------------------------------------------------------------------------
+
+DNS_RR_RE = re.compile(r"^\S+\s+IN\s+(CNAME|CAA)\s+(\S[^\r\n]{0,600}?)(?:\s+-- link: .*)?$", re.ASCII | re.MULTILINE)
+DNS_NONE_RE = re.compile(rb"not found|does not have any RR", re.IGNORECASE)
+CAA_RE = re.compile(r'([0-9]{1,3})\s+(issue|issuewild)\s+"([^"]{0,253})"\Z', re.ASCII)
+MAX_CNAME, MAX_CAA = 8, 10
+
+
+def dns_records(name, rtype, timeout):
+    """Valeurs publiées, [] si le nom n'en a pas, None si le DNS n'a pas répondu (jamais pris pour « aucune »)."""
+    r = common.run("resolvectl", ["query", "--legend=no", "--synthesize=no", "--cache=no", "-p", "dns", "-t", rtype, name],
+                   timeout=timeout, stderr_tail=2000)
+    if r.returncode != 0:
+        return [] if DNS_NONE_RE.search(r.stderr or b"") else None
+    if rtype in ("A", "AAAA"):
+        from . import dns as dnscheck
+        want = 4 if rtype == "A" else 6
+        out = set()
+        for m in dnscheck.RR_RE.finditer(r.text):
+            try:
+                a = ipaddress.ip_address(m.group(2))
+            except ValueError:
+                continue
+            if m.group(1) == rtype and a.version == want:
+                out.add(str(a))
+        return sorted(out)
+    return [m.group(2).strip() for m in DNS_RR_RE.finditer(r.text) if m.group(1) == rtype]
+
+
+def read_dns(host, left):
+    """Faits DNS d'un nom ; une lecture sans réponse vaut None."""
+    from . import netutil
+
+    def ask(name, rtype):
+        t = min(10, left())
+        return dns_records(name, rtype, t) if t >= 1 else None
+    chain, name, cname_known = [], host, True
+    while len(chain) < MAX_CNAME:
+        found = ask(name, "CNAME")
+        if found is None:
+            cname_known = False
+            break
+        target = found[0].rstrip(".").lower() if found else ""
+        if not target or not netutil.check_fqdn(target) or target in chain or target == host:
+            break
+        chain.append(target)
+        name = target
+    v4, v6 = ask(host, "A"), ask(host, "AAAA")
+    # CAA : la règle du nom, sinon celle du domaine parent le plus proche (RFC 8659).
+    labels, caa = host.split("."), None
+    for i in range(max(1, len(labels) - 1)):
+        at = ".".join(labels[i:])
+        found = ask(at, "CAA")
+        if found is None:
+            break
+        # Le premier ensemble trouvé fait foi, même s'il ne dit rien de l'émission (iodef seul).
+        if found:
+            rules = [m for m in (CAA_RE.match(v) for v in found) if m]
+            caa = {"at": at, "issuers": [{"tag": m.group(2), "value": m.group(3)} for m in rules[:MAX_CAA]]}
+            break
+    else:
+        caa = {"at": None, "issuers": []}
+    return {"cname": chain if cname_known else None, "ipv4": v4[:16] if v4 is not None else None,
+            "ipv6": v6[:16] if v6 is not None else None, "caa": caa}
+
+
+def act_check_dast_dns(c):
+    tid = c.req["params"]["target_id"]
+    row = load_row(tid, timeout=min(60, c.left()))
+    if row["state"] != "active" or _expired(row):
+        raise Fail("E_DAST_TARGET_STATE", "DAST target is not active")
+    _, host, _, literal = parse_url(row["url"])
+    out = {"target_id": tid, "host": host, "checked_at": common.iso(common.now())}
+    if literal is not None:
+        return dict(out, literal=True)
+    out.update(read_dns(host, lambda: int(c.left()) - 5), literal=False)
+    rec = load_record(tid)
+    # Lecture seule : un écart est rapporté, l'épinglage ne change que par resolve-dast-target.
+    out["pinned"] = rec["addresses"] if rec is not None and rec["url"] == row["url"] else None
+    return out
