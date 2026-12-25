@@ -142,7 +142,7 @@ describe('page Résultats', () => {
 
   it('détail d\'un lecteur : extrait masqué, message en texte, aucune action', async () => {
     setUser('viewer')
-    listRoutes()
+    listRoutes({ [F2]: detailOf(ROWS[1]!, { rule_reliability: { real: 1, false_positive: 9, state: 'noisy' } }) })
     const w = await mountIn(FindingsPage)
     await settle()
     await w.findAll('tbody tr')[1]!.trigger('click')
@@ -155,6 +155,9 @@ describe('page Résultats', () => {
     expect(text).toContain('À révoquer depuis 4 jour(s)')
     expect(text).toContain('Analyse n°7 · main')
     expect(text).toContain('CWE-1321')
+    const reliability = document.body.querySelector('[data-testid="detail-reliability"]')!
+    expect(reliability.textContent).toContain('9 faux positifs sur 10 jugements')
+    expect(reliability.querySelector('a')!.getAttribute('href')).toContain('/findings/reliability')
     expect(buttons('Confirmer')).toHaveLength(0)
     expect(buttons('Marquer révoqué')).toHaveLength(0)
     expect(document.body.querySelector('[data-slot="finding-ai"]')).not.toBeNull()

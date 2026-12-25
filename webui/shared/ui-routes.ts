@@ -12,6 +12,7 @@
 export const REACT_ROUTES = [
   '/',
   '/login',
+  '/findings/reliability',
   '/system/about',
   '/help/glossary',
   '/system',

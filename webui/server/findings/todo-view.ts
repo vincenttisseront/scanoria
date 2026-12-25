@@ -17,19 +17,21 @@
 // - practice (1.4.11) : qualité du code et bonnes pratiques d'infrastructure sans
 //   faille (liste seulement, comme minor ; jamais quand on filtre sur « qualité »).
 // - to-revoke (1.4.19) : secret retiré du code, à révoquer (F7) : rien à corriger
-//   dans le code ; affiché quand on filtre sur les secrets.
+//   dans le code ; affiché quand on filtre sur les secrets ;
+// - demoted (1.5.0) : règle d'outil mise de côté par une personne parce qu'elle se
+//   trompe trop souvent ici (rule-reliability.ts), avec un motif et une date de fin.
 // Jamais masqué tant qu'il est ouvert : un paquet malveillant, un secret, une
 // vulnérabilité exploitée, un résultat critique, ni un résultat qui bloque le
 // verdict de la dernière analyse qui l'a vu. Affichage seulement : le quality
 // gate ne lit rien d'ici.
 
-export const MASK_REASONS = ['closed', 'to-revoke', 'annotated', 'not-applicable', 'already-fixed', 'awaiting-fix', 'minor', 'practice'] as const
+export const MASK_REASONS = ['closed', 'to-revoke', 'annotated', 'not-applicable', 'demoted', 'already-fixed', 'awaiting-fix', 'minor', 'practice'] as const
 export type MaskReason = typeof MASK_REASONS[number]
 export const FINDING_VIEWS = ['todo', 'all', ...MASK_REASONS] as const
 export type FindingView = typeof FINDING_VIEWS[number]
 export type MaskedCounts = Record<MaskReason, number>
 
-export const noMasked = (): MaskedCounts => ({ 'closed': 0, 'to-revoke': 0, 'annotated': 0, 'not-applicable': 0, 'already-fixed': 0, 'awaiting-fix': 0, 'minor': 0, 'practice': 0 })
+export const noMasked = (): MaskedCounts => ({ 'closed': 0, 'to-revoke': 0, 'annotated': 0, 'not-applicable': 0, 'demoted': 0, 'already-fixed': 0, 'awaiting-fix': 0, 'minor': 0, 'practice': 0 })
 
 /**
  * Outils dont la sortie donne la version corrigée quand elle existe : pour les
@@ -129,6 +131,16 @@ function practiceSql(f: string): string {
   return `(${plainQualitySql(f)} OR ${rules.join(' OR ')})`
 }
 
+/** Catégories dont l'identifiant de règle est une vulnérabilité, pas une règle (Q9). */
+export const PER_TOOL_ONLY = `('sca', 'container', 'sbom')`
+
+/** 1.5.0 (Q9) : règle mise de côté, pour ce projet ou pour toute l'appliance (sous-requêtes non corrélées, voir blockingSql). */
+function demotedSql(f: string): string {
+  const active = 'd.revoked_at IS NULL AND d.expires_on >= current_date'
+  return `(${f}.category NOT IN ${PER_TOOL_ONLY} AND (COALESCE((${f}.tool, ${f}.rule_id) IN (SELECT d.tool, d.rule_id FROM rule_demotions d WHERE d.project_id IS NULL AND ${active}), false)
+      OR COALESCE((${f}.project_id, ${f}.tool, ${f}.rule_id) IN (SELECT d.project_id, d.tool, d.rule_id FROM rule_demotions d WHERE d.project_id IS NOT NULL AND ${active}), false)))`
+}
+
 interface ViewFilter { severity?: string[], category?: string, secret?: boolean }
 /** Raisons propres à la liste, que certains filtres ou la synthèse n'appliquent pas. */
 export interface ListReasons { minor: boolean, practice: boolean, toRevoke: boolean }
@@ -136,6 +148,11 @@ export interface ListReasons { minor: boolean, practice: boolean, toRevoke: bool
 export const COUNTERS: ListReasons = { minor: false, practice: false, toRevoke: true }
 
 const LIST_DEFAULTS: ListReasons = { minor: true, practice: true, toRevoke: true }
+
+/** Résultats ouverts jamais masqués, avec blockingSql. */
+export function neverMaskedSql(f = 'f', intel = 'intel'): string {
+  return `(${f}.malicious OR ${f}.secret_type IS NOT NULL OR ${f}.severity = 'critical' OR COALESCE(${intel}.exploited, false))`
+}
 
 /**
  * Raison qui masque la ligne, NULL si elle est à corriger. Demande la jointure
@@ -146,10 +163,11 @@ export function maskReasonSql(list: ListReasons = LIST_DEFAULTS, f = 'f', intel 
   return `(CASE
     WHEN ${f}.status = 'fixed' AND COALESCE(${f}.secret_state = 'to-revoke', false) THEN ${list.toRevoke ? `'to-revoke'` : 'NULL'}
     WHEN ${f}.status IN ('false-positive', 'fixed') OR (${f}.status = 'accepted' AND NOT COALESCE(${f}.status_until < current_date, false)) THEN 'closed'
-    WHEN ${f}.malicious OR ${f}.secret_type IS NOT NULL OR ${f}.severity = 'critical' OR COALESCE(${intel}.exploited, false) THEN NULL
+    WHEN ${neverMaskedSql(f, intel)} THEN NULL
     WHEN ${blockingSql(f)} THEN NULL
     WHEN ${f}.suppressed THEN 'annotated'
     WHEN ${f}.not_applicable IS NOT NULL THEN 'not-applicable'
+    WHEN ${demotedSql(f)} THEN 'demoted'
     WHEN ${alreadyFixedSql(f)} THEN 'already-fixed'
     WHEN ${awaitingFixSql(f)} THEN 'awaiting-fix'
     ${list.minor ? `WHEN ${f}.severity IN ('low', 'info') THEN 'minor' ` : ''}

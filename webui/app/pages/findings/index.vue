@@ -15,9 +15,9 @@ import { h, resolveComponent } from 'vue'
 import { CATEGORIES, FINDING_STATUSES, SEVERITIES } from '#shared/analysis'
 
 // 1.4.9 : raisons qui masquent un résultat de la vue « À corriger » (server/findings/todo-view.ts).
-const MASK_REASONS = ['to-revoke', 'awaiting-fix', 'annotated', 'not-applicable', 'already-fixed', 'practice', 'minor', 'closed'] as const
+const MASK_REASONS = ['to-revoke', 'awaiting-fix', 'annotated', 'not-applicable', 'demoted', 'already-fixed', 'practice', 'minor', 'closed'] as const
 // Raisons montrées sur la ligne : les autres se lisent déjà dans le statut, la gravité ou la catégorie.
-const SHOWN_REASONS = ['to-revoke', 'awaiting-fix', 'annotated', 'not-applicable', 'already-fixed', 'practice'] as const
+const SHOWN_REASONS = ['to-revoke', 'awaiting-fix', 'annotated', 'not-applicable', 'demoted', 'already-fixed', 'practice'] as const
 const shownReason = (r: string | null | undefined) => SHOWN_REASONS.find(v => v === r) ?? null
 type MaskReason = typeof MASK_REASONS[number]
 
@@ -83,6 +83,8 @@ interface FindingRow {
   component?: { vulnerabilities: number, vuln_ids: string[], tools: string[], fix_version: string | null }
 }
 interface FindingDetail extends FindingRow {
+  /** 1.5.0 (Q9) : jugements des personnes sur cette règle, dans ce projet. */
+  rule_reliability?: { real: number, false_positive: number, state: 'noisy' | 'mixed' | 'reliable' | 'learning' } | null
   message: string | null
   end_line: number | null
   snippet: string | null
@@ -493,6 +495,10 @@ const chips = computed<Chip[]>(() => {
 
 // --- Détail et tri ---
 const detail = ref<FindingDetail | null>(null)
+const reliabilityText = computed(() => {
+  const r = detail.value?.rule_reliability
+  return r && r.state !== 'learning' ? t(`reliability.finding.${r.state}`, { fp: r.false_positive, real: r.real, judged: r.real + r.false_positive }) : ''
+})
 const detailOpen = ref(false)
 const detailLoading = ref(false)
 let openingId: string | null = null
@@ -1218,6 +1224,20 @@ const setSecret = (state: 'to-revoke' | 'false-positive') => post('secret', { st
             :kev="detail.kev"
             @jump="jump"
           />
+          <p
+            v-if="reliabilityText"
+            class="flex items-start gap-2 text-sm text-muted"
+            data-testid="detail-reliability"
+          >
+            <UIcon
+              name="i-lucide-target"
+              class="mt-0.5 size-4 shrink-0"
+            />
+            <span>{{ reliabilityText }} <a
+              href="/findings/reliability"
+              class="text-primary underline"
+            >{{ t('reliability.finding.link') }}</a></span>
+          </p>
           <FindingsFixPrompt
             v-if="['new', 'confirmed'].includes(detail.status)"
             :key="detail.id"

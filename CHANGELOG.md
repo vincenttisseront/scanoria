@@ -10,6 +10,14 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.5.0 — non publiée
+
+### Ajouté
+
+- **Fiabilité des règles** (menu *Suivi*, Q9) : chaque confirmation, risque accepté, secret révoqué ou faux positif posé par une personne note la règle qui a produit le résultat, par projet et pour toute l'appliance. Rien n'est conclu avant 5 jugements ; les règles de tri en masse et les comptes non humains ne comptent pas. Les jugements déjà faits sont repris à la mise à jour.
+- Une règle qui se trompe au moins 8 fois sur 10 est signalée avec deux remèdes : une règle de tri limitée au dossier de ses faux positifs, ou sa **mise de côté**, motivée et datée, dont l'effet est montré avant validation. Ses résultats quittent « À corriger » (raison « Règle mise de côté »), sauf s'ils sont critiques, exploités, bloquants ou des secrets. **Le verdict ne change pas.**
+- La fiche d'un résultat dit ce que vaut sa règle dans ce projet.
+
 ## 1.4.21 — non publiée
 
 ### Corrigé
