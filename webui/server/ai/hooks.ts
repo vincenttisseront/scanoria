@@ -4,6 +4,7 @@
 // Précalculs IA demandés à l'ingestion des résultats d'un module (contrat 7) :
 // - I2 : explication des nouveaux résultats critical / high ;
 // - I3 : pré-tri de chaque nouveau résultat (critical / high d'abord) ;
+// - Q8 (1.6.12) : contre-expertise des nouveaux résultats de code critical / high ;
 // - I14 : typage des nouveaux secrets génériques ;
 // - I17 : traduction des règles rencontrées (une tâche par règle et version
 //   d'outil, mise en cache pour toute l'appliance) ;
@@ -17,6 +18,7 @@
 // envoi à l'IA », rien n'est déposé. Ne lève jamais d'erreur.
 
 import type { Queryable } from '../utils/db'
+import { COUNTER_CATEGORIES, COUNTER_KINDS } from '#shared/counter-review'
 import { AI_PRIORITY, connectorEnabled, enqueueAiTask } from './enqueue'
 import { isGenericSecret } from './tasks/secret'
 import { ruleKey } from './tasks/translate'
@@ -36,6 +38,8 @@ export interface IngestedFinding {
 
 /** Au-delà, les autres nouveaux résultats d'un module sont pré-triés à la demande seulement. */
 export const MAX_TRIAGE_PER_MODULE = 200
+/** Q8 : deux appels par résultat ; au-delà, la contre-expertise se demande depuis la fiche. */
+export const MAX_COUNTER_PER_MODULE = 30
 const MAX_RULES_PER_MODULE = 100
 /** I7 : au-delà, les embeddings des autres nouveaux résultats d'un module ne sont pas calculés. */
 export const MAX_EMBED_PER_MODULE = 500
@@ -69,6 +73,16 @@ export async function enqueueFindingTasks(db: Queryable, projectId: string, rows
       kind: 'triage-finding', subjectType: 'finding', subjectId: r.id, projectId,
       priority: urgent(r) ? AI_PRIORITY.precompute : AI_PRIORITY.precompute - 5,
     }))
+  }
+  const disputed = fresh.filter(r => urgent(r) && !r.secret_type && (COUNTER_CATEGORIES as readonly string[]).includes(r.category ?? ''))
+  if (disputed.length) {
+    await run('counter-review', async () => {
+      const { rows: withCode } = await db.query<{ id: string }>(
+        `SELECT id FROM findings WHERE id = ANY($1::uuid[]) AND snippet IS NOT NULL ORDER BY (severity = 'critical') DESC, id LIMIT $2`, [disputed.map(r => r.id), MAX_COUNTER_PER_MODULE])
+      for (const { id } of withCode) {
+        for (const kind of COUNTER_KINDS) await enqueueAiTask(db, { kind, subjectType: 'finding', subjectId: id, projectId, priority: AI_PRIORITY.precompute - 6 })
+      }
+    })
   }
   for (const r of fresh.filter(x => isGenericSecret(x))) {
     await run('classify-secret', () => enqueueAiTask(db, { kind: 'classify-secret', subjectType: 'finding', subjectId: r.id, projectId }))

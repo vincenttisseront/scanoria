@@ -250,6 +250,12 @@ Chaque résultat a un statut : `nouveau`, `confirmé`, `faux positif`,
   ses résultats quittent « À corriger », sauf ceux qui sont critiques, exploités,
   des secrets ou bloquants. **Le verdict ne change pas.** Pour toute
   l'appliance, il faut être administrateur.
+- **Contre-expertise** (avec le connecteur IA) : sur la fiche d'un résultat de
+  code, deux lectures séparées de l'IA, l'une pour le réfuter, l'autre pour
+  prouver l'attaque, chacune avec ses citations du code. Si elles ne s'accordent
+  pas, la conclusion est « à vérifier par une personne ». Le bouton
+  *Contre-expertises* de la page des résultats les réunit, les désaccords
+  d'abord. Vous seul changez le statut.
 - **Variantes** (menu *Suivi*) : les endroits qui ressemblent à un défaut de code
   que vous avez confirmé, dans le même projet puis dans les autres (emplacement
   et règle seulement, jamais le code). « Même code » est le rapprochement le plus

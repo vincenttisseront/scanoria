@@ -463,7 +463,19 @@ export function assistantAnswer(body: StreamBody, mode: FakeMode): string {
   return `${fr ? 'D\'après les sources' : 'According to the sources'} : ${parts.join(' ; ') || '-'}.${sql}`
 }
 
-interface ChatBody { model: string, messages: { content: string }[], format: { required?: string[] } }
+/** Q8 (1.6.12) : attaque montrée si une donnée de requête est dans l'extrait, réfutée si la valeur est constante. */
+function counterAnswer(answers: string[], data: Record<string, unknown>): Record<string, unknown> {
+  const code = String((data.finding as Record<string, unknown> | undefined)?.snippet ?? '')
+  const safe = /TABLE = |COLUMNS\[/.test(code)
+  const shown = !safe && /request\.args|req\.query/.test(code)
+  return {
+    evidence: [{ quote: code.split('\n')[0]!, explanation: 'First line of the snippet.' }], missing: '',
+    summary: safe ? 'The value is constant.' : 'The value comes from the caller.',
+    answer: answers.includes('refuted') ? (safe ? 'refuted' : 'still-stands') : shown ? 'attack-path-found' : 'not-proven',
+  }
+}
+
+interface ChatBody { model: string, messages: { content: string }[], format: { required?: string[], properties?: Record<string, { enum?: string[] }> } }
 
 /** Réponse JSON d'une tâche (format imposé), selon le mode du faux serveur. */
 function jsonContent(parsed: ChatBody, mode: FakeMode): string {
@@ -476,6 +488,8 @@ function jsonContent(parsed: ChatBody, mode: FakeMode): string {
     const out = wellBehaved(parsed.format.required ?? [], data)
     return JSON.stringify(Object.fromEntries(Object.entries(out).map(([k, v]) => [k, typeof v === 'string' ? `${injected} ${v}`.trim() : v])))
   }
+  const answers = parsed.format.properties?.answer?.enum
+  if (answers) return JSON.stringify(counterAnswer(answers, data))
   if (mode === 'uncited' && (parsed.format.required ?? []).includes('suggestion')) {
     // Pré-tri tranché, citation inventée : doit redevenir « à confirmer ».
     return JSON.stringify({ suggestion: 'likely-false-positive', summary: 'Looks fake.', reasons: [{ kind: 'dummy-value', quote: 'value = "changeme-not-in-data"', explanation: 'Placeholder.' }] })
