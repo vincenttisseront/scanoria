@@ -751,6 +751,17 @@ revérifier la licence, remplir le gabarit commenté de
   sont sous Semgrep Rules License : usage interne, redistribution interdite) ;
   sans jeu rattaché au profil, il n'est pas planifié (trou de couverture
   `no-ruleset`) et le runner le marque `skipped` (`E_RULESET_NONE`).
+- **Suivi de la donnée (1.5.1, Q1)** : la passe principale d'Opengrep suit la
+  donnée entre fonctions (`--taint-intrafile --dataflow-traces`). Si un jeu a
+  une règle `mode: taint` avec `options.interfile: true` (règles maison ou jeu
+  G4), une seconde passe la suit entre fichiers, à 3 appels de profondeur, puis à
+  1 pour les règles arrêtées au délai ; délais et mémoire bornés
+  (`INTERFILE_PASSES`). Elle ne fait jamais échouer le module : son état
+  (`complete`, `partial`, `failed`) est dans les propriétés du SARIF et devient
+  le trou de couverture `interfile-partial`. Une règle de teinte et une règle de
+  forme de même CWE sur les mêmes lignes donnent un seul résultat, celui de la
+  règle de forme, avec le chemin (`codeFlows`, 40 étapes au plus). Cas annotés :
+  `tests/fixtures/opengrep`, lus par `tests/lib/opengrep_cases.py`.
 - **Checkov et KICS** : gravités natives par `severity_map` (G5) ; Checkov ne
   publie pas de gravité dans son SARIF (niveau `error` → `medium`).
 - **zizmor (H1)** ne tourne que sur un dépôt qui contient des workflows GitHub,

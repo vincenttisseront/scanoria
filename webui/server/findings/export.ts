@@ -11,6 +11,7 @@ import type { Queryable } from '../utils/db'
 import { sarifDocument, type SarifRow } from '../release/artifacts'
 import type { FindingView, MaskedCounts } from './todo-view'
 import { listFindings, type FindingFilter, type FindingRow } from './triage'
+import type { DataFlowStep } from './parse'
 
 /** Plafond d'un export : au-delà, le fichier le signale (truncated). */
 export const MAX_EXPORT_ROWS = 20_000
@@ -165,8 +166,8 @@ export function findingsJson(exp: FindingsExport, ctx: { grouped: boolean, scan:
 /** SARIF 2.1.0 fusionné des lignes exportées ; versions des modules si l'export vise une analyse. */
 export async function findingsSarif(db: Queryable, exp: FindingsExport, scanId: string | null): Promise<Record<string, unknown>> {
   const ids = exp.items.map(r => r.id)
-  const extra = await db.query<{ id: string, message: string | null, end_line: number | null, cwe: string[] }>(
-    'SELECT id, message, end_line, cwe FROM findings WHERE id = ANY($1::uuid[])', [ids])
+  const extra = await db.query<{ id: string, message: string | null, end_line: number | null, cwe: string[], data_flow: DataFlowStep[] | null }>(
+    'SELECT id, message, end_line, cwe, data_flow FROM findings WHERE id = ANY($1::uuid[])', [ids])
   const more = new Map(extra.rows.map(r => [r.id, r]))
   const versions = new Map<string, string>()
   if (scanId) {
@@ -189,6 +190,7 @@ export async function findingsSarif(db: Queryable, exp: FindingsExport, scanId: 
     status: r.status,
     category: r.category,
     secret_type: r.secret_type,
+    data_flow: more.get(r.id)?.data_flow ?? null,
   }))
   return sarifDocument(rows, versions, exp.truncated, (_row, i) => {
     const tools = toolsOf(exp.items[i]!)

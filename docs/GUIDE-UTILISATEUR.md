@@ -186,6 +186,10 @@ Chaque résultat a un statut : `nouveau`, `confirmé`, `faux positif`,
   motif et une date de fin. Un administrateur l'approuve ou la refuse ; elle
   redevient bloquante à son échéance. Vous ne pouvez pas approuver votre
   propre demande, ni une exception qui concerne votre propre commit.
+- **Chemin de la donnée** (fiche d'un résultat d'analyse de code) : comment une
+  valeur reçue atteint le point dangereux, étape par étape, d'une fonction ou
+  d'un fichier à l'autre. Une étape qui valide ou nettoie déjà la valeur est un
+  bon motif de faux positif.
 - **Fiabilité des règles** (menu *Suivi*) : ce que valent les outils et leurs
   règles d'après vos jugements. Un résultat confirmé, un risque accepté ou un
   secret révoqué compte pour la règle, un faux positif compte contre elle.

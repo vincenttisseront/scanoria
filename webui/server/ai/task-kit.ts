@@ -13,6 +13,7 @@ import type { Queryable } from '../utils/db'
 import type { Locale } from './prompt'
 import type { ChatMessage } from './ollama'
 import { redactText } from './redact'
+import type { DataFlowStep } from '../findings/parse'
 
 export interface TaskContext {
   projectId: string | null
@@ -104,6 +105,8 @@ export interface FindingInput {
   malicious: boolean
   secret_type: string | null
   snippet: string | null
+  /** 1.5.1 (Q1) : chemin de la donnée ; absent sans chemin, pour garder l'empreinte d'entrée des autres. */
+  data_flow?: { kind: string, at: string, code: string }[]
 }
 
 export function pickPackage(p: unknown): FindingInput['package'] {
@@ -120,7 +123,7 @@ export function pickPackage(p: unknown): FindingInput['package'] {
 
 /** Champs d'un résultat lus par les tâches (une seule requête, cloisonnée au projet). */
 export const FINDING_COLUMNS = `tool, rule_id, category, severity, native_severity, title, message, path, start_line, end_line,
-  cwe, vuln_ids, package, malicious, secret_type, snippet`
+  cwe, vuln_ids, package, malicious, secret_type, snippet, data_flow`
 
 export function isSecretRow(f: Record<string, unknown>): boolean {
   return f.category === 'secrets' || (f.secret_type !== null && f.secret_type !== undefined)
@@ -146,6 +149,9 @@ export function findingInput(f: Record<string, unknown>): FindingInput {
     malicious: f.malicious === true,
     secret_type: typeof f.secret_type === 'string' ? f.secret_type.slice(0, 100) : null,
     snippet: secret || typeof f.snippet !== 'string' ? null : redactText(f.snippet).text,
+    ...(!secret && Array.isArray(f.data_flow)
+      ? { data_flow: (f.data_flow as DataFlowStep[]).slice(0, 20).map(s => ({ kind: s.kind, at: `${s.path}:${s.line}`.slice(0, 1040), code: redactText(s.snippet).text })) }
+      : {}),
   }
 }
 

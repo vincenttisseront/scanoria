@@ -160,6 +160,9 @@ until …` or `fixed`.
   end date. An administrator approves or refuses it; it becomes blocking
   again when it expires. You cannot approve your own request, nor an
   exception about your own commit.
+- **Data path** (sheet of a code analysis finding): how a received value reaches
+  the dangerous call, step by step, across functions and files. A step that
+  already validates or cleans the value is a good reason for a false positive.
 - **Rule reliability** (*Follow-up* menu): what tools and their rules are worth,
   judging by your triage. A confirmed finding, an accepted risk or a revoked
   secret counts for the rule, a false positive counts against it. Nothing is

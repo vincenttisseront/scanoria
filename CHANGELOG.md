@@ -10,6 +10,19 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.5.1 — non publiée
+
+### Ajouté
+
+- **Failles suivies d'une fonction à l'autre et d'un fichier à l'autre** (Q1) : Opengrep suit la donnée reçue jusqu'au point dangereux, même quand elle passe par d'autres fonctions, dans tout langage couvert, puis par d'autres fichiers. 29 règles s'ajoutent pour Python, JavaScript et TypeScript, Java, Go et PHP : injection de commande, de code et SQL, désérialisation, XSS, chemin de fichier, requête sortante et redirection. **De nouveaux résultats réels peuvent apparaître et suivent les quality gates habituels.**
+- **Chemin de la donnée** sur la fiche d'un résultat : l'entrée, chaque appel ou passage, puis le point dangereux, avec le fichier, la ligne et le code (secrets masqués). Il est repris dans l'export SARIF, le prompt de correction, le serveur MCP et les données lues par l'IA pour expliquer le résultat.
+- Quand la règle de forme et le suivi de la donnée trouvent le même défaut, un seul résultat reste : l'ancien, avec son tri et ses exceptions, complété du chemin.
+- Le suivi entre fichiers a un délai et une mémoire bornés. S'il s'arrête avant la fin, la couverture de l'analyse le dit et nomme les règles concernées ; tous les autres résultats sont là.
+
+### Corrigé
+
+- Le journal d'une analyse Opengrep ou Semgrep ne recopie plus les lignes de code affichées par le moteur.
+
 ## 1.5.0 — non publiée
 
 ### Ajouté

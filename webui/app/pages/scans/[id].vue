@@ -232,6 +232,10 @@ function gapText(g: CoverageGap): string {
   if (g.kind === 'transitive-unresolved') {
     return t(g.reason === 'failed' ? 'scans.gaps.transitiveFailed' : 'scans.gaps.transitiveOffline', { module: g.module ?? '?' })
   }
+  // 1.5.1 (Q1) : suivi de la donnée entre fichiers incomplet ; la passe principale, elle, est complète.
+  if (g.kind === 'interfile-partial') {
+    return t(g.reason === 'failed' ? 'scans.gaps.interfileFailed' : 'scans.gaps.interfilePartial', { module: g.module ?? '?', rules: (g.rules ?? []).join(', ') || '—' })
+  }
   // 1.3.2 (W20) : composants qu'aucune source de veille ne couvre, jamais comptés sains.
   if (g.kind === 'watch-uncovered' && typeof g.count === 'number') {
     const types = Object.entries(g.types ?? {}).map(([k, n]) => `${k} : ${n}`).join(', ')

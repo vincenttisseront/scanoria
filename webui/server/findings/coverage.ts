@@ -25,6 +25,8 @@ export type CoverageGap
     | { kind: 'sbom-fallback', module: string }
     // 1.1.29 : dépendances transitives non résolues (service injoignable ou en échec) : déclarées seulement.
     | { kind: 'transitive-unresolved', module: string, reason: 'offline' | 'failed' }
+    // 1.5.1 (Q1) : suivi de la donnée entre fichiers arrêté au délai (règles) ou en échec ; entre fonctions, il est complet.
+    | { kind: 'interfile-partial', module: string, reason: 'partial' | 'failed', rules: string[] }
     // 0.7 (§ 3.5) : module d'analyse par IA en échec (relais, modèle, sortie) : hors verdict, mais signalé (G15).
     | { kind: 'ai-module-failed', module: string, code: string }
     // 1.3.2 (W20) : composants du SBOM qu'aucune source de veille ne couvre (par type de purl).
