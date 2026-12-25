@@ -5,9 +5,9 @@
 // chaque module à son dernier test et l'historique des tests (1.6.0).
 
 import { defineEventHandler, getRouterParam } from 'h3'
-import { getPool } from '../../utils/db'
-import { apiError, requireRole } from '../../utils/http'
-import { getApplication } from '../../online/applications'
+import { getPool } from '../../../utils/db'
+import { apiError, requireRole } from '../../../utils/http'
+import { getApplication } from '../../../online/applications'
 
 export default defineEventHandler(async (event) => {
   requireRole(event, 'viewer')

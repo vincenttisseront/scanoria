@@ -13,7 +13,7 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { DATABASE_URL } from '../helpers/db'
 import { startHarness, type Client, type Harness } from '../helpers/console-harness'
-import { ingestModuleOutputs } from '../../server/findings/ingest'
+import { finalizeScanFindings, ingestModuleOutputs } from '../../server/findings/ingest'
 import type { OnlineApplication, OnlineScan } from '../../shared/online'
 
 describe.skipIf(!DATABASE_URL)('applications en ligne (PostgreSQL réel)', () => {
@@ -122,6 +122,35 @@ describe.skipIf(!DATABASE_URL)('applications en ligne (PostgreSQL réel)', () =>
     const s = await scan('suspendue', 1)
     await output(s, 'zap', { state: 'auth-required', reason: 'login' })
     expect((await list()).get('suspendue')).toMatchObject({ findings_partial: true, findings: { critical: 0, high: 0 } })
+  })
+
+  it('1.6.2 : un test d\'application ne se compare qu\'au précédent de la même application, et une analyse du code jamais à lui', async () => {
+    await addTarget('suivie')
+    const status = async (scanId: string) => (await q(`SELECT f.status, sf.is_new FROM scan_findings sf JOIN findings f ON f.id = sf.finding_id WHERE sf.scan_id = $1`, [scanId])).rows[0]
+    const code = async (hoursAgo: number) => {
+      const s = await scan(null, hoursAgo)
+      await q(`UPDATE scans SET trigger = 'manual' WHERE id = $1`, [s])
+      await q(`INSERT INTO scan_findings (scan_id, finding_id, is_new) SELECT $1, id, true FROM findings WHERE fingerprint = repeat('c', 64)`, [s])
+      return s
+    }
+    await q(`INSERT INTO findings (project_id, fingerprint, tool, rule_id, category, severity, title, status) VALUES ($1, repeat('c', 64), 'opengrep', 'r', 'sast', 'high', 'x', 'new')`, [project])
+    await code(9)
+    const first = await scan('suivie', 8)
+    await output(first, 'zap', { state: 'reached' }, ['medium'])
+    // Un test de l'application entre deux analyses du code ne rend rien « nouveau ».
+    const later = await code(7)
+    await finalizeScanFindings(h.db.pool, later, { complete: true })
+    expect(await status(later)).toEqual({ status: 'new', is_new: false })
+    // Partie cachée : rien n'est corrigé. Application entière : le résultat disparu est corrigé.
+    const hidden = await scan('suivie', 6)
+    await output(hidden, 'zap', { state: 'filtered' })
+    await finalizeScanFindings(h.db.pool, hidden, { complete: true })
+    expect((await status(first))?.status).toBe('new')
+    await q(`DELETE FROM scans WHERE id = $1`, [hidden])
+    const whole = await scan('suivie', 5)
+    await output(whole, 'zap', { state: 'reached' })
+    await finalizeScanFindings(h.db.pool, whole, { complete: true })
+    expect((await status(first))?.status).toBe('fixed')
   })
 
   it('une analyse sans cible n\'enregistre aucun accès', async () => {

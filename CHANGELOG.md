@@ -10,6 +10,19 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.6.2 — non publiée
+
+### Ajouté
+
+- **Surveillance des applications en ligne** : chaque application permanente rattachée à un projet est retestée une fois par semaine, en lecture seule, même si le code n'a pas changé. Le test part entre 1 h et 5 h (heure de l'appliance), une application à la fois. Un opérateur peut changer la plage ou couper la surveillance, application par application.
+- **« Changements depuis le test précédent »** sur la page d'une application : résultats apparus et disparus, outil par outil, pour le dernier test ou un test choisi. Un résultat n'est dit disparu que si l'outil a vu toute l'application ; ce qui n'a pas pu être comparé est indiqué.
+- Notification **« Changement sur une application en ligne »** : un seul message après un test de surveillance, et seulement si un résultat est apparu ou si l'application ne peut plus être atteinte. Les administrateurs y sont abonnés par défaut quand un canal de courriel existe.
+
+### Corrigé
+
+- Après un test d'application, l'analyse suivante du code affichait tous ses résultats comme nouveaux, ce qui pouvait bloquer un quality gate limité au nouveau code. Une analyse du code et un test d'application ne sont plus comparés entre eux.
+- Un résultat d'un test d'application est maintenant marqué corrigé quand le test suivant de la même application, dans le même mode, ne le voit plus. Il reste ouvert si une protection ou une page de connexion a caché une partie de l'application.
+
 ## 1.6.1 — non publiée
 
 ### Ajouté

@@ -435,10 +435,15 @@ export async function finalizeScanFindings(db: Db, scanId: string, opts: { compl
     // outil externe, et une analyse de l'appliance jamais à une analyse externe ;
     // sinon un téléversement rendrait « nouveaux » tous les résultats suivants.
     const prev = await q.query<{ id: string }>(
-      `SELECT s.id FROM scans s, (SELECT queued_at, trigger FROM scans WHERE id = $3) cur
+      `SELECT s.id FROM scans s, (SELECT queued_at, trigger, dast_target_id, dast_mode FROM scans WHERE id = $3) cur
         WHERE s.project_id = $1 AND s.ref = $2 AND s.id <> $3 AND s.status = 'done' AND s.trigger NOT IN ('trial', 'local')
           AND s.queued_at <= cur.queued_at
           AND (s.trigger = 'external') = (cur.trigger = 'external')
+          -- 1.6.2 : un test d'application se compare au précédent de la même application dans le même
+          -- mode, et une analyse du code jamais à lui : sinon, après chaque test hebdomadaire, tous
+          -- les résultats du code redevenaient « nouveaux ».
+          AND (s.trigger = 'dast') = (cur.trigger = 'dast')
+          AND (cur.trigger <> 'dast' OR (s.dast_target_id IS NOT DISTINCT FROM cur.dast_target_id AND s.dast_mode IS NOT DISTINCT FROM cur.dast_mode))
           -- Même outil externe : comparé par module (ext-<nom normalisé>), jamais par le nom brut.
           AND (cur.trigger <> 'external' OR EXISTS (
                 SELECT 1 FROM scan_modules a JOIN scan_modules b ON b.module_id = a.module_id
@@ -464,6 +469,9 @@ export async function finalizeScanFindings(db: Db, scanId: string, opts: { compl
                   CASE WHEN jsonb_typeof(s.coverage->'gaps') = 'array' THEN s.coverage->'gaps' ELSE '[]'::jsonb END) g
                  -- 1.4.9 : une sortie tronquée non plus ne prouve pas l'absence d'un résultat.
                  WHERE s.id = $2 AND g->>'kind' IN ('output-error', 'output-truncated') AND g->>'module' IS NOT NULL)
+            -- 1.6.2 : ce qu'une protection ou une page de connexion cache n'est pas corrigé (même règle que online/changes.ts).
+            AND NOT EXISTS (SELECT 1 FROM dast_access a WHERE a.scan_id = $2 AND a.module_id = f.tool
+                              AND (a.state <> 'reached' OR a.detail->'session'->>'during' = 'false'))
             AND EXISTS (SELECT 1 FROM scan_findings p WHERE p.scan_id = $3 AND p.finding_id = f.id)
             AND NOT EXISTS (SELECT 1 FROM scan_findings sf WHERE sf.scan_id = $2 AND sf.finding_id = f.id)
             -- 1.1.26 : une branche ou une PR qui ne voit plus un résultat ne le

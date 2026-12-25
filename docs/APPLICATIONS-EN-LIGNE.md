@@ -20,7 +20,7 @@ Une application qui sert de vrais utilisateurs ne se teste pas comme une recette
 | # | Fonctionnalité | Version |
 |---|---|---|
 | T1 | Mode production sûr et détection de blocage | 1.6.0 |
-| T2 | Surveillance planifiée, avec comparaison d'un passage à l'autre | à suivre |
+| T2 | Surveillance planifiée, avec comparaison d'un passage à l'autre | 1.6.2 |
 | T3 | Parcours connecté vérifié (compte de test, navigateur confiné) | à suivre |
 | T4 | Routes du code comparées aux routes en ligne | à suivre |
 | T8 | TLS, certificats et DNS | à suivre |
@@ -70,3 +70,14 @@ ZAP et Nuclei envoient l'en-tête `X-Scanoria-Scan: <identifiant de la cible>`. 
 - La garde ne vérifie pas le certificat de la cible, comme ZAP et Nuclei : une application dont le certificat est autosigné ou expiré doit pouvoir être testée, et son adresse est déjà épinglée. Les deux alertes SonarQube correspondantes (S5527, S4830) sont acceptées pour cette seule sonde, à revoir avant le 25 juin 2027.
 - L'agent navigateur ne ralentit pas : il ouvre une page à la fois, et signale seulement qu'il n'a vu que des refus.
 - Les tests antérieurs à la 1.6.0 n'ont pas de mesure d'accès ; la console le dit.
+
+## 5. T2 : surveillance planifiée
+
+- **Qui** : toute cible permanente, active, résolue et rattachée à un projet non archivé ni suspendu. Une recette n'est pas surveillée : sa chaîne de déploiement la teste.
+- **Quand** : au moins six jours et demi après le dernier test, quelle que soit son origine, et seulement dans la plage de départ (1 h à 5 h par défaut, heure de l'appliance). Un test commencé peut finir après la plage. Une seule application à la fois.
+- **Comment** : profil `dast`, toujours en lecture seule, même sur une cible où le mode actif est confirmé. Rien ne part si aucun outil DAST utilisable en lecture seule n'est installé.
+- **Écarts** (`server/online/changes.ts`) : chaque outil est comparé à son dernier test qui a atteint l'application dans le même mode, avec une vue au moins aussi large (toute l'application, ou le même accès). Un résultat n'est dit « disparu » que si l'outil a vu toute l'application (accès « atteinte ») ; filtrée ou derrière une connexion, l'absence ne prouve rien.
+- **Message** `online.changed` : un par test de surveillance au plus, s'il y a un résultat apparu au-dessus de « info » ou si l'accès vient d'être perdu. Un test refusé par une protection n'envoie pas en plus « Analyse en échec ». Un outil en panne reste signalé.
+- Tables `dast_monitoring` (réglage ; sans ligne, les défauts) et `dast_monitor_runs` (tests lancés par la surveillance).
+
+![Changements et surveillance](captures/applications-en-ligne/surveillance.webp)

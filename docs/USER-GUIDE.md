@@ -87,6 +87,12 @@ by a protection, *test stopped* so as not to disturb the application, or
 why, and how to let the appliance through your firewall. The findings shown come
 from the last test that reached the application.
 
+A permanent application is tested again **every week**, read-only, at night,
+even when the code has not changed. Its page shows the **changes since the
+previous test**, and an operator can set the start window there or turn
+monitoring off. You are only told when there is something new (notification
+"Change on an online application").
+
 ## 4. Reading findings
 
 **Findings** gathers what all tools found, in a common format: tool, rule,
