@@ -131,9 +131,11 @@ class Guard:
         if self.scheme == "https":
             # Le certificat n'est pas vérifié, comme par ZAP et Nuclei : l'adresse est déjà épinglée par le
             # helper root, et un certificat autosigné est un constat du test, pas un empêchement.
-            ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+            # S5527 et S4830 acceptées par le propriétaire du projet le 2026-12-25, pour cette sonde seulement.
+            # À revoir avant le 2027-06-25.
+            ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)  # NOSONAR S5527, motif ci-dessus
             ctx.check_hostname = False
-            ctx.verify_mode = ssl.CERT_NONE
+            ctx.verify_mode = ssl.CERT_NONE  # NOSONAR S4830, motif ci-dessus
             conn = http.client.HTTPSConnection(self.host, self.port, timeout=TIMEOUT_S, context=ctx)
         else:
             conn = http.client.HTTPConnection(self.host, self.port, timeout=TIMEOUT_S)

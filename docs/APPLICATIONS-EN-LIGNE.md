@@ -67,5 +67,6 @@ ZAP et Nuclei envoient l'en-tête `X-Scanoria-Scan: <identifiant de la cible>`. 
 ### 4.5 Limites connues
 - Une protection qui rend une fausse page en 200, sans marque connue, n'est pas reconnue.
 - Un ZAP arrêté en cours de route n'a pas de rapport : ses constats partiels sont perdus, et le module est non concluant.
+- La garde ne vérifie pas le certificat de la cible, comme ZAP et Nuclei : une application dont le certificat est autosigné ou expiré doit pouvoir être testée, et son adresse est déjà épinglée. Les deux alertes SonarQube correspondantes (S5527, S4830) sont acceptées pour cette seule sonde, à revoir avant le 25 juin 2027.
 - L'agent navigateur ne ralentit pas : il ouvre une page à la fois, et signale seulement qu'il n'a vu que des refus.
 - Les tests antérieurs à la 1.6.0 n'ont pas de mesure d'accès ; la console le dit.
