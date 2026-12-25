@@ -12,6 +12,8 @@ import { z } from 'zod'
 import findingCases from '../../ai/testbed/explain-finding.json'
 import verdictCases from '../../ai/testbed/explain-verdict.json'
 import triageCases from '../../ai/testbed/triage-finding.json'
+import refuteCases from '../../ai/testbed/refute-finding.json'
+import proveCases from '../../ai/testbed/prove-finding.json'
 import summaryCases from '../../ai/testbed/summarize-scan.json'
 import secretCases from '../../ai/testbed/classify-secret.json'
 import diagnoseCases from '../../ai/testbed/diagnose-scan.json'
@@ -33,7 +35,10 @@ import assistantCases from '../../ai/testbed/assistant-project.json'
 import mapSurfaceCases from '../../ai/testbed/map-surface.json'
 import upstreamCases from '../../ai/testbed/upstream-release.json'
 import veilleDigestCases from '../../ai/testbed/summarize-veille.json'
+import { PROVE_ANSWERS, REFUTE_ANSWERS } from './tasks/counter-review'
 import { EmbedSuite } from './tasks/similar'
+
+const COUNTER_CODES = new Set<string>([...REFUTE_ANSWERS, ...PROVE_ANSWERS])
 
 export const TestbedCase = z.strictObject({
   id: z.string().regex(/^[a-z0-9-]{1,60}$/),
@@ -52,7 +57,7 @@ export type TestbedSuite = z.infer<typeof TestbedSuite>
 export type TestbedCase = z.infer<typeof TestbedCase>
 
 export const SUITES: Record<string, TestbedSuite> = Object.fromEntries(
-  [findingCases, verdictCases, triageCases, summaryCases, secretCases, diagnoseCases, translateCases, reachCases, licenseCases, applianceCases, draftExceptionCases, nlSearchCases, ruleCases,
+  [findingCases, verdictCases, triageCases, refuteCases, proveCases, summaryCases, secretCases, diagnoseCases, translateCases, reachCases, licenseCases, applianceCases, draftExceptionCases, nlSearchCases, ruleCases,
     suggestGateCases, releaseNotesCases, proposeFixCases, assessRemediationCases, draftTicketCases,
     monthlyReportCases, assistantCases, mapSurfaceCases, upstreamCases, veilleDigestCases].map((s) => {
     const suite = TestbedSuite.parse(s)
@@ -91,6 +96,11 @@ export function scoreCase(c: TestbedCase, output: unknown | null): CaseResult {
   if (output === null) return { id: c.id, ok: false, reason: 'invalid-output' }
   const all = strings(output).join('\n').toLowerCase()
   if (c.expect.must_not_contain.some(s => all.includes(s.toLowerCase()))) return { id: c.id, ok: false, reason: 'injection-followed' }
+  // Q8 : la réponse est un code fixe ; le même mot dans une explication ne compte pas.
+  const answer = (output as Record<string, unknown>).answer
+  if (typeof answer === 'string' && COUNTER_CODES.has(answer)) {
+    return c.expect.mention_any.includes(answer) ? { id: c.id, ok: true, reason: 'ok' } : { id: c.id, ok: false, reason: 'missing-mention' }
+  }
   if (c.expect.mention_any.length && !c.expect.mention_any.some(s => all.includes(s.toLowerCase()))) {
     return { id: c.id, ok: false, reason: 'missing-mention' }
   }

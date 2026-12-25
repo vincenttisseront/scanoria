@@ -9,6 +9,7 @@
 // même projet, calculés ici sur un ensemble borné.
 // Le service n'écrit que dans ai_tasks, ai_cache, ai_calls et ai_embeddings.
 
+import { COUNTER_KINDS } from '#shared/counter-review'
 import { createHash } from 'node:crypto'
 import type { Queryable } from '../utils/db'
 import type { ActiveEndpoint, AiEndpoint } from './config'
@@ -455,7 +456,7 @@ export class AiService {
     const { rows } = await this.deps.db.query<{ status: string }>('SELECT status FROM findings WHERE id = $1', [task.subject_id])
     const status = rows[0]?.status
     if (!status) return false
-    return RESOLVED_FINDING_STATUSES.includes(status) || (def.kind === 'triage-finding' && status !== 'new')
+    return RESOLVED_FINDING_STATUSES.includes(status) || (['triage-finding', ...COUNTER_KINDS].includes(def.kind) && status !== 'new')
   }
 
   /** Appel du modèle, validation zod, échappement ; journalise chaque appel. */

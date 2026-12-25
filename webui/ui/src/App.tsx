@@ -27,6 +27,7 @@ import TlsPage from './pages/Tls'
 import AuditPage from './pages/Audit'
 import SeveritiesPage from './pages/Severities'
 import UsersPage from './pages/Users'
+import CounterReviewPage from './pages/CounterReview'
 import VariantsPage from './pages/Variants'
 import McpPage from './pages/Mcp'
 import ApplicationsPage from './pages/Applications'
@@ -50,6 +51,7 @@ export const PAGES: PageDef[] = [
   { path: '/findings/protections', Component: ProtectionsPage },
   { path: '/findings/coverage', Component: CodeCoveragePage },
   { path: '/findings/variants', Component: VariantsPage },
+  { path: '/findings/counter-review', Component: CounterReviewPage },
   { path: '/system/about', Component: AboutPage, public: true },
   { path: '/help/glossary', Component: GlossaryPage },
   { path: '/system', Component: SystemPage },

@@ -17,6 +17,7 @@
 import { z } from 'zod'
 import type { Queryable } from '../utils/db'
 import { redact } from '../findings/redact'
+import { COUNTER_ANSWERS, COUNTER_PAIRS } from './tasks/counter-review'
 
 export const FeedbackBody = z.strictObject({
   task_id: z.uuid(),
@@ -103,14 +104,24 @@ export async function agreement(db: Queryable, days = 90): Promise<AgreementRow[
       GROUP BY l.model`,
     [days],
   )
+  // Q8 : même mesure pour la conclusion de la contre-expertise ; un désaccord ne tranche rien et ne compte pas.
+  const counter = await db.query<{ model: string | null, triaged: number, matched: number }>(
+    `SELECT c.model, count(*)::int AS triaged,
+            count(*) FILTER (WHERE (c.conclusion = 'likely-false-positive') = (f.status = 'false-positive'))::int AS matched
+       FROM (${COUNTER_PAIRS}) c JOIN findings f ON f.id = c.subject_id::uuid
+      WHERE c.conclusion <> 'check' AND c.finished_at > now() - make_interval(days => $5)
+        AND f.status_by IS NOT NULL AND f.status IN ('false-positive', 'confirmed', 'accepted') AND f.status_at >= c.finished_at
+      GROUP BY c.model`,
+    [...COUNTER_ANSWERS, null, null, days],
+  )
   const rows = new Map<string, AgreementRow>()
   const key = (kind: string, model: string | null) => `${kind}\u0000${model ?? ''}`
   for (const v of votes.rows) {
     rows.set(key(v.kind, v.model), { kind: v.kind, model: v.model, votes: v.votes, up: v.up, rate: v.votes ? round(v.up / v.votes) : null, triaged: null, matched: null, triage_rate: null })
   }
-  for (const t of triage.rows) {
-    const k = key('triage-finding', t.model)
-    const row = rows.get(k) ?? { kind: 'triage-finding', model: t.model, votes: 0, up: 0, rate: null, triaged: null, matched: null, triage_rate: null }
+  for (const { kind, ...t } of [...triage.rows.map(r => ({ kind: 'triage-finding', ...r })), ...counter.rows.map(r => ({ kind: 'counter-review', ...r }))]) {
+    const k = key(kind, t.model)
+    const row = rows.get(k) ?? { kind, model: t.model, votes: 0, up: 0, rate: null, triaged: null, matched: null, triage_rate: null }
     rows.set(k, { ...row, triaged: t.triaged, matched: t.matched, triage_rate: t.triaged ? round(t.matched / t.triaged) : null })
   }
   return [...rows.values()].sort((a, b) => a.kind.localeCompare(b.kind) || (a.model ?? '').localeCompare(b.model ?? ''))

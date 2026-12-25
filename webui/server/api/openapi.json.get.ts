@@ -213,6 +213,11 @@ const OPS: Record<string, Record<string, Op>> = {
   '/api/usage/modules/{id}': { get: { summary: 'Usage of one installed module (F14): scanner statistics, or memory, CPU and disk series over 7 and 30 days', role: 'viewer' } },
   '/api/health/scans': { get: { summary: 'Scan health per tool over 7 and 30 days (G20): failures by class, timeouts, out of memory, durations; recent failed scans', role: 'viewer' } },
   '/api/code-coverage': { get: { summary: '1.6.6: per project (project_id, or all active projects), from its latest finished scan of the default branch: for each detected language, the tools that have rules for it and their number, rules per flaw type, planted flaws found or missed, failed tools, and catalog modules that would cover it', role: 'viewer' } },
+  '/api/ai/counter-review': {
+    get: { summary: '1.6.12: counter-review of a code finding (subject_id, locale): two separate AI readings, one trying to refute it and one trying to prove it, and the conclusion computed from both without AI (check when they disagree). Changes nothing. Empty without the AI connector', role: 'viewer' },
+    post: { summary: '1.6.12: ask for both readings (subject_id, locale); returns the queued task ids', role: 'viewer' },
+  },
+  '/api/ai/counter-reviews': { get: { summary: '1.6.12: open findings that have a counter-review, disagreements first (project_id, conclusion, limit, offset), with counts per conclusion', role: 'viewer' } },
   '/api/variants': { get: { summary: '1.6.10: findings confirmed by a person (project_id optional) with the number of open findings that look like them, in the same project and in the others', role: 'viewer' } },
   '/api/variants/{id}': { get: { summary: '1.6.10: open findings that look like a confirmed one: same code pattern, rule kept for it, same weakness on the same call, or same rule. Other projects: metadata only, never code. Also similar findings already judged and rules kept', role: 'viewer' } },
   '/api/sanitizers': {
@@ -386,7 +391,7 @@ export default defineEventHandler(async () => {
         AiExplain: {
           type: 'object', additionalProperties: false, required: ['kind', 'subject_id'],
           properties: {
-            kind: { enum: ['explain-finding', 'explain-verdict', 'triage-finding', 'summarize-scan', 'classify-secret', 'diagnose-scan', 'translate-rule'] },
+            kind: { enum: ['explain-finding', 'explain-verdict', 'triage-finding', 'refute-finding', 'prove-finding', 'summarize-scan', 'classify-secret', 'diagnose-scan', 'translate-rule'] },
             subject_id: { type: 'string', maxLength: 400, description: 'Finding or scan UUID; tool:version:rule key for translate-rule' },
             locale: { enum: ['fr', 'en'] },
           },

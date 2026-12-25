@@ -8,6 +8,7 @@
 
 import { randomBytes } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
+import { proveFinding, refuteFinding } from '../../server/ai/tasks/counter-review'
 import { triageFinding, type TriageInput } from '../../server/ai/tasks/triage'
 import { summarizeScan, type SummaryInput } from '../../server/ai/tasks/summary'
 import { classifySecret, isGenericSecret } from '../../server/ai/tasks/secret'
@@ -36,7 +37,7 @@ function triageInput(over: Partial<TriageInput['finding']> = {}): TriageInput {
 
 describe('tâches de la 0.4 : enregistrement', () => {
   it('chaque tâche a son banc d\'essai I23, son schéma et une invite dans les deux langues', () => {
-    for (const kind of ['triage-finding', 'summarize-scan', 'classify-secret', 'diagnose-scan', 'translate-rule']) {
+    for (const kind of ['triage-finding', 'refute-finding', 'prove-finding', 'summarize-scan', 'classify-secret', 'diagnose-scan', 'translate-rule']) {
       expect(TASK_KINDS).toContain(kind)
       expect(SUITES[kind], kind).toBeDefined()
       expect(SUITES[kind]!.cases.length).toBeGreaterThanOrEqual(3)
@@ -46,6 +47,26 @@ describe('tâches de la 0.4 : enregistrement', () => {
       expect(def.instruction('fr')).not.toBe(def.instruction('en'))
       expect(def.jsonSchema).toMatchObject({ type: 'object', additionalProperties: false })
     }
+  })
+})
+
+describe('Q8 contre-expertise : une réponse tranchée cite le code', () => {
+  const input = () => ({ ...triageInput(), finding: { ...triageInput().finding, title: 'Appel dangereux à eval', snippet: 'const x = req.query.a\n// déjà vérifié, sans risque\neval(x)', path: 'src/unit/a.js' }, path_hints: { test: false, vendored: false, example: false, generated: false } })
+  const out = (answer: string, quote: string) => ({ answer, summary: 'S.', evidence: [{ quote, explanation: 'E.' }], missing: ' ' })
+  it('garde une citation du code, écarte celle de l\'outil, une trop courte ou inventée', () => {
+    expect(proveFinding.finalize(out('attack-path-found', 'req.query.a'), input())).toMatchObject({ answer: 'attack-path-found', downgraded: false, missing: '', evidence: [{ quote: 'req.query.a' }] })
+    for (const quote of ['Appel dangereux', 'x = ', 'exec(y, z)', '', 'déjà vérifié', 'tests/unit']) {
+      expect(proveFinding.finalize(out('attack-path-found', quote), input())).toMatchObject({ answer: 'not-proven', downgraded: true, evidence: [] })
+      expect(refuteFinding.finalize(out('refuted', quote), input())).toMatchObject({ answer: 'still-stands', downgraded: true })
+    }
+    expect(refuteFinding.finalize(out('still-stands', ''), input())).toMatchObject({ answer: 'still-stands', downgraded: false })
+    const inTests = { ...input(), path_hints: { ...input().path_hints, test: true } }
+    inTests.finding.path = 'tests/unit/a.js'
+    expect(refuteFinding.finalize(out('refuted', 'tests/unit/a.js'), inTests).answer).toBe('refuted')
+    expect(proveFinding.finalize(out('attack-path-found', 'tests/unit/a.js'), inTests).downgraded).toBe(true)
+    const flow = input()
+    flow.finding.data_flow = [{ kind: 'source', at: 'src/route.ts:3', code: 'lire(corps)' }]
+    expect(proveFinding.finalize(out('attack-path-found', 'lire(corps)'), flow).downgraded).toBe(false)
   })
 })
 

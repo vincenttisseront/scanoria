@@ -18,6 +18,7 @@ import { allowedLink, referenceLinks, sanitizeDeep, sanitizeText } from './sanit
 import { VerdictDetails } from '#shared/analysis'
 import { findingInput, findingRow, text, type FindingInput, type TaskDefinition } from './task-kit'
 import { triageFinding } from './tasks/triage'
+import { proveFinding, refuteFinding } from './tasks/counter-review'
 import { summarizeScan } from './tasks/summary'
 import { classifySecret } from './tasks/secret'
 import { diagnoseScan } from './tasks/diagnose'
@@ -164,7 +165,7 @@ export const explainVerdict: TaskDefinition<VerdictInput, ExplainVerdictOutput> 
 }
 
 export const TASKS: Record<string, TaskDefinition> = Object.fromEntries(
-  [explainFinding, explainVerdict, triageFinding, summarizeScan, classifySecret, diagnoseScan, translateRule,
+  [explainFinding, explainVerdict, triageFinding, refuteFinding, proveFinding, summarizeScan, classifySecret, diagnoseScan, translateRule,
     embedFinding, assessReachability, explainLicense, diagnoseAppliance, draftException, nlSearch, generateRule, suggestGate,
     releaseNotes, proposeFix, assessRemediation, draftTicket,
     // 0.9 (A) : I20, rapport mensuel commenté.
