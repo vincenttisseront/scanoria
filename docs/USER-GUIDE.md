@@ -173,6 +173,12 @@ until …` or `fixed`.
   end date. An administrator approves or refuses it; it becomes blocking
   again when it expires. You cannot approve your own request, nor an
   exception about your own commit.
+- **Scope** (sheet, *Scope* filter, SBOM): a dependency used only for
+  development, according to the lock files and images of the repository, leaves
+  the *To fix* view (*Development dependencies* view) and ranks after what is
+  shipped. A code file no image copies also ranks after, without being hidden.
+  Always shown: malicious package, critical or exploited flaw, finding that
+  blocks the verdict. "Undetermined" means treated as shipped.
 - **Secret validity** (sheet and *Secret validity* filter): what its shape tells
   without asking the provider, with the *Secret validity* module: expired, still
   valid, encrypted, known example, test key or impossible token. "Unknown" means

@@ -20,18 +20,21 @@
 //   dans le code ; affiché quand on filtre sur les secrets ;
 // - demoted (1.5.0) : règle d'outil mise de côté par une personne parce qu'elle se
 //   trompe trop souvent ici (rule-reliability.ts), avec un motif et une date de fin.
+// - dev-only (1.6.4) : vulnérabilité d'une dépendance qui ne sert qu'au
+//   développement, d'après les verrous et les images du dépôt (scope.ts ; liste
+//   seulement : jamais quand on filtre sur la portée).
 // Jamais masqué tant qu'il est ouvert : un paquet malveillant, un secret, une
 // vulnérabilité exploitée, un résultat critique, ni un résultat qui bloque le
 // verdict de la dernière analyse qui l'a vu. Affichage seulement : le quality
 // gate ne lit rien d'ici.
 
-export const MASK_REASONS = ['closed', 'to-revoke', 'annotated', 'not-applicable', 'demoted', 'already-fixed', 'awaiting-fix', 'minor', 'practice'] as const
+export const MASK_REASONS = ['closed', 'to-revoke', 'annotated', 'not-applicable', 'demoted', 'already-fixed', 'awaiting-fix', 'dev-only', 'minor', 'practice'] as const
 export type MaskReason = typeof MASK_REASONS[number]
 export const FINDING_VIEWS = ['todo', 'all', ...MASK_REASONS] as const
 export type FindingView = typeof FINDING_VIEWS[number]
 export type MaskedCounts = Record<MaskReason, number>
 
-export const noMasked = (): MaskedCounts => ({ 'closed': 0, 'to-revoke': 0, 'annotated': 0, 'not-applicable': 0, 'demoted': 0, 'already-fixed': 0, 'awaiting-fix': 0, 'minor': 0, 'practice': 0 })
+export const noMasked = (): MaskedCounts => ({ 'closed': 0, 'to-revoke': 0, 'annotated': 0, 'not-applicable': 0, 'demoted': 0, 'already-fixed': 0, 'awaiting-fix': 0, 'dev-only': 0, 'minor': 0, 'practice': 0 })
 
 /**
  * Outils dont la sortie donne la version corrigée quand elle existe : pour les
@@ -141,13 +144,13 @@ function demotedSql(f: string): string {
       OR COALESCE((${f}.project_id, ${f}.tool, ${f}.rule_id) IN (SELECT d.project_id, d.tool, d.rule_id FROM rule_demotions d WHERE d.project_id IS NOT NULL AND ${active}), false)))`
 }
 
-interface ViewFilter { severity?: string[], category?: string, secret?: boolean }
+interface ViewFilter { severity?: string[], category?: string, secret?: boolean, scope?: string }
 /** Raisons propres à la liste, que certains filtres ou la synthèse n'appliquent pas. */
-export interface ListReasons { minor: boolean, practice: boolean, toRevoke: boolean }
+export interface ListReasons { minor: boolean, practice: boolean, toRevoke: boolean, devOnly: boolean }
 /** Synthèse, tendance : tout ce qui est ouvert reste compté, sauf annoté, sans objet, déjà corrigé ou sans correctif. */
-export const COUNTERS: ListReasons = { minor: false, practice: false, toRevoke: true }
+export const COUNTERS: ListReasons = { minor: false, practice: false, toRevoke: true, devOnly: false }
 
-const LIST_DEFAULTS: ListReasons = { minor: true, practice: true, toRevoke: true }
+const LIST_DEFAULTS: ListReasons = { minor: true, practice: true, toRevoke: true, devOnly: true }
 
 /** Résultats ouverts jamais masqués, avec blockingSql. */
 export function neverMaskedSql(f = 'f', intel = 'intel'): string {
@@ -170,6 +173,7 @@ export function maskReasonSql(list: ListReasons = LIST_DEFAULTS, f = 'f', intel 
     WHEN ${demotedSql(f)} THEN 'demoted'
     WHEN ${alreadyFixedSql(f)} THEN 'already-fixed'
     WHEN ${awaitingFixSql(f)} THEN 'awaiting-fix'
+    ${list.devOnly ? `WHEN ${f}.category IN ('sca', 'sbom') AND COALESCE(${f}.scope->>'scope' = 'development', false) THEN 'dev-only' ` : ''}
     ${list.minor ? `WHEN ${f}.severity IN ('low', 'info') THEN 'minor' ` : ''}
     ${list.practice ? `WHEN ${practiceSql(f)} THEN 'practice' ` : ''}END)`
 }
@@ -177,7 +181,7 @@ export function maskReasonSql(list: ListReasons = LIST_DEFAULTS, f = 'f', intel 
 /** Un filtre sur une gravité faible ou informative, sur la qualité ou sur les secrets demande ces résultats : ils ne sont plus masqués. */
 export function listReasons(filter: ViewFilter): ListReasons {
   const low = !!filter.severity?.some(s => s === 'low' || s === 'info')
-  return { minor: !low, practice: !low && filter.category !== 'quality', toRevoke: !filter.secret && filter.category !== 'secrets' }
+  return { minor: !low, practice: !low && filter.category !== 'quality', toRevoke: !filter.secret && filter.category !== 'secrets', devOnly: !filter.scope }
 }
 
 /** Clause de filtre d'une vue ; null : tout est gardé. */

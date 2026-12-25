@@ -374,7 +374,11 @@ export async function recordDtrackProject(db: Queryable, scanId: string, uuid: s
     [scanId, uuid])
 }
 
-export interface SbomRow extends Omit<SbomComponent, 'cpes'> { published_at: string | null }
+export interface SbomRow extends Omit<SbomComponent, 'cpes'> {
+  published_at: string | null
+  /** 1.6.4 (Q4) : null sans conclusion. */
+  scope?: 'production' | 'development' | null
+}
 
 /**
  * Sortie CycloneDX d'un module, lue par le worker (contrat 14) : un SBOM est
@@ -423,7 +427,7 @@ export async function latestSbom(db: Queryable, projectId: string): Promise<{ sc
 
 export async function scanSbom(db: Queryable, scanId: string): Promise<SbomRow[]> {
   const { rows } = await db.query<SbomRow>(
-    `SELECT purl, ecosystem, name, version, licenses, direct, paths, to_char(published_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS published_at
+    `SELECT purl, ecosystem, name, version, licenses, direct, scope, paths, to_char(published_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS published_at
        FROM sbom_components WHERE scan_id = $1 ORDER BY ecosystem, name, version NULLS FIRST, purl`, [scanId])
   return rows
 }

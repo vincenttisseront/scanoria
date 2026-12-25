@@ -38,7 +38,7 @@ import contextlib
 
 from . import airelay, applicability, catalogverify, codeowners, common, feeds, fetch, forgenet, gitmirror, modules, resultcache, \
     sbom, schedule, schema, sourcecontext, svcnet, testbed, vigilance, workspace
-from . import activity, aidast, browser, dastnet, imagesrc, maintenance, resolvenet, treeindex
+from . import activity, aidast, browser, dastnet, depscope, imagesrc, maintenance, resolvenet, treeindex
 from . import patch as patch_mod
 from .common import Fail
 from . import rulesets as rulesets_mod
@@ -1815,6 +1815,8 @@ def execute(job):
             codeowners.capture(os.path.join(ws, "src"), rdir)
             # P1 (1.2) : liste des fichiers de l'arbre pour le chemin critique (chemins seulement).
             treeindex.capture(os.path.join(ws, "src"), rdir)
+            # 1.6.4 (Q4) : dépendances de développement et fichiers copiés dans les images.
+            depscope.capture(os.path.join(ws, "src"), rdir)
         # V9 : exclusions masquées pour les modules hors secrets et SAST seulement ;
         # jamais écrites dans le résultat (seul leur décompte l'est). Les masques sont
         # créés avant les modules, qui tournent en parallèle (V5).

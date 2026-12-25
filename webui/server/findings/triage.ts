@@ -16,6 +16,8 @@ import { testNoiseSql, testsClause, type TestsFilter } from './test-noise'
 import type { DataFlowStep } from './parse'
 import type { SecretValidity, ValidityGroup } from '#shared/secret-validity'
 import { validityClause } from './secret-validity'
+import type { ScopeFilter, ScopeInfo } from '#shared/scope'
+import { scopeClause } from './scope'
 
 /** Statut effectif : une acceptation échue redevient « nouveau » d'elle-même. */
 export const EFFECTIVE_STATUS = `CASE WHEN f.status = 'accepted' AND f.status_until < current_date THEN 'new' ELSE f.status END`
@@ -35,6 +37,8 @@ export interface FindingFilter {
   malicious?: boolean
   /** 1.6.3 (Q6) : secrets selon leur validité relevée hors ligne. */
   validity?: ValidityGroup
+  /** 1.6.4 (Q4) : production, développement, hors image, sans conclusion. */
+  scope?: ScopeFilter
   q?: string
   /** H3 (0.5) : EPSS minimal (0 à 1), CVE du catalogue KEV. */
   epss_min?: number
@@ -78,6 +82,8 @@ export interface FindingRow {
   secret_state: string | null
   /** 1.6.3 (Q6) : état relevé hors ligne ; null sans conclusion. */
   secret_validity?: SecretValidity | null
+  /** 1.6.4 (Q4) : portée, null sans conclusion (traité comme livré). */
+  scope?: ScopeInfo | null
   /** 1.1.11 : vu seulement dans l'historique Git ; commit où l'outil l'a vu. */
   historical?: boolean
   origin_commit?: string | null
@@ -133,6 +139,7 @@ export function findingsWhere(f: Omit<FindingFilter, 'limit' | 'offset'>, params
   }
   if (f.secret !== undefined) clauses.push(`f.secret_type IS ${f.secret ? 'NOT ' : ''}NULL`)
   if (f.validity) clauses.push(validityClause(f.validity))
+  if (f.scope) clauses.push(scopeClause(f.scope))
   if (f.malicious !== undefined) add('f.malicious = ?', f.malicious)
   if (f.epss_min !== undefined) add('round(intel.epss::numeric, 6) >= ?::numeric', f.epss_min)
   if (f.kev !== undefined) clauses.push(f.kev ? 'intel.kev' : 'NOT intel.kev')
@@ -155,7 +162,7 @@ export function findingsWhere(f: Omit<FindingFilter, 'limit' | 'offset'>, params
 
 const listColumns = (list?: ListReasons) => `f.id, f.project_id, p.slug AS project_slug, p.name AS project_name, f.fingerprint, f.tool, f.rule_id,
   f.category, f.severity, f.native_severity, f.title, f.path, f.start_line, f.vuln_ids, f.package, f.malicious,
-  f.secret_type, f.secret_state, f.secret_validity, f.historical, f.origin_commit, ${EFFECTIVE_STATUS} AS status, to_char(f.status_until, 'YYYY-MM-DD') AS status_until,
+  f.secret_type, f.secret_state, f.secret_validity, f.scope, f.historical, f.origin_commit, ${EFFECTIVE_STATUS} AS status, to_char(f.status_until, 'YYYY-MM-DD') AS status_until,
   (${IS_NEW}) AS is_new,
   ${TS('f.created_at')} AS first_seen_at, ${TS('f.updated_at')} AS updated_at,
   ${INTEL_COLUMNS}, f.correlation_key,
@@ -187,7 +194,9 @@ const CRIT_JOIN = 'LEFT JOIN finding_criticality fc ON fc.finding_id = f.id AND 
  * exploit, sans jamais baisser une gravité. Une exploitation avérée (KEV, KEV
  * de l'ENISA, SSVC « active ») range le résultat avec les KEV.
  */
-const PRIORITY = `COALESCE(fc.score, 0) * 0.075 + CASE WHEN ${VULN_ROW} THEN COALESCE(round(intel.epss::numeric, 6), 0) * 10 + ${exploitPointsSql('intel')} / 25.0 + ${SEV_RANK} / 10.0 ELSE ${SEV_RANK} / 10.0 END`
+/** 1.6.4 (Q4) : ce qui n'est pas livré passe après son équivalent livré ; sans conclusion, rien ne change. */
+const SCOPE_POINTS = `CASE f.scope->>'scope' WHEN 'development' THEN 0.2 WHEN 'not-shipped' THEN 0.1 ELSE 0 END`
+const PRIORITY = `COALESCE(fc.score, 0) * 0.075 - ${SCOPE_POINTS} + CASE WHEN ${VULN_ROW} THEN COALESCE(round(intel.epss::numeric, 6), 0) * 10 + ${exploitPointsSql('intel')} / 25.0 + ${SEV_RANK} / 10.0 ELSE ${SEV_RANK} / 10.0 END`
 
 function orderBy(): string {
   return 'ORDER BY x.malicious DESC, x.exploited DESC, x.priority DESC, x.sev_rank DESC, x.updated_at DESC, x.id'
@@ -238,7 +247,7 @@ export async function countMasked(db: Queryable, filter: Omit<FindingFilter, 'li
   // nosemgrep: scanoria-js-sql-concat -- fragments internes, valeurs liées ($n), revu en 1.4.9
   const r = await db.query<{ reason: MaskReason, n: number }>(
     `SELECT m.reason, count(*)::int AS n FROM (
-       SELECT (array_agg(x.reason ORDER BY array_position(ARRAY['to-revoke', 'awaiting-fix', 'annotated', 'not-applicable', 'demoted', 'already-fixed', 'practice', 'minor', 'closed'], x.reason)))[1] AS reason
+       SELECT (array_agg(x.reason ORDER BY array_position(ARRAY['to-revoke', 'awaiting-fix', 'annotated', 'not-applicable', 'demoted', 'already-fixed', 'dev-only', 'practice', 'minor', 'closed'], x.reason)))[1] AS reason
          FROM (SELECT f.project_id, ${key} AS key, ${maskReasonSql(listReasons(filter))} AS reason
                  FROM findings f JOIN projects p ON p.id = f.project_id ${intelJoin('f')} ${clause}) x
         GROUP BY x.project_id, x.key HAVING bool_and(x.reason IS NOT NULL)) m

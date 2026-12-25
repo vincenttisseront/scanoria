@@ -10,6 +10,17 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.6.4 — non publiée
+
+### Ajouté
+
+- **Production ou développement** (Q4) : chaque dépendance vulnérable dit si elle est livrée ou ne sert qu'au développement, d'après les fichiers de verrouillage (npm, Composer, Pipenv, Poetry, PDM, uv, `requirements`) et les Dockerfile du dépôt. Une dépendance de développement installée dans l'image finale compte comme livrée. La fiche nomme le fichier qui justifie la conclusion ; le SBOM affiche la portée de chaque composant.
+- Les vulnérabilités de dépendances de développement quittent la vue **À corriger** et ont leur propre vue, avec leur nombre. Restent toujours affichés : un paquet malveillant, une faille critique ou exploitée, un résultat qui bloque le verdict.
+- Un fichier de code qu'**aucune image du dépôt ne copie** (étapes et `.dockerignore` compris) est signalé et passe après le code livré, sans être masqué.
+- Filtre « Portée » dans la liste des résultats. **Ni la gravité ni le verdict ne changent**, et une portée indéterminée est traitée comme livrée.
+
+Les verrous de pnpm, Yarn et Bun, et les écosystèmes Go, Rust, Java et Ruby, ne donnent pas encore de portée. Un moyen de livraison autre qu'une image du dépôt n'est pas vu.
+
 ## 1.6.3 — non publiée
 
 ### Ajouté

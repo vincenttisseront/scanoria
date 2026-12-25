@@ -146,9 +146,10 @@ MAX_LOCKS = 64
 MAX_LOCK_BYTES = 128 << 20
 
 
-def _read_tree_json(src, rel, limit):
-    """JSON d'un fichier de l'arbre analysé, ouvert composant par composant sans
-    suivre aucun lien (O_NOFOLLOW à chaque niveau) ; (doc, taille) ou (None, 0)."""
+def _read_tree(src, rel, limit):
+    """(contenu, taille) d'un fichier de l'arbre analysé, ouvert composant par
+    composant sans suivre aucun lien (O_NOFOLLOW à chaque niveau) ; contenu None
+    s'il est illisible ou dépasse la limite."""
     parts = [x for x in rel.split("/") if x]
     if not parts or ".." in parts or "." in parts or "\0" in rel:
         return None, 0
@@ -170,13 +171,24 @@ def _read_tree_json(src, rel, limit):
             data = f.read(limit + 1)
     except OSError:
         return None, 0
-    if len(data) > limit:
-        return None, len(data)
+    return (None if len(data) > limit else data), len(data)
+
+
+def read_tree_file(src, rel, limit):
+    """Contenu d'un fichier ordinaire de l'arbre analysé, sans suivre de lien ; None sinon."""
+    return _read_tree(src, rel, limit)[0]
+
+
+def _read_tree_json(src, rel, limit):
+    """JSON d'un fichier de l'arbre analysé ; (doc, taille) ou (None, taille lue)."""
+    data, size = _read_tree(src, rel, limit)
+    if data is None:
+        return None, size
     try:
         doc = loads_strict(data)
     except JsonError:
-        return None, len(data)
-    return (doc if isinstance(doc, dict) else None), len(data)
+        return None, size
+    return (doc if isinstance(doc, dict) else None), size
 
 
 def _decl_names(obj, names):

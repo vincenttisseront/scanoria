@@ -91,7 +91,7 @@ export async function sbomPage(db: Queryable, scan: { id: string, project_id: st
   const [rows, counts, ecos, lics] = await Promise.all([
     // nosemgrep: scanoria-js-sql-concat -- fragments internes, valeurs liées ($n), revu en 1.4.6
     db.query<SbomRow & { signals: unknown }>(
-      `SELECT purl, ecosystem, name, version, licenses, direct, paths,
+      `SELECT purl, ecosystem, name, version, licenses, direct, scope, paths,
               to_char(published_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS published_at,
               (SELECT ps.signals FROM package_signals ps WHERE ps.purl = sbom_components.purl AND ps.signals <> '{}'::jsonb) AS signals
          FROM sbom_components WHERE ${cond} ORDER BY ${order}
