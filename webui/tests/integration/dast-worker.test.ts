@@ -80,11 +80,11 @@ describe.skipIf(!DATABASE_URL)('DAST dans le worker (PostgreSQL réel, faux runn
     })
     await writeFile(paths.catalogIndexFile, JSON.stringify({
       schema: 1, version: 28, generated_at: '2026-11-29T00:00:00Z', packs: [],
-      modules: [mod('gitleaks', ['secrets']), mod('zap', ['dast'], 'target'), mod('nuclei', ['dast'], 'target')],
+      modules: [mod('gitleaks', ['secrets']), mod('zap', ['dast'], 'target'), mod('nuclei', ['dast'], 'target'), mod('online-check', ['dast'], 'target')],
     }))
     await writeFile(paths.modulesStateFile, JSON.stringify({
       version: 1, updated_at: '2026-11-29T08:00:00Z', operations: [],
-      modules: ['gitleaks', 'zap', 'nuclei'].map(id => ({ id, version: '1.0.0', type: 'scanner', status: 'healthy', enabled: true, installed_at: '2026-11-29T08:00:00Z', options: {}, testbed: null, route: null, last_error: null })),
+      modules: ['gitleaks', 'zap', 'nuclei', 'online-check'].map(id => ({ id, version: '1.0.0', type: 'scanner', status: 'healthy', enabled: true, installed_at: '2026-11-29T08:00:00Z', options: {}, testbed: null, route: null, last_error: null })),
     }))
     await writeFile(cfg.runnerStateFile, JSON.stringify({ slots: 4, busy: 0, updated_at: new Date().toISOString().replace(/\.\d+Z$/, 'Z') }))
     setConfig(loadConfig({ NUXT_DATABASE_URL: db.url, NUXT_REQUESTS_DIR: join(root, 'requests') }))
@@ -125,13 +125,22 @@ describe.skipIf(!DATABASE_URL)('DAST dans le worker (PostgreSQL réel, faux runn
     const s = await enqueueScan(db.pool, { projectId: p, ref: 'v1.0.0', trigger: 'release', profileSlug: 'release' })
     expect(await worker().dispatchOne()).toBe('dispatched')
     const j = await job()
-    expect(j.modules.map(m => m.id).sort((a, b) => a.localeCompare(b))).toEqual(['gitleaks', 'nuclei', 'zap'])
+    expect(j.modules.map(m => m.id).sort((a, b) => a.localeCompare(b))).toEqual(['gitleaks', 'nuclei', 'online-check', 'zap'])
     expect(j.dast).toEqual({ target_id: t.id, url: t.url, mode: 'passive', auth_header: `Cookie: ${cookie}` })
     const row = (await db.pool.query<{ plan: unknown }>('SELECT plan FROM scans WHERE id = $1', [s.scanId])).rows[0]!
     const plan = parsePlan(row.plan)!
     expect(plan.dast).toEqual({ target_id: t.id, mode: 'passive' })
     // L'authentification n'est jamais figée dans le plan.
     expect(JSON.stringify(row.plan)).not.toContain(cookie)
+  })
+
+  it('1.6.9 : routes du code du projet transmises avec la cible', async () => {
+    const p = await newProject()
+    const t = await target(p)
+    await db.pool.query(`INSERT INTO attack_surfaces (project_id, commit_sha, data) VALUES ($1, $2, $3)`, [p, 'a'.repeat(40), { routes: [{ method: 'GET', path: '/admin', auth: 'seen' }] }])
+    await enqueueScan(db.pool, { projectId: p, ref: 'main', trigger: 'dast', profileSlug: 'dast', requestedBy: admin, dast: { targetId: t.id, mode: 'passive' } })
+    expect(await worker().dispatchOne()).toBe('dispatched')
+    expect((await job()).dast?.routes).toEqual({ commit: 'a'.repeat(40), items: [{ method: 'GET', path: '/admin', auth: 'seen' }] })
   })
 
   it('cible suspendue après la mise en file : bloc dast retiré (le runner rend les modules non concluants)', async () => {
@@ -141,7 +150,7 @@ describe.skipIf(!DATABASE_URL)('DAST dans le worker (PostgreSQL réel, faux runn
     await setDastTargetState(db.pool, t.id, 'suspended', actor())
     expect(await worker().dispatchOne()).toBe('dispatched')
     const j = await job()
-    expect(j.modules.map(m => m.id).sort((a, b) => a.localeCompare(b))).toEqual(['nuclei', 'zap'])
+    expect(j.modules.map(m => m.id).sort((a, b) => a.localeCompare(b))).toEqual(['nuclei', 'online-check', 'zap'])
     expect(j.dast).toBeUndefined()
   })
 })

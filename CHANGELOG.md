@@ -10,6 +10,20 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.6.9 — non publiée
+
+### Ajouté
+
+- **Routes du code et routes en ligne** : la page d'une application compare les routes trouvées dans le code du projet à celles que l'application expose à un visiteur non connecté. Elle montre d'abord les écarts (route protégée dans le code mais ouverte, adresse réservée visible de tous, route en erreur), puis les routes ouvertes, protégées, introuvables, inconnues du code et sans conclusion.
+- Nouveau module **« Contrôles d'une application en ligne »** (`online-check`), à installer depuis le catalogue. Il ne fait que lire, même en mode actif : une route qui pourrait modifier des données est listée comme « non demandée ».
+- Les écarts apparaissent aussi dans les résultats, en gravité moyenne ou basse : avec les réglages par défaut, ils ne bloquent aucune release.
+
+### Corrigé
+
+- Un test d'application ne remplace plus le verdict du code : le badge, le tableau de bord, l'assistant et les seuils suggérés lisent la dernière analyse du code.
+- Une vulnérabilité connue observée en ligne par Nuclei reste un résultat dynamique, distinct des dépendances du dépôt.
+- Un lot de contrôles Nuclei figé est arrêté puis rejoué une fois, au lieu d'épuiser le délai du test ou de l'installation.
+
 ## 1.6.8 — non publiée
 
 ### Ajouté

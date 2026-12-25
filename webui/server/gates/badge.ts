@@ -51,7 +51,8 @@ export async function latestVerdict(db: Queryable, projectId: string, defaultBra
   const res = await db.query<{ verdict: Verdict }>(
     `SELECT verdict FROM scans
       WHERE project_id = $1 AND verdict IS NOT NULL AND status = 'done' AND trigger <> 'external'
-      ORDER BY (ref = $2) DESC, finished_at DESC NULLS LAST, number DESC
+      -- Un test d'application en ligne ne juge pas le code : il ne compte qu'à défaut d'analyse.
+      ORDER BY (trigger = 'dast'), (ref = $2) DESC, finished_at DESC NULLS LAST, number DESC
       LIMIT 1`,
     [projectId, defaultBranch ?? ''],
   )

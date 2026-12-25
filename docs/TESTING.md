@@ -127,6 +127,12 @@ d'un compte de test (1.6.7) sur de petites applications locales (une ou deux
 autre origine, repère déjà public), session tenue puis perdue pendant le test,
 secrets jamais recopiés. Console : `compte-de-test` et `applications`.
 
+`tests/b72-routes.sh` (sans root) : `online-check` (1.6.9) face à de petites
+applications locales (classique, monopage, tout refusé, labyrinthe de liens) :
+`GET` seulement, cadence soumise à la garde, aucune adresse d'action ni autre origine demandée, conclusion
+par route, routes hostiles ignorées, banc d'essai égal à `recorded.sarif`.
+Console : `online-routes`, `routes-en-ligne` et `applications`.
+
 ### Agents IA, MCP et prompt de correction (1.4.14)
 
 `tests/b69-contexte.sh` (sans root) : contexte d'un résultat relu dans les

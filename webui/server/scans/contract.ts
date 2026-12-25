@@ -7,6 +7,7 @@
 
 import { z } from 'zod'
 import { COMMIT_RE, ERROR_CLASSES } from '#shared/analysis'
+import { HTTP_METHODS } from '../surface/methods'
 import { MODULE_ID_RE, TIMESTAMP_RE, UUID_V4_RE } from '#shared/schemas'
 
 export const GIT_URL_RE = /^(https:\/\/[^?#@\s]+|ssh:\/\/[A-Za-z0-9._-]+@[^?#\s]+|[A-Za-z0-9._-]+@[A-Za-z0-9.-]+:[^?#\s]+)$/
@@ -138,6 +139,11 @@ export const scanJobSchema = z.strictObject({
     url: z.string().max(512).regex(/^https?:\/\/[^/@\s]+(\/\S*)?$/),
     mode: z.enum(['passive', 'active']),
     auth_header: z.string().min(3).max(4096).regex(/^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,64}: ?[ -~]{1,4000}$/).optional(),
+    // 1.6.9 (T4) : routes du code, pour le seul module online-check.
+    routes: z.strictObject({
+      commit: z.string().regex(/^[0-9a-f]{40}$/),
+      items: z.array(z.strictObject({ method: z.enum(HTTP_METHODS), path: z.string().max(300).regex(/^\/\S*$/), auth: z.enum(['seen', 'not-seen']).optional() })).max(400),
+    }).optional(),
     // 1.6.7 (T3) : compte de test, connecté par le seul navigateur confiné.
     login: z.strictObject({
       username: z.string().min(1).max(254), password: z.string().min(1).max(1024),

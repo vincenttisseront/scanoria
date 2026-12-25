@@ -90,6 +90,9 @@ MAX_TEMPLATE = 1 << 20
 # (1 800 s) en gardant ses constats ; ce qui reste est noté comme non testé.
 NUCLEI_BATCH = 400
 NUCLEI_BUDGET_S = 1560
+# Un lot dure 5 à 11 s à 50 requêtes par seconde, moins de 2 min à la cadence la plus basse. Au-delà de ce
+# délai il est figé : arrêté puis rejoué une fois, sans emporter le reste du test ni le banc d'essai (900 s).
+NUCLEI_BATCH_S = 240
 # ZAP n'a pas de limite de débit réglable en cours de route : la cadence de la garde n'est pas la sienne.
 ZAP_PACE = {"rate": None, "slowdowns": None}
 # Authentification de la cible, puis session du compte de test (1.6.7, T3).
@@ -555,6 +558,23 @@ def read_native(path):
     return data[:MAX_NATIVE].decode("utf-8", "replace").splitlines()
 
 
+def run_batch(cmd, env, g, native, started):
+    """Lance un lot de Nuclei ; un lot figé est arrêté et rejoué une fois.
+
+    Rend son code de sortie, ou None s'il n'est pas allé au bout."""
+    for attempt in (1, 2):
+        left = NUCLEI_BUDGET_S - (time.monotonic() - started)
+        if g.stopped.is_set() or left <= 0:
+            return None
+        if os.path.exists(native):
+            os.unlink(native)   # constats partiels du premier essai : le second les retrouve
+        rc = run_tool(cmd, env, g, min(left, NUCLEI_BATCH_S))
+        if rc is not None or g.stopped.is_set():
+            return rc
+        sys.stderr.write("dast_run: Nuclei batch stopped after %d s (attempt %d)\n" % (min(left, NUCLEI_BATCH_S), attempt))
+    return None
+
+
 def run_nuclei(out):
     url, host, port, mode, auth = target()
     # Le manifeste déclare la base par SCANORIA_NUCLEI_TEMPLATES ; seul le montage connu est accepté.
@@ -601,10 +621,10 @@ def run_nuclei(out):
             with open(listing, "w", encoding="utf-8") as f:
                 f.write("".join(t + "\n" for t in batch))
             cmd = ["nuclei", "-u", url, "-t", listing, "-rate-limit", str(g.rate), "-jsonl-export", native] + common
-            rc = run_tool(cmd, env, g, left)
+            rc = run_batch(cmd, env, g, native, started)
             lines += read_native(native)
             if rc is None:
-                break   # arrêté par la garde ou au délai : le lot n'est pas compté comme testé
+                continue   # arrêté par la garde ou au délai : le lot n'est pas compté comme testé
             failed = failed or rc != 0
             tested += len(batch)
         g.finish()

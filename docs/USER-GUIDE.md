@@ -99,6 +99,12 @@ visible only once logged in. Use an account reserved for tests, with limited
 rights, without second factor or captcha. If the login fails, the application
 is not reported as tested, and the page says why.
 
+With the module "Checks of an online application", the page also compares the
+**routes of the code** with what the application exposes: a route protected in
+the code but open online, a reserved address anyone can see, a route that is not
+found. Nothing is changed: routes that could change data are listed as "not
+requested".
+
 ## 4. Reading findings
 
 **Findings** gathers what all tools found, in a common format: tool, rule,

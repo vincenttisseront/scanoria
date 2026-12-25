@@ -119,6 +119,12 @@ connecté. Utilisez un compte réservé aux tests, aux droits limités, sans sec
 facteur ni captcha. Si la connexion échoue, l'application n'est pas dite
 testée, et la page en donne la raison.
 
+Avec le module « Contrôles d'une application en ligne », la page compare aussi
+les **routes du code** à ce que l'application expose : une route protégée dans
+le code mais ouverte en ligne, une adresse réservée visible de tous, une route
+introuvable. Rien n'est modifié : les routes qui pourraient changer des données
+sont listées comme « non demandées ».
+
 ## 4. Lire les résultats
 
 **Résultats** réunit ce que tous les outils ont trouvé, dans un format

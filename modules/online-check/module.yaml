@@ -1,0 +1,60 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Vincent Tisseront
+#
+# Module online-check (1.6.9, série « applications en ligne ») : contrôles de
+# l'appliance sur une application en ligne autorisée, EN LECTURE SEULE quel que
+# soit le mode (des GET, une requête à la fois, à la cadence de la garde).
+# T4 : routes du code (surface-index, I22) comparées aux routes en ligne.
+# Outil de l'appliance (scan-tools/dast, bibliothèque standard), monté en
+# lecture seule sur /scanoria et lancé par le python3 de l'image officielle
+# python, la même que cicd-check et agent-check.
+#
+# Gravités ≤ medium : aucun verdict ne change avec le gate par défaut.
+id: online-check
+name: Contrôles d'une application en ligne
+description:
+  fr: Compare, en lecture seule et sans être connecté, les routes du code à celles que l'application en ligne expose (route protégée dans le code mais ouverte, adresse sensible, route introuvable).
+  en: Compares, read-only and without signing in, the routes of the code with those the online application exposes (route protected in the code but open, sensitive address, route not found).
+type: scanner
+categories: [dast]
+license:
+  spdx: AGPL-3.0-or-later
+  url: https://spdx.org/licenses/AGPL-3.0-or-later.html
+  restrictions: none
+  verified_at: "2026-12-25"
+# Outil livré avec l'appliance (src/rootfs/usr/lib/scanoria/scan-tools/dast, AGPL-3.0-or-later) ;
+# l'amont ci-dessous est celui de l'image qui l'exécute.
+upstream:
+  homepage: https://www.python.org/
+  source: https://github.com/docker-library/python
+image: docker.io/library/python@sha256:7249d5587b78209a006dc4a3b5340678f84ea729239193aa559962cd8c1fce50
+version: "1.0.0"
+resources: { min_ram_mb: 256, min_cpu: 1, disk_mb: 200 }
+hostname: null
+requires: { modules: [git-fetch], feeds: [], appliance: ">=1.6.9" }
+conflicts: []
+needs: { sysctl: {}, postgres: false }
+options:
+  type: object
+  additionalProperties: false
+  properties: {}
+scan:
+  inputs: [repo, archive]
+  command: ["python3", "-I", "/scanoria/online_check.py", "--out=/out/online.sarif"]
+  tool: dast
+  env:
+    PYTHONDONTWRITEBYTECODE: "1"
+  timeout_s: 1200
+  network: target
+  exit_codes_ok: [0]
+outputs:
+  sarif: { path: /out/online.sarif, version: "2.1.0" }
+testbed:
+  path: testbed/
+  expect:
+    # testbed/routes.json : « admin.html » porte une garde dans le code, mais répond sans connexion.
+    - { rule: online-check/guard-missing-online, category: dast, min: 1 }
+    # « debug.html » est liée par l'accueil et absente des routes du code.
+    - { rule: online-check/undeclared-route-open, category: dast, min: 1 }
+health: { command: ["python3", "--version"] }
+upgrade: { policy: on-demand }

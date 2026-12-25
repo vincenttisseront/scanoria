@@ -43,7 +43,7 @@ PY="$ROOT/src/rootfs/usr/lib/scanoria/py"
 TMP=$(mktemp -d)
 NS=scanoria-b46
 VETH=scb46h
-read -r -a MODS <<< "${B46_MODULES:-zap nuclei}"
+read -r -a MODS <<< "${B46_MODULES:-zap online-check nuclei}"
 # Options de construction en plus (poste de développement derrière un mandataire, par exemple) ; vide en CI.
 read -r -a BUILD_OPTS <<< "${B46_BUILD_OPTS:-}"
 
@@ -205,6 +205,7 @@ for id in "${MODS[@]}"; do
 		--tmpfs /tmp --env HOME=/tmp --entrypoint "${health[0]}" "${IMG[$id]}" "${health[@]:1}" 2>&1 | tr '\n' ' ' || true)
 	echo "     $id : ${health[*]} → ${v:0:160}"
 	want=$(jq -r .version "$TMP/$id.json")
+	[[ "$id" == online-check ]] && want=Python   # outil de l'appliance : l'image n'apporte que l'interpréteur
 	[[ "$v" == *"$want"* ]] && ok "$id : version $want de l'outil" || ko "$id : version de l'outil différente du manifeste ($want)"
 done
 FEEDS_NEEDED=$(for id in "${MODS[@]}"; do jq -r '.requires.feeds[]?' "$TMP/$id.json"; done | sort -u)
@@ -350,7 +351,9 @@ AUTH=$(jq -cn --arg t "$TA" --arg c "$COOKIE" '{target_id: $t, url: "https://203
 for id in "${MODS[@]}"; do
 	[[ -n "${IMG[$id]:-}" ]] || continue
 	: > "$TMP/target/requests.jsonl"
-	scan "$id" "$AUTH"
+	block=$AUTH
+	[[ "$id" == online-check ]] && block=$(jq -c '.routes = {commit: ("a" * 40), items: [{method: "GET", path: "/", auth: "not-seen"}, {method: "POST", path: "/panier"}]}' <<< "$AUTH")
+	scan "$id" "$block"
 	cp "$TMP/target/requests.jsonl" "$TMP/requests-$id.jsonl"
 	echo "     $id : méthodes reçues $(jq -sc 'map(.method // "leurre") | group_by(.) | map({(.[0]): length}) | add' "$TMP/requests-$id.jsonl")"
 	expect "$id : analyse passive par le runner" "$(jq -r '.status + "/" + (.modules[0].status // "?")' <<< "$R")" ok/ok
@@ -367,7 +370,10 @@ for id in "${MODS[@]}"; do
 	if [[ -s "$S" ]]; then
 		python3 -c 'import json, sys, jsonschema; jsonschema.validate(json.load(open(sys.argv[1])), json.load(open(sys.argv[2])))' "$S" "$TMP/sarif-schema.json" \
 			&& ok "$id : SARIF valide (schéma OASIS 2.1.0)" || ko "$id : SARIF invalide"
-		for r in $(jq -r '.testbed.expect[].rule' "$TMP/$id.json"); do
+		# Derrière une authentification envoyée, online-check ne dit aucune route « ouverte » ; son relevé suffit.
+		[[ "$id" == online-check ]] && expect "$id : routes du code comparées" \
+			"$(jq -c '.runs[0].properties.scanoria.online.routes.code | map([.path, .online != "skipped"])' "$S")" '[["/",true],["/panier",false]]'
+		for r in $([[ "$id" == online-check ]] || jq -r '.testbed.expect[].rule' "$TMP/$id.json"); do
 			[[ "$(jq --arg r "$r" '[.runs[].results[]? | select(.ruleId == $r)] | length' "$S")" -gt 0 ]] && ok "$id : $r trouvé" || ko "$id : $r absent"
 		done
 		echo "     $id : règles trouvées $(jq -c '[.runs[].results[]?.ruleId] | group_by(.) | map({(.[0]): length}) | add' "$S")"
