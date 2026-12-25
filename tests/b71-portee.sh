@@ -9,6 +9,8 @@
 # (webui/tests/integration/finding-scope.test.ts).
 # Dépendances : bash, jq, python3 (≥ 3.11).
 
+# Variables de Dockerfile écrites telles quelles.
+# shellcheck disable=SC2016
 set -euo pipefail
 export PYTHONDONTWRITEBYTECODE=1
 
