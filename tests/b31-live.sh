@@ -220,6 +220,7 @@ if [[ -n "${IMG[opengrep]:-}" ]]; then
 	last_scan
 	expect "opengrep + jeu invalide : module en erreur E_RULESET_INVALID (input), jamais un résultat vide" \
 		"$(jq -r '(.modules[0].status // "?") + " " + (.modules[0].error.code // "?") + " " + (.modules[0].error.class // "?")' <<< "$R")" "error E_RULESET_INVALID input"
+	[[ "$(jq -r '.modules[0].status' <<< "$R")" == error ]] || { jq -c '{status, error}' <<< "$R"; tail -n 20 "$TMP/runner.err" | sed 's/^/     /'; }
 fi
 
 # --- 5. Demande validate-ruleset avec le vrai moteur ------------------------------------------
