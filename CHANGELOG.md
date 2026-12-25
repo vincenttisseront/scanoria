@@ -10,6 +10,19 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.6.6 — non publiée
+
+### Ajouté
+
+- **Couverture du code, langage par langage** (Q2) : nouvelle page *Suivi → Couverture du code*. Pour chaque langage d'un projet : les outils de la dernière analyse qui ont vraiment des règles, leur nombre par type de faille (injection SQL, commande, script, chemin, adresse, désérialisation…), et les modules du catalogue qui combleraient un manque.
+- **Défauts témoins** : à chaque analyse, Opengrep doit retrouver des failles connues posées dans une copie temporaire du projet, avec les réglages du projet (`.semgrepignore`). Elles ne sont jamais exécutées, jamais écrites dans vos sources, et n'apparaissent pas dans les résultats. Une faille non retrouvée est signalée dans la couverture de l'analyse, avec le dossier en cause.
+
+### Corrigé
+
+- Un langage n'est plus dit couvert parce qu'un outil quelconque de la catégorie a tourné : l'outil doit avoir des règles pour ce langage. Des projets en Rust, C, Swift, SQL ou PowerShell, par exemple, peuvent donc afficher un nouveau trou de couverture. **Il ne bloque pas le verdict.**
+
+SonarQube, Bandit, ShellCheck, Checkov et KICS analysent avec leurs propres règles : la page les compte comme couvrants, sans nombre. Les défauts témoins vérifient les règles livrées avec l'appliance, pas vos jeux de règles ni Semgrep.
+
 ## 1.6.5 — non publiée
 
 ### Ajouté

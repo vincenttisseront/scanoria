@@ -1,0 +1,297 @@
+{
+ "_comment": "SPDX-License-Identifier: AGPL-3.0-or-later. Copyright (C) 2026 Vincent Tisseront. Défauts témoins (1.6.6, Q2) : écrits dans une copie temporaire, analysés, jamais exécutés.",
+ "languages": {
+  "python": {
+   "ext": "py",
+   "cases": {
+    "CWE-22": [
+     "from flask import request",
+     "def f():",
+     "    return open(request.args.get('q')).read()"
+    ],
+    "CWE-78": [
+     "import subprocess",
+     "from flask import request",
+     "def f():",
+     "    subprocess.run('ls ' + request.args.get('q'), shell=True)"
+    ],
+    "CWE-79": [
+     "from flask import request",
+     "from markupsafe import Markup",
+     "def f():",
+     "    return Markup(request.args.get('q'))"
+    ],
+    "CWE-89": [
+     "import sqlite3",
+     "from flask import request",
+     "def f(cur):",
+     "    cur.execute('SELECT * FROM t WHERE id = ' + request.args.get('q'))"
+    ],
+    "CWE-95": [
+     "from flask import request",
+     "def f():",
+     "    return eval(request.args.get('q'))"
+    ],
+    "CWE-502": [
+     "import pickle",
+     "from flask import request",
+     "def f():",
+     "    return pickle.loads(request.get_data())"
+    ],
+    "CWE-601": [
+     "from flask import request, redirect",
+     "def f():",
+     "    return redirect(request.args.get('q'))"
+    ],
+    "CWE-918": [
+     "import requests",
+     "from flask import request",
+     "def f():",
+     "    return requests.get(request.args.get('q'))"
+    ],
+    "CWE-295": [
+     "import requests",
+     "def f():",
+     "    return requests.get('https://exemple.test', verify=False)"
+    ]
+   }
+  },
+  "javascript": {
+   "ext": "js",
+   "cases": {
+    "CWE-22": [
+     "const fs = require('fs');",
+     "function f(req, res) {",
+     "  fs.readFile(req.query.q, () => {});",
+     "}"
+    ],
+    "CWE-78": [
+     "const { exec } = require('child_process');",
+     "function f(req, res) {",
+     "  exec('ls ' + req.query.q);",
+     "}"
+    ],
+    "CWE-79": [
+     "function f() {",
+     "  document.getElementById('a').innerHTML = location.hash;",
+     "}"
+    ],
+    "CWE-89": [
+     "function f(req, res, db) {",
+     "  db.query('SELECT * FROM t WHERE id = ' + req.query.q);",
+     "}"
+    ],
+    "CWE-95": [
+     "function f(req, res) {",
+     "  eval(req.query.q);",
+     "}"
+    ],
+    "CWE-601": [
+     "function f(req, res) {",
+     "  res.redirect(req.query.q);",
+     "}"
+    ],
+    "CWE-918": [
+     "async function f(req, res) {",
+     "  await fetch(req.query.q);",
+     "}"
+    ],
+    "CWE-295": [
+     "const https = require('https');",
+     "const a = new https.Agent({ rejectUnauthorized: false });"
+    ]
+   }
+  },
+  "typescript": {
+   "ext": "ts",
+   "cases": {
+    "CWE-22": [
+     "import fs from 'fs';",
+     "function f(req, res) {",
+     "  fs.readFile(req.query.q, () => {});",
+     "}"
+    ],
+    "CWE-78": [
+     "import { exec } from 'child_process';",
+     "function f(req, res) {",
+     "  exec('ls ' + req.query.q);",
+     "}"
+    ],
+    "CWE-79": [
+     "function f() {",
+     "  document.getElementById('a').innerHTML = location.hash;",
+     "}"
+    ],
+    "CWE-89": [
+     "function f(req, res, db) {",
+     "  db.query('SELECT * FROM t WHERE id = ' + req.query.q);",
+     "}"
+    ],
+    "CWE-95": [
+     "function f(req, res) {",
+     "  eval(req.query.q);",
+     "}"
+    ],
+    "CWE-601": [
+     "function f(req, res) {",
+     "  res.redirect(req.query.q);",
+     "}"
+    ],
+    "CWE-918": [
+     "async function f(req, res) {",
+     "  await fetch(req.query.q);",
+     "}"
+    ],
+    "CWE-295": [
+     "import https from 'https';",
+     "const a = new https.Agent({ rejectUnauthorized: false });"
+    ]
+   }
+  },
+  "java": {
+   "ext": "java",
+   "cases": {
+    "CWE-22": [
+     "class T extends HttpServlet {",
+     "  void doGet(HttpServletRequest req, HttpServletResponse res) throws Exception {",
+     "    new FileInputStream(req.getParameter(\"q\"));",
+     "  }",
+     "}"
+    ],
+    "CWE-78": [
+     "class T extends HttpServlet {",
+     "  void doGet(HttpServletRequest req, HttpServletResponse res) throws Exception {",
+     "    Runtime.getRuntime().exec(\"ls \" + req.getParameter(\"q\"));",
+     "  }",
+     "}"
+    ],
+    "CWE-89": [
+     "import java.sql.Statement;",
+     "class T extends HttpServlet {",
+     "  void doGet(HttpServletRequest req, HttpServletResponse res) throws Exception {",
+     "    Statement s = c.createStatement();",
+     "    s.executeQuery(\"SELECT * FROM t WHERE id = \" + req.getParameter(\"q\"));",
+     "  }",
+     "}"
+    ],
+    "CWE-502": [
+     "class T extends HttpServlet {",
+     "  void doGet(HttpServletRequest req, HttpServletResponse res) throws Exception {",
+     "    new ObjectInputStream(req.getInputStream()).readObject();",
+     "  }",
+     "}"
+    ],
+    "CWE-601": [
+     "class T extends HttpServlet {",
+     "  void doGet(HttpServletRequest req, HttpServletResponse res) throws Exception {",
+     "    res.sendRedirect(req.getParameter(\"q\"));",
+     "  }",
+     "}"
+    ],
+    "CWE-918": [
+     "class T extends HttpServlet {",
+     "  void doGet(HttpServletRequest req, HttpServletResponse res) throws Exception {",
+     "    new URL(req.getParameter(\"q\")).openStream();",
+     "  }",
+     "}"
+    ]
+   }
+  },
+  "go": {
+   "ext": "go",
+   "cases": {
+    "CWE-22": [
+     "package t",
+     "import (",
+     "\t\"net/http\"",
+     "\t\"os\"",
+     ")",
+     "func f(w http.ResponseWriter, r *http.Request) {",
+     "\tos.ReadFile(r.URL.Query().Get(\"q\"))",
+     "}"
+    ],
+    "CWE-78": [
+     "package t",
+     "import (",
+     "\t\"net/http\"",
+     "\t\"os/exec\"",
+     ")",
+     "func f(w http.ResponseWriter, r *http.Request) {",
+     "\texec.Command(\"sh\", \"-c\", \"ls \"+r.URL.Query().Get(\"q\")).Run()",
+     "}"
+    ],
+    "CWE-89": [
+     "package t",
+     "import (",
+     "\t\"net/http\"",
+     "\t\"database/sql\"",
+     ")",
+     "func f(w http.ResponseWriter, r *http.Request) {",
+     "\tdb.Query(\"SELECT * FROM t WHERE id = \" + r.URL.Query().Get(\"q\"))",
+     "}"
+    ],
+    "CWE-601": [
+     "package t",
+     "import (",
+     "\t\"net/http\"",
+     ")",
+     "func f(w http.ResponseWriter, r *http.Request) {",
+     "\thttp.Redirect(w, r, r.URL.Query().Get(\"q\"), 302)",
+     "}"
+    ],
+    "CWE-918": [
+     "package t",
+     "import (",
+     "\t\"net/http\"",
+     ")",
+     "func f(w http.ResponseWriter, r *http.Request) {",
+     "\thttp.Get(r.URL.Query().Get(\"q\"))",
+     "}"
+    ],
+    "CWE-295": [
+     "package t",
+     "import (",
+     "\t\"net/http\"",
+     "\t\"crypto/tls\"",
+     ")",
+     "func f(w http.ResponseWriter, r *http.Request) {",
+     "\t_ = tls.Config{InsecureSkipVerify: true}",
+     "}"
+    ]
+   }
+  },
+  "php": {
+   "ext": "php",
+   "cases": {
+    "CWE-22": [
+     "<?php",
+     "readfile($_GET['q']);"
+    ],
+    "CWE-78": [
+     "<?php",
+     "system('ls ' . $_GET['q']);"
+    ],
+    "CWE-79": [
+     "<?php",
+     "echo $_GET['q'];"
+    ],
+    "CWE-89": [
+     "<?php",
+     "mysqli_query($db, 'SELECT * FROM t WHERE id = ' . $_GET['q']);"
+    ],
+    "CWE-95": [
+     "<?php",
+     "eval($_GET['q']);"
+    ],
+    "CWE-98": [
+     "<?php",
+     "include($_GET['q']);"
+    ],
+    "CWE-502": [
+     "<?php",
+     "unserialize($_GET['q']);"
+    ]
+   }
+  }
+ }
+}

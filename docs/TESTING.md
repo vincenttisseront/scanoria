@@ -82,6 +82,10 @@ de recette, rapport d'URL et décision de production. Tests console :
 
 ### Chaîne d'approvisionnement (1.2.3, P4)
 
+`tests/b73-couverture.sh` (sans root) : couverture réelle du code (Q2) : règles
+comptées par langage face à une vraie lecture du YAML, défauts témoins posés dans
+une copie supprimée ensuite, moteur en échec. Le vrai moteur : `b31-live.sh`.
+
 `tests/b72-protections.sh` (sans root) : fonctions de protection du projet
 (Q7) : lignes hostiles, copies des règles de suivi, annotation prudente (délai,
 mémoire, second chemin), fonctions traversées. Le vrai moteur : `b31-live.sh`.

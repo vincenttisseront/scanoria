@@ -219,6 +219,9 @@ if [[ -n "${IMG[opengrep]:-}" ]]; then
 	if CASES=$(python3 -I "$ROOT/tests/lib/opengrep_cases.py" "$S" "$ROOT/tests/fixtures/opengrep" 2>&1); then ok "opengrep : règles maison, cas annotés entre fonctions et entre fichiers ($CASES)"
 	else ko "opengrep : cas annotés en échec ($(head -5 <<< "$CASES" | tr '\n' ' '))"; fi
 	expect "opengrep : suivi entre fichiers complet" "$(jq -r '.runs[0].properties.scanoria.interfile' "$S" 2> /dev/null || true)" complete
+	# 1.6.6 (Q2) : chaque défaut témoin est retrouvé par le vrai moteur, et n'entre pas dans les résultats.
+	expect "opengrep : défauts témoins retrouvés dans les six langages" \
+		"$(jq -c '.runs[0] | (.properties.scanoria.code_coverage.languages | [length, ([.[].witness.found[]] | length, all)]) + [[.results[] | select(.locations[0].physicalLocation.artifactLocation.uri | test("temoin"))] | length]' "$S" 2> /dev/null || true)" '[6,44,true,0]'
 	expect "opengrep : fonction de protection du projet : résultat gardé et annoté, l'autre intact" \
 		"$(jq -c '[.runs[0].results[] | select(.locations[0].physicalLocation.artifactLocation.uri == "app/protection.js") | [.locations[0].physicalLocation.region.startLine, .properties["scanoria/not-applicable"]]] | sort' "$S" 2> /dev/null || true)" \
 		'[[4,"project-sanitizer"],[7,null]]'

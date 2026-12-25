@@ -636,6 +636,147 @@ def interfile_pass(argv, doc, started, ever_late):
     return "partial" if done else "failed", late
 
 
+# 1.6.6 (Q2) : ce que les règles réellement chargées savent chercher, par langage, et la
+# preuve qu'elles le trouvent avec les réglages du projet (défauts témoins).
+RULE_LANGUAGES = {
+    "py": "python", "python2": "python", "python3": "python", "js": "javascript", "ts": "typescript", "golang": "go", "kt": "kotlin", "rb": "ruby",
+    "c#": "csharp", "cs": "csharp", "c++": "cpp", "rs": "rust", "ex": "elixir", "sh": "shell", "bash": "shell", "tf": "hcl", "terraform": "hcl",
+}
+RULE_LANGUAGE_RE = re.compile(r"[a-z][a-z0-9+#_-]{0,31}")
+WITNESSES = os.path.join(HERE, "rules", "opengrep", "witnesses.json")
+WITNESS_TIMEOUT = 90
+WITNESS_EXT = {"javascript": ("js", "jsx", "mjs", "cjs"), "typescript": ("ts", "tsx", "mts", "cts")}
+TEST_DIR_RE = re.compile(r"(^|/)(tests?|__tests__|spec|specs|fixtures?|testdata|examples?)(/|$)", re.I)
+WITNESS_NAME = "scanoria_temoin_"
+
+
+def rule_language(item):
+    """Élément d'une liste « languages: », sans tiret, commentaire ni guillemets. En YAML, « # »
+    n'ouvre un commentaire qu'après une espace : « c# » est un langage."""
+    item = " " + item.replace("\t", " ")
+    item = item.split(" #", 1)[0].strip()
+    return item.removeprefix("-").strip(" \"'").lower()
+
+
+def rule_languages(text):
+    """({langage: {"rules": n, "cwes": {CWE: n}}}, règles illisibles). Lecture ligne à ligne :
+    l'image du moteur n'a pas d'analyseur YAML. Une règle dont le langage n'est pas compris est
+    comptée à part, jamais supposée couvrir quoi que ce soit."""
+    out, unread = {}, 0
+    head = re.search(r"(?m)^rules:[ \t]*(#.*)?$", text)
+    body = text[head.end():] if head else ""
+    first = re.search(r"(?m)^([ \t]*)-[ \t]", body)
+    if not first:
+        return out, int(bool(re.sub(r"#.*", "", body).strip()) or bool(re.search(r"(?m)^rules:[ \t]*\[[ \t]*[^\]\s]", text)))
+    for block in re.split(r"(?m)^(?=%s-[ \t])" % re.escape(first.group(1)), body)[1:]:
+        # Clés de la règle seulement, à leur retrait exact : un « languages: » recopié dans un
+        # message ou un motif sur plusieurs lignes est toujours plus en retrait.
+        block = block.replace("-", " ", 1)
+        key = re.match(r"[ \t]*", block).group(0)
+        m = re.search(r"(?m)^" + key + r"languages:[ \t]*(?:\[([^\]]*)\]|(?:#.*)?\n((?:[ \t]*[-#][^\n]*(?:\n|\Z))+))", block)
+        raw = re.split(r"[,\n]", (m.group(1) or m.group(2)) if m else "")
+        langs = {RULE_LANGUAGES.get(x, x) for x in map(rule_language, raw) if RULE_LANGUAGE_RE.fullmatch(x)}
+        if not langs:
+            unread += 1
+        # Métadonnées : la ligne « metadata: » et celles qui sont plus en retrait qu'elle.
+        meta = re.search(r"(?m)^" + key + r"metadata:(.*(?:\n(?:[ \t]*$|" + key + r"[ \t]+).*)*)", block)
+        cwes = sorted(set(re.findall(r"CWE-[0-9]{1,5}", meta.group(1) if meta else "")))
+        # « generic » et « regex » lisent tout fichier : elles ne couvrent aucun langage.
+        for lang in langs - {"generic", "regex"}:
+            entry = out.setdefault(lang, {"rules": 0, "cwes": {}})
+            entry["rules"] += 1
+            for cwe in cwes:
+                entry["cwes"][cwe] = entry["cwes"].get(cwe, 0) + 1
+    return out, unread
+
+
+def witness_dirs(witnesses):
+    """{langage: dossier} : celui qui contient le plus de fichiers du langage, hors tests."""
+    exts = {e: lang for lang, w in witnesses.items() for e in WITNESS_EXT.get(lang, (w["ext"],))}
+    counts = {}
+    for rel in lint_walk():
+        lang = exts.get(rel.rsplit(".", 1)[-1].lower())
+        if lang:
+            d = os.path.dirname(rel)
+            by = counts.setdefault(lang, {})
+            by[d] = by.get(d, 0) + 1
+    return {lang: sorted(by, key=lambda d: (bool(TEST_DIR_RE.search(d)), -by[d], d))[0] for lang, by in counts.items()}
+
+
+def run_witnesses(argv, expected, timeout=WITNESS_TIMEOUT):
+    """Pose les défauts témoins dans une arborescence temporaire : les noms des dossiers principaux
+    du projet, son fichier .semgrepignore et rien d'autre. `argv` : le moteur de l'analyse avec les
+    seules règles maison. Rien n'est exécuté,
+    et aucun résultat ne rejoint ceux du projet. `expected` : {langage: CWE cherchées par les
+    règles maison}, les seules dont le témoin est connu. Rend {langage: {"dir": …, "found":
+    {CWE: bool}}}, ou None si le moteur a échoué."""
+    witnesses = read_json(WITNESSES)["languages"]
+    places = {lang: d for lang, d in witness_dirs(witnesses).items() if lang in expected}
+    root = tempfile.mkdtemp(prefix="temoins-")
+    native = os.path.join(OUT, "witness.native.sarif")
+    try:
+        files, out = {}, {}
+        for lang, d in places.items():
+            for cwe, lines in witnesses[lang]["cases"].items():
+                if cwe not in expected[lang]:
+                    continue
+                rel = os.path.join(d, "%s%s.%s" % (WITNESS_NAME, cwe.lower().replace("-", "_"), witnesses[lang]["ext"]))
+                os.makedirs(os.path.join(root, d), exist_ok=True)
+                with open(os.path.join(root, rel), "w", encoding="utf-8") as f:
+                    f.write("\n".join(lines) + "\n")
+                files[rel.replace(os.sep, "/")] = (lang, cwe)
+                out.setdefault(lang, {"dir": d or ".", "found": {}})["found"][cwe] = False
+        if not files:
+            return {}
+        ignore = os.path.join(SRC, ".semgrepignore")
+        if os.path.isfile(ignore) and not os.path.islink(ignore) and os.path.getsize(ignore) <= 1 << 20:
+            shutil.copyfile(ignore, os.path.join(root, ".semgrepignore"))
+        mem = memory_limit_mb()
+        limit = ["--max-memory", str(mem)] if mem else []
+        rc = run(argv[:-1] + limit + ["--sarif-output", native, root], cwd=GREP_WORK, timeout=timeout, stdout=subprocess.DEVNULL)
+        if rc not in (0, 1):
+            return None
+        doc = read_json(native)
+        tags = {r.get("id"): cwes_of(r) for r in (first_run(doc)["tool"].get("driver") or {}).get("rules") or [] if isinstance(r, dict)}
+        for res in first_run(doc)["results"]:
+            place = result_place(res)
+            hit = next((files[f] for f in files if place and place[0].endswith("/" + f)), None) if place else None
+            if hit and hit[1] in tags.get(res.get("ruleId"), ()):
+                out[hit[0]]["found"][hit[1]] = True
+        return out
+    except (ToolError, subprocess.TimeoutExpired, OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+        if os.path.lexists(native):
+            os.unlink(native)
+
+
+def code_coverage(argv, configs, started):
+    """Règles par langage et type de faille (toutes) et défauts témoins (règles maison)."""
+    languages, unread, expected = {}, 0, {}
+    for _, path in configs:
+        found, bad = rule_languages(read_text(path))
+        unread += bad
+        if path == BUILTIN_OPENGREP:
+            expected = {lang: entry["cwes"] for lang, entry in found.items()}
+        for lang, entry in found.items():
+            total = languages.setdefault(lang, {"rules": 0, "cwes": {}})
+            total["rules"] += entry["rules"]
+            for cwe, n in entry["cwes"].items():
+                total["cwes"][cwe] = total["cwes"].get(cwe, 0) + n
+    left = MODULE_BUDGET - int(time.monotonic() - started)
+    if not expected:
+        seen = {}
+    elif left < 10:
+        seen = None     # facultatif : ne met jamais en danger une analyse déjà longue
+    else:
+        seen = run_witnesses(argv, expected, min(WITNESS_TIMEOUT, left))
+    for lang, w in (seen or {}).items():
+        languages[lang]["witness"] = w
+    return {"languages": languages, "unread_rules": unread, "witness": "failed" if seen is None else "done"}
+
+
 def run_grep(engine, args):
     builtin = "--builtin=false" not in args
     configs = grep_configs(engine, builtin)
@@ -685,6 +826,14 @@ def run_grep(engine, args):
             mark_sanitized(doc, sanitized, ever_late)
         join_flows(doc)
     doc = tidy_sarif(doc, engine)
+    if doc.get("runs"):
+        # Règles maison seules : ni jeux de règles, ni copies des fonctions de protection (Q7).
+        left_out = [c for c, (_, p) in zip(names, configs) if p != BUILTIN_OPENGREP] + ["scanoria-projet.yaml"]
+        plain = [a for i, a in enumerate(argv) if not any(x in left_out for x in argv[i:i + 2])]
+        try:
+            first_run(doc)["properties"]["scanoria"]["code_coverage"] = code_coverage(plain, configs, started)
+        except Exception as e:      # noqa: BLE001 — l'analyse est complète : la mesure ne la perd jamais
+            print("code coverage not measured: %s" % type(e).__name__, file=sys.stderr)
     if state and doc.get("runs"):
         props = first_run(doc)["properties"]["scanoria"]
         props["interfile"] = state[0]

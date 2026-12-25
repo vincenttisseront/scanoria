@@ -212,6 +212,7 @@ const OPS: Record<string, Record<string, Op>> = {
   '/api/usage/modules': { get: { summary: 'Real usage per installed module (F14) over 30 days and modules unused for N days (query unused_days, default 30); modules required by another are never unused', role: 'viewer' } },
   '/api/usage/modules/{id}': { get: { summary: 'Usage of one installed module (F14): scanner statistics, or memory, CPU and disk series over 7 and 30 days', role: 'viewer' } },
   '/api/health/scans': { get: { summary: 'Scan health per tool over 7 and 30 days (G20): failures by class, timeouts, out of memory, durations; recent failed scans', role: 'viewer' } },
+  '/api/code-coverage': { get: { summary: '1.6.6: per project (project_id, or all active projects), from its latest finished scan of the default branch: for each detected language, the tools that have rules for it and their number, rules per flaw type, planted flaws found or missed, failed tools, and catalog modules that would cover it', role: 'viewer' } },
   '/api/sanitizers': {
     get: { summary: '1.6.5: protection functions of projects (requested and approved, per language and CWE) and, with project_id, those suggested by its false positives', role: 'viewer' },
     post: { summary: '1.6.5: declare a protection function with a reason and an end date: approved at once for a human administrator, requested otherwise. From the next scan, Opengrep findings that go through it leave the todo view; the verdict does not change', role: 'operator' },
