@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Vincent Tisseront
 //
-// 1.5.1 (Q1) : chemin de la donnée, de la sortie d'Opengrep à la fiche, à
+// 1.6.1 (Q1) : chemin de la donnée, de la sortie d'Opengrep à la fiche, à
 // l'export SARIF, au prompt de correction et aux données lues par l'IA.
 
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'

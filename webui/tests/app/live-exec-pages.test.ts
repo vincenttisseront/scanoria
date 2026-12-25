@@ -141,7 +141,7 @@ describe('trous de couverture détaillés', () => {
           // 1.1.29 : dépendances transitives non résolues en ligne.
           { kind: 'transitive-unresolved', module: 'osv-scanner', reason: 'offline' },
           { kind: 'transitive-unresolved', module: 'osv-b', reason: 'failed' },
-          // 1.5.1 : suivi des données entre fichiers.
+          // 1.6.1 : suivi des données entre fichiers.
           { kind: 'interfile-partial', module: 'opengrep', reason: 'partial', rules: ['scanoria-js-taint-path'] },
           { kind: 'interfile-partial', module: 'og-b', reason: 'failed', rules: [] },
         ],

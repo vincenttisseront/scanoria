@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 Vincent Tisseront
-"""Compare un SARIF d'Opengrep aux annotations des fichiers d'essai (1.5.1, Q1).
+"""Compare un SARIF d'Opengrep aux annotations des fichiers d'essai (1.6.1, Q1).
 
 Usage : opengrep_cases.py <sarif> <dossier des sources>
 

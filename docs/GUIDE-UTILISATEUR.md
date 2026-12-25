@@ -98,6 +98,14 @@ complète :
 
 **Analyses** montre la file, l'historique et le journal de chaque analyse.
 
+**Applications en ligne** montre, pour chaque cible déclarée, ce que le dernier
+test a réellement atteint : *atteinte*, *en partie filtrée*, *connexion
+demandée*, *test bloqué* par une protection, *test arrêté* pour ne pas gêner
+l'application, ou *injoignable*. Un test bloqué ou arrêté n'est jamais compté
+comme bon : la page dit pourquoi, et comment laisser passer l'appliance dans
+votre pare-feu. Les résultats affichés viennent du dernier test qui a atteint
+l'application.
+
 ## 4. Lire les résultats
 
 **Résultats** réunit ce que tous les outils ont trouvé, dans un format

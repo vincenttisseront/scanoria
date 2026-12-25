@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Vincent Tisseront
 //
-// 1.5.1 (Q1) : chemin de la donnée, de l'entrée au point dangereux. Au-delà de
+// 1.6.1 (Q1) : chemin de la donnée, de l'entrée au point dangereux. Au-delà de
 // huit étapes, celles du milieu sont repliées ; le code vient déjà masqué du serveur.
 interface Step { kind: 'source' | 'step' | 'call' | 'sink', path: string, line: number, snippet: string }
 

@@ -1,7 +1,7 @@
 <?php
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Vincent Tisseront
-// Cas annotés des règles de teinte étendues (1.5.1, Q1) : jamais exécuté.
+// Cas annotés des règles de teinte étendues (1.6.1, Q1) : jamais exécuté.
 $host = $_GET['host'];
 // ruleid: scanoria-php-taint-command
 system('ping ' . $host);

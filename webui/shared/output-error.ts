@@ -6,6 +6,8 @@
 // diagnostic I15). Le texte vient de l'appliance ; l'échantillon, tiré de la
 // sortie de l'outil, est déjà nettoyé et masqué (server/findings/parse.ts).
 
+import { accessReasonText } from './online'
+
 export interface OutputErrorFacts {
   code: string
   output?: string | null
@@ -32,6 +34,10 @@ export function outputErrorReason(e: OutputErrorFacts, locale: 'fr' | 'en' = 'en
     case 'output-path': return fr ? `${out} : chemin refusé (lien ou hors du répertoire de résultats)` : `${out}: path refused (link or outside the result directory)`
     case 'output-unreadable': return fr ? `${out} : fichier absent ou illisible` : `${out}: file missing or unreadable`
     case 'tool-error': return fr ? `${out} : l'outil déclare ${n} exécution(s) en échec (executionSuccessful = false)` : `${out}: the tool declared ${n} failed run(s) (executionSuccessful = false)`
+    // 1.6.0 (T1) : application en ligne non atteinte ; la raison vient d'une liste fermée (#shared/online).
+    case 'target-blocked': return `${fr ? 'application non testée' : 'application not tested'}${fr ? ' : ' : ': '}${accessReasonText(e.detail, locale)}`
+    case 'target-degraded': return `${fr ? 'test arrêté pour ne pas gêner l\'application' : 'test stopped so as not to disturb the application'}${fr ? ' : ' : ': '}${accessReasonText(e.detail, locale)}`
+    case 'target-unreachable': return fr ? 'application injoignable : aucune réponse avant le test' : 'application unreachable: no response before the test'
     case 'truncated': return fr ? `${out} : tronquée${e.detail ? ` (${e.detail})` : ''}` : `${out}: truncated${e.detail ? ` (${e.detail})` : ''}`
     default: return `${out}: ${e.code.slice(0, 64)}`
   }

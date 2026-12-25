@@ -76,7 +76,7 @@ export interface CoverageGap {
   language?: string
   files?: number
   modules?: string[]
-  /** interfile-partial (1.5.1) : règles arrêtées au délai. */
+  /** interfile-partial (1.6.1) : règles arrêtées au délai. */
   rules?: string[]
   /** lockfile-missing. */
   manifest?: string

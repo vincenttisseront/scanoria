@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Vincent Tisseront
 //
-// 1.5.1 (Q1) : chemin de la donnée dans la fiche d'un résultat.
+// 1.6.1 (Q1) : chemin de la donnée dans la fiche d'un résultat.
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { enableAutoUnmount } from '@vue/test-utils'

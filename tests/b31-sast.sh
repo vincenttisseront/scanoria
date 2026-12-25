@@ -97,7 +97,7 @@ read -r n uniq bad <<< "$R"
 expect "règles maison : identifiants uniques" "$uniq" "$n"
 expect "règles maison : préfixe scanoria-, CWE et gravité" "$bad" 0
 head -3 "$SAST/rules/opengrep/scanoria-base.yaml" | grep -q 'AGPL-3.0-or-later' && ok "règles maison : en-tête SPDX AGPL" || ko "règles maison : en-tête SPDX absent"
-# 1.1.13, 1.2.1, 1.5.1 : cas annotés (« ruleid », « ok », « flow »), forme et teinte, entre
+# 1.1.13, 1.2.1, 1.6.1 : cas annotés (« ruleid », « ok », « flow »), forme et teinte, entre
 # fonctions et entre fichiers, par l'enveloppe et le vrai moteur (banc -live sans lui).
 if command -v opengrep > /dev/null; then
 	mkdir -p "$TMP/og/src" "$TMP/og/out" "$TMP/og/rules"
@@ -173,7 +173,7 @@ print(json.dumps([
   "valeur-piege" in json.dumps(out), "fixes" in r[0], r[0]["message"]["text"], r[2]["message"]["text"],
   "originalUriBaseIds" in out["runs"][0], out["runs"][0]["properties"]["scanoria"]["wrapper"]]))
 ')
-# 1.5.1 (Q1) : chemin de la donnée borné et relatif, fusion d'une règle de teinte et d'une règle de forme.
+# 1.6.1 (Q1) : chemin de la donnée borné et relatif, fusion d'une règle de teinte et d'une règle de forme.
 RFL=$(st '
 def at(uri, n, label):
     return {"location": {"message": {"text": label}, "physicalLocation": {"artifactLocation": {"uri": uri}, "region": {"startLine": n, "snippet": {"text": "x" * 900}}}}}
@@ -260,7 +260,7 @@ expect "semgrep : jeux montés seulement, métriques coupées, règles OSS" "$R 
 	'0 [["interne.yaml"],true,true]'
 R=$(st 'print(rc(s.run_grep, "semgrep", []))')
 expect "semgrep sans jeu (banc d'essai) : règles maison à défaut" "$R $(jq -c .files "$TMP/fake.json")" '0 ["scanoria-base.yaml"]'
-# 1.5.1 (Q1) : passe entre fichiers seulement si une règle le demande, jamais fatale, état noté.
+# 1.6.1 (Q1) : passe entre fichiers seulement si une règle le demande, jamais fatale, état noté.
 expect "opengrep : seconde passe pour les règles maison" "$(jq -c '[(.argv | index("--interfile-depth") != null), (.argv[-1] == ($w + "/src"))]' --arg w "$TMP/w" "$TMP/fake.json.inter")" "[true,true]"
 rm -f "$TMP/fake.json.inter"
 R=$(st "$GREP_SETUP"'print(rc(s.run_grep, "opengrep", ["--builtin=false"]))')

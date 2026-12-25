@@ -28,13 +28,14 @@ import { closeStaleFindings } from './stale-findings'
 import { recordEolFindings } from './eol'
 import { recordOutdatedFindings } from './outdated'
 import { recordNvdFindings } from './nvd'
+import { recordAccess } from '../online/access'
 import { INVENTORY_MODULE, inventoryFromSarif, storeAgentInventory } from '../ai/agent-inventory'
 
 export const MAX_OUTPUT_BYTES = 64 * 1024 * 1024
 const OUTPUT_PATH_RE = /^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)*$/
 const BATCH = 500
 /** Erreurs qui rendent la sortie d'un module inexploitable (rien ne peut passer « corrigé »). */
-const UNREADABLE = new Set<string>(['output-unreadable', 'output-too-large', 'output-path', 'invalid-json', 'invalid-document', 'tool-error'])
+const UNREADABLE = new Set<string>(['output-unreadable', 'output-too-large', 'output-path', 'invalid-json', 'invalid-document', 'tool-error', 'target-blocked', 'target-degraded', 'target-unreachable'])
 
 export interface IngestInput {
   scanId: string
@@ -254,7 +255,7 @@ async function upsert(db: Queryable, scan: ScanRow, findings: (ParsedFinding & {
               -- de code) perd son type et son suivi F7 ; un secret garde les siens.
               secret_type = CASE WHEN EXCLUDED.category = 'secrets' THEN COALESCE(f.secret_type, EXCLUDED.secret_type) END,
               secret_state = CASE WHEN EXCLUDED.category = 'secrets' THEN COALESCE(f.secret_state, EXCLUDED.secret_state) END,
-              -- 1.5.1 : une PR n'analyse que les fichiers modifiés ; elle n'efface pas un chemin connu.
+              -- 1.6.1 : une PR n'analyse que les fichiers modifiés ; elle n'efface pas un chemin connu.
               data_flow = CASE WHEN $6 THEN EXCLUDED.data_flow ELSE COALESCE(EXCLUDED.data_flow, f.data_flow) END, historical = EXCLUDED.historical, origin_commit = COALESCE(EXCLUDED.origin_commit, f.origin_commit),
               -- 1.4.9 : une PR ou une autre branche ne change jamais l'annotation lue sur la branche par défaut.
               suppressed = CASE WHEN $6 THEN EXCLUDED.suppressed ELSE f.suppressed END,
@@ -338,6 +339,8 @@ export async function ingestModuleOutputs(db: Db, input: IngestInput): Promise<I
     for (const issue of out.issues) errors.push({ ...issue, output: kind })
     parsed.push(...out.findings)
     interfile = out.interfile ?? interfile
+    // 1.6.0 (T1) : accès à l'application testée, gardé même quand le test n'a pas pu avoir lieu.
+    if (out.access) await recordAccess(db, scan.id, input.moduleId, out.access)
   }
   // Deux sorties du même module peuvent décrire le même résultat : une seule ligne.
   const unique = await withSbomPaths(db, scan, [...new Map(parsed.map(f => [f.fingerprint, f])).values()])
@@ -363,7 +366,7 @@ export async function ingestModuleOutputs(db: Db, input: IngestInput): Promise<I
     // illisible empêche aussi de déclarer « corrigés » les résultats de ce module.
     const gaps: CoverageGap[] = []
     if (errors.some(e => e.code === 'truncated')) gaps.push({ kind: 'output-truncated', module: input.moduleId })
-    // 1.5.1 (Q1) : la passe principale est complète ; seul le suivi entre fichiers ne l'est pas.
+    // 1.6.1 (Q1) : la passe principale est complète ; seul le suivi entre fichiers ne l'est pas.
     if (interfile) gaps.push({ kind: 'interfile-partial', module: input.moduleId, reason: interfile.state, rules: interfile.rules })
     // 1.1.12 : toute erreur qui rend le module non concluant (worker.ts) est
     // consignée avec sa raison, plus seulement les sorties illisibles.

@@ -455,7 +455,7 @@ rules:
               - pattern: $RES.redirect($U)
               - pattern: $RES.redirect($STATUS, $U)
           - focus-metavariable: $U
-  # ------------------------------------------------------------ Teinte étendue (1.5.1, Q1)
+  # ------------------------------------------------------------ Teinte étendue (1.6.1, Q1)
   # Toutes les règles de teinte suivent la donnée entre fonctions et entre fichiers
   # (options.interfile ; sast_run.py passe --taint-intrafile et --enable-interfile).
   # Quand l'une d'elles tombe sur la ligne d'une règle de forme du même CWE,

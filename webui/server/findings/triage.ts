@@ -341,7 +341,7 @@ export interface FindingDetail extends FindingRow {
   message: string | null
   end_line: number | null
   snippet: string | null
-  /** 1.5.1 (Q1) : chemin de la donnée, de l'entrée au puits. */
+  /** 1.6.1 (Q1) : chemin de la donnée, de l'entrée au puits. */
   data_flow: DataFlowStep[] | null
   cwe: string[]
   status_reason: string | null

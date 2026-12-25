@@ -232,7 +232,7 @@ function gapText(g: CoverageGap): string {
   if (g.kind === 'transitive-unresolved') {
     return t(g.reason === 'failed' ? 'scans.gaps.transitiveFailed' : 'scans.gaps.transitiveOffline', { module: g.module ?? '?' })
   }
-  // 1.5.1 (Q1) : suivi de la donnée entre fichiers incomplet ; la passe principale, elle, est complète.
+  // 1.6.1 (Q1) : suivi de la donnée entre fichiers incomplet ; la passe principale, elle, est complète.
   if (g.kind === 'interfile-partial') {
     return t(g.reason === 'failed' ? 'scans.gaps.interfileFailed' : 'scans.gaps.interfilePartial', { module: g.module ?? '?', rules: (g.rules ?? []).join(', ') || '—' })
   }

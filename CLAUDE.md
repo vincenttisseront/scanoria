@@ -333,7 +333,7 @@ docs/                    # ARCHITECTURE, MODULES, SECURITE, TESTING, RELEASING, 
 - **Dépôt public, mais non annoncé** : rien dans le dépôt ne doit trahir une infrastructure réelle (principe 3), et aucun secret n'y entre jamais ; gitleaks bloque la CI au moindre doute.
 
 ## 13. Itérations
-Chaque fonctionnalité retenue de la section 15 (F1–F20, G1–G20, H1–H10, I1–I26, J1–J16, K1–K16, M1–M8, P1–P7, Q1–Q10, V1–V10, W1–W20) est rattachée à une itération.
+Chaque fonctionnalité retenue de la section 15 (F1–F20, G1–G20, H1–H10, I1–I26, J1–J16, K1–K16, M1–M8, P1–P7, Q1–Q10, T1–T10, V1–V10, W1–W20) est rattachée à une itération.
 
 | Version | Contenu |
 |---|---|
@@ -352,7 +352,8 @@ Chaque fonctionnalité retenue de la section 15 (F1–F20, G1–G20, H1–H10, I
 | 1.2 | **Chemin critique** (étude `docs/CHEMIN-CRITIQUE.md`), une version par étape : **zones critiques (P1)**, **chemins d'attaque (P2)**, **chaînes toxiques et règles de gate facultatives (P3)**, **chaîne d'approvisionnement renforcée avec GuardDog (P4)**, **CI/CD multi-forges avec poutine (P5)**, **posture des comptes et dépôts avec Legitify (P6)**, **DAST guidé par le chemin critique (P7)** |
 | 1.3 | **Veille vulnérabilités** (étude `docs/VEILLE.md`), une version par étape : **OSV toutes les heures (W1)**, **avis modifiés ou retirés (W15)**, **fins de vie (W8)** ; puis **CVE V5 et Vulnrichment (W2)**, **EUVD (W4)**, **maturité d'exploitation (W7)**, **indice de menace (W14)** ; puis **page Veille (W12)**, **alerte immédiate (W13)**, **abonnements par défaut (W17)**, **couverture de veille (W20)** ; puis **CERT-FR (W5)**, **NVD et CPE (W3)**, **produits hors SBOM (W16)** ; puis **CSAF et VEX des éditeurs (W6)** ; puis **signaux des registres (W9)**, **notes de version amont (W10)**, **alertes des forges (W11)** ; enfin **résumé de veille IA (W18)** et **lot hors ligne de veille (W19)** |
 | 1.4 | **Scanoria comme serveur MCP** (étude `docs/MCP.md`), après la dernière 1.3.x : **point MCP (M1)**, **jetons MCP personnels (M2)**, **outils en lecture (M3)**, **garde-fous MCP (M5)**, **page « Accès MCP » (M8)** et configuration Claude Code (M7) ; puis **outils d'action (M4)** : lancer une analyse, attendre le verdict, demander une exception ; enfin **OAuth 2.1 intégré (M6)**, pont stdio et tunnel MCP documentés (M7) |
-| 1.5 | **Pertinence des analyses**, une version par étape, chacune avec ses écrans : **fiabilité mesurée par règle (Q9)** ; **failles suivies entre fonctions et fichiers (Q1)** ; **validité des secrets hors ligne (Q6)** ; **portée production ou développement (Q4)** ; **fonctions de protection du projet (Q7)** ; **couverture réelle par langage et défauts témoins (Q2)** ; **CVE jusqu'à la fonction (Q5)** ; **variantes d'un résultat confirmé (Q3)** ; **contre-expertise par IA (Q8)** ; **preuve croisée SAST et DAST (Q10)** |
+| 1.5 | **Pertinence des analyses**, une version par étape, chacune avec ses écrans : **fiabilité mesurée par règle (Q9)** ; **failles suivies entre fonctions et fichiers (Q1)** ; **validité des secrets hors ligne (Q6)** ; **portée production ou développement (Q4)** ; **fonctions de protection du projet (Q7)** ; **couverture réelle par langage et défauts témoins (Q2)** ; **CVE jusqu'à la fonction (Q5)** ; **variantes d'un résultat confirmé (Q3)** ; **contre-expertise par IA (Q8)** ; **preuve croisée SAST et DAST (Q10)**. Les séries 1.5 et 1.6 avancent en parallèle : depuis la 1.6.0, chaque fonctionnalité de l'une ou de l'autre prend le prochain numéro 1.6.x à sa fusion |
+| 1.6 | **Applications en ligne** (étude `docs/APPLICATIONS-EN-LIGNE.md`), une version par fonctionnalité, chacune avec son écran, dans cet ordre : **mode production sûr et détection de blocage (T1)**, **surveillance planifiée (T2)**, **parcours connecté vérifié (T3)**, **routes du code et routes en ligne (T4)**, **TLS, certificats et DNS (T8)**, **scripts réellement servis (T7)**, **sessions et droits par rôle (T6)**, **tests d'API (T5)**, **nouvelle faille exploitée (T10)**, **version en ligne et version validée (T9)** |
 
 ## 14. Décisions
 **Prises**
@@ -389,11 +390,12 @@ Chaque fonctionnalité retenue de la section 15 (F1–F20, G1–G20, H1–H10, I
 - **Scanoria comme serveur MCP M1–M8** (2026-12-19, décision de Vincent, étude `docs/MCP.md`) : toute la série 1.4 retenue, après la série 1.3. Serveur dans l'appliance (*Streamable HTTP*, `https://<nom>/mcp`), sans nouveau nom ni certificat. **D1** : jetons MCP personnels à durée limitée en 1.4.0, puis OAuth 2.1 intégré en 1.4.4 (numéro décalé par les correctifs 1.4.1 et 1.4.3), connecté à l'authentification existante (locale, LDAP, OIDC). **D2** : Claude peut lire, lancer une analyse et demander une exception ; tout appel MCP est **non humain**, plafonné au rôle `operator`, et n'approuve jamais rien (J15) ; aucun outil de tri, de réglage, de DAST actif ni de déploiement. **D3** : accès par le réseau local (Claude Code, pont stdio) ; claude.ai et Claude Desktop par le **tunnel MCP de Claude Enterprise**, documenté et posé hors de l'appliance ; **aucune exposition publique**. Un projet « aucun envoi à l'IA » est invisible par MCP.
 - **Audit des agents IA et prompt de correction** (2026-12-22, demande de Vincent, d'après une comparaison avec un scanner SaaS), version 1.4.14 : module `agent-check` de l'appliance (réglages d'agents de codage, serveurs MCP, hooks, agents en CI ; gravités ≤ medium, sans IA) et prompt de correction à copier dans un agent, rédigé sans IA, pour un résultat ou une analyse. L'appliance n'envoie rien ; données du dépôt délimitées et masquées comme pour MCP ; refusé pour un projet « aucun envoi à l'IA ». Règles « application SaaS », score par projet et relecture IA de la logique métier : proposés, non retenus à ce jour.
 - **Pertinence des analyses Q1–Q10** (2026-12-25, décision de Vincent : « go pour les 10, en plus de la partie fonctionnelle gère les nouveaux écrans ») : toute la série 1.5 retenue, chaque fonctionnalité avec son écran. Aucune ne change seule un verdict ni une gravité ; « inconnu » n'est jamais « sans risque » ; un nouveau résultat réel suit les quality gates habituels. L'analyse d'appels d'OSV-Scanner est écartée pour Q5 : elle exécute du code du dépôt (`build.rs`) et ne marche pas hors ligne.
+- **Applications en ligne T1–T10** (2026-12-25, demande de Vincent : « go pour les 10 et prépare également les écrans », étude `docs/APPLICATIONS-EN-LIGNE.md`) : toute la série 1.6 retenue, chaque fonctionnalité livrée avec son écran React. Règles : rien hors d'une cible déclarée et attestée ; lecture seule par défaut en production, mode actif toujours confirmé ; un test non atteint n'est jamais compté comme sain ; aucun effet nouveau sur le verdict. T6 reprend P7. **Écartés** : serveur de rappel Interactsh public (exposerait l'appliance), découverte de sous-domaines, tests de charge.
 
 **Ouvertes**
 - Aucune à ce jour.
 
-## 15. Fonctionnalités retenues (F1–F20, G1–G20, H1–H10, I1–I26, J1–J16, K1–K16, M1–M8, P1–P7, Q1–Q10, V1–V10, W1–W20)
+## 15. Fonctionnalités retenues (F1–F20, G1–G20, H1–H10, I1–I26, J1–J16, K1–K16, M1–M8, P1–P7, Q1–Q10, T1–T10, V1–V10, W1–W20)
 
 ### Console
 | # | Fonctionnalité | Ce qu'elle doit faire |
@@ -630,6 +632,22 @@ Retenues le 2026-12-25 (décision de Vincent). But : moins de bruit et moins de 
 | Q8 | Contre-expertise par IA | Seconde passe qui tente de réfuter puis de prouver un résultat à partir du chemin de Q1 ; désaccord = « à vérifier par une personne » ; ne ferme rien ; mesurée par I23 |
 | Q9 | Fiabilité mesurée par règle | Jugements des personnes comptés par outil et par règle, par projet et pour l'appliance ; rien avant 5 jugements ; ni règle de tri ni compte non humain ; règle bruyante signalée avec deux remèdes : règle de tri F4 limitée à un dossier, ou mise de côté datée et motivée, hors de « À corriger » mais jamais hors du verdict |
 | Q10 | Preuve croisée SAST et DAST | Résultat de code et résultat dynamique sur la même route reliés : « prouvé », en tête de liste ; l'absence de preuve ne baisse jamais la priorité |
+
+### Applications en ligne (T1–T10)
+Retenues le 2026-12-25 (décision de Vincent). Détail : `docs/APPLICATIONS-EN-LIGNE.md`. But : tester sans la gêner une application qui sert déjà ses utilisateurs, et dire honnêtement ce qui a été atteint.
+
+| # | Fonctionnalité | Ce qu'elle doit faire |
+|---|---|---|
+| T1 | Mode production sûr et détection de blocage | Cadence adaptée à une application qui sert de vrais utilisateurs, baissée puis arrêtée si elle souffre ; pare-feu applicatif, limitation de débit ou erreurs reconnus ; un test bloqué ou arrêté est non concluant (G13), avec sa raison et comment autoriser l'appliance ; page « Applications en ligne » |
+| T2 | Surveillance planifiée | Test en lecture seule chaque semaine pour toute application permanente, même sans commit, dans une plage horaire choisie ; seuls les écarts avec le passage précédent sont signalés ; historique et comparaison par application |
+| T3 | Parcours connecté vérifié | Compte de test chiffré, connexion rejouée par le navigateur confiné, repère visible seulement connecté vérifié avant et pendant le test ; identifiants jamais transmis au modèle ; ni captcha ni clé physique |
+| T4 | Routes du code et routes en ligne | Routes trouvées dans le code (I22) comparées à ce que l'application en ligne expose : route sans garde joignable, route inconnue du code, route du code absente ; `GET` et `HEAD` seulement en production |
+| T5 | Tests d'API | Description OpenAPI ou GraphQL du dépôt ou de l'application, tests générés par Schemathesis (MIT) ; `GET` seulement en production, complet en recette |
+| T6 | Sessions et droits par rôle | Deux comptes de test de rôles différents : pages et données de l'un demandées par l'autre, durée et fermeture de session ; reprend P7 ; lecture seule en production, preuve relevée |
+| T7 | Scripts et bibliothèques réellement servis | Bibliothèques JavaScript relevées dans les pages servies et comparées à la base Retire.js (Apache-2.0) hors ligne ; scripts tiers listés, jamais analysés |
+| T8 | TLS, certificats et DNS | Protocoles, chiffrements, chaîne et échéance du certificat (SSLyze, AGPL-3.0) ; enregistrements DNS lus par le helper root ; alerte avant échéance |
+| T9 | Version en ligne et version validée | Fichiers publics ou version annoncée comparés à la dernière release acceptée par le gate ; « inconnu » n'est jamais « conforme » |
+| T10 | Nouvelle faille exploitée | Un avis à haut risque de la veille (W13) lance aussitôt le seul modèle Nuclei correspondant sur les applications en ligne concernées ; index des modèles publié plus souvent |
 
 ### Délais d'analyse (V1–V10)
 Retenus le 2026-11-24. Référence : **2 vCPU / 4 Go** (D6). Gains estimés, **mesurés** par une batterie de référence en CI (conteneurs bornés à 2 vCPU / 4 Go, même jeu de dépôts à chaque version) ; une régression de plus de 15 % est signalée. Aucune optimisation n'affaiblit G11 (reproductibilité), G13 (échec par défaut) ni le confinement (section 6.4). Complètent G17 et G18.

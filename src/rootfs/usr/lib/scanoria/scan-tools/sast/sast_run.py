@@ -173,7 +173,7 @@ FLOW_KINDS = (("Source", "source"), ("Sink", "sink"), ("Call", "call"))
 
 
 def tidy_flow(res):
-    """1.5.1 (Q1) : chemin de la donnée, de l'entrée au puits. Un seul chemin, au plus
+    """1.6.1 (Q1) : chemin de la donnée, de l'entrée au puits. Un seul chemin, au plus
     MAX_FLOW_STEPS étapes (l'entrée et le puits toujours gardés), chemins relatifs,
     extraits bornés. Une étape hors de /src rend le chemin faux : il est retiré."""
     steps = []
@@ -305,7 +305,7 @@ def stage_configs(configs, work=None):
     return names
 
 
-# 1.5.1 (Q1) : suivi de la donnée entre fichiers, en plus de la passe principale.
+# 1.6.1 (Q1) : suivi de la donnée entre fichiers, en plus de la passe principale.
 # (profondeur d'appels, délai par règle, délai de la passe) : la seconde passe ne
 # sert que si une règle a dépassé son délai, à une profondeur moindre.
 INTERFILE_PASSES = ((3, 15, 240), (1, 30, 180))

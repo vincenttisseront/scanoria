@@ -260,6 +260,7 @@ class Lease:
     def env_plain(self):
         return {"SCANORIA_DAST_URL": self.rec["url"], "SCANORIA_DAST_HOST": self.rec["host"],
                 "SCANORIA_DAST_PORT": str(self.rec["port"]), "SCANORIA_DAST_MODE": self.d["mode"],
+                "SCANORIA_DAST_KIND": str(self.rec.get("kind")),   # cadence de la garde (1.6.0, guard.py)
                 "SCANORIA_DAST_TARGET_ID": self.rec["target_id"]}
 
     def secret_env(self):
@@ -410,4 +411,5 @@ class TestbedLease:
     def env(self):
         return {"SCANORIA_DAST_URL": self.url, "SCANORIA_DAST_HOST": self.gateway,
                 "SCANORIA_DAST_PORT": str(self.port), "SCANORIA_DAST_MODE": self.mode,
-                "SCANORIA_DAST_TARGET_ID": TESTBED_TARGET_ID, "SCANORIA_TESTBED": "1"}
+                "SCANORIA_DAST_TARGET_ID": TESTBED_TARGET_ID, "SCANORIA_DAST_KIND": "ephemeral",
+                "SCANORIA_TESTBED": "1"}

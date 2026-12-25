@@ -325,6 +325,7 @@ class Agent:
         self.guided_pages = set()
         self.steps = 0
         self.stopped = "complete"
+        self.statuses = []      # 1.6.0 (T1) : code HTTP de chaque page ouverte par l'exploration
         self.phase = "explore"  # origine déclarée au courtier pour son journal (explore, probe, model)
         self.kind = "explore"   # 1.1.44 : nature de la sonde, pour le détail du journal
         self.refused = 0        # actions du courtier refusées ou en échec (cible injoignable, page bloquée…)
@@ -392,8 +393,12 @@ class Agent:
                 continue
             seen.add(k)
             # 1.2.7 : la première page est rechargée une fois (démarrage à froid de la cible ou du navigateur).
-            if self.call("goto", url=url) is None and (url != self.target.url or self.call("goto", url=url) is None):
+            opened = self.call("goto", url=url)
+            if opened is None and url == self.target.url:
+                opened = self.call("goto", url=url)
+            if opened is None:
                 continue
+            self.statuses.append(opened.get("http_status"))
             page = self.call("read")
             if page is None or not same_origin(self.target, page.get("url") or ""):
                 continue
@@ -765,9 +770,33 @@ def main(argv):
     props = {"pages": len(agent.pages), "forms": len(agent.forms), "guided_steps": agent.steps,
              "model_calls": agent.model.calls, "model_errors": agent.model.errors, "stopped": agent.stopped,
              "model": relay.model}
+    reach = access(agent)
+    if reach:
+        props["scanoria"] = {"access": reach}
     dastai.write_sarif(out, dastai.document(TOOL, VERSION, INFO_URI, rules, results, props))
     sys.stderr.write(summary(agent, mask) + "\n")
     return 0
+
+
+def access(agent):
+    """Accès à la cible (1.6.0, T1), comme la garde de ZAP et Nuclei : si l'exploration n'a ouvert aucune page,
+    ou seulement des pages refusées ou en erreur, le test n'a pas eu lieu. None : codes inconnus, non mesuré."""
+    if not agent.statuses:
+        return {"state": "unreachable", "reason": "no-response", "probes": 0, "refused": 0}
+    seen = [s for s in agent.statuses if isinstance(s, int)]
+    if not seen:
+        return None
+    refused = [s for s in seen if s in (403, 429)]
+    failing = [s for s in seen if s >= 500]
+    state, reason = "reached", None
+    if len(refused) + len(failing) == len(seen):
+        if len(failing) > len(refused):
+            state, reason = "degraded", "errors"
+        else:
+            state, reason = "blocked", "throttled" if refused[-1] == 429 else "refused"
+    elif all(s == 401 for s in seen):
+        state, reason = "auth-required", "login"
+    return {"state": state, "reason": reason, "probes": len(seen), "refused": len(refused), "last_status": seen[-1]}
 
 
 def summary(agent, mask):

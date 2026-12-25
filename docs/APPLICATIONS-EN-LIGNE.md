@@ -1,0 +1,72 @@
+# Tests des applications déjà en ligne (T1–T10)
+
+> Étude du 2026-12-25, retenue le même jour (`CLAUDE.md`, sections 13 à 15, fonctionnalités T1–T10).
+> Base : Scanoria 1.4.21. Versions et licences des outils cités **à revérifier** à l'intégration (section 5 de `CLAUDE.md`).
+
+## 1. But
+
+Une application qui sert de vrais utilisateurs ne se teste pas comme une recette : le test ne doit pas la gêner, une protection placée devant elle peut le refuser, et elle change sans qu'un commit le dise. La série 1.6 ajoute dix tests pensés pour ce cas, chacun avec son écran.
+
+## 2. Règles communes
+
+- Rien n'est testé hors d'une cible DAST déclarée et attestée par un administrateur (section 6.5).
+- Sur une application permanente, les tests lisent seulement (`GET`, `HEAD`). Le mode actif garde sa confirmation.
+- **« Non atteint » n'est jamais « sain »** : un test refusé, arrêté ou incomplet est non concluant (G13), et la console n'affiche jamais « 0 résultat » pour lui.
+- Aucun nouveau test ne change seul un verdict par une règle nouvelle.
+- Les réponses de l'application sont des données hostiles : rien n'en est recopié hors de ce qu'un résultat demande.
+
+## 3. Fonctionnalités et versions
+
+| # | Fonctionnalité | Version |
+|---|---|---|
+| T1 | Mode production sûr et détection de blocage | 1.6.0 |
+| T2 | Surveillance planifiée, avec comparaison d'un passage à l'autre | à suivre |
+| T3 | Parcours connecté vérifié (compte de test, navigateur confiné) | à suivre |
+| T4 | Routes du code comparées aux routes en ligne | à suivre |
+| T8 | TLS, certificats et DNS | à suivre |
+| T7 | Scripts et bibliothèques réellement servis | à suivre |
+| T6 | Sessions et droits par rôle, avec deux comptes de test | à suivre |
+| T5 | Tests d'API à partir de leur description | à suivre |
+| T10 | Vérification immédiate d'une nouvelle faille exploitée | à suivre |
+| T9 | Version en ligne comparée à la version validée | à suivre |
+
+![Liste des applications en ligne](captures/applications-en-ligne/liste.webp)
+
+## 4. T1 : mode production sûr et détection de blocage
+
+### 4.1 Constat
+Mesure faite le 2026-12-25 avec Nuclei 3.11.1 et les réglages de la 1.4.21, contre une application locale qui répond « 403 » à tout, comme un pare-feu applicatif : 8 067 requêtes en 2 min 46 s, jusqu'à 100 en une seconde, dix constats d'en-têtes manquants et un code de sortie 0. L'analyse paraissait réussie alors que rien de l'application n'avait été vu.
+
+### 4.2 La garde
+`scan-tools/dast/guard.py` entoure ZAP et Nuclei. Elle pose elle-même de petites requêtes `GET`, trois avant l'outil puis une toutes les cinq secondes :
+
+| État | Sens | Concluant |
+|---|---|---|
+| `reached` | l'application a répondu normalement du début à la fin | oui |
+| `filtered` | elle répond, mais une protection écarte une partie des requêtes | oui, et dit |
+| `auth-required` | elle demande une connexion (401 ou renvoi vers une page de connexion) : seule sa porte est testée | oui, et dit |
+| `blocked` | page de blocage ou de vérification, 429 ou 403 sur tout, ou renvoi vers une autre adresse que la cible | non |
+| `degraded` | test arrêté : erreurs répétées, ou lenteur même à la cadence minimale | non |
+| `unreachable` | aucune réponse avant le test | non |
+
+Un test bloqué dès le départ s'arrête après trois ou quatre requêtes. Pendant le test, trois signes de suite sont nécessaires pour s'arrêter, un seul 429 suffit pour ralentir.
+
+### 4.3 Cadence
+| Cible | Départ | Minimum | Maximum |
+|---|---|---|---|
+| permanente, ou nature inconnue | 15 requêtes par seconde | 5 | 25 |
+| éphémère (recette) | 50 | 10 | 50 |
+
+La cadence de Nuclei est revue entre deux lots de 400 modèles. ZAP n'a pas de limite de débit globale : sur une application permanente, il explore avec un seul fil, et son mode actif espace ses requêtes.
+
+### 4.4 Reconnaître et autoriser l'appliance
+ZAP et Nuclei envoient l'en-tête `X-Scanoria-Scan: <identifiant de la cible>`. Quelques requêtes brutes de Nuclei n'ont pas cet en-tête. Il sert à reconnaître le test dans les journaux, **pas à l'autoriser** : n'importe qui peut l'envoyer. La règle sûre porte sur l'adresse publique de sortie du réseau de l'appliance.
+
+![Une application dont le test a été bloqué](captures/applications-en-ligne/bloquee.webp)
+
+### 4.5 Limites connues
+- Une protection qui rend une fausse page en 200, sans marque connue, n'est pas reconnue.
+- Un ZAP arrêté en cours de route n'a pas de rapport : ses constats partiels sont perdus, et le module est non concluant.
+- La garde ne vérifie pas le certificat de la cible, comme ZAP et Nuclei : une application dont le certificat est autosigné ou expiré doit pouvoir être testée, et son adresse est déjà épinglée. Les deux alertes SonarQube correspondantes (S5527, S4830) sont acceptées pour cette seule sonde, à revoir avant le 25 juin 2027.
+- L'agent navigateur ne ralentit pas : il ouvre une page à la fois, et signale seulement qu'il n'a vu que des refus.
+- Les tests antérieurs à la 1.6.0 n'ont pas de mesure d'accès ; la console le dit.

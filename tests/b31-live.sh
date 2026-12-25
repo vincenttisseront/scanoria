@@ -202,7 +202,7 @@ if [[ -n "${IMG[opengrep]:-}" ]]; then
 	cp -R "$ROOT/modules/opengrep/testbed/." "$TMP/og-src/"
 	printf 'def f(x):\n    print(x)\n' > "$TMP/og-src/app/extra.py"
 	# 1.2.1 (P2) : règles de teinte maison, par le vrai moteur.
-	# 1.5.1 (Q1) : tous les cas annotés, entre fonctions et entre fichiers.
+	# 1.6.1 (Q1) : tous les cas annotés, entre fonctions et entre fichiers.
 	cp -R "$ROOT/tests/fixtures/opengrep/." "$TMP/og-src/"
 	R=$(scan opengrep "$TMP/og-src" "[{\"slug\": \"interne\", \"engine\": \"opengrep\", \"version\": 2, \"sha256\": \"$GOOD\"}]")
 	last_scan

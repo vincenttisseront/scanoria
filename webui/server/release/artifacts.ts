@@ -64,7 +64,7 @@ export interface SarifRow {
   status: string
   category: string
   secret_type: string | null
-  /** 1.5.1 (Q1) : chemin de la donnée. */
+  /** 1.6.1 (Q1) : chemin de la donnée. */
   data_flow?: DataFlowStep[] | null
 }
 

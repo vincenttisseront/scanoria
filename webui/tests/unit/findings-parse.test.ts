@@ -198,7 +198,7 @@ describe('findings : documents hostiles', () => {
     expect(f.message!.length).toBeLessThanOrEqual(4000)
   })
 
-  it('1.5.1 : chemin de la donnée (codeFlows), masqué, borné, écarté si une étape est fausse ou pour un secret', () => {
+  it('1.6.1 : chemin de la donnée (codeFlows), masqué, borné, écarté si une étape est fausse ou pour un secret', () => {
     const at = (uri: unknown, startLine: unknown, text = 'x = y', kinds?: unknown) => ({ kinds, location: { physicalLocation: { artifactLocation: { uri }, region: { startLine, snippet: { text } } } } })
     const parse = (steps: unknown, rule = 'r', extra: Record<string, unknown> = {}) =>
       parseSarif(sarif([{ ...result(rule, 'b.js', 'x'), ...extra, codeFlows: [{ threadFlows: [{ locations: steps }] }] }]), ctx).findings[0]!.dataFlow
@@ -216,7 +216,7 @@ describe('findings : documents hostiles', () => {
     expect(parseSarif({ ...sarif([{ ...result('k', 'b.js', 'x'), codeFlows: [{ threadFlows: [{ locations: steps }] }] }]) }, { moduleId: 'gitleaks', moduleCategories: ['secrets'] }).findings[0]!.dataFlow).toBeUndefined()
   })
 
-  it('1.5.1 : suivi entre fichiers incomplet lu dans les propriétés de l’enveloppe, jamais d’un document externe', () => {
+  it('1.6.1 : suivi entre fichiers incomplet lu dans les propriétés de l’enveloppe, jamais d’un document externe', () => {
     const doc = (interfile: unknown, rules?: unknown) => sarif([], [], { properties: { scanoria: { interfile, interfile_late_rules: rules } } })
     expect(parseSarif(doc('partial', ['scanoria-a', 3, '<b>x</b>']), ctx).interfile).toEqual({ state: 'partial', rules: ['scanoria-a'] })
     expect(parseSarif(doc('failed'), ctx).interfile).toEqual({ state: 'failed', rules: [] })

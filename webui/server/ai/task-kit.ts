@@ -105,7 +105,7 @@ export interface FindingInput {
   malicious: boolean
   secret_type: string | null
   snippet: string | null
-  /** 1.5.1 (Q1) : chemin de la donnée ; absent sans chemin, pour garder l'empreinte d'entrée des autres. */
+  /** 1.6.1 (Q1) : chemin de la donnée ; absent sans chemin, pour garder l'empreinte d'entrée des autres. */
   data_flow?: { kind: string, at: string, code: string }[]
 }
 

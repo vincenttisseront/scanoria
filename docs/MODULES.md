@@ -751,7 +751,7 @@ revérifier la licence, remplir le gabarit commenté de
   sont sous Semgrep Rules License : usage interne, redistribution interdite) ;
   sans jeu rattaché au profil, il n'est pas planifié (trou de couverture
   `no-ruleset`) et le runner le marque `skipped` (`E_RULESET_NONE`).
-- **Suivi de la donnée (1.5.1, Q1)** : la passe principale d'Opengrep suit la
+- **Suivi de la donnée (1.6.1, Q1)** : la passe principale d'Opengrep suit la
   donnée entre fonctions (`--taint-intrafile --dataflow-traces`). Si un jeu a
   une règle `mode: taint` avec `options.interfile: true` (règles maison ou jeu
   G4), une seconde passe la suit entre fichiers, à 3 appels de profondeur, puis à
@@ -1189,6 +1189,12 @@ couverture, jamais « absente » (G13).
   `dos`, `fuzz`, `bruteforce`, `oast`, `default-login`). Le mode actif demande une modale de
   confirmation d'un administrateur, tracée dans l'audit, puis une analyse
   qui le demande ; sinon le runner refuse (`E_DAST_TARGET_REFUSED`).
+- **Garde (1.6.0, `docs/APPLICATIONS-EN-LIGNE.md`)** : `guard.py` sonde la
+  cible avant et pendant ZAP et Nuclei. Pare-feu applicatif, limitation de
+  débit, erreurs répétées ou lenteur : la cadence baisse, puis l'outil est
+  arrêté et l'exécution déclarée en échec, donc non concluante (G13), avec la
+  raison dans `run.properties.scanoria.access`. La console en garde l'état par
+  module (table `dast_access`) et le montre dans **Applications en ligne**.
 - **Sorties** : l'enveloppe `scan-tools/dast/dast_run.py` construit le plan
   de ZAP ou la commande de Nuclei depuis la cible, puis convertit le rapport
   JSON de ZAP et le JSONL de Nuclei en SARIF 2.1.0, sans requête, réponse,
