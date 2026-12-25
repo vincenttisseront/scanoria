@@ -177,6 +177,7 @@ const navItems = computed<NavEntry[]>(() => {
     { label: t('veille.nav'), icon: 'i-lucide-rss', to: '/veille', active: under('/veille') },
     ...group('follow', t('nav.groups.follow'), 'i-lucide-clipboard-list', [
       session.can('admin') && { label: t('triage.approvals.nav'), icon: 'i-lucide-stamp', to: '/findings/approvals', active: under('/findings/approvals'), badge: pendingBadge },
+      { label: t('reliability.nav'), icon: 'i-lucide-target', to: '/findings/reliability' },
       { label: t('components.nav'), icon: 'i-lucide-boxes', to: '/components', active: under('/components') },
       { label: t('reports.nav'), icon: 'i-lucide-file-chart-column', to: '/reports', active: under('/reports') },
       { label: t('health.nav'), icon: 'i-lucide-activity', to: '/scans/health', active: under('/scans/health') },

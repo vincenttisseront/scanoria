@@ -230,7 +230,7 @@ export async function countMasked(db: Queryable, filter: Omit<FindingFilter, 'li
   // nosemgrep: scanoria-js-sql-concat -- fragments internes, valeurs liées ($n), revu en 1.4.9
   const r = await db.query<{ reason: MaskReason, n: number }>(
     `SELECT m.reason, count(*)::int AS n FROM (
-       SELECT (array_agg(x.reason ORDER BY array_position(ARRAY['to-revoke', 'awaiting-fix', 'annotated', 'not-applicable', 'already-fixed', 'practice', 'minor', 'closed'], x.reason)))[1] AS reason
+       SELECT (array_agg(x.reason ORDER BY array_position(ARRAY['to-revoke', 'awaiting-fix', 'annotated', 'not-applicable', 'demoted', 'already-fixed', 'practice', 'minor', 'closed'], x.reason)))[1] AS reason
          FROM (SELECT f.project_id, ${key} AS key, ${maskReasonSql(listReasons(filter))} AS reason
                  FROM findings f JOIN projects p ON p.id = f.project_id ${intelJoin('f')} ${clause}) x
         GROUP BY x.project_id, x.key HAVING bool_and(x.reason IS NOT NULL)) m

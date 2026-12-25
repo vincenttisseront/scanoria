@@ -132,6 +132,8 @@ s'ouvre d'un clic :
   est mal borné et aucun autre outil ne signale la faille ;
 - **Qualité et bonnes pratiques** : qualité du code, versions de paquets non
   figées, HEALTHCHECK absent… ; le filtre « qualité » affiche aussi la qualité ;
+- **Règle mise de côté** : une personne a écarté cette règle, peu fiable ici,
+  jusqu'à une date donnée (section 5) ;
 - **Faibles et informatifs** : un filtre sur ces gravités les affiche aussi.
 
 Les vulnérabilités d'une même version d'un composant tiennent sur **une ligne**,
@@ -192,6 +194,16 @@ Chaque résultat a un statut : `nouveau`, `confirmé`, `faux positif`,
   motif et une date de fin. Un administrateur l'approuve ou la refuse ; elle
   redevient bloquante à son échéance. Vous ne pouvez pas approuver votre
   propre demande, ni une exception qui concerne votre propre commit.
+- **Fiabilité des règles** (menu *Suivi*) : ce que valent les outils et leurs
+  règles d'après vos jugements. Un résultat confirmé, un risque accepté ou un
+  secret révoqué compte pour la règle, un faux positif compte contre elle.
+  Rien n'est conclu avant 5 jugements, et ni les règles de tri ni les comptes
+  « agent » ou « bot » ne comptent. Pour une règle *bruyante* (au moins 80 % de
+  faux positifs), la page propose une règle de tri limitée au dossier de ses
+  faux positifs, ou de la **mettre de côté** avec un motif et une date de fin :
+  ses résultats quittent « À corriger », sauf ceux qui sont critiques, exploités,
+  des secrets ou bloquants. **Le verdict ne change pas.** Pour toute
+  l'appliance, il faut être administrateur.
 - **Mes résultats** : les résultats qui vous sont affectés par le fichier
   `CODEOWNERS` du dépôt.
 

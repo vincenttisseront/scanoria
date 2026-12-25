@@ -12,7 +12,7 @@ import {
   Activity, AppWindow, BellRing, Bot, BookOpen, Boxes, Bug, ClipboardList, Container, FileChartColumn, FileCode2,
   FileCog, FolderGit2, Gauge, Globe, HardDrive, HardDriveDownload, IdCard, Info, KeyRound, Layers, LayoutDashboard,
   LayoutGrid, ListChecks, PackageCheck, PackageOpen, Plug, Radar, RefreshCw, Rss, Scale, ScanSearch, ScrollText,
-  Server, ShieldCheck, ShieldUser, Sparkles, Stamp, Ticket, Users,
+  Server, ShieldCheck, ShieldUser, Sparkles, Stamp, Target, Ticket, Users,
 } from 'lucide-react'
 import type { Role } from '#shared/schemas'
 
@@ -72,11 +72,12 @@ export function buildNav(c: NavContext): NavSection[] {
       entries: [
         link(c.t('projects.nav'), FolderGit2, '/projects', under('/projects')),
         link(c.t('scans.nav'), ScanSearch, '/scans', under('/scans') && !under('/scans/health')),
-        link(c.t('nav.findings'), ListChecks, '/findings', under('/findings') && !under('/findings/approvals')),
+        link(c.t('nav.findings'), ListChecks, '/findings', under('/findings') && !under('/findings/approvals') && !under('/findings/reliability')),
         link(c.t('online.nav'), Globe, '/applications', under('/applications')),
         link(c.t('veille.nav'), Rss, '/veille', under('/veille')),
         ...group('follow', c.t('nav.groups.follow'), ClipboardList, [
           c.can('admin') && link(c.t('triage.approvals.nav'), Stamp, '/findings/approvals', under('/findings/approvals'), pending),
+          link(c.t('reliability.nav'), Target, '/findings/reliability', under('/findings/reliability')),
           link(c.t('components.nav'), Boxes, '/components', under('/components')),
           link(c.t('reports.nav'), FileChartColumn, '/reports', under('/reports')),
           link(c.t('health.nav'), Activity, '/scans/health', under('/scans/health')),
