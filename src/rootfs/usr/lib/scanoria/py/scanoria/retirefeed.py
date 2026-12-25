@@ -34,7 +34,7 @@ GHSA_RE = re.compile(r"GHSA(?:-[0-9a-z]{4}){3}\Z")
 REPLACE_RE = re.compile(r"/(.*[^\\])/([^/]+)/\Z", re.DOTALL)
 
 
-LOOKBEHIND_RE = re.compile(r"\(§§version§§\)\(\?<=((?:\[[^\]]*\]|\\.|\{[0-9,]+\}|[^()\\\[])+)\)")
+LOOKBEHIND_RE = re.compile(r"\(§§version§§\)\(\?<=((?:\[[^\]]*\]|\\.|[^()\\\[])+)\)")
 
 
 class Invalid(Exception):

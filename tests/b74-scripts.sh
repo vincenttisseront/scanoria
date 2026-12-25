@@ -64,6 +64,9 @@ for bad, name in ((dict(list(doc.items())[:10]), "trop pauvre"), ([], "sans list
         check("document %s refusé" % name, True)
 check("intervalle illisible : jamais élargi", rf.vulnerability(vuln("1.0 ou plus")) is None and rf.vulnerability(vuln()) is None)
 check("fin de version : seul un numéro complet est repris ; nom de fichier valide une fois entouré", rf.pattern("filecontent", "v%s(?<=\\d)" % V) == "v(%s)(?<=\\d)" % rf.VERSION and rf.pattern("filename", "(?i)a-%s" % V) is None)
+t0 = time.monotonic()
+rf.pattern("filecontent", V + "(?<=" + "{1}" * 600)
+check("motif hostile : lu sans délai (retour arrière borné)", time.monotonic() - t0 < 5)
 check("format connu des bases et des lots", "retire-json" in feeds.INTEL_FORMATS)
 
 # --- Reconnaissance --------------------------------------------------------------------------------
