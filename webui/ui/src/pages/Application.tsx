@@ -22,10 +22,11 @@ import { Text } from '@astryxdesign/core/Text'
 import { useToast } from '@astryxdesign/core/Toast'
 import { VStack } from '@astryxdesign/core/VStack'
 import { Copy, RefreshCw } from 'lucide-react'
-import { accessConclusive, accessReasonText, SCAN_ID_HEADER, type ModuleAccess, type OnlineApplication, type OnlineScan } from '#shared/online'
+import { accessConclusive, accessReasonText, SCAN_ID_HEADER, type ModuleAccess, type Monitoring, type OnlineApplication, type OnlineScan } from '#shared/online'
 import { scanState } from '../components/dashboard/RecentScans'
 import { ErrorAlert } from '../components/ErrorAlert'
 import { AccessBadge, OpenFindings, shownState } from '../components/online/access'
+import { ChangesPanel, MonitoredBadge, MonitoringPanel } from '../components/online/monitoring'
 import { Panel } from '../components/Panel'
 import { useFormat } from '../lib/format'
 import { useI18n } from '../lib/i18n'
@@ -33,7 +34,7 @@ import { useSession } from '../lib/session'
 import { useLiveQuery } from '../lib/useLiveQuery'
 import { PageFrame } from '../shell/PageFrame'
 
-interface Detail { application: OnlineApplication, scans: OnlineScan[] }
+interface Detail { application: OnlineApplication, scans: OnlineScan[], monitoring: Monitoring | null }
 
 /** Faits mesurés d'un outil ; une mesure absente n'est pas affichée. */
 function ModuleFacts({ m }: { m: ModuleAccess }) {
@@ -96,7 +97,12 @@ function ScanRow({ scan }: { scan: OnlineScan }) {
       href={`/scans/${encodeURIComponent(scan.id)}`}
       label={t('online.scan', { number: scan.number })}
       description={[fmt.date(scan.finished_at ?? scan.queued_at), te(state.key) ? t(state.key) : scan.status, scan.mode && t(`online.modes.${scan.mode}`)].filter(Boolean).join(' · ')}
-      endContent={scan.access ? <AccessBadge state={scan.access} /> : undefined}
+      endContent={(
+        <HStack gap={1} wrap="wrap" hAlign="end">
+          {scan.monitored && <MonitoredBadge />}
+          {scan.access && <AccessBadge state={scan.access} />}
+        </HStack>
+      )}
       data-testid={`history-${scan.id}`}
     />
   )
@@ -143,6 +149,8 @@ function Content({ detail, reload }: { detail: Detail, reload: () => Promise<voi
         <OpenFindings counts={app.findings} partial={app.findings_partial} />
         {app.findings_at && <Text type="supporting" color="secondary">{t('online.findingsFrom', { date: fmt.date(app.findings_at) })}</Text>}
       </Panel>
+      <ChangesPanel targetId={app.id} scans={detail.scans} />
+      {detail.monitoring && <MonitoringPanel targetId={app.id} monitoring={detail.monitoring} onSaved={reload} />}
       <Panel title={t('online.historyTitle')} testId="history">
         {detail.scans.length
           ? <VStack as="ul" gap={0}>{detail.scans.map(s => <ScanRow key={s.id} scan={s} />)}</VStack>

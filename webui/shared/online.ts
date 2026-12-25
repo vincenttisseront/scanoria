@@ -101,6 +101,8 @@ export interface OnlineScan {
   finished_at: string | null
   access: AccessState | null
   modules: ModuleAccess[]
+  /** Lancé par la surveillance (T2). */
+  monitored: boolean
 }
 
 export interface SeverityCounts { critical: number, high: number, medium: number, low: number, info: number }
@@ -129,4 +131,29 @@ export interface OnlineApplication {
   /** Test dont viennent ces résultats. */
   findings_scan_id: string | null
   findings_at: string | null
+}
+
+/** T2 (1.6.1) : surveillance hebdomadaire, en lecture seule. */
+export interface MonitoringSettings { enabled: boolean, hour_from: number, hour_to: number }
+export const MONITOR_DEFAULTS: MonitoringSettings = { enabled: true, hour_from: 1, hour_to: 5 }
+
+export interface Monitoring extends MonitoringSettings {
+  /** Pourquoi l'application n'est pas surveillée ; null : elle l'est. */
+  reason: 'ephemeral' | 'no-project' | 'target-inactive' | 'no-send' | 'disabled' | null
+  /** Prochain départ au plus tôt. */
+  next_at: string | null
+}
+
+export interface ChangeItem { id: string, tool: string, rule_id: string, severity: string, title: string, path: string | null }
+
+/** Écarts d'un test avec le précédent, outil par outil. */
+export interface OnlineChanges {
+  scan_id: string
+  introduced: ChangeItem[]
+  /** Seulement pour les outils qui ont vu toute l'application. */
+  gone: ChangeItem[]
+  introduced_total: number
+  gone_total: number
+  compared: { module_id: string, previous_scan_id: string, complete: boolean }[]
+  not_compared: { module_id: string, reason: 'not-reached' | 'first-test' }[]
 }

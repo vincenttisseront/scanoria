@@ -106,6 +106,12 @@ comme bon : la page dit pourquoi, et comment laisser passer l'appliance dans
 votre pare-feu. Les résultats affichés viennent du dernier test qui a atteint
 l'application.
 
+Une application permanente est retestée **chaque semaine**, en lecture seule,
+la nuit, même si le code n'a pas changé. Sa page montre les **changements
+depuis le test précédent**, et un opérateur peut y régler la plage de départ ou
+couper la surveillance. Vous n'êtes prévenu que s'il y a du nouveau
+(notification « Changement sur une application en ligne »).
+
 ## 4. Lire les résultats
 
 **Résultats** réunit ce que tous les outils ont trouvé, dans un format

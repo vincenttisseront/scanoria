@@ -30,6 +30,8 @@ export const NOTIFY_EVENTS = [
   'veille.alert',
   // 1.3.6 (W18) : résumé de veille hebdomadaire (faits sans IA, résumé IA joint).
   'veille.weekly',
+  // 1.6.1 (T2) : écart relevé par la surveillance d'une application en ligne.
+  'online.changed',
 ] as const
 export type NotifyEvent = (typeof NOTIFY_EVENTS)[number]
 
@@ -64,6 +66,7 @@ export const EVENT_MIN_ROLE: Record<NotifyEvent, NotifyRole> = {
   'module.update-failed': 'admin',
   'veille.alert': 'viewer',
   'veille.weekly': 'viewer',
+  'online.changed': 'viewer',
 }
 
 export function roleAllows(role: string, event: NotifyEvent): boolean {
@@ -244,6 +247,7 @@ const EVENT_LABELS: Record<'fr' | 'en', Record<NotifyEvent, Labels>> = {
     'module.update-failed': { subject: 'Mise à jour de module en échec', intro: 'La mise à jour d\'un module a échoué ou a été différée : la version précédente est gardée (retour arrière automatique si besoin).' },
     'veille.alert': { subject: 'Alerte de veille', intro: 'Un avis à haut risque touche un projet : vulnérabilité exploitée, exploit outillé publié ou paquet malveillant. Un ticket et une PR de montée de version suivent quand ils sont possibles.' },
     'veille.weekly': { subject: 'Résumé de veille de la semaine', intro: 'Ce que la veille a vu la semaine dernière pour nos projets, calculé sans IA ; le résumé rédigé, s’il est joint, est proposé par IA.' },
+    'online.changed': { subject: 'Changement sur une application en ligne', intro: 'La surveillance a trouvé du nouveau sur une application en ligne, ou n\'arrive plus à l\'atteindre.' },
   },
   en: {
     'scan.failed': { subject: 'Scan failed', intro: 'A scan could not complete.' },
@@ -268,6 +272,7 @@ const EVENT_LABELS: Record<'fr' | 'en', Record<NotifyEvent, Labels>> = {
     'module.update-failed': { subject: 'Module update failed', intro: 'A module update failed or was postponed: the previous version is kept (automatic rollback when needed).' },
     'veille.alert': { subject: 'Vulnerability watch alert', intro: 'A high-risk advisory affects a project: exploited vulnerability, weaponized exploit published or malicious package. A ticket and an upgrade PR follow when possible.' },
     'veille.weekly': { subject: 'Weekly vulnerability watch summary', intro: 'What the vulnerability watch saw last week for our projects, computed without AI; the written summary, when attached, is proposed by AI.' },
+    'online.changed': { subject: 'Change on an online application', intro: 'Monitoring found something new on an online application, or can no longer reach it.' },
   },
 }
 
@@ -324,6 +329,11 @@ const FACT_LABELS: Record<string, { fr: string, en: string }> = {
   open_high_risk: { fr: 'Avis à haut risque encore ouverts', en: 'High-risk advisories still open' },
   withdrawn: { fr: 'Avis retirés', en: 'Withdrawn advisories' },
   stale_sources: { fr: 'Bases de veille trop anciennes', en: 'Watch databases too old' },
+  // 1.6.1 (T2) : surveillance d'une application en ligne.
+  application: { fr: 'Application', en: 'Application' },
+  online_new: { fr: 'Résultats apparus', en: 'New findings' },
+  online_gone: { fr: 'Résultats disparus', en: 'Findings gone' },
+  online_access: { fr: 'Accès perdu', en: 'Access lost' },
   partial: { fr: 'Faits partiels (plus de 5 000 résultats ouverts)', en: 'Partial facts (more than 5,000 open findings)' },
 }
 

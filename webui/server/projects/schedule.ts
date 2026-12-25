@@ -24,20 +24,22 @@ import { runCiIntegration } from '../ci/integration'
 import { nightlyFullScans, pollPullRequests } from '../forges/poll'
 import { pollReleases } from '../release/poll'
 import { forgeAlertsPass } from '../forges/alerts'
+import { monitorPass } from '../online/monitor'
 import { getProject, projectClient, refreshDetection, type ProjectRow } from './service'
 import { branchState, logSkipped } from './unchanged'
 
-/** Contrat 4 (chantier C) : webui/server/scans/enqueue.ts. */
 /** Base passée à enqueueScan : un pool (il ouvre sa propre transaction). */
 export type ScheduleDb = Queryable & Pick<pg.Pool, 'connect'>
 
+/** Contrat 4 (chantier C) : webui/server/scans/enqueue.ts. */
 export type EnqueueScan = (db: ScheduleDb, input: {
   projectId: string
   ref: string
   commit?: string | null
-  trigger: ScanTrigger
+  trigger: ScanTrigger | 'dast'
   profileSlug?: string | null
   requestedBy?: number | null
+  dast?: { targetId: string, mode: 'passive' } | null
 }) => Promise<{ scanId: string, number: number }>
 
 export interface ScheduleResult {
@@ -239,6 +241,10 @@ export async function runProjectSchedules(db: ScheduleDb, now: Date, enqueue: En
   // Ses erreurs (forge injoignable, tags illisibles) sont journalisées et retentées avec recul.
   const rel = await pollReleases(db, now).catch(() => null)
   if (rel) result.enqueued += rel.scans
+  // 1.6.1 (T2) : test hebdomadaire des applications en ligne, une à la fois ; ne lève jamais.
+  const online = await monitorPass(db, now, enqueue).catch(() => ({ enqueued: 0, errors: 1 }))
+  result.enqueued += online.enqueued
+  result.errors += online.errors
   // 1.3.5 (W11) : alertes de sécurité des forges, lecture seule, 6 h par projet au plus ; ne lève jamais.
   const alerts = await forgeAlertsPass(db, now).catch(() => null)
   if (alerts) result.errors += alerts.errors
