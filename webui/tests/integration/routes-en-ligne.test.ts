@@ -75,7 +75,7 @@ describe.skipIf(!DATABASE_URL)('routes du code et routes en ligne (PostgreSQL)',
 
   it('relevé du banc d\'essai : enregistré, rendu, effacé avec l\'analyse', async () => {
     expect((await page()).routes).toBeNull()
-    expect((await page()).online_check).toBe(false)
+    expect((await page()).ready).toEqual([])
     const id = await scan('online-check')
     const { routes } = await page()
     expect(routes).toMatchObject({ scan_id: id, declared: true, complete: true })

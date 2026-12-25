@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest'
 import type { ModuleAccess, Monitoring, OnlineApplication, OnlineChanges, OnlineScan, TestAccount } from '#shared/online'
 import type { OnlineRoute } from '#shared/online-routes'
 import type { RoutesView } from '../../ui/src/components/online/routes'
+import type { DnsView, TlsView } from '../../ui/src/components/online/tls'
 import { apiFail, callsTo, renderApp, route, screen, settle, user } from './helpers'
 
 const ID = '6f1c2f0e-1111-4222-8333-944455556666'
@@ -27,9 +28,9 @@ const app = (over: Partial<OnlineApplication> = {}): OnlineApplication => ({
 })
 const WEEKLY: Monitoring = { enabled: true, hour_from: 1, hour_to: 5, reason: null, next_at: '2027-01-01T00:00:00Z' }
 const NO_CHANGE: OnlineChanges = { scan_id: 's1', introduced: [], gone: [], introduced_total: 0, gone_total: 0, compared: [{ module_id: 'nuclei', previous_scan_id: 's0', complete: true }], not_compared: [] }
-function detail(a: OnlineApplication, monitoring: Monitoring | null = WEEKLY, changes: Partial<OnlineChanges> = {}, more: OnlineScan[] = [], account: TestAccount | null = null, facts: { routes?: RoutesView | null, online_check?: boolean } = {}) {
+function detail(a: OnlineApplication, monitoring: Monitoring | null = WEEKLY, changes: Partial<OnlineChanges> = {}, more: OnlineScan[] = [], account: TestAccount | null = null, facts: { routes?: RoutesView | null, tls?: TlsView | null, dns?: DnsView | null, ready?: string[] } = {}) {
   route('GET', `/api/applications/${ID}/changes`, () => ({ ...NO_CHANGE, ...changes }))
-  route('GET', `/api/applications/${ID}`, () => ({ application: a, scans: [...(a.last_scan ? [a.last_scan] : []), ...more], monitoring, account, routes: null, online_check: false, ...facts }))
+  route('GET', `/api/applications/${ID}`, () => ({ application: a, scans: [...(a.last_scan ? [a.last_scan] : []), ...more], monitoring, account, routes: null, tls: null, dns: null, ready: [], ...facts }))
 }
 const blocked = app({ last_scan: scan([access({ state: 'blocked', reason: 'challenge', refused: 3, probes: 3, tested: 0 })], { verdict: 'inconclusive' }), findings: null, findings_scan_id: null, findings_at: null })
 
@@ -153,11 +154,11 @@ describe('surveillance et changements (1.6.2, T2)', () => {
   it('un opérateur règle la surveillance ; un lecteur la lit seulement', async () => {
     detail(app())
     route('PUT', `/api/applications/${ID}/monitoring`, () => ({ monitoring: WEEKLY }))
-    const r = await renderApp(`/applications/${ID}`, { user: user('viewer') })
+    const r = await renderApp(`/applications/${ID}?tab=settings`, { user: user('viewer') })
     expect(screen.getByTestId('monitoring').textContent).toContain('entre 01:00 et 05:00')
     expect(screen.queryByRole('button', { name: 'Régler' })).toBeNull()
     r.unmount()
-    await renderApp(`/applications/${ID}`, { user: user('operator') })
+    await renderApp(`/applications/${ID}?tab=settings`, { user: user('operator') })
     fireEvent.click(screen.getByRole('button', { name: 'Régler' }))
     await settle()
     fireEvent.click(screen.getByRole('switch', { name: /Tester chaque semaine/ }))
@@ -169,7 +170,7 @@ describe('surveillance et changements (1.6.2, T2)', () => {
 
   it('recette : pourquoi elle n\'est pas surveillée, sans réglage proposé', async () => {
     detail(app({ kind: 'ephemeral' }), { ...WEEKLY, reason: 'ephemeral', next_at: null })
-    await renderApp(`/applications/${ID}`, { user: user('admin') })
+    await renderApp(`/applications/${ID}?tab=settings`, { user: user('admin') })
     expect(screen.getByTestId('monitoring').textContent).toContain('Une recette n’est pas surveillée')
     expect(screen.queryByRole('button', { name: 'Régler' })).toBeNull()
   })
@@ -183,11 +184,11 @@ describe('connexion de test (1.6.7, T3)', () => {
   it('sans compte : dit que seul le visible est testé ; un administrateur en ajoute un', async () => {
     detail(app({ url: 'http://portail.exemple.test/' }))
     route('PUT', `/api/applications/${ID}/account`, () => ({ account: ACCOUNT }))
-    const r = await renderApp(`/applications/${ID}`, { user: user('operator') })
+    const r = await renderApp(`/applications/${ID}?tab=settings`, { user: user('operator') })
     expect(screen.getByTestId('account').textContent).toContain('Seul ce qui est visible sans connexion')
     expect(screen.queryByRole('button', { name: 'Ajouter un compte' })).toBeNull()
     r.unmount()
-    await renderApp(`/applications/${ID}`, { user: user('admin') })
+    await renderApp(`/applications/${ID}?tab=settings`, { user: user('admin') })
     fireEvent.click(screen.getByRole('button', { name: 'Ajouter un compte' }))
     await settle()
     expect(screen.getByTestId('account-dialog').textContent).toContain('circulera en clair')
@@ -206,7 +207,7 @@ describe('connexion de test (1.6.7, T3)', () => {
     detail(app(), WEEKLY, {}, [], ACCOUNT)
     route('PUT', `/api/applications/${ID}/account`, () => ({ account: ACCOUNT }))
     route('DELETE', `/api/applications/${ID}/account`, () => ({ ok: true }))
-    await renderApp(`/applications/${ID}`, { user: user('admin') })
+    await renderApp(`/applications/${ID}?tab=settings`, { user: user('admin') })
     fireEvent.click(screen.getByRole('button', { name: 'Modifier' }))
     await settle()
     expect(screen.getByTestId('account-dialog').textContent).not.toContain('circulera en clair')
@@ -230,6 +231,8 @@ describe('connexion de test (1.6.7, T3)', () => {
     expect(screen.getByTestId('access-nuclei').textContent).toContain('un second facteur est demandé')
     expect(screen.getByTestId('access-nuclei').textContent).not.toContain('vérifiée au début')
     expect(screen.queryByTestId('allow-advice')).toBeNull()
+    fireEvent.click(screen.getAllByText('Connexion et surveillance')[0]!)
+    await settle()
     expect(screen.getByTestId('account').querySelector('dl')?.textContent).not.toContain('Identifiant')
     r.unmount()
     detail(app({ last_scan: scan([access({ session: { during: true, checks: 12 } }), access({ module_id: 'zap', session: { during: false, checks: 0 } })]) }))
@@ -254,8 +257,8 @@ describe('routes du code et routes en ligne (1.6.9, T4)', () => {
   }
 
   it('écarts d\'abord, puis chaque groupe avec ce qu\'il veut dire', async () => {
-    detail(app(), WEEKLY, {}, [], null, { routes: report(), online_check: true })
-    await renderApp(`/applications/${ID}`)
+    detail(app(), WEEKLY, {}, [], null, { routes: report(), ready: ['online-check'] })
+    await renderApp(`/applications/${ID}?tab=checks`)
     const panel = screen.getByTestId('routes')
     expect(panel.textContent).toContain('1 route à regarder')
     expect(screen.getByTestId('routes-list').textContent).toContain('GET /admin')
@@ -273,8 +276,8 @@ describe('routes du code et routes en ligne (1.6.9, T4)', () => {
   })
 
   it('relevé incomplet ou sans routes du code : dit, jamais présenté comme bon', async () => {
-    detail(app(), WEEKLY, {}, [], null, { routes: report({ code: [], online: [], online_total: 0, complete: false, declared: false, gated: true }), online_check: false })
-    await renderApp(`/applications/${ID}`)
+    detail(app(), WEEKLY, {}, [], null, { routes: report({ code: [], online: [], online_total: 0, complete: false, declared: false, gated: true }), ready: [] })
+    await renderApp(`/applications/${ID}?tab=checks`)
     const text = screen.getByTestId('routes').textContent
     expect(text).toContain('Rien n’a été comparé')
     expect(text).not.toContain('Aucun écart')
@@ -285,12 +288,100 @@ describe('routes du code et routes en ligne (1.6.9, T4)', () => {
 
   it('module absent : quoi installer ; module présent : au prochain test', async () => {
     detail(app())
-    const v = await renderApp(`/applications/${ID}`)
+    const v = await renderApp(`/applications/${ID}?tab=checks`)
     expect(screen.getByTestId('routes').textContent).toContain('Installez le module')
-    expect(screen.getByRole('link', { name: 'Ouvrir le catalogue' }).getAttribute('href')).toBe('/catalog')
+    expect(screen.getByTestId('routes').querySelector('a')!.getAttribute('href')).toBe('/catalog')
     v.unmount()
-    detail(app(), WEEKLY, {}, [], null, { online_check: true })
-    await renderApp(`/applications/${ID}`)
+    detail(app(), WEEKLY, {}, [], null, { ready: ['online-check'] })
+    await renderApp(`/applications/${ID}?tab=checks`)
     expect(screen.getByTestId('routes').textContent).toContain('Pas encore de relevé')
+  })
+})
+
+describe('connexion sécurisée et nom de domaine (1.6.11, T8)', () => {
+  const day = (n: number) => new Date(Date.now() + n * 86_400_000 + 3_600_000).toISOString()
+  const cert = (over: object = {}) => ({
+    subject: 'portail.exemple.test', issuer: 'AC exemple', names: ['portail.exemple.test'], names_total: 3, not_before: day(-60), expires_at: day(12), expires_for: 'portail.exemple.test',
+    key: 'EC', bits: 256, signature: 'sha256', self_signed: false, trusted: true, name_ok: true, chain: [], ...over,
+  })
+  const tls = (over: object = {}): TlsView => ({
+    https: true, scan_id: 's1', scan_number: 12, at: '2026-12-25T08:10:00Z', weak_ciphers: ['TLS_RSA_WITH_RC4_128_SHA'],
+    protocols: [{ name: 'TLS 1.0', accepted: true }, { name: 'TLS 1.1', accepted: null }, { name: 'TLS 1.3', accepted: true }],
+    flaws: [{ id: 'heartbleed', found: false }, { id: 'robot', found: null }], certificate: cert(), ...over,
+  } as TlsView)
+  const dns = (over: object = {}): DnsView => ({
+    literal: false, at: '2026-12-25T08:09:00Z', host: 'portail.exemple.test', cname: [], ipv4: ['192.0.2.10'], ipv6: [], pinned: ['192.0.2.10'], caa: { at: 'exemple.test', issuers: [{ tag: 'issue', value: 'ac.exemple.test' }] }, ...over,
+  } as DnsView)
+  const open = async (facts: object) => {
+    detail(app(), WEEKLY, {}, [], null, facts)
+    return renderApp(`/applications/${ID}?tab=checks`)
+  }
+
+  it('échéance en jours ; contrôle non abouti ou jamais fait : « Non vérifié »', async () => {
+    await open({ tls: tls(), ready: ['sslyze'] })
+    const text = screen.getByTestId('tls').textContent
+    expect(screen.getByTestId('certificate-expiry').textContent).toContain('expire dans 12 jours')
+    expect(text).toContain('et 2 autres')
+    expect(text).toContain('TLS_RSA_WITH_RC4_128_SHA')
+    expect(text).toContain('AcceptéeTLS 1.0')
+    expect(text).toContain('Non vérifiéTLS 1.1')
+    expect(text).toContain('AbsenteHeartbleed')
+    expect(text).toContain('Non vérifiéROBOT')
+    expect(text).toContain('Non vérifiéRenégociation')
+    expect(screen.getByTestId('dns').textContent).toContain('Pas encore de lecture')
+  })
+
+  it('expiré, pas encore valable, autosigné, intermédiaire, illisible', async () => {
+    for (const [c, wanted] of [
+      [cert({ expires_at: day(-2), self_signed: true }), ['a expiré', 'autosigné']],
+      [cert({ not_before: day(2), trusted: false }), ['pas encore valable', 'autorité privée']],
+      [cert({ expires_at: day(0), expires_for: 'AC intermédiaire' }), ['moins d’un jour', 'intermédiaire « AC intermédiaire »']],
+      [null, ['Rien n’en est conclu']],
+    ] as const) {
+      const v = await open({ tls: tls({ certificate: c }), ready: ['sslyze'] })
+      for (const w of wanted) expect(screen.getByTestId('tls').textContent).toContain(w)
+      v.unmount()
+    }
+  })
+
+  it('http, module absent, module retiré', async () => {
+    let v = await open({ tls: { https: false, scan_id: 's1', scan_number: 12, at: '2026-12-25T08:10:00Z' } })
+    expect(screen.getByTestId('tls').textContent).toContain('Pas de connexion sécurisée')
+    expect(screen.getByTestId('tls').textContent).toContain('les alertes d’échéance suivront ce dernier relevé')
+    v.unmount()
+    v = await open({})
+    expect(screen.getByTestId('tls').textContent).toContain('Installez le module « SSLyze »')
+    v.unmount()
+    await open({ ready: ['sslyze'] })
+    expect(screen.getByTestId('tls').textContent).toContain('Pas encore de relevé')
+  })
+
+  it('DNS : rien à signaler, écarts, lecture partielle, adresse IP', async () => {
+    let v = await open({ dns: dns() })
+    expect(screen.getByTestId('dns').textContent).toContain('Rien à signaler')
+    expect(screen.getByTestId('dns').textContent).toContain('ac.exemple.test (règle de exemple.test)')
+    v.unmount()
+    v = await open({ dns: dns({ ipv4: ['192.0.2.99'], ipv6: ['2001:db8::5'], caa: { at: null, issuers: [] } }) })
+    for (const w of ['Adresse changée', 'IPv6 non testée', 'Aucune règle CAA']) expect(screen.getByTestId('dns').textContent).toContain(w)
+    v.unmount()
+    v = await open({ dns: dns({ cname: ['ferme.exemple.test'], ipv4: [], caa: null }) })
+    expect(screen.getByTestId('dns').textContent).toContain('Alias sans adresse')
+    expect(screen.getByTestId('dns').textContent).toContain('n’a pas répondu à toutes les questions')
+    v.unmount()
+    v = await open({ dns: dns({ cname: null, ipv4: null, ipv6: null, caa: null }) })
+    expect(screen.getByTestId('dns').textContent).not.toContain('Rien à signaler')
+    v.unmount()
+    await open({ dns: { literal: true, at: '2026-12-25T08:09:00Z' } })
+    expect(screen.getByTestId('dns').textContent).toContain('adresse IP')
+  })
+
+  it('onglets : un clic change de partie, l\'adresse la garde', async () => {
+    detail(app())
+    await renderApp(`/applications/${ID}`)
+    expect(screen.queryByTestId('tls')).toBeNull()
+    fireEvent.click(screen.getAllByText('Contrôles')[0]!)
+    await settle()
+    expect(screen.getByTestId('tls')).toBeTruthy()
+    expect(screen.queryByTestId('history')).toBeNull()
   })
 })

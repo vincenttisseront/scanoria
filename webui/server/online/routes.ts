@@ -53,8 +53,8 @@ export async function lastRoutes(db: Queryable, targetId: string): Promise<Route
   return r && report ? { ...report, scan_id: r.id, scan_number: r.number, at: r.at.toISOString() } : null
 }
 
-/** Le module est-il installé et actif ? Sinon l'écran dit quoi installer. */
-export async function onlineCheckReady(): Promise<boolean> {
+/** Parmi ces modules, ceux installés et actifs ; pour les autres, l'écran dit quoi installer. */
+export async function readyModules(ids: string[]): Promise<string[]> {
   const state = await readModulesState(getConfig().modulesStateFile).catch(() => null)
-  return state?.modules.some(m => m.id === ONLINE_CHECK && m.enabled && m.status === 'healthy') === true
+  return ids.filter(id => state?.modules.some(m => m.id === id && m.enabled && m.status === 'healthy'))
 }

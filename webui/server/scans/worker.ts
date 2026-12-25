@@ -57,6 +57,7 @@ import { enqueueDojoExport } from '../dojo/export'
 import { authorizeDastScan } from '../dast/authorize'
 import { loginBlock } from '../online/account'
 import { ONLINE_CHECK, codeRoutes } from '../online/routes'
+import { requestDns } from '../online/tls'
 
 export interface WorkerPaths {
   modulesStateFile: string
@@ -189,6 +190,7 @@ export class ScanWorker {
     let finished: { scanId: string, error: RunnerError | null } | null = null
     let jobId: string | null = null
     let dispatchedScan: string | null = null
+    let dastTarget: string | null = null
     try {
       await client.query('BEGIN')
       await client.query(`SELECT pg_advisory_xact_lock(hashtextextended('scanoria:dispatch', 0))`)
@@ -254,6 +256,7 @@ export class ScanWorker {
           const job = await this.buildJob(client, scan, plan, runnable)
           jobId = job.id
           dispatchedScan = scan.id
+          dastTarget = job.dast?.target_id ?? null
           await writeJob(this.cfg.scansDir, job)
           await client.query(
             `UPDATE scans SET plan = $2, coverage = COALESCE(coverage, '{}'::jsonb) || $3::jsonb, status = 'dispatched',
@@ -286,6 +289,8 @@ export class ScanWorker {
       return 'finished'
     }
     this.log(`dispatched job ${jobId}`)
+    // 1.6.11 (T8) : enregistrements DNS de l'application testée, relus en même temps (ne bloque jamais l'analyse).
+    if (dastTarget) await requestDns(this.pool, this.cfg.requestsDir, dastTarget).catch(e => this.log(`DNS reading not requested: ${(e as Error).message}`))
     // 0.7 (D, contrat 30) : statut « en cours » dans la forge, sans attendre (ne lève jamais).
     if (dispatchedScan && this.integrations.publishScan) {
       void this.integrations.publishScan(this.pool, dispatchedScan, { phase: 'pending' }).catch(() => {})

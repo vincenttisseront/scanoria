@@ -343,7 +343,7 @@ export async function ingestModuleOutputs(db: Db, input: IngestInput): Promise<I
     // 1.6.0 (T1) : accès à l'application testée, gardé même quand le test n'a pas pu avoir lieu.
     if (out.access) await recordAccess(db, scan.id, input.moduleId, out.access)
     measured = out.codeCoverage ?? measured
-    if (out.routes) await recordFacts(db, scan.id, input.moduleId, 'routes', out.routes)
+    if (out.fact) await recordFacts(db, scan.id, input.moduleId, out.fact.kind, out.fact.data)
   }
   // Deux sorties du même module peuvent décrire le même résultat : une seule ligne.
   const unique = await withSbomPaths(db, scan, [...new Map(parsed.map(f => [f.fingerprint, f])).values()])

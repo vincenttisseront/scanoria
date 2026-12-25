@@ -6,7 +6,7 @@
 // qui reste à corriger et l'historique des tests.
 
 import { useState } from 'react'
-import { useParams } from 'react-router'
+import { useParams, useSearchParams } from 'react-router'
 import { Badge } from '@astryxdesign/core/Badge'
 import { Banner } from '@astryxdesign/core/Banner'
 import { Button } from '@astryxdesign/core/Button'
@@ -18,6 +18,7 @@ import { Item } from '@astryxdesign/core/Item'
 import { Link } from '@astryxdesign/core/Link'
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList'
 import { Skeleton } from '@astryxdesign/core/Skeleton'
+import { Tab, TabList } from '@astryxdesign/core/TabList'
 import { Text } from '@astryxdesign/core/Text'
 import { useToast } from '@astryxdesign/core/Toast'
 import { VStack } from '@astryxdesign/core/VStack'
@@ -29,6 +30,7 @@ import { AccessBadge, OpenFindings, shownState } from '../components/online/acce
 import { AccountPanel } from '../components/online/account'
 import { ChangesPanel, MonitoredBadge, MonitoringPanel } from '../components/online/monitoring'
 import { RoutesPanel, type RoutesView } from '../components/online/routes'
+import { DnsPanel, TlsPanel, type DnsView, type TlsView } from '../components/online/tls'
 import { Panel } from '../components/Panel'
 import { useFormat } from '../lib/format'
 import { useI18n } from '../lib/i18n'
@@ -36,7 +38,7 @@ import { useSession } from '../lib/session'
 import { useLiveQuery } from '../lib/useLiveQuery'
 import { PageFrame } from '../shell/PageFrame'
 
-interface Detail { application: OnlineApplication, scans: OnlineScan[], monitoring: Monitoring | null, account: TestAccount | null, routes: RoutesView | null, online_check: boolean }
+interface Detail { application: OnlineApplication, scans: OnlineScan[], monitoring: Monitoring | null, account: TestAccount | null, routes: RoutesView | null, tls: TlsView | null, dns: DnsView | null, ready: string[] }
 
 /** Faits mesurés d'un outil ; une mesure absente n'est pas affichée. */
 function ModuleFacts({ m }: { m: ModuleAccess }) {
@@ -111,13 +113,17 @@ function ScanRow({ scan }: { scan: OnlineScan }) {
   )
 }
 
+const TABS = ['summary', 'checks', 'settings'] as const
+
 function Content({ detail, reload }: { detail: Detail, reload: () => Promise<void> }) {
   const { t } = useI18n()
-  const fmt = useFormat()
   const app = detail.application
   const last = app.last_scan
   const state = shownState(app)
   const concluded = last?.access ? accessConclusive(last.access) : false
+  // Onglet dans l'adresse : un lien ou un retour en arrière y ramène.
+  const [params, setParams] = useSearchParams()
+  const tab = TABS.find(v => v === params.get('tab')) ?? 'summary'
   const refused = last?.modules.some(m => (m.state === 'blocked' && m.reason !== 'redirected') || m.state === 'filtered')
   return (
     <>
@@ -128,6 +134,34 @@ function Content({ detail, reload }: { detail: Detail, reload: () => Promise<voi
         collapsible={false}
         data-testid="access-summary"
       />
+      <TabList value={tab} onChange={v => setParams(v === 'summary' ? {} : { tab: v }, { replace: true })} hasDivider aria-label={t('online.tabs.label')}>
+        {TABS.map(v => <Tab key={v} value={v} label={t(`online.tabs.${v}`)} />)}
+      </TabList>
+      {tab === 'summary' && <Summary detail={detail} reload={reload} refused={!!refused} />}
+      {tab === 'checks' && (
+        <>
+          <TlsPanel tls={detail.tls} ready={detail.ready.includes('sslyze')} />
+          <DnsPanel dns={detail.dns} />
+          <RoutesPanel routes={detail.routes} ready={detail.ready.includes('online-check')} />
+        </>
+      )}
+      {tab === 'settings' && (
+        <>
+          <AccountPanel targetId={app.id} url={app.url} account={detail.account} onSaved={reload} />
+          {detail.monitoring && <MonitoringPanel targetId={app.id} monitoring={detail.monitoring} onSaved={reload} />}
+        </>
+      )}
+    </>
+  )
+}
+
+function Summary({ detail, reload, refused }: { detail: Detail, reload: () => Promise<void>, refused: boolean }) {
+  const { t } = useI18n()
+  const fmt = useFormat()
+  const app = detail.application
+  const last = app.last_scan
+  return (
+    <>
       <Panel title={t('online.facts')} actions={<TestButton app={app} onStarted={reload} />}>
         <MetadataList columns="multi">
           <MetadataListItem label={t('online.url')}><Text wordBreak="break-all">{app.url}</Text></MetadataListItem>
@@ -153,9 +187,6 @@ function Content({ detail, reload }: { detail: Detail, reload: () => Promise<voi
         {app.findings_at && <Text type="supporting" color="secondary">{t('online.findingsFrom', { date: fmt.date(app.findings_at) })}</Text>}
       </Panel>
       <ChangesPanel targetId={app.id} scans={detail.scans} />
-      <RoutesPanel routes={detail.routes} ready={detail.online_check} />
-      <AccountPanel targetId={app.id} url={app.url} account={detail.account} onSaved={reload} />
-      {detail.monitoring && <MonitoringPanel targetId={app.id} monitoring={detail.monitoring} onSaved={reload} />}
       <Panel title={t('online.historyTitle')} testId="history">
         {detail.scans.length
           ? <VStack as="ul" gap={0}>{detail.scans.map(s => <ScanRow key={s.id} scan={s} />)}</VStack>

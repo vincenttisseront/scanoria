@@ -133,6 +133,12 @@ applications locales (classique, monopage, tout refusé, labyrinthe de liens) :
 par route, routes hostiles ignorées, banc d'essai égal à `recorded.sarif`.
 Console : `online-routes`, `routes-en-ligne` et `applications`.
 
+`tests/b73-tls.sh` (sans root) : jugement des faits lus par `sslyze` (1.6.11) :
+versions, chiffrements, failles, échéance, nom, intermédiaire, contrôle non
+abouti. Vraie lecture avec `SCANORIA_SSLYZE_PYTHON=<python qui a sslyze>` (et
+`RECORD=1` pour refaire `recorded.sarif`) ; en CI, b46-live lance l'image.
+Lecture DNS : b46-dast. Console : `online-tls`, `tls-en-ligne` et `applications`.
+
 ### Agents IA, MCP et prompt de correction (1.4.14)
 
 `tests/b69-contexte.sh` (sans root) : contexte d'un résultat relu dans les

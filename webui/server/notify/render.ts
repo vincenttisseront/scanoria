@@ -334,6 +334,9 @@ const FACT_LABELS: Record<string, { fr: string, en: string }> = {
   online_new: { fr: 'Résultats apparus', en: 'New findings' },
   online_gone: { fr: 'Résultats disparus', en: 'Findings gone' },
   online_access: { fr: 'Accès perdu', en: 'Access lost' },
+  // 1.6.11 (T8) : échéance du certificat relevé au dernier test.
+  certificate_until: { fr: 'Certificat valable jusqu\'au', en: 'Certificate valid until' },
+  certificate_read: { fr: 'Certificat lu le', en: 'Certificate read on' },
   partial: { fr: 'Faits partiels (plus de 5 000 résultats ouverts)', en: 'Partial facts (more than 5,000 open findings)' },
 }
 

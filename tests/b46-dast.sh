@@ -132,6 +132,37 @@ row '.url = 12'
 res
 [[ "$(code)" != OK ]] && ok "URL non textuelle refusée ($(code))" || ko "URL non textuelle acceptée"
 
+# === 2 bis. check-dast-dns (1.6.11, T8) : lecture seule ===============================
+dq() { R=$("$HELPER" exec --origin cli --type check-dast-dns --params "$1" 2> "$TMP/helper.err") || true; }
+dq "{\"target_id\":\"$TID\",\"host\":\"autre.exemple.test\"}"
+expect "DNS : nom fourni dans la demande refusé" "$(code)" E_SCHEMA
+row
+printf 'recette.exemple.test IN CNAME ferme.exemple.test  -- link: eth0\n' > "$TMP/dns/recette.exemple.test.CNAME"
+printf 'exemple.test IN CAA 0 issue "ac.exemple.test"  -- link: eth0\nexemple.test IN CAA 0 iodef "mailto:x"\n' > "$TMP/dns/exemple.test.CAA"
+dns recette.exemple.test AAAA 2001:db8::5
+dq "{\"target_id\":\"$TID\"}"
+expect "DNS : alias, adresses et autorité permise du domaine parent" "$(jq -c '.output | [.cname, .ipv4, .ipv6, .caa.at, .caa.issuers, .pinned]' <<< "$R")" \
+	'[["ferme.exemple.test"],["198.51.100.20"],["2001:db8::5"],"exemple.test",[{"tag":"issue","value":"ac.exemple.test"}],null]'
+[[ ! -e "$REC" ]] && ok "DNS : aucun épinglage écrit" || ko "DNS : épinglage écrit"
+printf 'recette.exemple.test IN CAA 0 iodef "mailto:x"  -- link: eth0\n' > "$TMP/dns/recette.exemple.test.CAA"
+dq "{\"target_id\":\"$TID\"}"
+expect "DNS : premier ensemble CAA trouvé, même sans règle d'émission (RFC 8659)" "$(jq -c '.output.caa' <<< "$R")" '{"at":"recette.exemple.test","issuers":[]}'
+rm "$TMP/dns/recette.exemple.test.CAA" "$TMP/dns/exemple.test.CAA" "$TMP/dns/recette.exemple.test.AAAA"
+dq "{\"target_id\":\"$TID\"}"
+expect "DNS : aucune règle, aucune IPv6 (réponse vide, pas inconnue)" "$(jq -c '.output | [.caa, .ipv6]' <<< "$R")" '[{"at":null,"issuers":[]},[]]'
+cp "$STUBS/resolvectl" "$TMP/resolvectl.sain"
+printf '#!/bin/bash\necho "resolve call failed: Connection timed out" >&2\nexit 1\n' > "$STUBS/resolvectl"
+dq "{\"target_id\":\"$TID\"}"
+expect "DNS muet : tout est inconnu, jamais « aucun »" "$(jq -c '.output | [.cname, .ipv4, .ipv6, .caa]' <<< "$R")" '[null,null,null,null]'
+cp "$TMP/resolvectl.sain" "$STUBS/resolvectl"
+rm "$TMP/dns/recette.exemple.test.CNAME"
+row '.url = "https://192.0.2.77/"'
+dq "{\"target_id\":\"$TID\"}"
+expect "DNS : adresse littérale, rien à lire" "$(jq -r .output.literal <<< "$R")" true
+row '.state = "suspended"'
+dq "{\"target_id\":\"$TID\"}"
+expect "DNS : cible suspendue refusée" "$(code)" E_DAST_TARGET_STATE
+
 # === 3. URL de la cible ===============================================================
 for u in 'https://user:pw@recette.exemple.test/' 'ftp://recette.exemple.test/' 'https://[2001:db8::5]/' 'https://010.0.0.1/' \
 	'https://recette/' 'https://recette.exemple.test:0/' 'https://recette.exemple.test:70000/' 'https://recette.exemple.test/a b'; do

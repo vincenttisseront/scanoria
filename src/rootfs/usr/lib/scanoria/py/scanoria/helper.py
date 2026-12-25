@@ -71,6 +71,7 @@ TIMEOUTS = {
     "sign-release-report": 120,
     "register-runner": 1200, "unregister-runner": 300,
     "resolve-dast-target": 120,
+    "check-dast-dns": 120,
     "set-private-catalog": 900,
     "run-backup": 3300, "restore-backup": 3300, "test-backup-destination": 300,
     "configure-service-sso": 1800,
@@ -589,6 +590,7 @@ ACTIONS = {
     "unregister-runner": runners.act_unregister_runner,
     # 0.10 (A, contrat 49) : cibles DAST autorisées.
     "resolve-dast-target": dast.act_resolve_dast_target,
+    "check-dast-dns": dast.act_check_dast_dns,
     "set-private-catalog": privcatalog.act_set_private_catalog,
     "run-backup": gbackup.act_run_backup,
     "restore-backup": gbackup.act_restore_backup,

@@ -23,7 +23,7 @@ Une application qui sert de vrais utilisateurs ne se teste pas comme une recette
 | T2 | Surveillance planifiée, avec comparaison d'un passage à l'autre | 1.6.2 |
 | T3 | Parcours connecté vérifié (compte de test, navigateur confiné) | 1.6.7 |
 | T4 | Routes du code comparées aux routes en ligne | 1.6.9 |
-| T8 | TLS, certificats et DNS | à suivre |
+| T8 | TLS, certificats et DNS | 1.6.11 |
 | T7 | Scripts et bibliothèques réellement servis | à suivre |
 | T6 | Sessions et droits par rôle, avec deux comptes de test | à suivre |
 | T5 | Tests d'API à partir de leur description | à suivre |
@@ -107,3 +107,16 @@ Limites : ni second facteur, ni captcha, ni clé physique, ni connexion par un a
 ![Routes du code et routes en ligne](captures/applications-en-ligne/routes.webp)
 
 Limites : le choix des adresses à ne pas demander se fait sur leurs mots ; un lien `GET` qui modifie des données sans que son nom le dise reste possible, comme pour tout robot qui suit les liens. Une route construite pendant l'exécution n'est pas vue dans le code. Une page dessinée par JavaScript cache ses liens à ce module ; ZAP et l'agent navigateur les suivent. Une protection « vue » est un indice du code, pas une preuve.
+
+## 8. T8 : TLS, certificats et DNS
+
+- **Module `sslyze`** (SSLyze 7, AGPL-3.0, image construite ; `scan-tools/dast/tls_check.py`) : deux connexions TLS à la fois, vers la seule cible, en trois lots ; entre deux, l'outil s'arrête si la garde a vu l'application souffrir, et ce qui manque est « non vérifié ». Aucun magasin d'autorités n'est téléchargé. Il n'utilise jamais le compte de test.
+- **Relevé** : versions SSL et TLS acceptées, chiffrements faibles (NULL, anonyme, export, RC4, DES, 3DES), Heartbleed, injection CCS, ROBOT, compression, et certificat (noms, clé, signature, chaîne, échéance la plus proche, intermédiaires compris). La renégociation demandée par le client, plus coûteuse pour le serveur, n'est essayée qu'en recette.
+- **Résultats** : `sslyze/no-https`, `old-protocol`, `weak-cipher`, une règle par faille, `certificate-expired`, `certificate-expiring` (30 jours ou moins), `certificate-name`, `certificate-self-signed`, `certificate-weak`. Gravité `medium` au plus. Un certificat d'une autorité privée est montré, jamais compté comme un défaut.
+- **Non vérifié** : un contrôle interrompu ou refusé est écrit « non vérifié ». Sans aucune connexion TLS aboutie, l'outil échoue et le test est non concluant.
+- **DNS** : la console dépose `check-dast-dns` à chaque test (une lecture par heure au plus). Le helper root lit CNAME, A, AAAA et CAA, en remontant aux domaines parents pour CAA. Il ne modifie pas l'épinglage. La page signale une adresse différente de celle autorisée, un alias sans adresse, une IPv6 non couverte par les tests et l'absence de CAA. Un serveur DNS muet donne « non vérifié ».
+- **Alerte d'échéance** : pour une application permanente et active, un message à 30 jours, à 7 jours, puis à l'expiration (événement `online.changed`), avec la date de lecture du certificat. Un certificat renouvelé repart de zéro au test suivant.
+
+![Certificat, chiffrement et nom de domaine](captures/applications-en-ligne/tls.webp)
+
+Limites : la lecture DNS se fait depuis l'appliance ; un DNS interne peut répondre autrement que celui d'Internet. Un alias sans adresse n'est pas la preuve qu'un tiers peut le réserver. Seule l'adresse épinglée est testée : derrière un répartiteur, un autre serveur peut avoir d'autres réglages. L'échéance vient du dernier relevé : sans module actif, les alertes suivent ce dernier relevé, et la page le dit.

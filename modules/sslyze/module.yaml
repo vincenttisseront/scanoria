@@ -1,0 +1,54 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Vincent Tisseront
+#
+# Module sslyze (T8, 1.6.11) : chiffrement et certificat d'une application en ligne
+# autorisée. Aucune requête HTTP de l'outil : des connexions TLS, deux à la fois,
+# vers la seule cible. Aucun magasin d'autorités n'est téléchargé.
+#
+# Gravités ≤ medium : aucun verdict ne change avec le gate par défaut.
+id: sslyze
+name: SSLyze
+description:
+  fr: Lit le chiffrement et le certificat d'une application en ligne (versions TLS, chiffrements faibles, failles connues, nom et échéance du certificat).
+  en: Reads the encryption and the certificate of an online application (TLS versions, weak ciphers, known flaws, name and expiry of the certificate).
+type: scanner
+categories: [dast]
+license:
+  spdx: AGPL-3.0-only
+  url: https://github.com/nabla-c0d3/sslyze/blob/release/LICENSE.txt
+  restrictions: none
+  notes: SSLyze et nassl (AGPL-3.0) ; cryptography (Apache-2.0 ou BSD-3-Clause), pydantic (MIT), dnspython (ISC) ; image de base python 3.13-slim (PSF-2.0, Debian).
+  verified_at: "2026-12-25"
+upstream:
+  homepage: https://github.com/nabla-c0d3/sslyze
+  source: https://github.com/nabla-c0d3/sslyze
+image_pending: true
+version: "7.0.1"
+resources: { min_ram_mb: 256, min_cpu: 1, disk_mb: 250 }
+hostname: null
+requires: { modules: [git-fetch], feeds: [], appliance: ">=1.6.11" }
+conflicts: []
+needs: { sysctl: {}, postgres: false }
+options:
+  type: object
+  additionalProperties: false
+  properties: {}
+scan:
+  inputs: [repo, archive]
+  command: ["python3", "-I", "/scanoria/tls_check.py", "--out=/out/tls.sarif"]
+  tool: dast
+  env:
+    PYTHONDONTWRITEBYTECODE: "1"
+  timeout_s: 600
+  network: target
+  exit_codes_ok: [0]
+outputs:
+  sarif: { path: /out/tls.sarif, version: "2.1.0" }
+testbed:
+  path: testbed/
+  expect:
+    # Certificat du banc : autosigné, valable un jour.
+    - { rule: sslyze/certificate-self-signed, category: dast, min: 1 }
+    - { rule: sslyze/certificate-expiring, category: dast, min: 1 }
+health: { command: ["python3", "-I", "-W", "ignore", "-c", "import sslyze.__version__ as v; print(v.__version__)"] }
+upgrade: { policy: on-demand }
