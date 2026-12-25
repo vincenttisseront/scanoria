@@ -650,6 +650,14 @@ TEST_DIR_RE = re.compile(r"(^|/)(tests?|__tests__|spec|specs|fixtures?|testdata|
 WITNESS_NAME = "scanoria_temoin_"
 
 
+def rule_language(item):
+    """Élément d'une liste « languages: », sans tiret, commentaire ni guillemets. En YAML, « # »
+    n'ouvre un commentaire qu'après une espace : « c# » est un langage."""
+    item = " " + item.replace("\t", " ")
+    item = item.split(" #", 1)[0].strip()
+    return item.removeprefix("-").strip(" \"'").lower()
+
+
 def rule_languages(text):
     """({langage: {"rules": n, "cwes": {CWE: n}}}, règles illisibles). Lecture ligne à ligne :
     l'image du moteur n'a pas d'analyseur YAML. Une règle dont le langage n'est pas compris est
@@ -665,9 +673,9 @@ def rule_languages(text):
         # message ou un motif sur plusieurs lignes est toujours plus en retrait.
         block = block.replace("-", " ", 1)
         key = re.match(r"[ \t]*", block).group(0)
-        m = re.search(r"(?m)^" + key + r"languages:[ \t]*(?:\[([^\]]*)\]|(?:#.*)?\n((?:[ \t]*-[ \t]*[^\n]+(?:\n|\Z))+))", block)
+        m = re.search(r"(?m)^" + key + r"languages:[ \t]*(?:\[([^\]]*)\]|(?:#.*)?\n((?:[ \t]*[-#][^\n]*(?:\n|\Z))+))", block)
         raw = re.split(r"[,\n]", (m.group(1) or m.group(2)) if m else "")
-        langs = {RULE_LANGUAGES.get(x, x) for x in (re.sub(r"^[ \t]*-[ \t]*|[ \t]*(#.*)?$", "", r).strip(" \t\"'").lower() for r in raw) if RULE_LANGUAGE_RE.fullmatch(x)}
+        langs = {RULE_LANGUAGES.get(x, x) for x in map(rule_language, raw) if RULE_LANGUAGE_RE.fullmatch(x)}
         if not langs:
             unread += 1
         # Métadonnées : la ligne « metadata: » et celles qui sont plus en retrait qu'elle.

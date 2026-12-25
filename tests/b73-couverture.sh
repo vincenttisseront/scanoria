@@ -76,6 +76,7 @@ cat > "$TMP/t.py" <<-'EOF'
 	  pattern-regex: x
 	"""
 	expect("autres écritures : liste, guillemets, alias, première clé", s.rule_languages(own), (truth(own), 0))
+	expect("« c# » n'est pas un commentaire", sorted(s.rule_languages("rules:\n  - id: a\n    languages: [c#, 'py'] # note\n  - id: b\n    languages:\n      - \"c++\" # note\n      # seule\n      - ts\n")[0]), ["cpp", "csharp", "python", "typescript"])
 	expect("règle au langage illisible : comptée à part", s.rule_languages("rules:\n  - id: a\n    languages: *l\n"), ({}, 1))
 	expect("fichier sans liste lisible", [s.rule_languages(x) for x in ("rules: []\n", "rules: [{id: a}]\n", "")], [({}, 0), ({}, 1), ({}, 0)])
 
