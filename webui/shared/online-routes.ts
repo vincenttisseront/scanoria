@@ -6,7 +6,7 @@
 // choisies par l'application testée : chaque champ est revalidé et borné.
 
 /** Relevés gardés par analyse ; les suivants (scripts, TLS, version…) s'ajoutent ici. */
-export const FACT_KINDS = ['routes', 'tls'] as const
+export const FACT_KINDS = ['routes', 'tls', 'scripts'] as const
 export type FactKind = (typeof FACT_KINDS)[number]
 
 export const ROUTE_STATES = ['open', 'protected', 'redirect', 'absent', 'error', 'unknown', 'skipped'] as const

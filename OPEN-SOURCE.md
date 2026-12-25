@@ -136,7 +136,7 @@ et ne sert que dans le conteneur du module.
 ### Données de vulnérabilités
 
 Les bases `epss`, `kev`, `eol`, `cvelist`, `euvd`, `exploitdb`,
-`metasploit-meta`, `nuclei-cves`, `cert-fr` et `nvd-cpe` ne sont pas dans
+`metasploit-meta`, `nuclei-cves`, `cert-fr`, `nvd-cpe` et `retire-db` ne sont pas dans
 l'ISO : l'appliance les télécharge après installation du module correspondant.
 
 | Données | Fournisseur | Conditions |
@@ -147,6 +147,7 @@ l'ISO : l'appliance les télécharge après installation du module correspondant
 | Enregistrements CVE (1.3.1, W2) | CVE Program (MITRE, dépôt `CVEProject/cvelistV5`) | conditions d'utilisation du programme CVE (reproduction libre, mention du programme CVE) ; attribution affichée dans la page À propos |
 | Vulnrichment : SSVC, CVSS et CWE ajoutés par la CISA (1.3.1, W2) | CISA | CC0-1.0 |
 | Base européenne des vulnérabilités EUVD (1.3.1, W4) | ENISA | avis juridique de l'ENISA : reproduction autorisée si la source est citée ; attribution affichée dans la page À propos |
+| Bibliothèques JavaScript vulnérables (1.6.13, T7, base `retire-db`) | projet Retire.js | Apache-2.0 ; attribution affichée dans la page À propos |
 | Exploits publics, métadonnées seulement (1.3.1, W7) | Exploit-DB (OffSec) | GPL-2.0-only |
 | Modules Metasploit, métadonnées seulement (1.3.1, W7) | Rapid7 | BSD-3-Clause |
 | Modèles Nuclei par CVE (1.3.1, W7) | ProjectDiscovery | MIT |

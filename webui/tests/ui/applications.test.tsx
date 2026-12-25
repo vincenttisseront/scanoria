@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest'
 import type { ModuleAccess, Monitoring, OnlineApplication, OnlineChanges, OnlineScan, TestAccount } from '#shared/online'
 import type { OnlineRoute } from '#shared/online-routes'
 import type { RoutesView } from '../../ui/src/components/online/routes'
+import type { ScriptsView } from '../../ui/src/components/online/scripts'
 import type { DnsView, TlsView } from '../../ui/src/components/online/tls'
 import { apiFail, callsTo, renderApp, route, screen, settle, user } from './helpers'
 
@@ -28,9 +29,9 @@ const app = (over: Partial<OnlineApplication> = {}): OnlineApplication => ({
 })
 const WEEKLY: Monitoring = { enabled: true, hour_from: 1, hour_to: 5, reason: null, next_at: '2027-01-01T00:00:00Z' }
 const NO_CHANGE: OnlineChanges = { scan_id: 's1', introduced: [], gone: [], introduced_total: 0, gone_total: 0, compared: [{ module_id: 'nuclei', previous_scan_id: 's0', complete: true }], not_compared: [] }
-function detail(a: OnlineApplication, monitoring: Monitoring | null = WEEKLY, changes: Partial<OnlineChanges> = {}, more: OnlineScan[] = [], account: TestAccount | null = null, facts: { routes?: RoutesView | null, tls?: TlsView | null, dns?: DnsView | null, ready?: string[] } = {}) {
+function detail(a: OnlineApplication, monitoring: Monitoring | null = WEEKLY, changes: Partial<OnlineChanges> = {}, more: OnlineScan[] = [], account: TestAccount | null = null, facts: { routes?: RoutesView | null, tls?: TlsView | null, scripts?: ScriptsView | null, dns?: DnsView | null, ready?: string[] } = {}) {
   route('GET', `/api/applications/${ID}/changes`, () => ({ ...NO_CHANGE, ...changes }))
-  route('GET', `/api/applications/${ID}`, () => ({ application: a, scans: [...(a.last_scan ? [a.last_scan] : []), ...more], monitoring, account, routes: null, tls: null, dns: null, ready: [], ...facts }))
+  route('GET', `/api/applications/${ID}`, () => ({ application: a, scans: [...(a.last_scan ? [a.last_scan] : []), ...more], monitoring, account, routes: null, tls: null, scripts: null, dns: null, ready: [], ...facts }))
 }
 const blocked = app({ last_scan: scan([access({ state: 'blocked', reason: 'challenge', refused: 3, probes: 3, tested: 0 })], { verdict: 'inconclusive' }), findings: null, findings_scan_id: null, findings_at: null })
 
@@ -383,5 +384,53 @@ describe('connexion sécurisée et nom de domaine (1.6.11, T8)', () => {
     await settle()
     expect(screen.getByTestId('tls')).toBeTruthy()
     expect(screen.queryByTestId('history')).toBeNull()
+  })
+})
+
+describe('scripts envoyés aux utilisateurs (1.6.13, T7)', () => {
+  const lib = (name: string, over: object = {}) => ({ name, version: '1.0.0', by: 'content', third_party: false, urls: [`/js/${name}.js`], fixed_in: null, vulns_total: 0, vulns: [], ...over })
+  const report = (over: object = {}): ScriptsView => ({
+    pages: 4, complete: true, libraries: [], libraries_total: 0, scripts: [], scripts_total: 0, states: { unread: 0, partial: 0, unknown: 0, recognised: 0 },
+    third_parties: [], third_total: 0, scan_id: 's1', scan_number: 12, at: '2026-12-25T08:10:00Z', ...over,
+  } as ScriptsView)
+  const open = async (scripts: ScriptsView | null, ready = ['web-scripts']) => {
+    detail(app(), WEEKLY, {}, [], null, { scripts, ready })
+    return renderApp(`/applications/${ID}?tab=checks`)
+  }
+
+  it('vulnérables d\'abord, détail et version corrigée à la demande ; scripts tiers', async () => {
+    await open(report({
+      libraries: [
+        lib('jquery', { version: '1.12.4', fixed_in: '3.5.0', vulns_total: 3, vulns: [{ ids: ['CVE-2020-11023'], severity: 'high', summary: 'XSS' }, { ids: [], severity: 'low', summary: 'autre' }] }),
+        lib('bootstrap', { by: 'url', third_party: true, urls: ['https://cdn.exemple.test/bootstrap/3.3.7/bootstrap.js'], vulns_total: 1, vulns: [{ ids: [], severity: 'medium', summary: 'x' }] }),
+        lib('vue'),
+      ],
+      third_parties: [{ host: 'cdn.exemple.test', scripts: 2, without_integrity: 1 }], third_total: 1,
+    }))
+    const panel = screen.getByTestId('scripts')
+    expect(panel.textContent).toContain('2 bibliothèques vulnérables en ligne')
+    expect(panel.textContent).toContain('à partir de la version 3.5.0')
+    expect(panel.textContent).toContain('changer de version majeure')
+    expect(panel.textContent).toContain('dans l’adresse seulement : https://cdn.exemple.test')
+    expect(panel.textContent).not.toContain('vue 1.0.0')
+    fireEvent.click(screen.getByRole('button', { name: 'Voir les 3 failles' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Voir 1 bibliothèque sans faille connue' }))
+    await settle()
+    expect(panel.textContent).toContain('CVE-2020-11023 : XSS')
+    expect(panel.textContent).toContain('1 autre faille n’est pas affichée')
+    expect(panel.textContent).toContain('vue 1.0.0')
+    expect(screen.getByTestId('third-parties').textContent).toContain('cdn.exemple.test2 scripts1 sans « integrity »')
+  })
+
+  it('non lu, non reconnu, incomplet : dit ; module absent ou retiré', async () => {
+    let v = await open(report({ complete: false, scripts_total: 6, states: { unread: 1, partial: 0, unknown: 2, recognised: 0 } }), [])
+    const text = screen.getByTestId('scripts').textContent
+    for (const w of ['2 scripts lus ne contiennent aucune bibliothèque reconnue', '4 scripts n’ont pas pu être lus', 'Relevé incomplet', 'n’est plus actif', 'Aucun dans les pages visitées']) expect(text).toContain(w)
+    v.unmount()
+    v = await open(null, [])
+    expect(screen.getByTestId('scripts').textContent).toContain('Installez le module')
+    v.unmount()
+    await open(null)
+    expect(screen.getByTestId('scripts').textContent).toContain('Pas encore de relevé')
   })
 })
