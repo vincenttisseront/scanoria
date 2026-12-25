@@ -248,7 +248,7 @@ describe.skipIf(!DATABASE_URL)('résultats unifiés (PostgreSQL réel)', () => {
     expect(fin.coverage).toEqual([
       { kind: 'skipped-files', count: 3, reasons: { size: 2, symlink: 1 }, sample: ['big.bin', 'l', 'm'] },
       { kind: 'language-without-module', language: 'javascript', files: 12, modules: ['opengrep', 'sonar-scanner'] },
-      { kind: 'language-without-module', language: 'shell', files: 3, modules: ['opengrep', 'sonar-scanner', 'shellcheck'] },
+      { kind: 'language-without-module', language: 'shell', files: 3, modules: ['shellcheck'] },
       { kind: 'lockfile-missing', manifest: 'api/requirements.in', manager: 'pip' },
       { kind: 'lockfile-missing', manifest: 'tools/package.json', manager: null },
     ])
@@ -261,11 +261,11 @@ describe.skipIf(!DATABASE_URL)('résultats unifiés (PostgreSQL réel)', () => {
     await mergeCoverageGaps(db.pool, s, [{ kind: 'output-truncated', module: 'a' }], ['output-truncated'], 'a')
     await mergeCoverageGaps(db.pool, s, [{ kind: 'output-truncated', module: 'a' }], ['output-truncated'], 'a')
     expect((await db.pool.query('SELECT coverage FROM scans WHERE id = $1', [s])).rows[0].coverage.gaps).toHaveLength(7)
-    expect(gapsFromDetection(null, new Set())).toEqual([])
-    expect(gapsFromDetection({ languages: [{ name: 'python' }, '<bad>'] }, new Set(['sast']))).toEqual([])
+    expect(gapsFromDetection(null, [])).toEqual([])
+    expect(gapsFromDetection({ languages: [{ name: 'python' }, '<bad>'] }, [{ id: 'opengrep', languages: 'any' }])).toEqual([])
     // 1.0.8 : sans nombre de fichiers lisible, le trou garde le langage et les modules possibles.
-    expect(gapsFromDetection({ languages: ['python'], language_files: { python: 'x' } }, new Set(['secrets']))).toEqual([
-      { kind: 'language-without-module', language: 'python', modules: ['opengrep', 'sonar-scanner', 'bandit', 'vulnhuntr'] },
+    expect(gapsFromDetection({ languages: ['python'], language_files: { python: 'x' } }, [{ id: 'surface-index', languages: ['go'] }])).toEqual([
+      { kind: 'language-without-module', language: 'python', modules: ['opengrep', 'sonar-scanner', 'bandit'] },
     ])
   })
 

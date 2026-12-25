@@ -21,7 +21,7 @@ Une application qui sert de vrais utilisateurs ne se teste pas comme une recette
 |---|---|---|
 | T1 | Mode production sûr et détection de blocage | 1.6.0 |
 | T2 | Surveillance planifiée, avec comparaison d'un passage à l'autre | 1.6.2 |
-| T3 | Parcours connecté vérifié (compte de test, navigateur confiné) | à suivre |
+| T3 | Parcours connecté vérifié (compte de test, navigateur confiné) | 1.6.7 |
 | T4 | Routes du code comparées aux routes en ligne | à suivre |
 | T8 | TLS, certificats et DNS | à suivre |
 | T7 | Scripts et bibliothèques réellement servis | à suivre |
@@ -81,3 +81,16 @@ ZAP et Nuclei envoient l'en-tête `X-Scanoria-Scan: <identifiant de la cible>`. 
 - Tables `dast_monitoring` (réglage ; sans ligne, les défauts) et `dast_monitor_runs` (tests lancés par la surveillance).
 
 ![Changements et surveillance](captures/applications-en-ligne/surveillance.webp)
+
+## 6. T3 : parcours connecté vérifié
+
+- **Compte de test** : identifiant, mot de passe, page de connexion (chemin dans l'application) et repère, un texte visible seulement une fois connecté. Réglé par un administrateur sur la page de l'application. Le mot de passe est chiffré ; il n'est jamais rendu, ni affiché en partie, ni écrit dans un journal.
+- **Connexion** (`scan-tools/browser/login.cjs`) : avant chaque outil, le navigateur confiné (contrat 60, image de l'agent navigateur) ouvre la page de connexion, vérifie que le repère n'y est **pas** déjà visible, remplit le formulaire (en une ou deux étapes), puis cherche le repère. Lui seul reçoit l'identifiant et le mot de passe. Rien ne part vers une autre origine : une connexion chez un autre fournisseur est refusée.
+- **Ce que reçoivent les outils** : l'en-tête de session obtenu, limité à la cible, et une sonde (une page et ce qu'elle doit rendre). L'agent navigateur se connecte lui-même par son courtier ; le modèle ne voit ni l'identifiant, ni le mot de passe, ni la session.
+- **Pendant le test** : la garde relit la sonde. Deux réponses de suite sans session arrêtent le test. Les liens de déconnexion ne sont pas suivis, et les modèles Nuclei qui en appellent un sont écartés.
+- **Échec** : état d'accès `login-failed` et module non concluant, avec la raison (formulaire absent, second facteur, captcha, identifiant refusé, repère absent, session perdue…). L'outil ne tourne jamais sans session à la place : le résultat serait pris pour un test connecté.
+- Table `dast_accounts` ; une cible retirée emporte ses comptes et leurs secrets.
+
+![Connexion de test](captures/applications-en-ligne/connexion.webp)
+
+Limites : ni second facteur, ni captcha, ni clé physique, ni connexion par un autre site (OIDC, SAML). Quand aucune page simple ne distingue une session ouverte d'une session fermée, la session n'est vérifiée qu'au début : la console le dit, présente les résultats comme partiels et n'annonce aucun résultat disparu. Les outils qui parlent à une application LLM (garak, promptfoo, Augustus, DeepTeam, Spikee) n'utilisent pas ce compte ; le journal de l'analyse le note. L'agent navigateur doit être installé.

@@ -504,6 +504,18 @@
           "minLength": 3,
           "maxLength": 4096,
           "pattern": "^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,64}: ?[ -~]{1,4000}$"
+        },
+        "login": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["username", "password", "path", "marker"],
+          "description": "1.6.7 (T3) : compte de test, connecté par le seul navigateur confiné ; jamais transmis à l'outil, au modèle ni à un journal.",
+          "properties": {
+            "username": { "type": "string", "minLength": 1, "maxLength": 254 },
+            "password": { "type": "string", "minLength": 1, "maxLength": 1024 },
+            "path": { "type": "string", "maxLength": 512, "pattern": "^/[!-~]*$" },
+            "marker": { "type": "string", "minLength": 3, "maxLength": 120 }
+          }
         }
       }
     }

@@ -7,13 +7,13 @@
 
 import { fireEvent } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
-import type { ModuleAccess, Monitoring, OnlineApplication, OnlineChanges, OnlineScan } from '#shared/online'
+import type { ModuleAccess, Monitoring, OnlineApplication, OnlineChanges, OnlineScan, TestAccount } from '#shared/online'
 import { apiFail, callsTo, renderApp, route, screen, settle, user } from './helpers'
 
 const ID = '6f1c2f0e-1111-4222-8333-944455556666'
 const access = (over: Partial<ModuleAccess> = {}): ModuleAccess => ({
   module_id: 'nuclei', state: 'reached', reason: null, pace: 'production', rate: 25, slowdowns: 0, probes: 40, refused: 0,
-  baseline_ms: 120, during_ms: 140, last_status: 200, tested: 500, planned: 500, ...over,
+  baseline_ms: 120, during_ms: 140, last_status: 200, tested: 500, planned: 500, session: null, ...over,
 })
 const scan = (modules: ModuleAccess[], over: Partial<OnlineScan> = {}): OnlineScan => ({
   id: 's1', number: 12, status: 'done', verdict: 'passed', mode: 'passive', queued_at: '2026-12-25T08:00:00Z', finished_at: '2026-12-25T08:10:00Z',
@@ -25,9 +25,9 @@ const app = (over: Partial<OnlineApplication> = {}): OnlineApplication => ({
 })
 const WEEKLY: Monitoring = { enabled: true, hour_from: 1, hour_to: 5, reason: null, next_at: '2027-01-01T00:00:00Z' }
 const NO_CHANGE: OnlineChanges = { scan_id: 's1', introduced: [], gone: [], introduced_total: 0, gone_total: 0, compared: [{ module_id: 'nuclei', previous_scan_id: 's0', complete: true }], not_compared: [] }
-function detail(a: OnlineApplication, monitoring: Monitoring | null = WEEKLY, changes: Partial<OnlineChanges> = {}, more: OnlineScan[] = []) {
+function detail(a: OnlineApplication, monitoring: Monitoring | null = WEEKLY, changes: Partial<OnlineChanges> = {}, more: OnlineScan[] = [], account: TestAccount | null = null) {
   route('GET', `/api/applications/${ID}/changes`, () => ({ ...NO_CHANGE, ...changes }))
-  route('GET', `/api/applications/${ID}`, () => ({ application: a, scans: [...(a.last_scan ? [a.last_scan] : []), ...more], monitoring }))
+  route('GET', `/api/applications/${ID}`, () => ({ application: a, scans: [...(a.last_scan ? [a.last_scan] : []), ...more], monitoring, account }))
 }
 const blocked = app({ last_scan: scan([access({ state: 'blocked', reason: 'challenge', refused: 3, probes: 3, tested: 0 })], { verdict: 'inconclusive' }), findings: null, findings_scan_id: null, findings_at: null })
 
@@ -170,5 +170,69 @@ describe('surveillance et changements (1.6.2, T2)', () => {
     await renderApp(`/applications/${ID}`, { user: user('admin') })
     expect(screen.getByTestId('monitoring').textContent).toContain('Une recette n’est pas surveillée')
     expect(screen.queryByRole('button', { name: 'Régler' })).toBeNull()
+  })
+})
+
+describe('connexion de test (1.6.7, T3)', () => {
+  const ACCOUNT: TestAccount = { username: 'test-portail', login_path: '/connexion', marker: 'Déconnexion', updated_at: '2026-12-25T08:00:00Z' }
+  const field = (name: RegExp, value: string) => fireEvent.change(screen.getByLabelText(name), { target: { value } })
+  const saveButton = () => screen.getByRole('button', { name: 'Enregistrer' })
+
+  it('sans compte : dit que seul le visible est testé ; un administrateur en ajoute un', async () => {
+    detail(app({ url: 'http://portail.exemple.test/' }))
+    route('PUT', `/api/applications/${ID}/account`, () => ({ account: ACCOUNT }))
+    const r = await renderApp(`/applications/${ID}`, { user: user('operator') })
+    expect(screen.getByTestId('account').textContent).toContain('Seul ce qui est visible sans connexion')
+    expect(screen.queryByRole('button', { name: 'Ajouter un compte' })).toBeNull()
+    r.unmount()
+    await renderApp(`/applications/${ID}`, { user: user('admin') })
+    fireEvent.click(screen.getByRole('button', { name: 'Ajouter un compte' }))
+    await settle()
+    expect(screen.getByTestId('account-dialog').textContent).toContain('circulera en clair')
+    field(/Identifiant/, 'test-portail')
+    field(/Page de connexion/, '/connexion')
+    field(/Repère/, 'Déconnexion')
+    expect(saveButton().getAttribute('aria-disabled') ?? String(saveButton().hasAttribute('disabled'))).toBe('true')
+    field(/Mot de passe/, 'motdepasse')
+    fireEvent.click(saveButton())
+    await settle()
+    expect(callsTo('PUT', `/api/applications/${ID}/account`)[0]?.body).toEqual({ username: 'test-portail', password: 'motdepasse', login_path: '/connexion', marker: 'Déconnexion' })
+    expect(document.body.textContent).toContain('Compte enregistré.')
+  })
+
+  it('modification sans ressaisir le mot de passe, puis retrait confirmé', async () => {
+    detail(app(), WEEKLY, {}, [], ACCOUNT)
+    route('PUT', `/api/applications/${ID}/account`, () => ({ account: ACCOUNT }))
+    route('DELETE', `/api/applications/${ID}/account`, () => ({ ok: true }))
+    await renderApp(`/applications/${ID}`, { user: user('admin') })
+    fireEvent.click(screen.getByRole('button', { name: 'Modifier' }))
+    await settle()
+    expect(screen.getByTestId('account-dialog').textContent).not.toContain('circulera en clair')
+    field(/Repère/, 'Mon compte')
+    fireEvent.click(saveButton())
+    await settle()
+    expect(callsTo('PUT', `/api/applications/${ID}/account`)[0]?.body).toEqual({ username: 'test-portail', login_path: '/connexion', marker: 'Mon compte' })
+    fireEvent.click(screen.getByRole('button', { name: 'Retirer' }))
+    await settle()
+    expect(callsTo('DELETE', `/api/applications/${ID}/account`)).toHaveLength(0)
+    const confirm = screen.getAllByRole('button', { name: 'Retirer' }).find(b => b.closest('dialog, [role=alertdialog]'))
+    fireEvent.click(confirm!)
+    await settle()
+    expect(callsTo('DELETE', `/api/applications/${ID}/account`)).toHaveLength(1)
+  })
+
+  it('connexion échouée : jamais présentée comme testée ; session tenue : combien de vérifications', async () => {
+    detail(app({ last_scan: scan([access({ state: 'login-failed', reason: 'second-factor', session: { during: true, checks: 0 } })], { verdict: 'inconclusive' }), findings: null, findings_scan_id: null, findings_at: null }), WEEKLY, {}, [], { ...ACCOUNT, username: null })
+    const r = await renderApp(`/applications/${ID}`)
+    expect(screen.getByTestId('access-summary').textContent).toContain('L’application n’a pas été testée')
+    expect(screen.getByTestId('access-nuclei').textContent).toContain('un second facteur est demandé')
+    expect(screen.getByTestId('access-nuclei').textContent).not.toContain('vérifiée au début')
+    expect(screen.queryByTestId('allow-advice')).toBeNull()
+    expect(screen.getByTestId('account').querySelector('dl')?.textContent).not.toContain('Identifiant')
+    r.unmount()
+    detail(app({ last_scan: scan([access({ session: { during: true, checks: 12 } }), access({ module_id: 'zap', session: { during: false, checks: 0 } })]) }))
+    await renderApp(`/applications/${ID}`)
+    expect(screen.getByTestId('access-nuclei').textContent).toContain('puis 12 fois pendant le test')
+    expect(screen.getByTestId('access-zap').textContent).toContain('au début du test seulement')
   })
 })

@@ -20,7 +20,7 @@ import { normalizePath } from './normalize'
 import { parseCycloneDx, parseSarif, type ParsedFinding, type ParseIssue, type ParseOutput } from './parse'
 import { resolveSeverities } from './severity'
 import { outputErrorReason as sharedReason } from '#shared/output-error'
-import { computeCoverage, mergeCoverageGaps, type CoverageGap } from './coverage'
+import { computeCoverage, mergeCoverageGaps, storeMeasuredCoverage, witnessGaps, type CoverageGap } from './coverage'
 import { assignCorrelationKeys } from './correlation'
 import { assignOwners, readCodeowners } from './owners'
 import { applyTriageRulesOnIngest } from './triage-rules'
@@ -35,7 +35,7 @@ export const MAX_OUTPUT_BYTES = 64 * 1024 * 1024
 const OUTPUT_PATH_RE = /^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)*$/
 const BATCH = 500
 /** Erreurs qui rendent la sortie d'un module inexploitable (rien ne peut passer « corrigé »). */
-const UNREADABLE = new Set<string>(['output-unreadable', 'output-too-large', 'output-path', 'invalid-json', 'invalid-document', 'tool-error', 'target-blocked', 'target-degraded', 'target-unreachable'])
+const UNREADABLE = new Set<string>(['output-unreadable', 'output-too-large', 'output-path', 'invalid-json', 'invalid-document', 'tool-error', 'target-blocked', 'target-degraded', 'target-unreachable', 'target-login-failed'])
 
 export interface IngestInput {
   scanId: string
@@ -322,6 +322,7 @@ export async function ingestModuleOutputs(db: Db, input: IngestInput): Promise<I
 
   const parsed: ParsedFinding[] = []
   let interfile: ParseOutput['interfile']
+  let measured: ParseOutput['codeCoverage']
   for (const kind of ['sarif', 'cyclonedx'] as const) {
     const rel = input.outputs[kind]
     if (!rel) continue
@@ -341,6 +342,7 @@ export async function ingestModuleOutputs(db: Db, input: IngestInput): Promise<I
     interfile = out.interfile ?? interfile
     // 1.6.0 (T1) : accès à l'application testée, gardé même quand le test n'a pas pu avoir lieu.
     if (out.access) await recordAccess(db, scan.id, input.moduleId, out.access)
+    measured = out.codeCoverage ?? measured
   }
   // Deux sorties du même module peuvent décrire le même résultat : une seule ligne.
   const unique = await withSbomPaths(db, scan, [...new Map(parsed.map(f => [f.fingerprint, f])).values()])
@@ -368,6 +370,8 @@ export async function ingestModuleOutputs(db: Db, input: IngestInput): Promise<I
     if (errors.some(e => e.code === 'truncated')) gaps.push({ kind: 'output-truncated', module: input.moduleId })
     // 1.6.1 (Q1) : la passe principale est complète ; seul le suivi entre fichiers ne l'est pas.
     if (interfile) gaps.push({ kind: 'interfile-partial', module: input.moduleId, reason: interfile.state, rules: interfile.rules })
+    if (!input.external) await storeMeasuredCoverage(q, scan.id, input.moduleId, measured ?? null)
+    if (measured) gaps.push(...witnessGaps(input.moduleId, measured))
     // 1.1.12 : toute erreur qui rend le module non concluant (worker.ts) est
     // consignée avec sa raison, plus seulement les sorties illisibles.
     const unreadable = errors.find(e => UNREADABLE.has(e.code)) ?? errors.find(e => e.code !== 'truncated')
@@ -380,7 +384,7 @@ export async function ingestModuleOutputs(db: Db, input: IngestInput): Promise<I
         ...(unreadable.sample ? { sample: unreadable.sample } : {}),
       })
     }
-    await mergeCoverageGaps(q, scan.id, gaps, ['output-truncated', 'output-error', 'interfile-partial'], input.moduleId)
+    await mergeCoverageGaps(q, scan.id, gaps, ['output-truncated', 'output-error', 'interfile-partial', 'witness-missed'], input.moduleId)
     return res
   })
 

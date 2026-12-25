@@ -82,6 +82,10 @@ de recette, rapport d'URL et décision de production. Tests console :
 
 ### Chaîne d'approvisionnement (1.2.3, P4)
 
+`tests/b73-couverture.sh` (sans root) : couverture réelle du code (Q2) : règles
+comptées par langage face à une vraie lecture du YAML, défauts témoins posés dans
+une copie supprimée ensuite, moteur en échec. Le vrai moteur : `b31-live.sh`.
+
 `tests/b72-protections.sh` (sans root) : fonctions de protection du projet
 (Q7) : lignes hostiles, copies des règles de suivi, annotation prudente (délai,
 mémoire, second chemin), fonctions traversées. Le vrai moteur : `b31-live.sh`.
@@ -112,6 +116,12 @@ absente), réactions pendant le test, arrêt de l'outil avec ses enfants, lots d
 Nuclei avec un faux binaire, plan ZAP d'une application permanente. Console :
 `online`, `applications-api` et `applications` (React) ; surveillance et écarts
 (1.6.2) : `surveillance-applications`.
+
+`tests/b71-parcours-connecte.sh` (sans root, vrai Chromium comme b61) : connexion
+d'un compte de test (1.6.7) sur de petites applications locales (une ou deux
+étapes, application à page unique, identifiant refusé, captcha, second facteur,
+autre origine, repère déjà public), session tenue puis perdue pendant le test,
+secrets jamais recopiés. Console : `compte-de-test` et `applications`.
 
 ### Agents IA, MCP et prompt de correction (1.4.14)
 

@@ -10,6 +10,29 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.6.7 — non publiée
+
+### Ajouté
+
+- **Connexion de test pour les applications en ligne** : un administrateur déclare un compte réservé aux tests, la page de connexion et un repère visible seulement une fois connecté. Avant chaque test, un navigateur isolé de l'appliance se connecte, vérifie le repère, puis donne la session à ZAP et à Nuclei. La session est revérifiée pendant le test. L'agent navigateur utilise le même compte.
+- **Une connexion manquée ou perdue n'est plus prise pour un test réussi** : le verdict est non concluant et la console dit pourquoi (identifiant refusé, second facteur, captcha, repère absent, session fermée…).
+- Le mot de passe est chiffré, jamais affiché, et transmis au seul navigateur isolé : ni aux outils, ni à l'IA. Les liens de déconnexion ne sont pas suivis.
+
+L'agent navigateur doit être installé depuis le catalogue. Une connexion par un autre site (OIDC, SAML), un second facteur ou un captcha ne sont pas pris en charge.
+
+## 1.6.6 — non publiée
+
+### Ajouté
+
+- **Couverture du code, langage par langage** (Q2) : nouvelle page *Suivi → Couverture du code*. Pour chaque langage d'un projet : les outils de la dernière analyse qui ont vraiment des règles, leur nombre par type de faille (injection SQL, commande, script, chemin, adresse, désérialisation…), et les modules du catalogue qui combleraient un manque.
+- **Défauts témoins** : à chaque analyse, Opengrep doit retrouver des failles connues posées dans une copie temporaire du projet, avec les réglages du projet (`.semgrepignore`). Elles ne sont jamais exécutées, jamais écrites dans vos sources, et n'apparaissent pas dans les résultats. Une faille non retrouvée est signalée dans la couverture de l'analyse, avec le dossier en cause.
+
+### Corrigé
+
+- Un langage n'est plus dit couvert parce qu'un outil quelconque de la catégorie a tourné : l'outil doit avoir des règles pour ce langage. Des projets en Rust, C, Swift, SQL ou PowerShell, par exemple, peuvent donc afficher un nouveau trou de couverture. **Il ne bloque pas le verdict.**
+
+SonarQube, Bandit, ShellCheck, Checkov et KICS analysent avec leurs propres règles : la page les compte comme couvrants, sans nombre. Les défauts témoins vérifient les règles livrées avec l'appliance, pas vos jeux de règles ni Semgrep.
+
 ## 1.6.5 — non publiée
 
 ### Ajouté

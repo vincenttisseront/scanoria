@@ -93,6 +93,12 @@ previous test**, and an operator can set the start window there or turn
 monitoring off. You are only told when there is something new (notification
 "Change on an online application").
 
+To test what lies behind a **login** too, an administrator adds a test account
+on the application page: user name, password, login page and marker, a text
+visible only once logged in. Use an account reserved for tests, with limited
+rights, without second factor or captcha. If the login fails, the application
+is not reported as tested, and the page says why.
+
 ## 4. Reading findings
 
 **Findings** gathers what all tools found, in a common format: tool, rule,
@@ -197,6 +203,13 @@ until …` or `fixed`.
   fix", except those that are critical, exploited, secrets or blocking. **The
   verdict does not change.** Only an administrator can do it for the whole
   appliance.
+- **Code coverage** (*Follow-up* menu): what your tools can really look for, from the
+  latest scan of the default branch. A language is covered only if a tool has rules
+  for it; the page gives their number per flaw type and suggests the modules that
+  would fill a gap. On every scan, Opengrep must also find **planted flaws**, known
+  flaws placed in a temporary copy of the project and never executed. If some are
+  missed, check the `.semgrepignore` file of the repository first. None of this
+  blocks the verdict.
 - **Protection functions** (*Follow-up → Protections* menu): the functions of your code that
   make a value safe, per language and flaw type. Choose a project: the page
   suggests those that at least two false positives and no real flaw go through.

@@ -26,6 +26,9 @@
 //   - l'en-tête d'authentification de la cible (SCANORIA_DAST_AUTH_HEADER)
 //     est ajouté par le courtier et jamais rendu : sa valeur est masquée dans
 //     toute réponse, et une requête « http » ne peut pas le remplacer ;
+//   - compte de test (SCANORIA_DAST_LOGIN, 1.6.7, login.cjs) : connexion faite au
+//     démarrage, avant l'agent ; identifiant, mot de passe et session sont
+//     masqués partout, et les liens de déconnexion ne sont jamais suivis ;
 //   - journal broker.log : action, réussite, chemin ; jamais de contenu.
 'use strict'
 
@@ -33,6 +36,7 @@ const fs = require('node:fs')
 const net = require('node:net')
 const os = require('node:os')
 const path = require('node:path')
+const { parseLogin, login, isLogout } = require('./login.cjs')
 
 const DIR = process.env.SCANORIA_BROWSER_DIR || '/run/scanoria-browser'
 const SOCKET = path.join(DIR, 'broker.sock')
@@ -257,7 +261,11 @@ class Broker {
     this.target = parseTarget(env.SCANORIA_DAST_URL)
     this.inScope = makeScope(this.target)
     this.auth = parseAuth(env.SCANORIA_DAST_AUTH_HEADER || '')
-    this.redact = makeRedactor(this.auth ? [this.auth.value, `${this.auth.name}: ${this.auth.value}`] : [])
+    this.login = parseLogin(env.SCANORIA_DAST_LOGIN || '')
+    this.secrets = this.auth ? [this.auth.value, `${this.auth.name}: ${this.auth.value}`] : []
+    if (this.login) this.secrets.push(this.login.password, this.login.username)
+    this.redact = makeRedactor(this.secrets)
+    this.session = null
     this.executable = env.SCANORIA_BROWSER_EXECUTABLE || undefined
     this.actions = 0
     this.shots = 0
@@ -329,6 +337,7 @@ class Broker {
       this.block(url)
       return route.abort('blockedbyclient')
     }
+    if (this.session && isLogout(url)) return route.abort('blockedbyclient')
     // Redirections : le navigateur les suivrait sans repasser ici. La requête
     // est donc faite par le courtier sans les suivre ; une redirection vers la
     // cible est rendue telle quelle (le navigateur la suit et elle repasse
@@ -357,6 +366,35 @@ class Broker {
       return route.fulfill({ status, headers, body: '' })
     }
     return route.fulfill({ response: resp })
+  }
+
+  /** Connexion du compte de test ; l'agent n'en voit que l'état, jamais les identifiants ni la session. */
+  async connect() {
+    if (!this.login) return null
+    const res = await login(this, this.login)
+    this.session = { state: res.state, reason: res.reason || null, probe: res.probe || null, checks: 0 }
+    if (res.header) {
+      this.secrets.push(res.header.value)
+      for (const part of res.header.value.split(/;\s*/)) {
+        const v = part.slice(part.indexOf('=') + 1)
+        if (v.length >= 8) this.secrets.push(v)
+      }
+      this.redact = makeRedactor(this.secrets)
+    }
+    this.requests = []
+    this.dialogs = []
+    return res
+  }
+
+  /** Session encore ouverte ? vrai, faux, ou null si l'application n'offre rien pour le vérifier. */
+  async sessionOpen() {
+    const probe = this.session && this.session.probe
+    if (!probe) return null
+    const r = await this.context.request.fetch(new URL(probe.path, this.target).href, { method: 'GET', maxRedirects: 0,
+      timeout: ACTION_TIMEOUT_MS, failOnStatusCode: false, ignoreHTTPSErrors: true })
+    this.session.checks += 1
+    if (r.status() >= 500 || r.status() === 429) return null
+    return r.status() === 200 && (probe.kind !== 'marker' || (await r.body()).toString('utf8').includes(this.login.marker))
   }
 
   async stop() {
@@ -587,6 +625,17 @@ function describeElement(el) {
 }
 
 const ACTIONS = {
+  /** 1.6.7 : état de la connexion du compte de test, revérifié quand c'est possible. */
+  async session() {
+    if (!this.session) return this.status({ session: null })
+    if (this.session.state === 'verified') {
+      const open = await this.sessionOpen().catch(() => null)
+      if (open === false) Object.assign(this.session, { state: 'lost', reason: 'session-lost' })
+    }
+    const { state, reason, checks, probe } = this.session
+    return this.status({ session: { state, reason, checks, during: Boolean(probe) } })
+  },
+
   async status() {
     return this.status({ title: (await this.page.title()).slice(0, 200) })
   },
@@ -675,6 +724,7 @@ const ACTIONS = {
     try { abs = new URL(text(req.url, 'url', 2000), this.target).href }
     catch (e) { throw e instanceof Refused ? e : new Refused('invalid URL') }
     if (!this.inScope(abs)) throw new Refused('URL outside the target origin')
+    if (this.session && isLogout(abs)) throw new Refused('sign-out links are not followed')
     const headers = {}
     const given = req.headers === undefined ? {} : req.headers
     if (!given || typeof given !== 'object' || Array.isArray(given) || Object.keys(given).length > 20) {
@@ -781,7 +831,8 @@ async function answer(broker, line) {
   try {
     const res = await broker.handle(req)
     const shot = SHOT_ACTIONS.has(action) ? await broker.shot() : null
-    log(Object.assign({ action, ok: true, path: logPath(res.url) }, origin ? { origin } : {}, shot ? { shot } : {},
+    // Vérification de la session : pas une étape de l'agent.
+    if (action !== 'session') log(Object.assign({ action, ok: true, path: logPath(res.url) }, origin ? { origin } : {}, shot ? { shot } : {},
       broker.detail(req, action, el, res)))
     return broker.redact(JSON.stringify(Object.assign({ ok: true }, res)))
   }
@@ -797,6 +848,16 @@ async function main() {
   try {
     broker = new Broker(process.env)
     await broker.start()
+    const session = await broker.connect()
+    if (session) log({ event: 'session', state: session.state, reason: session.reason })
+    if (process.env.SCANORIA_BROWSER_LOGIN_ONLY === '1') {
+      // Session remise au seul runner, par le répertoire du journal : aucun agent n'est là.
+      const tmp = path.join(path.dirname(LOG), '.session.tmp')
+      fs.writeFileSync(tmp, JSON.stringify(session || { state: 'failed', reason: 'page-error' }), { mode: 0o600, flag: 'wx' })
+      fs.renameSync(tmp, path.join(path.dirname(LOG), 'session.json'))
+      await broker.stop()
+      process.exit(0)
+    }
   }
   catch (e) {
     log({ event: 'failed', error: errorMessage(e) })

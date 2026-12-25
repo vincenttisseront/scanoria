@@ -112,6 +112,13 @@ depuis le test précédent**, et un opérateur peut y régler la plage de dépar
 couper la surveillance. Vous n'êtes prévenu que s'il y a du nouveau
 (notification « Changement sur une application en ligne »).
 
+Pour tester aussi ce qui est derrière une **connexion**, un administrateur
+ajoute un compte de test sur la page de l'application : identifiant, mot de
+passe, page de connexion et repère, un texte visible seulement une fois
+connecté. Utilisez un compte réservé aux tests, aux droits limités, sans second
+facteur ni captcha. Si la connexion échoue, l'application n'est pas dite
+testée, et la page en donne la raison.
+
 ## 4. Lire les résultats
 
 **Résultats** réunit ce que tous les outils ont trouvé, dans un format
@@ -227,6 +234,14 @@ Chaque résultat a un statut : `nouveau`, `confirmé`, `faux positif`,
   ses résultats quittent « À corriger », sauf ceux qui sont critiques, exploités,
   des secrets ou bloquants. **Le verdict ne change pas.** Pour toute
   l'appliance, il faut être administrateur.
+- **Couverture du code** (menu *Suivi*) : ce que vos outils savent vraiment
+  chercher, d'après la dernière analyse de la branche par défaut. Un langage n'est
+  couvert que si un outil a des règles pour lui ; la page en donne le nombre par
+  type de faille et propose les modules qui combleraient un manque. À chaque
+  analyse, Opengrep doit aussi retrouver des **défauts témoins**, des failles
+  connues posées dans une copie temporaire du projet, jamais exécutées. S'il en
+  manque, regardez d'abord le fichier `.semgrepignore` du dépôt. Rien de tout cela
+  ne bloque le verdict.
 - **Fonctions de protection** (menu *Suivi → Protections*) : les fonctions de votre code qui
   rendent une valeur sûre, par langage et par type de faille. Choisissez un
   projet : la page propose celles que traversent au moins deux faux positifs et

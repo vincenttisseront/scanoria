@@ -55,6 +55,7 @@ import { REMEDIATION_TRIGGER, concludeRemediation, isRemediationScan, recordReno
 import { notifyScan } from '../notify/scan'
 import { enqueueDojoExport } from '../dojo/export'
 import { authorizeDastScan } from '../dast/authorize'
+import { loginBlock } from '../online/account'
 
 export interface WorkerPaths {
   modulesStateFile: string
@@ -465,7 +466,9 @@ export class ScanWorker {
         throw new ScanFailure(err('E_SCAN_CREDENTIAL', 'input', 'DAST target authentication cannot be decrypted'))
       }
     }
-    return { target_id: auth.target.id, url: auth.target.url, mode: auth.mode, ...(authHeader ? { auth_header: authHeader } : {}) }
+    const login = await loginBlock(client, auth.target.id, this.integrations.decryptSecret)
+      .catch(() => { throw new ScanFailure(err('E_SCAN_CREDENTIAL', 'input', 'test account of the DAST target cannot be decrypted')) })
+    return { target_id: auth.target.id, url: auth.target.url, mode: auth.mode, ...(authHeader ? { auth_header: authHeader } : {}), ...(login ? { login } : {}) }
   }
 
   private async credential(client: pg.PoolClient, credentialId: string | null, extra: Record<string, unknown>): Promise<JobCredential> {

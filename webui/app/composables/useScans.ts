@@ -78,6 +78,9 @@ export interface CoverageGap {
   modules?: string[]
   /** interfile-partial (1.6.1) : règles arrêtées au délai. */
   rules?: string[]
+  /** witness-missed (1.6.6) : défauts témoins non retrouvés, sur `total`. */
+  cwes?: string[]
+  total?: number
   /** lockfile-missing. */
   manifest?: string
   manager?: string | null

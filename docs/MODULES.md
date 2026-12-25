@@ -1376,7 +1376,10 @@ Le répertoire de la socket (`/run/scanoria-browser`, 0700, utilisateur
 65534) est propre à l'analyse et supprimé avec le compagnon. Le compagnon est
 confiné comme un scanner (`--read-only`, `--cap-drop=ALL`,
 `no-new-privileges`, 1536 Mo, délai du module) ; l'authentification de la
-cible (`SCANORIA_DAST_AUTH_HEADER`) ne va qu'à lui.
+cible (`SCANORIA_DAST_AUTH_HEADER`) ne va qu'à lui, comme le compte de test
+(`SCANORIA_DAST_LOGIN`, 1.6.7). Pour ZAP et Nuclei (`network: target`), le même
+compagnon se connecte d'abord, puis est retiré : le module ne reçoit que la
+session (`SCANORIA_DAST_SESSION_HEADER`) et sa sonde (`SCANORIA_DAST_SESSION`).
 
 **Vocabulaire fermé du courtier** (une requête JSON par ligne,
 `scan-tools/dast-ai/browserclient.py` côté agent) : `status`, `goto` (URL de

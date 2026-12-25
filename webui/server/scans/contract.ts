@@ -138,6 +138,11 @@ export const scanJobSchema = z.strictObject({
     url: z.string().max(512).regex(/^https?:\/\/[^/@\s]+(\/\S*)?$/),
     mode: z.enum(['passive', 'active']),
     auth_header: z.string().min(3).max(4096).regex(/^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,64}: ?[ -~]{1,4000}$/).optional(),
+    // 1.6.7 (T3) : compte de test, connecté par le seul navigateur confiné.
+    login: z.strictObject({
+      username: z.string().min(1).max(254), password: z.string().min(1).max(1024),
+      path: z.string().max(512).regex(/^\/[!-~]*$/), marker: z.string().min(3).max(120),
+    }).optional(),
   }).optional(),
 }).superRefine((job, ctx) => {
   const single = job.modules.length === 1 && job.cache === false && job.source.kind === 'git'

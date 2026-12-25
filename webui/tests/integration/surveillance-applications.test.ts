@@ -42,7 +42,7 @@ describe.skipIf(!DATABASE_URL)('surveillance des applications en ligne (PostgreS
     return id
   }
   /** Test terminé d'une cible, avec l'accès et les règles vues par chaque outil. */
-  async function test(target: string, daysAgo: number, tools: Record<string, { state: string, rules?: string[] }>, monitored = true): Promise<string> {
+  async function test(target: string, daysAgo: number, tools: Record<string, { state: string, rules?: string[], session?: object }>, monitored = true): Promise<string> {
     const id = (await q(`INSERT INTO scans (project_id, number, trigger, priority, ref, profile_id, gate_id, status, queued_at, finished_at, verdict, dast_target_id, dast_mode)
       VALUES ($1, $2, 'dast', 50, 'main', (SELECT id FROM profiles WHERE slug = 'dast'), (SELECT id FROM gates WHERE slug = 'defaut'), 'done',
               now() - make_interval(days => $3), now() - make_interval(days => $3), 'passed', $4, 'passive') RETURNING id::text`, [project, ++number, daysAgo, target])).rows[0].id as string
@@ -55,7 +55,7 @@ describe.skipIf(!DATABASE_URL)('surveillance des applications en ligne (PostgreS
         runs: [{
           tool: { driver: { name: moduleId, rules } }, invocations: [{ executionSuccessful: !down }],
           results: rules.map(r => ({ ruleId: r.id, message: { text: `constat ${r.id}` }, properties: { url: 'https://portail.exemple.test/' }, partialFingerprints: { 'scanoriaDast/v1': createHash('sha256').update(r.id).digest('hex').slice(0, 32) } })),
-          properties: { scanoria: { wrapper: '1.1.0', truncated: false, access: { state: t.state } } },
+          properties: { scanoria: { wrapper: '1.1.0', truncated: false, access: { state: t.state, ...(t.session ? { session: t.session } : {}) } } },
         }],
       }))
       await q(`INSERT INTO scan_modules (scan_id, module_id, module_version, status) VALUES ($1, $2, '1.0.0', 'running')`, [id, moduleId])
@@ -179,6 +179,16 @@ describe.skipIf(!DATABASE_URL)('surveillance des applications en ligne (PostgreS
   })
 
   describe('écarts', () => {
+    it('session du compte jamais revérifiée : aucun résultat dit disparu, vue partielle', async () => {
+      const t = await addTarget('portail')
+      await test(t, 14, { zap: { state: 'reached', rules: ['a', 'b'] } })
+      const loose = await changes(t, await test(t, 7, { zap: { state: 'reached', rules: ['b'], session: { during: false, checks: 0 } } }))
+      expect(loose).toMatchObject({ gone_total: 0, compared: [{ module_id: 'zap', complete: false }] })
+      expect((await h.call(`/api/applications/${t}`, { client: viewer })).data.application.findings_partial).toBe(true)
+      const held = await changes(t, await test(t, 1, { zap: { state: 'reached', rules: [], session: { during: true, checks: 9 } } }))
+      expect(held).toMatchObject({ gone_total: 1, compared: [{ module_id: 'zap', complete: true }] })
+    })
+
     it('comparé outil par outil au dernier test qui a atteint l\'application', async () => {
       const t = await addTarget('portail')
       const first = await test(t, 21, { zap: { state: 'reached', rules: ['a', 'b'] }, nuclei: { state: 'reached', rules: ['n1'] } })

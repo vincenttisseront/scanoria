@@ -295,6 +295,9 @@ export function gapLine(g: unknown, locale: 'fr' | 'en'): string | null {
     case 'interfile-partial': return fr
       ? `${s('module') ?? '?'} : suivi des données entre fichiers ${s('reason') === 'failed' ? 'en échec' : 'incomplet (délai)'}, suivi entre fonctions complet`
       : `${s('module') ?? '?'}: cross-file data tracking ${s('reason') === 'failed' ? 'failed' : 'incomplete (timeout)'}, cross-function tracking complete`
+    case 'witness-missed': return fr
+      ? `${s('module') ?? '?'} : ${Number(o.count) || 0} défaut(s) témoin(s) sur ${Number(o.total) || 0} non trouvé(s) en ${s('language') ?? '?'} (dossier ${s('path') ?? '?'})`
+      : `${s('module') ?? '?'}: ${Number(o.count) || 0} of ${Number(o.total) || 0} planted flaw(s) not found in ${s('language') ?? '?'} (folder ${s('path') ?? '?'})`
     case 'transitive-unresolved': return fr
       ? `${s('module') ?? '?'} : dépendances transitives non résolues (${s('reason') === 'failed' ? 'résolution en échec' : 'service injoignable'}), dépendances déclarées seulement`
       : `${s('module') ?? '?'}: transitive dependencies not resolved (${s('reason') === 'failed' ? 'resolution failed' : 'service unreachable'}), declared dependencies only`

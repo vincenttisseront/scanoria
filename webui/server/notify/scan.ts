@@ -94,7 +94,7 @@ export async function notifyScan(db: Queryable, scanId: string): Promise<void> {
     const monitored = await monitoredTarget(db, s.id)
     if (monitored) {
       const notReached = new Set((await db.query<{ module_id: string }>(
-        `SELECT module_id FROM dast_access WHERE scan_id = $1 AND state IN ('blocked', 'degraded', 'unreachable')`, [scanId])).rows.map(r => r.module_id))
+        `SELECT module_id FROM dast_access WHERE scan_id = $1 AND state IN ('blocked', 'degraded', 'unreachable', 'login-failed')`, [scanId])).rows.map(r => r.module_id))
       failed = failed.filter(m => !notReached.has(m.module_id))
     }
     const failedSent = s.status === 'error' || failed.length > 0

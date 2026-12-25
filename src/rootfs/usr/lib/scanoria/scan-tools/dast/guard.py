@@ -41,6 +41,7 @@ ID_HEADER = "X-Scanoria-Scan"
 USER_AGENT = "Scanoria-DAST/1 (+authorized security test)"
 TIMEOUT_S = 10
 MAX_BODY = 64 << 10
+MAX_SESSION_BODY = 256 << 10   # repère de session cherché dans la page entière
 STRIKES = 3                 # sondes de suite avant de réagir
 SLOW_FACTOR, SLOW_MIN_MS = 4, 1500
 CHALLENGE_STATUS = (403, 405, 406, 429, 503)
@@ -95,14 +96,19 @@ def classify(status, headers, body, url=""):
 
 
 class Guard:
-    def __init__(self, url, kind, auth=None, target_id="", clock=time.monotonic, sleep=time.sleep):
+    def __init__(self, url, kind, auth=None, target_id="", clock=time.monotonic, sleep=time.sleep, session=None):
         u = urllib.parse.urlsplit(url)
         self.scheme, self.host = u.scheme, u.hostname
         self.port = u.port or (443 if u.scheme == "https" else 80)
         self.path = (u.path or "/") + ("?" + u.query if u.query else "")
         self.base = (u.path or "/").rsplit("/", 1)[0] + "/"
         self.url = "%s://%s%s" % (u.scheme, u.netloc, self.path)
-        self.auth, self.target_id = auth, target_id
+        # Un en-tête (nom, valeur), ou plusieurs : authentification de la cible et session du compte de test.
+        self.auth = [auth] if isinstance(auth, tuple) else list(auth or [])
+        self.target_id = target_id
+        # 1.6.7 (T3) : état de la connexion rejouée par le navigateur, et sonde qui dit si elle tient encore.
+        self.session = session
+        self.session_checks = self.session_misses = 0
         self.pace_kind = pace_name(kind)
         self.pace = PACES[self.pace_kind]
         self.rate = self.pace["start"]
@@ -122,11 +128,11 @@ class Guard:
         h = {"User-Agent": USER_AGENT, "Accept": "text/html,*/*;q=0.5", "Connection": "close"}
         if self.target_id:
             h[ID_HEADER] = self.target_id
-        if self.auth:
-            h[self.auth[0]] = self.auth[1]
+        for name, value in self.auth:
+            h[name] = value
         return h
 
-    def probe(self, path=None):
+    def probe(self, path=None, keep=False):
         """(classe, code HTTP ou None, durée en ms) d'un GET ; jamais de redirection suivie."""
         if self.scheme == "https":
             # Le certificat n'est pas vérifié, comme par ZAP et Nuclei : l'adresse est déjà épinglée par le
@@ -144,7 +150,8 @@ class Guard:
         try:
             conn.request("GET", path or self.path, headers=self.headers())
             r = conn.getresponse()
-            body = r.read(MAX_BODY)
+            body = r.read(MAX_SESSION_BODY if keep else MAX_BODY)
+            self.last_body = body if keep else b""
             cls, status = classify(r.status, r.getheaders(), body, self.url), r.status
         except (OSError, http.client.HTTPException, ValueError):
             cls, status = "unreachable", None
@@ -158,6 +165,8 @@ class Guard:
 
     def preflight(self):
         """Avant l'outil. Vrai si le test peut commencer."""
+        if self.session and self.session.get("state") != "verified":
+            return self._stop("login-failed", self.session.get("reason") or "page-error")
         seen = [self.probe() for _ in range(3)]
         classes = [c for c, _, _ in seen]
         good = [ms for c, _, ms in seen if c in ("ok", "auth")]
@@ -183,6 +192,21 @@ class Guard:
         elif control != "challenge" and self.probe(self.base + ".env")[0] == "challenge":
             self.state, self.reason = "filtered", "challenge"
         return True
+
+    def check_session(self):
+        """La session tient-elle encore ? Deux réponses négatives de suite arrêtent le test ; une réponse qui ne
+        dit rien de la session (panne, limite, blocage) est laissée à la garde."""
+        probe = (self.session or {}).get("probe")
+        if not probe:
+            return True
+        cls, status, _ = self.probe(probe["path"], keep=True)
+        if cls in ("unreachable", "throttled", "challenge", "error"):
+            return True
+        self.session_checks += 1
+        held = status == 200 and (probe["kind"] != "marker" or
+                                  self.session["marker"].encode("utf-8") in self.last_body)
+        self.session_misses = 0 if held else self.session_misses + 1
+        return self._stop("login-failed", "session-lost") if self.session_misses >= 2 else True
 
     def observe(self, cls, ms):
         """Réagit à une sonde faite pendant l'outil ; faux quand le test doit s'arrêter."""
@@ -228,7 +252,7 @@ class Guard:
         def loop():
             while not self._halt.wait(self.pace["every_s"]):
                 cls, _, ms = self.probe()
-                if not self.observe(cls, ms):
+                if not self.observe(cls, ms) or not self.check_session():
                     return
         self._thread = threading.Thread(target=loop, daemon=True)
         self._thread.start()
@@ -244,6 +268,9 @@ class Guard:
         for cls, _, ms in last:
             if not self.observe(cls, ms):
                 return
+        for _ in range(2):
+            if not self.check_session():
+                return
 
     @property
     def conclusive(self):
@@ -254,5 +281,7 @@ class Guard:
         out = {"state": self.state, "reason": self.reason, "pace": self.pace_kind, "rate": self.rate,
                "slowdowns": self.slowdowns, "probes": self.probes, "refused": self.refused,
                "baseline_ms": self.baseline_ms, "during_ms": after, "last_status": self.last_status}
+        if self.session:
+            out["session"] = {"during": bool(self.session.get("probe")), "checks": self.session_checks}
         out.update(extra)
         return out

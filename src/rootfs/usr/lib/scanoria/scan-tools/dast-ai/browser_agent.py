@@ -754,11 +754,18 @@ def main(argv):
         browser = bc.Browser(timeout=60)
         browser.connect()
         browser.call("status")
+        session = browser.call("session").get("session")
     except (bc.Unavailable, bc.BrowserError) as e:
         raise dastai.Failure(3, "confined browser unavailable: %s" % e)
     agent = Agent(browser, target, mask, deadline, Model(relay, mask, deadline))
     try:
-        agent.run()
+        # 1.6.7 (T3) : compte de test déclaré mais connexion impossible : rien n'est testé sans session.
+        if not session or session.get("state") == "verified":
+            agent.run()
+            if session:
+                session = browser.call("session").get("session")
+        else:
+            agent.stopped = "sign-in"
     except bc.Unavailable as e:
         # Courtier perdu en cours de route (compagnon arrêté) : ce qui a été trouvé est gardé.
         agent.stopped = "browser: %s" % str(e)[:100]
@@ -770,7 +777,7 @@ def main(argv):
     props = {"pages": len(agent.pages), "forms": len(agent.forms), "guided_steps": agent.steps,
              "model_calls": agent.model.calls, "model_errors": agent.model.errors, "stopped": agent.stopped,
              "model": relay.model}
-    reach = access(agent)
+    reach = access(agent, session)
     if reach:
         props["scanoria"] = {"access": reach}
     dastai.write_sarif(out, dastai.document(TOOL, VERSION, INFO_URI, rules, results, props))
@@ -778,9 +785,18 @@ def main(argv):
     return 0
 
 
-def access(agent):
+def access(agent, session=None):
     """Accès à la cible (1.6.0, T1), comme la garde de ZAP et Nuclei : si l'exploration n'a ouvert aucune page,
-    ou seulement des pages refusées ou en erreur, le test n'a pas eu lieu. None : codes inconnus, non mesuré."""
+    ou seulement des pages refusées ou en erreur, le test n'a pas eu lieu. None : codes inconnus, non mesuré.
+
+    session : état de la connexion du compte de test, revérifié après le passage (1.6.7, T3)."""
+    if session:
+        facts = {"session": {"during": session.get("during") is True, "checks": int(session.get("checks") or 0)}}
+        if session.get("state") != "verified":
+            why = str(session.get("reason") or "")
+            return {"state": "login-failed", "reason": why if re.fullmatch(r"[a-z][a-z-]{0,39}", why) else "page-error",
+                    "probes": 0, "refused": 0, **facts}
+        return dict(access(agent) or {"state": "reached", "reason": None}, **facts)
     if not agent.statuses:
         return {"state": "unreachable", "reason": "no-response", "probes": 0, "refused": 0}
     seen = [s for s in agent.statuses if isinstance(s, int)]
