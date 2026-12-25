@@ -246,14 +246,20 @@ async function load() {
 // Pré-tri suggéré par IA (I3) à côté du statut « nouveau » : indice seulement,
 // le statut ne change que par un clic. Rien sans connecteur.
 const suggestions = ref<Record<string, { value: string }>>({})
+/** Connecteur IA actif : sans lui, le lien vers les contre-expertises (Q8) reste masqué. */
+const aiEnabled = ref(false)
 async function loadSuggestions(rows: FindingRow[]) {
-  const ids = rows.filter(r => r.status === 'new').map(r => r.id)
+  // Sans nouveau résultat, un seul identifiant suffit pour savoir si le connecteur est actif.
+  const fresh = rows.filter(r => r.status === 'new')
+  const ids = (fresh.length ? fresh : rows.slice(0, 1)).map(r => r.id)
   if (!ids.length) {
     suggestions.value = {}
     return
   }
   try {
-    suggestions.value = (await api<{ items: Record<string, { value: string }> }>('/api/ai/suggestions', { query: { kind: 'triage-finding', ids: ids.join(',') } })).items
+    const r = await api<{ enabled?: boolean, items: Record<string, { value: string }> }>('/api/ai/suggestions', { query: { kind: 'triage-finding', ids: ids.join(',') } })
+    aiEnabled.value = r.enabled === true
+    suggestions.value = r.items
   }
   catch {
     suggestions.value = {}
@@ -695,6 +701,19 @@ const setSecret = (state: 'to-revoke' | 'false-positive') => post('secret', { st
         variant="ghost"
         :label="t('triage.rules.nav')"
       />
+      <a
+        v-if="aiEnabled"
+        href="/findings/counter-review"
+        data-testid="counter-review-link"
+      >
+        <UButton
+          as="span"
+          icon="i-lucide-swords"
+          color="neutral"
+          variant="ghost"
+          :label="t('ai.counter.open')"
+        />
+      </a>
       <UButton
         to="/system/severities"
         icon="i-lucide-sliders-horizontal"

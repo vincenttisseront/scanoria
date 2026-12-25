@@ -31,6 +31,9 @@ const ROUTES: [string, string, string][] = [
   ['post', '/api/ai/feedback', 'feedback.post'],
   ['get', '/api/ai/agreement', 'agreement.get'],
   ['get', '/api/ai/suggestions', 'suggestions.get'],
+  ['get', '/api/ai/counter-review', 'counter-review.get'],
+  ['post', '/api/ai/counter-review', 'counter-review.post'],
+  ['get', '/api/ai/counter-reviews', 'counter-reviews.get'],
   ['post', '/api/ai/explain', 'explain.post'],
   ['get', '/api/ai/output', 'output.get'],
   ['get', '/api/ai/rule-key', 'rule-key.get'],
@@ -239,6 +242,44 @@ describe.skipIf(!DATABASE_URL)('API IA de la 0.4 (h3, PostgreSQL réel)', () => 
     expect(r.status).toBe(200)
     const items = r.data.items as { kind: string, model: string, votes: number, up: number, rate: number, triaged: number, matched: number, triage_rate: number }[]
     expect(items).toEqual([{ kind: 'triage-finding', model: 'qwen-test:14b', votes: 2, up: 1, rate: 0.5, triaged: 1, matched: 1, triage_rate: 1 }])
+  })
+
+  it('Q8 : contre-expertise réunie, listée, mesurée ; rien d\'un projet exclu', async () => {
+    const f = (await db.pool.query<{ id: string }>(
+      `INSERT INTO findings (project_id, fingerprint, tool, rule_id, category, severity, title, path, snippet) VALUES ($1, repeat('9', 64), 'opengrep', 'sql', 'sast', 'high', 'SQL', 'a.py', 'q(x)') RETURNING id`, [alpha])).rows[0]!.id
+    const get = async (id = f) => call(`/api/ai/counter-review?subject_id=${id}`, { client: viewer })
+    expect((await get()).data).toMatchObject({ enabled: true, task: null })
+    const out = (answer: string) => ({ answer, summary: `S ${answer}`, evidence: [], missing: '', downgraded: false })
+    const refute = await doneTask('refute-finding', alpha, 'finding', f, out('refuted'))
+    // Une lecture sans l'autre ne conclut rien.
+    expect((await get()).data.task).toBeNull()
+    const list = async (q = '') => (await call(`/api/ai/counter-reviews${q}`, { client: viewer })).data
+    expect((await list()).total).toBe(0)
+    const prove = await doneTask('prove-finding', alpha, 'finding', f, out('attack-path-found'))
+    expect((await get()).data.task).toMatchObject({ status: 'done', output: { conclusion: 'check', disagreement: 'both', refute: { task_id: refute, holds: true }, prove: { task_id: prove, holds: true } } })
+    for (const kind of ['refute-finding', 'prove-finding']) await doneTask(kind, hidden, 'finding', hiddenFindingId, out('refuted'))
+    expect(await list()).toMatchObject({ enabled: true, total: 1, counts: { check: 1 }, items: [{ id: f, conclusion: 'check', disagreement: 'both', refute: 'S refuted' }] })
+    await db.pool.query(`UPDATE ai_tasks SET output = $2 WHERE id = $1`, [prove, JSON.stringify(out('not-proven'))])
+    expect(await list('?conclusion=likely-false-positive')).toMatchObject({ total: 1, items: [{ id: f, disagreement: null }] })
+    expect(await list('?conclusion=check')).toMatchObject({ total: 0, items: [] })
+    // Demande : deux tâches, prioritaires ; inconnue ou hors du champ : 404.
+    const asked = await call('/api/ai/counter-review', { method: 'POST', client: viewer, json: { subject_id: f } })
+    expect(asked.status).toBe(202)
+    expect(asked.data.task_ids).toHaveLength(2)
+    // La demande en cours passe avant la réponse précédente ; un échec laisse celle-ci visible.
+    expect((await get()).data.task).toMatchObject({ status: 'queued', output: null })
+    await db.pool.query(`UPDATE ai_tasks SET status = 'error', error = 'timeout', finished_at = now() WHERE id = ANY($1::uuid[])`, [asked.data.task_ids])
+    expect((await get()).data.task).toMatchObject({ status: 'done', output: { conclusion: 'likely-false-positive' } })
+    await db.pool.query(`UPDATE findings SET category = 'sca' WHERE id = $1`, [f])
+    expect((await get()).status).toBe(404)
+    expect((await call('/api/ai/counter-review', { method: 'POST', client: viewer, json: { subject_id: f } })).status).toBe(404)
+    expect((await call('/api/ai/counter-reviews?conclusion=x', { client: viewer })).status).toBe(400)
+    // Accord mesuré avec la décision d'une personne, puis le résultat quitte la liste.
+    await db.pool.query(`UPDATE findings SET status = 'confirmed', status_by = $2, status_at = now() WHERE id = $1`, [f, viewerId])
+    const items = (await call('/api/ai/agreement', { client: operator })).data.items as { kind: string }[]
+    expect(items.find(i => i.kind === 'counter-review')).toMatchObject({ triaged: 1, matched: 0, triage_rate: 0 })
+    expect((await list()).total).toBe(0)
+    await db.pool.query('DELETE FROM findings WHERE id = $1', [f])
   })
 
   it('I17 : clé de règle calculée par le serveur ; aucune pour un projet exclu ; 404 et 400', async () => {

@@ -10,6 +10,18 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.6.12 — non publiée
+
+### Ajouté
+
+- **Contre-expertise par IA** (Q8, avec le connecteur IA) : sur la fiche d'un résultat de code, une lecture cherche à le réfuter, une autre cherche à prouver l'attaque, sans connaître la réponse de la première. Pour trancher, chacune doit citer une ligne qui figure vraiment dans le code ; un commentaire ou le texte de l'outil ne comptent pas.
+- La conclusion est calculée sans IA : *probablement réel*, *probablement un faux positif*, ou **à vérifier par une personne** quand les deux lectures ne s'accordent pas.
+- Nouvelle page **Contre-expertises**, ouverte depuis les résultats : les désaccords d'abord, avec les deux avis côte à côte.
+- Elle est faite d'elle-même pour les nouveaux résultats de code critiques et élevés (30 au plus par outil et par analyse), et à la demande pour les autres.
+- Chaque lecture a son banc d'essai (I23) et se désactive seule si le modèle n'est pas assez fiable. L'accord avec vos décisions est mesuré dans *Système → IA*.
+
+Aucun statut, aucune gravité ni aucun verdict ne change. Les secrets, les dépendances et les projets « aucun envoi à l'IA » n'ont pas de contre-expertise.
+
 ## 1.6.11 — non publiée
 
 ### Ajouté

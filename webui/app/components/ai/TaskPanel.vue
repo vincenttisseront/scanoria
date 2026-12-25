@@ -41,7 +41,9 @@ const props = withDefaults(defineProps<{
   askable?: boolean
   /** Routes propres à une tâche (I16 : /api/ai/appliance/diagnosis), qui reçoivent subject_id et locale. */
   apiPath?: string
-}>(), { icon: 'i-lucide-sparkles', autoAsk: false, askLabel: undefined, pollMs: 3000, compact: false, askable: true, apiPath: undefined })
+  /** Faux : le contenu porte ses propres retours (Q8 : un par lecture). */
+  feedback?: boolean
+}>(), { icon: 'i-lucide-sparkles', autoAsk: false, askLabel: undefined, pollMs: 3000, compact: false, askable: true, apiPath: undefined, feedback: true })
 
 const emit = defineEmits<{ loaded: [task: AiTask | null] }>()
 const { t, te, locale } = useI18n()
@@ -169,6 +171,7 @@ defineExpose({ reload: load })
         />
       </div>
       <AiFeedback
+        v-if="feedback"
         :task-id="data.task.id"
         :initial="data.task.feedback ?? null"
       />

@@ -85,7 +85,7 @@ export async function skipResolvedPrecomputes(db: Queryable): Promise<number> {
      UPDATE ai_tasks t SET status = 'skipped', error = 'subject-resolved', finished_at = now()
        FROM q JOIN findings f ON f.id = q.finding_id
       WHERE t.id = q.id AND t.status = 'queued'
-        AND (f.status IN ('fixed', 'false-positive', 'accepted') OR (t.kind = 'triage-finding' AND f.status <> 'new'))`,
+        AND (f.status IN ('fixed', 'false-positive', 'accepted') OR (t.kind IN ('triage-finding', 'refute-finding', 'prove-finding') AND f.status <> 'new'))`,
     [AI_PRIORITY.interactive],
   )
   return r.rowCount ?? 0
