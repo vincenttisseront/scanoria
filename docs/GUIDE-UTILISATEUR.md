@@ -200,6 +200,13 @@ Chaque résultat a un statut : `nouveau`, `confirmé`, `faux positif`,
   motif et une date de fin. Un administrateur l'approuve ou la refuse ; elle
   redevient bloquante à son échéance. Vous ne pouvez pas approuver votre
   propre demande, ni une exception qui concerne votre propre commit.
+- **Portée** (fiche, filtre *Portée*, SBOM) : une dépendance qui ne sert qu'au
+  développement, d'après les fichiers de verrouillage et les images du dépôt,
+  quitte la vue *À corriger* (vue *Dépendances de développement*) et passe après
+  ce qui est livré. Un fichier de code qu'aucune image ne copie passe aussi
+  après, sans être masqué. Restent toujours affichés : paquet malveillant, faille
+  critique ou exploitée, résultat qui bloque le verdict. « Indéterminée » veut
+  dire traité comme livré.
 - **Validité d'un secret** (fiche et filtre *Validité du secret*) : ce que sa
   forme apprend sans interroger le fournisseur, avec le module *Validité des
   secrets* : expiré, encore valable, chiffré, exemple connu, clé de test ou

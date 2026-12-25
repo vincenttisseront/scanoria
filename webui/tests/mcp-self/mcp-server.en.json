@@ -234,6 +234,7 @@
               "demoted",
               "already-fixed",
               "awaiting-fix",
+              "dev-only",
               "minor",
               "practice"
             ]

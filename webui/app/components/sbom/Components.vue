@@ -30,6 +30,7 @@ interface Component {
   version: string | null
   licenses: string[]
   direct: boolean | null
+  scope?: 'production' | 'development' | null
   paths: string[]
   signals?: RegistrySignals | null
 }
@@ -183,6 +184,7 @@ const columns = computed<TableColumn<Component>[]>(() => [
     },
   },
   { id: 'direct', header: t('sbom.columns.direct'), cell: ({ row }) => h('span', { class: 'text-xs' }, directText(row.original.direct)) },
+  { id: 'scope', header: t('findings.scope.filter'), cell: ({ row }) => h('span', { class: 'text-xs' }, t(`findings.scope.name.${row.original.scope ?? 'unknown'}`)) },
   { id: 'signals', header: t('sbom.columns.signals'), cell: ({ row }) => signalCell(row.original.signals) },
   { id: 'paths', header: t('sbom.columns.paths'), cell: ({ row }) => h('span', { class: 'font-mono text-xs break-all text-muted' }, row.original.paths.join(', ')) },
 ])

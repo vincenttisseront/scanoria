@@ -82,6 +82,10 @@ de recette, rapport d'URL et décision de production. Tests console :
 
 ### Chaîne d'approvisionnement (1.2.3, P4)
 
+`tests/b71-portee.sh` (sans root) : verrous et Dockerfile lus par
+`scanoria.depscope` (npm, Composer, Pipenv, Poetry, PDM, uv, requirements ;
+étapes, `--omit=dev`, `.dockerignore`), arbre hostile compris.
+
 `tests/b70-validite-secrets.sh` (sans root) : banc d'essai de `secret-check`,
 sommes de contrôle recalculées à part, clés et certificats tirés à
 l'exécution, et aucune valeur dans la sortie ni le journal.
