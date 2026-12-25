@@ -505,6 +505,29 @@
           "maxLength": 4096,
           "pattern": "^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,64}: ?[ -~]{1,4000}$"
         },
+        "routes": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["commit", "items"],
+          "description": "1.6.9 (T4) : routes relevées dans le code (I22), transmises au seul module online-check.",
+          "properties": {
+            "commit": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+            "items": {
+              "type": "array",
+              "maxItems": 400,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["method", "path"],
+                "properties": {
+                  "method": { "enum": ["GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS", "ANY"] },
+                  "path": { "type": "string", "maxLength": 300, "pattern": "^/[^\\s]*$" },
+                  "auth": { "enum": ["seen", "not-seen"] }
+                }
+              }
+            }
+          }
+        },
         "login": {
           "type": "object",
           "additionalProperties": false,

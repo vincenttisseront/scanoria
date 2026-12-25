@@ -22,7 +22,7 @@ Une application qui sert de vrais utilisateurs ne se teste pas comme une recette
 | T1 | Mode production sûr et détection de blocage | 1.6.0 |
 | T2 | Surveillance planifiée, avec comparaison d'un passage à l'autre | 1.6.2 |
 | T3 | Parcours connecté vérifié (compte de test, navigateur confiné) | 1.6.7 |
-| T4 | Routes du code comparées aux routes en ligne | à suivre |
+| T4 | Routes du code comparées aux routes en ligne | 1.6.9 |
 | T8 | TLS, certificats et DNS | à suivre |
 | T7 | Scripts et bibliothèques réellement servis | à suivre |
 | T6 | Sessions et droits par rôle, avec deux comptes de test | à suivre |
@@ -94,3 +94,16 @@ ZAP et Nuclei envoient l'en-tête `X-Scanoria-Scan: <identifiant de la cible>`. 
 ![Connexion de test](captures/applications-en-ligne/connexion.webp)
 
 Limites : ni second facteur, ni captcha, ni clé physique, ni connexion par un autre site (OIDC, SAML). Quand aucune page simple ne distingue une session ouverte d'une session fermée, la session n'est vérifiée qu'au début : la console le dit, présente les résultats comme partiels et n'annonce aucun résultat disparu. Les outils qui parlent à une application LLM (garak, promptfoo, Augustus, DeepTeam, Spikee) n'utilisent pas ce compte ; le journal de l'analyse le note. L'agent navigateur doit être installé.
+
+## 7. T4 : routes du code et routes en ligne
+
+- **Module `online-check`** (outil de l'appliance, `scan-tools/dast/online_check.py`, image officielle `python`) : il s'installe depuis le catalogue et tourne à chaque test, avec la garde de T1. Toujours en lecture seule : des `GET`, une requête à la fois, même en mode actif et en recette. Il n'utilise jamais le compte de test : la question est ce que voit un visiteur non connecté.
+- **Routes du code** : celles de la dernière cartographie du projet (I22, sans exécution), avec la protection vue à côté de chacune, et les opérations de la description OpenAPI du dépôt. 400 au plus.
+- **Routes en ligne** : `robots.txt`, `sitemap.xml`, liens et formulaires des pages, dans la limite de 120 pages en production et 300 en recette. Une adresse dont un mot annonce une action (supprimer, accepter, rejoindre, déconnexion, réinitialiser…) n'est pas demandée, ni une autre origine. Trois réponses anormales de suite, ou une seule limite de débit, font réagir la garde aussitôt.
+- **Conclusion par route** : ouverte, protégée (`401`, `403`, page de connexion), renvoi, introuvable, en erreur, sans conclusion, non demandée. Une application qui rend la même page pour toutes les adresses donne « sans conclusion », jamais « ouverte ». Une route avec un paramètre inventé qui répond « introuvable », même avec un code 200, reste sans conclusion.
+- **Résultats** : `online-check/guard-missing-online` (protection vue dans le code, réponse sans connexion, `medium`), `online-check/sensitive-route-open` (adresse d'apparence réservée, `medium`), `online-check/undeclared-route-open` (adresse d'apparence réservée inconnue du code, `low`). Aucun n'atteint le seuil du quality gate par défaut. Quand la cible demande une authentification fournie par l'administrateur, aucun résultat n'est émis, et l'écran dit que « ouverte » ne vaut que derrière cette authentification. Sans aucune route du code connue, rien n'est comparé et la console le dit.
+- Table `dast_facts`, un relevé par analyse, effacé avec elle.
+
+![Routes du code et routes en ligne](captures/applications-en-ligne/routes.webp)
+
+Limites : le choix des adresses à ne pas demander se fait sur leurs mots ; un lien `GET` qui modifie des données sans que son nom le dise reste possible, comme pour tout robot qui suit les liens. Une route construite pendant l'exécution n'est pas vue dans le code. Une page dessinée par JavaScript cache ses liens à ce module ; ZAP et l'agent navigateur les suivent. Une protection « vue » est un indice du code, pas une preuve.

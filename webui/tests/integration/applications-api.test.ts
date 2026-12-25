@@ -14,6 +14,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { DATABASE_URL } from '../helpers/db'
 import { startHarness, type Client, type Harness } from '../helpers/console-harness'
 import { finalizeScanFindings, ingestModuleOutputs } from '../../server/findings/ingest'
+import { latestVerdict } from '../../server/gates/badge'
+import { lastVerdicts } from '../../server/dashboard/health'
 import type { OnlineApplication, OnlineScan } from '../../shared/online'
 
 describe.skipIf(!DATABASE_URL)('applications en ligne (PostgreSQL réel)', () => {
@@ -157,6 +159,17 @@ describe.skipIf(!DATABASE_URL)('applications en ligne (PostgreSQL réel)', () =>
     const s = await scan(null, 1)
     await output(s, 'nuclei', { state: 'reached' })
     expect((await q('SELECT 1 FROM dast_access WHERE scan_id = $1', [s])).rowCount).toBe(0)
+  })
+
+  it('un test d\'application ne remplace pas le verdict du code ; il ne compte qu\'à défaut d\'analyse', async () => {
+    await q('DELETE FROM scans')
+    const test = await scan('portail', 1)
+    const verdicts = async () => [await latestVerdict(h.db.pool, project, 'main'), (await lastVerdicts(h.db.pool)).find(v => v.project_id === project)?.verdict,
+      (await h.call(`/api/projects/${project}`, { client: viewer })).data.project?.last_scan?.id]
+    expect(await verdicts()).toEqual(['passed', 'passed', test])
+    const code = await scan(null, 5)
+    await q(`UPDATE scans SET trigger = 'manual', verdict = 'failed' WHERE id = $1`, [code])
+    expect(await verdicts()).toEqual(['failed', 'failed', code])
   })
 
   it('connexion exigée', async () => {

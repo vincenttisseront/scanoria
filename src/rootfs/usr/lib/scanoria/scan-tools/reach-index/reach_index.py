@@ -12,8 +12,8 @@ jetable du scanner (§ 6.4 : aucun réseau, sources en lecture seule).
 
 Analyse par langage :
   - Python : module ast (analyse syntaxique pure, aucun import ni exécution) ;
-  - JavaScript et TypeScript, Go, Java : analyse lexicale (expressions
-    régulières sur le texte, commentaires retirés).
+  - JavaScript et TypeScript, Go, Java, Rust (1.2.0) : analyse lexicale
+    (expressions régulières sur le texte, commentaires retirés).
 
 Le dépôt analysé est hostile : aucun lien symbolique n'est suivi, les
 fichiers trop gros et les répertoires de dépendances sont ignorés, toutes les
@@ -40,7 +40,7 @@ import stat
 import sys
 from urllib.parse import quote
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 INDEX_VERSION = 1
 MAX_FILES = 20000
 MAX_FILE_BYTES = 1 << 20
@@ -60,6 +60,7 @@ LANG_BY_EXT = {
     ".ts": "typescript", ".tsx": "typescript", ".mts": "typescript", ".cts": "typescript",
     ".go": "go",
     ".java": "java",
+    ".rs": "rust",
 }
 CTRL_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f  ]")
 
@@ -322,7 +323,7 @@ def index_js(text, emit):
 
 GO_SINGLE_RE = re.compile(r"^\s*import\s+(?:(" + IDENT + r"|\.|_)\s+)?\"([^\"\n]{1,300})\"", re.M)
 GO_BLOCK_RE = re.compile(r"^\s*import\s*\(([^)]*)\)", re.M)
-GO_SPEC_RE = re.compile(r"^\s*(?:(" + IDENT + r"|\.|_)\s+)?\"([^\"\n]{1,300})\"", re.M)
+GO_SPEC_RE = re.compile(r"(?:^|;)\s*(?:(" + IDENT + r"|\.|_)\s+)?\"([^\"\n]{1,300})\"", re.M)
 
 
 def go_default_name(path):
@@ -348,15 +349,26 @@ def index_go(text, emit):
             specs.append((b.start(1) + m.start(2), m.group(1), m.group(2)))
     for off, alias, path in specs:
         line = lines.line(off)
+        local = alias or go_default_name(path)
+        # Go refuse un import inutilisé : un nom de paquet deviné qui n'apparaît nulle part est
+        # faux. Ses appels ne peuvent pas être relevés, comme pour un import « . ».
+        if not alias and not re.search(r"(?<![\w.])" + re.escape(local) + r"\s*\.", code):
+            alias = "."
         emit("import", line, path, alias or "", raw.excerpt(line))
         if alias not in (".", "_"):
-            bindings[alias or go_default_name(path)] = (path, path)
-    # En Go, seuls les appels qualifiés pkg.F(…) passent par l'import.
+            bindings[local] = (path, path)
+    # En Go, seuls les noms qualifiés pkg.F passent par l'import : appel « pkg.F(…) », sinon
+    # mention (valeur, fonction générique « pkg.F[T](…) »), une fois par fichier.
     for local, (module, origin) in bindings.items():
-        pat = re.compile(r"(?<![\w.])" + re.escape(local) + r"\s*\.\s*(" + IDENT + r")\s*\(")
+        pat = re.compile(r"(?<![\w.])" + re.escape(local) + r"\s*\.\s*(" + IDENT + r")(\s*\()?")
+        mentioned = set()
         for m in pat.finditer(code):
+            if not m.group(2) and m.group(1) in mentioned:
+                continue
             line = lines.line(m.start())
-            if not emit("call", line, module, origin + "." + m.group(1), raw.excerpt(line)):
+            if not m.group(2):
+                mentioned.add(m.group(1))
+            if not emit("call" if m.group(2) else "import", line, module, origin + "." + m.group(1), raw.excerpt(line)):
                 return
 
 
@@ -386,7 +398,141 @@ def index_java(text, emit):
                 return
 
 
-INDEXERS = {"python": index_python, "javascript": index_js, "typescript": index_js, "go": index_go, "java": index_java}
+# Rust : chaînes (brutes comprises), caractères et commentaires vidés en gardant
+# les sauts de ligne ; une durée de vie (« 'a ») n'est pas un caractère.
+RUST_BLANK_RE = re.compile(r"""//[^\n]*|/\*.*?(?:\*/|\Z)|\br\#{0,8}"[^"\n]*"\#{0,8}|"(?:\\.|[^"\\])*(?:"|\\?\Z)|'(?:\\[^\n]{1,10}?|[^'\\\n])'""", re.S)
+RUST_USE_RE = re.compile(r"(?<![\w.$:#])use\s+(?=[\w:{*])")
+RUST_CRATE_RE = re.compile(r"^[ \t]*(?:pub[ \t]+)?extern\s+crate\s+([A-Za-z_]\w*)(?:\s+as\s+([A-Za-z_]\w*))?\s*;", re.M)
+RUST_MOD_RE = re.compile(r"^[ \t]*(?:pub(?:\([^)\n]{0,80}\))?[ \t]+)?mod\s+([A-Za-z_]\w*)", re.M)
+RUST_PATH_RE = re.compile(r"(?<![\w.:$#])((?:::)?[A-Za-z_]\w*(?:::[A-Za-z_]\w*){0,12})")
+RUST_LOCAL = {"crate", "self", "super", "Self", "std", "core", "alloc"}
+MAX_RUST_USE = 500
+MAX_RUST_USE_CHARS = 4000
+MAX_RUST_GENERICS = 500
+
+
+def rust_use_tree(tree):
+    """Feuilles « (chemin complet, nom local) » d'une déclaration use, au plus MAX_RUST_USE."""
+    out, stack, prefix = [], [], []
+    tokens = re.findall(r"::|[{},*]|[A-Za-z_]\w*", tree)
+    leaf = []
+
+    def flush():
+        nonlocal leaf
+        if leaf:
+            alias = None
+            if len(leaf) >= 3 and leaf[-2] == "as":
+                alias, leaf = leaf[-1], leaf[:-2]
+            path = prefix + leaf
+            if path and path[-1] == "self":
+                path = path[:-1]
+            if path:
+                out.append(("::".join(path), alias or path[-1]))
+        leaf = []
+
+    for tok in tokens:
+        if len(out) >= MAX_RUST_USE:
+            break
+        if tok == "{":
+            stack.append(prefix)
+            prefix = prefix + leaf
+            leaf = []
+        elif tok in ("}", ","):
+            flush()
+            if tok == "}" and stack:
+                prefix = stack.pop()
+        elif tok != "::":
+            leaf.append(tok)
+    flush()
+    return out
+
+
+def rust_is_call(code, end):
+    """Le chemin qui finit en end est-il appelé ? « f(…) », « f::<Vec<u8>>(…) »."""
+    if code.startswith("::<", end):
+        depth, i, last = 0, end + 2, min(len(code), end + MAX_RUST_GENERICS)
+        while i < last:
+            c = code[i]
+            if c == "<":
+                depth += 1
+                if depth > 16:
+                    return False
+            elif c == ">" and code[i - 1] != "-":
+                depth -= 1
+                if not depth:
+                    break
+            i += 1
+        else:
+            return False
+        end = i + 1
+    while end < len(code) and code[end] in " \t\r\n":
+        end += 1
+    return code.startswith("(", end)
+
+
+def index_rust(text, emit):
+    code = RUST_BLANK_RE.sub(lambda m: "\n" * m.group(0).count("\n") or " ", text)
+    lines = Lines(code)
+    raw = Lines(text)
+    # Modules du fichier et noms venus de la bibliothèque standard ou du dépôt :
+    # jamais pris pour une caisse externe.
+    local_names = set(RUST_LOCAL) | {m.group(1) for m in RUST_MOD_RE.finditer(code)}
+    bindings = {}
+    complete = True
+    rest_of_code, done = [], 0
+    for m in RUST_USE_RE.finditer(code):
+        if m.start() < done:
+            continue
+        end = code.find(";", m.end(), m.end() + MAX_RUST_USE_CHARS)
+        if end < 0:
+            complete = False
+            continue
+        rest_of_code += [code[done:m.start()], re.sub(r"[^\n]", " ", code[m.start():end])]
+        done = end
+        line = lines.line(m.end())
+        leaves = rust_use_tree(code[m.end():end])
+        complete = complete and len(leaves) < MAX_RUST_USE
+        for path, local in leaves:
+            head = path.split("::", 1)[0]
+            if head in local_names:
+                local_names.add(local)
+                continue
+            emit("import", line, path, local, raw.excerpt(line))
+            if local not in ("*", "_"):
+                bindings[local] = path
+    for m in RUST_CRATE_RE.finditer(code):
+        line = lines.line(m.start(1))
+        emit("import", line, m.group(1), m.group(2) or m.group(1), raw.excerpt(line))
+        bindings[m.group(2) or m.group(1)] = m.group(1)
+    # Sans les déclarations « use », remplacées par des espaces : les positions restent justes.
+    code = "".join(rest_of_code) + code[done:]
+    mentioned = set()
+    for m in RUST_PATH_RE.finditer(code):
+        name = m.group(1)
+        absolute = name.startswith("::")
+        head, _, rest = name.lstrip(":").partition("::")
+        if head in bindings and not absolute:
+            full = bindings[head] + ("::" + rest if rest else "")
+        elif rest and head not in local_names and not head[0].isupper():
+            # Chemin complet écrit sans « use » : premier segment = caisse (ou module du dépôt).
+            full = head + "::" + rest
+        else:
+            continue
+        line = lines.line(m.start(1))
+        if rust_is_call(code, m.end()):
+            if not emit("call", line, full.rsplit("::", 1)[0], full, raw.excerpt(line)):
+                return
+        elif rest and full not in mentioned:
+            # Type ou fonction passée en valeur (« .map(serde_json::from_str) ») : la caisse est utilisée.
+            mentioned.add(full)
+            if not emit("import", line, full, full.rsplit("::", 1)[-1], raw.excerpt(line)):
+                return
+    if not complete:
+        raise ValueError("use declaration too long")     # index déclaré incomplet
+
+
+INDEXERS = {"python": index_python, "javascript": index_js, "typescript": index_js, "go": index_go, "java": index_java,
+            "rust": index_rust}
 
 
 # --------------------------------------------------------------------------
@@ -412,7 +558,8 @@ def read_regular(path):
 
 
 # Dossiers de code embarqué du projet : sautés, mais l'index se dit alors incomplet.
-VENDORED_DIRS = {"vendor", "third_party"}
+# De même « build », « dist »… : en Go ou en Rust, ce sont aussi des noms de paquets.
+VENDORED_DIRS = {"vendor", "third_party", "build", "dist", "env", "target", "coverage"}
 
 
 def walk(root, idx):

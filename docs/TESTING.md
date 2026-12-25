@@ -82,6 +82,10 @@ de recette, rapport d'URL et décision de production. Tests console :
 
 ### Chaîne d'approvisionnement (1.2.3, P4)
 
+`tests/b74-fonctions-cve.sh` (sans root) : fonctions vulnérables lues dans les
+avis OSV (Q5) : listes Go et RustSec, noms relevés dans le texte d'un avis,
+index et export, avis hostiles.
+
 `tests/b73-couverture.sh` (sans root) : couverture réelle du code (Q2) : règles
 comptées par langage face à une vraie lecture du YAML, défauts témoins posés dans
 une copie supprimée ensuite, moteur en échec. Le vrai moteur : `b31-live.sh`.
@@ -122,6 +126,12 @@ d'un compte de test (1.6.7) sur de petites applications locales (une ou deux
 étapes, application à page unique, identifiant refusé, captcha, second facteur,
 autre origine, repère déjà public), session tenue puis perdue pendant le test,
 secrets jamais recopiés. Console : `compte-de-test` et `applications`.
+
+`tests/b72-routes.sh` (sans root) : `online-check` (1.6.9) face à de petites
+applications locales (classique, monopage, tout refusé, labyrinthe de liens) :
+`GET` seulement, cadence soumise à la garde, aucune adresse d'action ni autre origine demandée, conclusion
+par route, routes hostiles ignorées, banc d'essai égal à `recorded.sarif`.
+Console : `online-routes`, `routes-en-ligne` et `applications`.
 
 ### Agents IA, MCP et prompt de correction (1.4.14)
 

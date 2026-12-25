@@ -99,6 +99,12 @@ visible only once logged in. Use an account reserved for tests, with limited
 rights, without second factor or captcha. If the login fails, the application
 is not reported as tested, and the page says why.
 
+With the module "Checks of an online application", the page also compares the
+**routes of the code** with what the application exposes: a route protected in
+the code but open online, a reserved address anyone can see, a route that is not
+found. Nothing is changed: routes that could change data are listed as "not
+requested".
+
 ## 4. Reading findings
 
 **Findings** gathers what all tools found, in a common format: tool, rule,
@@ -179,6 +185,11 @@ until …` or `fixed`.
   end date. An administrator approves or refuses it; it becomes blocking
   again when it expires. You cannot approve your own request, nor an
   exception about your own commit.
+- **Vulnerable function** (sheet, filter, "function called" badge): for a
+  dependency CVE, tells whether your code calls the function targeted by the
+  advisory, with the locations. "Deduced from the advisory text" means less
+  reliable. "Not called directly" never means "no risk": another dependency may
+  call it. Severity and verdict do not change.
 - **Scope** (sheet, *Scope* filter, SBOM): a dependency used only for
   development, according to the lock files and images of the repository, leaves
   the *To fix* view (*Development dependencies* view) and ranks after what is

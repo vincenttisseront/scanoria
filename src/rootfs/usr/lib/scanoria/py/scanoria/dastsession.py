@@ -27,6 +27,8 @@ from . import aidast, browser, common, dastnet, modules
 from .common import Fail
 
 IMAGE_MODULE = "browser-agent"
+# 1.6.9 (T4) : contrôles faits exprès sans être connecté.
+ANONYMOUS_MODULE = "online-check"
 SESSION_NAME = "session.json"
 MAX_SESSION = 64 << 10
 BUDGET_S = 180
@@ -57,7 +59,7 @@ def companion_env(job):
 
 
 def wanted(job, m):
-    return login_of(job) is not None and dastnet.uses_target(m) and not aidast.uses(m) and not browser.uses(m)
+    return login_of(job) is not None and m.get("id") != ANONYMOUS_MODULE and dastnet.uses_target(m) and not aidast.uses(m) and not browser.uses(m)
 
 
 class _Login(browser.Companion):

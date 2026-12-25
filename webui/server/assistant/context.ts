@@ -199,7 +199,7 @@ async function globalScope(db: Queryable, ids: string[]): Promise<Omit<Source, '
             count(f.id) FILTER (WHERE f.status IN ${OPEN}) AS open,
             count(f.id) FILTER (WHERE f.status IN ${OPEN} AND f.severity = 'critical') AS critical,
             count(f.id) FILTER (WHERE f.status IN ${OPEN} AND f.severity = 'high') AS high,
-            (SELECT s.verdict FROM scans s WHERE s.project_id = p.id AND s.verdict IS NOT NULL ORDER BY s.number DESC LIMIT 1) AS verdict
+            (SELECT s.verdict FROM scans s WHERE s.project_id = p.id AND s.verdict IS NOT NULL ORDER BY (s.trigger = 'dast'), s.number DESC LIMIT 1) AS verdict
        FROM projects p LEFT JOIN findings f ON f.project_id = p.id
       WHERE p.archived_at IS NULL AND NOT p.ai_opt_out
       GROUP BY p.id, p.slug ORDER BY p.slug LIMIT $1`, [LIMITS.projects])

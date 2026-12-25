@@ -4,7 +4,8 @@
 // 1.3.0 (docs/VEILLE.md) : import des exports de veille publiés par le helper,
 // sur le modèle d'EPSS et KEV (intel/import.ts, contrat 17) :
 // - osv-db.jsonl.gz (W1, W15) : changements des avis OSV des 7 derniers jours
-//   (nouveaux, modifiés, retirés) et liste des avis retirés de la base active ;
+//   (nouveaux, modifiés, retirés), liste des avis retirés de la base active et
+//   fonctions vulnérables que les avis nomment (Q5, état complet) ;
 // - eol.jsonl.gz (W8) : fins de vie des produits (endoflife.date).
 // Un fichier inchangé (taille, date) n'est pas relu ; un fichier refusé est
 // mémorisé et n'est relu qu'une fois remplacé. Un feed désinstallé (absent de
@@ -15,6 +16,7 @@ import { lstat } from 'node:fs/promises'
 import { join } from 'node:path'
 import type pg from 'pg'
 import { z } from 'zod'
+import { CALL_SOURCES } from '#shared/vulnerable-call'
 import type { Queryable } from '../utils/db'
 import { readModulesState } from '../utils/catalog'
 import { feedsExportDir, intelTransaction, IntelImportError, readImportState, scanExport, writeImportState, type ImportState } from './import'
@@ -45,6 +47,10 @@ const OSV_LINE = z.discriminatedUnion('kind', [
     aliases: z.array(ADVISORY_ID).max(20), packages: z.array(PACKAGE).max(50),
   }),
   z.object({ kind: z.literal('withdrawn'), eco: ECOSYSTEM, id: ADVISORY_ID, withdrawn: STAMP, aliases: z.array(ADVISORY_ID).max(20) }),
+  z.object({
+    kind: z.literal('functions'), eco: ECOSYSTEM, id: ADVISORY_ID, aliases: z.array(ADVISORY_ID).max(20), source: z.enum(CALL_SOURCES),
+    list: z.array(z.object({ package: PACKAGE, path: z.string().max(300).regex(/^[\w.~/-]*$/), names: z.array(z.string().max(600).regex(/^[\w$]+(?:(?:\.|#|::)[\w$]+)*$/)).max(300) })).min(1).max(300),
+  }),
 ])
 export type OsvLine = z.infer<typeof OSV_LINE>
 
@@ -102,6 +108,8 @@ export async function applyOsvExport(db: Db, lines: OsvLine[], now = new Date())
   const changes = lines.filter((l): l is Extract<OsvLine, { kind: 'change' }> => l.kind === 'change')
   const withdrawn = new Map<string, Extract<OsvLine, { kind: 'withdrawn' }>>()
   for (const l of lines) if (l.kind === 'withdrawn') withdrawn.set(`${l.eco}\u0000${l.id}`, l)
+  const functions = new Map<string, Extract<OsvLine, { kind: 'functions' }>>()
+  for (const l of lines) if (l.kind === 'functions') functions.set(`${l.eco}\u0000${l.id}`, l)
   return inTransaction(db, async (q) => {
     await q.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['scanoria.intel.osv-db'])
     let events = 0
@@ -120,6 +128,13 @@ export async function applyOsvExport(db: Db, lines: OsvLine[], now = new Date())
         `INSERT INTO advisories_withdrawn (source, advisory_id, ecosystem, withdrawn_at, aliases)
          SELECT 'osv', x.id, x.eco, x.withdrawn::timestamptz, ARRAY(SELECT jsonb_array_elements_text(x.aliases))
            FROM jsonb_to_recordset($1::jsonb) AS x(id text, eco text, withdrawn text, aliases jsonb)`, [JSON.stringify(part)])
+    }
+    await q.query('DELETE FROM advisory_functions')
+    for (const part of chunks([...functions.values()])) {
+      await q.query(
+        `INSERT INTO advisory_functions (ecosystem, advisory_id, aliases, source, functions)
+         SELECT x.eco, x.id, ARRAY(SELECT jsonb_array_elements_text(x.aliases)), x.source, x.list
+           FROM jsonb_to_recordset($1::jsonb) AS x(eco text, id text, aliases jsonb, source text, list jsonb)`, [JSON.stringify(part)])
     }
     await q.query(`DELETE FROM advisory_events WHERE imported_at < $1::timestamptz - make_interval(days => $2)`, [now.toISOString(), EVENTS_RETENTION_DAYS])
     return { events, withdrawn: withdrawn.size }
@@ -155,7 +170,10 @@ export async function applyEolExport(db: Db, input: EolLine[]): Promise<{ produc
 async function clearFeed(db: Db, feed: VeilleFeed): Promise<void> {
   await inTransaction(db, async (q) => {
     if (feed === 'eol') await q.query('DELETE FROM eol_products')
-    else await q.query(`DELETE FROM advisories_withdrawn WHERE source = 'osv'`)
+    else {
+      await q.query(`DELETE FROM advisories_withdrawn WHERE source = 'osv'`)
+      await q.query('DELETE FROM advisory_functions')
+    }
   })
 }
 

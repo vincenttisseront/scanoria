@@ -119,6 +119,12 @@ connecté. Utilisez un compte réservé aux tests, aux droits limités, sans sec
 facteur ni captcha. Si la connexion échoue, l'application n'est pas dite
 testée, et la page en donne la raison.
 
+Avec le module « Contrôles d'une application en ligne », la page compare aussi
+les **routes du code** à ce que l'application expose : une route protégée dans
+le code mais ouverte en ligne, une adresse réservée visible de tous, une route
+introuvable. Rien n'est modifié : les routes qui pourraient changer des données
+sont listées comme « non demandées ».
+
 ## 4. Lire les résultats
 
 **Résultats** réunit ce que tous les outils ont trouvé, dans un format
@@ -207,6 +213,11 @@ Chaque résultat a un statut : `nouveau`, `confirmé`, `faux positif`,
   motif et une date de fin. Un administrateur l'approuve ou la refuse ; elle
   redevient bloquante à son échéance. Vous ne pouvez pas approuver votre
   propre demande, ni une exception qui concerne votre propre commit.
+- **Fonction vulnérable** (fiche, filtre, pastille « fonction appelée ») : pour
+  une CVE de dépendance, dit si votre code appelle la fonction visée par l'avis,
+  avec les emplacements. « Déduites du texte de l'avis » veut dire moins fiable.
+  « Pas appelée directement » n'est jamais « sans risque » : une autre dépendance
+  peut l'appeler. La gravité et le verdict ne changent pas.
 - **Portée** (fiche, filtre *Portée*, SBOM) : une dépendance qui ne sert qu'au
   développement, d'après les fichiers de verrouillage et les images du dépôt,
   quitte la vue *À corriger* (vue *Dépendances de développement*) et passe après

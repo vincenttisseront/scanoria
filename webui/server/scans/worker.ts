@@ -56,6 +56,7 @@ import { notifyScan } from '../notify/scan'
 import { enqueueDojoExport } from '../dojo/export'
 import { authorizeDastScan } from '../dast/authorize'
 import { loginBlock } from '../online/account'
+import { ONLINE_CHECK, codeRoutes } from '../online/routes'
 
 export interface WorkerPaths {
   modulesStateFile: string
@@ -468,7 +469,8 @@ export class ScanWorker {
     }
     const login = await loginBlock(client, auth.target.id, this.integrations.decryptSecret)
       .catch(() => { throw new ScanFailure(err('E_SCAN_CREDENTIAL', 'input', 'test account of the DAST target cannot be decrypted')) })
-    return { target_id: auth.target.id, url: auth.target.url, mode: auth.mode, ...(authHeader ? { auth_header: authHeader } : {}), ...(login ? { login } : {}) }
+    const routes = scan.project_id && modules.some(m => m.id === ONLINE_CHECK) ? await codeRoutes(client, scan.project_id) : null
+    return { ...(routes ? { routes } : {}), target_id: auth.target.id, url: auth.target.url, mode: auth.mode, ...(authHeader ? { auth_header: authHeader } : {}), ...(login ? { login } : {}) }
   }
 
   private async credential(client: pg.PoolClient, credentialId: string | null, extra: Record<string, unknown>): Promise<JobCredential> {
@@ -942,7 +944,7 @@ export class ScanWorker {
       .catch((e: unknown) => this.log(`scan ${scanId}: PR baseline: ${(e as Error).message}`))
     // P1 (1.2) : chemin critique, avant le verdict (1.2.2, P3 : lu par les règles critical_*
     // du gate, inactives par défaut), les tâches IA et la publication ; ne bloque jamais la fin.
-    if (this.integrations.recordCriticality || this.integrations.recordSecretValidity || this.integrations.recordFindingScopes) {
+    if (this.integrations.recordCriticality || this.integrations.recordSecretValidity || this.integrations.recordFindingScopes || this.integrations.recordVulnerableCalls) {
       try {
         const p = await this.pool.query<{ project_id: string }>(`SELECT project_id FROM scans WHERE id = $1 AND status = 'ingesting'`, [scanId])
         if (p.rows[0]) {
@@ -951,6 +953,8 @@ export class ScanWorker {
           await this.integrations.recordSecretValidity?.(this.pool, args)
           // 1.6.4 (Q4) : idem, priorité et vue « À corriger » seulement.
           await this.integrations.recordFindingScopes?.(this.pool, args)
+          // 1.6.8 (Q5) : idem ; ses fonctions servent aussi à l'avis d'atteignabilité (I11).
+          await this.integrations.recordVulnerableCalls?.(this.pool, args)
           await this.integrations.recordCriticality?.(this.pool, args)
         }
       }

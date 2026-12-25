@@ -37,7 +37,7 @@ mkdir -p "$TMP/bin" "$TMP/feeds/http" "$TMP/feeds/ssl"
 # Faux nuclei : note ses options et rend un constat par lot ; code de sortie choisi par FAKE_RC.
 cat > "$TMP/bin/nuclei" <<'EOF'
 #!/usr/bin/env python3
-import json, os, sys
+import json, os, sys, time
 a = sys.argv[1:]
 if "-version" in a:
     print("Nuclei Engine Version: v3.11.1")
@@ -45,6 +45,8 @@ if "-version" in a:
 with open(os.environ["FAKE_LOG"], "a", encoding="utf-8") as f:
     f.write(json.dumps({"rate": a[a.index("-rate-limit") + 1], "header": a[a.index("-H") + 1] if "-H" in a else None,
                         "n": sum(1 for _ in open(a[a.index("-t") + 1], encoding="utf-8"))}) + "\n")
+if sum(1 for _ in open(os.environ["FAKE_LOG"], encoding="utf-8")) <= int(os.environ.get("FAKE_HANG", "0")):
+    time.sleep(60)   # lot figé
 with open(a[a.index("-jsonl-export") + 1], "w", encoding="utf-8") as f:
     f.write(json.dumps({"template-id": "essai", "info": {"name": "Essai", "severity": "low"}, "matched-at": a[a.index("-u") + 1]}) + "\n")
 sys.exit(int(os.environ.get("FAKE_RC", "0")))
@@ -194,6 +196,17 @@ check("Nuclei bloqué : jamais lancé, exécution en échec, raison donnée",
 check("rien de la réponse n'est recopié", "Attention Required" not in json.dumps(run))
 code, run, _ = nuclei(normal, rc="1")
 check("Nuclei en échec : jamais une exécution réussie", code != 0 and run["invocations"] == [{"executionSuccessful": False}], code)
+dast_run.NUCLEI_BATCH_S, os.environ["FAKE_HANG"] = 1, "1"
+code, run, calls = nuclei(normal)
+acc = run["properties"]["scanoria"]["access"]
+check("Nuclei : un lot figé est arrêté, rejoué, et le test va au bout",
+      code == 0 and [c["n"] for c in calls] == [2, 2, 2, 1] and acc["tested"] == 5 and run["invocations"] == [{"executionSuccessful": True}], (code, calls, acc))
+os.environ["FAKE_HANG"] = "2"
+code, run, calls = nuclei(normal)
+acc = run["properties"]["scanoria"]["access"]
+check("Nuclei : un lot figé deux fois n'emporte pas les suivants, et n'est jamais compté comme testé",
+      [c["n"] for c in calls] == [2, 2, 2, 1] and acc["tested"] == 3 and run["invocations"] == [{"executionSuccessful": False}], (calls, acc))
+del os.environ["FAKE_HANG"]
 dast_run.NUCLEI_BUDGET_S = 0
 code, run, _ = nuclei(normal)
 check("délai atteint avant la fin : test incomplet, donc en échec", run["invocations"] == [{"executionSuccessful": False}], run["invocations"])

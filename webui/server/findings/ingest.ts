@@ -28,7 +28,7 @@ import { closeStaleFindings } from './stale-findings'
 import { recordEolFindings } from './eol'
 import { recordOutdatedFindings } from './outdated'
 import { recordNvdFindings } from './nvd'
-import { recordAccess } from '../online/access'
+import { recordAccess, recordFacts } from '../online/access'
 import { INVENTORY_MODULE, inventoryFromSarif, storeAgentInventory } from '../ai/agent-inventory'
 
 export const MAX_OUTPUT_BYTES = 64 * 1024 * 1024
@@ -343,6 +343,7 @@ export async function ingestModuleOutputs(db: Db, input: IngestInput): Promise<I
     // 1.6.0 (T1) : accès à l'application testée, gardé même quand le test n'a pas pu avoir lieu.
     if (out.access) await recordAccess(db, scan.id, input.moduleId, out.access)
     measured = out.codeCoverage ?? measured
+    if (out.routes) await recordFacts(db, scan.id, input.moduleId, 'routes', out.routes)
   }
   // Deux sorties du même module peuvent décrire le même résultat : une seule ligne.
   const unique = await withSbomPaths(db, scan, [...new Map(parsed.map(f => [f.fingerprint, f])).values()])

@@ -6,6 +6,8 @@ jour horaires (1.3.0, W1 et W15, docs/VEILLE.md).
 Index (osv-index.jsonl.gz, à la racine de chaque version de la base osv-db) :
 une ligne par avis et par écosystème, triée par (écosystème, identifiant) :
   {"eco", "id", "modified", "withdrawn", "aliases", "packages"}
+et, quand l'avis nomme des fonctions vulnérables (Q5, osvfunctions.py),
+"functions": {"source", "list": [{"package", "path", "names"}]}.
 Il est construit en lisant les archives all.zip téléchargées, entrée par
 entrée (aucun avis n'est gardé en mémoire au-delà d'une ligne), puis comparé à
 l'index de la version précédente pour en tirer les changements.
@@ -15,6 +17,7 @@ Export pour la console (export.jsonl.gz, publié par feeds.publish_export dans
   {"kind": "meta", "generated_at", "baseline", "truncated", "window_days"}
   {"kind": "change", "seen", "eco", "id", "change", "modified", "withdrawn", "aliases", "packages"}
   {"kind": "withdrawn", "eco", "id", "withdrawn", "aliases"}
+  {"kind": "functions", "eco", "id", "aliases", "source", "list"}   (Q5, état complet)
 Les changements des WINDOW_DAYS derniers jours sont repris d'une version à
 l'autre : une console arrêtée quelques heures n'en perd aucun. Un premier index
 (aucune version précédente) ne publie aucun changement (« baseline ») : tout
@@ -38,6 +41,8 @@ import re
 import urllib.parse
 import zipfile
 
+from . import osvfunctions
+
 INDEX_FILE = "osv-index.jsonl.gz"
 EXPORT_FILE = "export.jsonl.gz"
 OSV_DIR = "osv-scalibr"
@@ -45,6 +50,7 @@ WINDOW_DAYS = 7
 MAX_ENTRY = 8 << 20
 MAX_CHANGES = 200_000
 MAX_WITHDRAWN = 200_000
+MAX_FUNCTIONS = 100_000
 MAX_ALIASES = 20
 MAX_PACKAGES = 50
 MAX_INDEX_LINE = 64 << 10
@@ -111,8 +117,12 @@ def entry_of(eco, doc, expected_id=None):
             packages.append(name)
         if len(packages) >= MAX_PACKAGES:
             break
-    return {"eco": eco, "id": aid, "modified": norm_time(doc.get("modified")),
-            "withdrawn": norm_time(doc.get("withdrawn")), "aliases": sorted(aliases), "packages": sorted(packages)}
+    entry = {"eco": eco, "id": aid, "modified": norm_time(doc.get("modified")),
+             "withdrawn": norm_time(doc.get("withdrawn")), "aliases": sorted(aliases), "packages": sorted(packages)}
+    functions = None if entry["withdrawn"] else osvfunctions.functions_of(eco, doc)
+    if functions:
+        entry["functions"] = functions
+    return entry
 
 
 def _line(obj):
@@ -201,6 +211,11 @@ def read_index(path):
             yield e
 
 
+def change_of(entry, change):
+    """Changement publié : la ligne d'index sans ses fonctions, exportées à part."""
+    return {**{k: v for k, v in entry.items() if k != "functions"}, "change": change}
+
+
 def classify(old, new):
     """Changement entre deux lignes d'index d'un même avis (None : identique)."""
     if new is None:
@@ -237,7 +252,7 @@ def diff(old_iter, new_iter, limit=MAX_CHANGES):
                 truncated = True
                 continue
             ref = b or a
-            out.append(dict(ref, change=ch))
+            out.append(change_of(ref, ch))
     return out, truncated
 
 
@@ -278,6 +293,7 @@ def write_export(root, changes, truncated, baseline, prev_export, now):
     keys = {(c["eco"], c["id"], c["change"], c.get("modified")) for c in fresh}
     count = 0
     withdrawn = 0
+    functions = 0
     with gzip.GzipFile(os.path.join(root, EXPORT_FILE), "wb", mtime=0) as w:
         w.write(_line({"kind": "meta", "generated_at": stamp, "baseline": bool(baseline),
                        "truncated": bool(truncated), "window_days": WINDOW_DAYS}))
@@ -294,6 +310,10 @@ def write_export(root, changes, truncated, baseline, prev_export, now):
                 w.write(_line({"kind": "withdrawn", "eco": e["eco"], "id": e["id"],
                                "withdrawn": e["withdrawn"], "aliases": e.get("aliases") or []}))
                 withdrawn += 1
+            elif e.get("functions") and functions < MAX_FUNCTIONS:
+                w.write(_line({"kind": "functions", "eco": e["eco"], "id": e["id"], "aliases": e.get("aliases") or [],
+                               "source": e["functions"]["source"], "list": e["functions"]["list"]}))
+                functions += 1
     return count
 
 
@@ -377,7 +397,7 @@ def patch_index(old_path, updates, out_path):
     def emit(w, old, new):
         ch = classify(old, new)
         if ch:
-            changes.append(dict(new, change=ch))
+            changes.append(change_of(new, ch))
         w.write(_line(new))
 
     with gzip.GzipFile(out_path, "wb", mtime=0) as w:
