@@ -335,6 +335,10 @@ describe('modules d\'appoint (reach-index) : plan et quality gate', () => {
     const alone = resolveProfile({ profile: profile(['sca']), sourceKind: 'git', projectLicense: null, installed: [installed('reach-index', '1.0.0')], catalog })
     expect(alone.modules).toEqual([])
     expect(alone.gaps).toEqual([{ kind: 'profile-category', category: 'sca', module: null, reason: 'no-module' }])
+    // Demandé par le profil : il tourne, sans couvrir la catégorie pour autant.
+    const asked = resolveProfile({ profile: profile(['sca'], ['reach-index']), sourceKind: 'git', projectLicense: null, installed: [installed('reach-index', '1.0.0')], catalog })
+    expect(asked.modules.map(m => m.id)).toEqual(['reach-index'])
+    expect(asked.gaps).toEqual([{ kind: 'profile-category', category: 'sca', module: null, reason: 'no-module' }])
     // Exclu ou désactivé : simplement omis.
     expect(resolveProfile({ profile: profile(['sca'], [], ['reach-index']), sourceKind: 'git', projectLicense: null, installed: mods, catalog }).modules.map(m => m.id)).toEqual(['osv-scanner'])
     expect(resolveProfile({ profile: profile(['sca']), sourceKind: 'git', projectLicense: null, installed: [mods[0]!, installed('reach-index', '1.0.0', { enabled: false })], catalog }).gaps).toEqual([])

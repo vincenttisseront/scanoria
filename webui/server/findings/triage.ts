@@ -14,6 +14,8 @@ import { compareVersions } from '../sbom/versions'
 import { COUNTERS, listReasons, maskReasonSql, noMasked, viewClause, type FindingView, type ListReasons, type MaskedCounts, type MaskReason } from './todo-view'
 import { testNoiseSql, testsClause, type TestsFilter } from './test-noise'
 import type { DataFlowStep } from './parse'
+import type { SecretValidity, ValidityGroup } from '#shared/secret-validity'
+import { validityClause } from './secret-validity'
 
 /** Statut effectif : une acceptation échue redevient « nouveau » d'elle-même. */
 export const EFFECTIVE_STATUS = `CASE WHEN f.status = 'accepted' AND f.status_until < current_date THEN 'new' ELSE f.status END`
@@ -31,6 +33,8 @@ export interface FindingFilter {
   is_new?: boolean
   secret?: boolean
   malicious?: boolean
+  /** 1.6.3 (Q6) : secrets selon leur validité relevée hors ligne. */
+  validity?: ValidityGroup
   q?: string
   /** H3 (0.5) : EPSS minimal (0 à 1), CVE du catalogue KEV. */
   epss_min?: number
@@ -72,6 +76,8 @@ export interface FindingRow {
   malicious: boolean
   secret_type: string | null
   secret_state: string | null
+  /** 1.6.3 (Q6) : état relevé hors ligne ; null sans conclusion. */
+  secret_validity?: SecretValidity | null
   /** 1.1.11 : vu seulement dans l'historique Git ; commit où l'outil l'a vu. */
   historical?: boolean
   origin_commit?: string | null
@@ -126,6 +132,7 @@ export function findingsWhere(f: Omit<FindingFilter, 'limit' | 'offset'>, params
     clauses.push(`${f.is_new ? '' : 'NOT '}(${IS_NEW})`)
   }
   if (f.secret !== undefined) clauses.push(`f.secret_type IS ${f.secret ? 'NOT ' : ''}NULL`)
+  if (f.validity) clauses.push(validityClause(f.validity))
   if (f.malicious !== undefined) add('f.malicious = ?', f.malicious)
   if (f.epss_min !== undefined) add('round(intel.epss::numeric, 6) >= ?::numeric', f.epss_min)
   if (f.kev !== undefined) clauses.push(f.kev ? 'intel.kev' : 'NOT intel.kev')
@@ -148,7 +155,7 @@ export function findingsWhere(f: Omit<FindingFilter, 'limit' | 'offset'>, params
 
 const listColumns = (list?: ListReasons) => `f.id, f.project_id, p.slug AS project_slug, p.name AS project_name, f.fingerprint, f.tool, f.rule_id,
   f.category, f.severity, f.native_severity, f.title, f.path, f.start_line, f.vuln_ids, f.package, f.malicious,
-  f.secret_type, f.secret_state, f.historical, f.origin_commit, ${EFFECTIVE_STATUS} AS status, to_char(f.status_until, 'YYYY-MM-DD') AS status_until,
+  f.secret_type, f.secret_state, f.secret_validity, f.historical, f.origin_commit, ${EFFECTIVE_STATUS} AS status, to_char(f.status_until, 'YYYY-MM-DD') AS status_until,
   (${IS_NEW}) AS is_new,
   ${TS('f.created_at')} AS first_seen_at, ${TS('f.updated_at')} AS updated_at,
   ${INTEL_COLUMNS}, f.correlation_key,

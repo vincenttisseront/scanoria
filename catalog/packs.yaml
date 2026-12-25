@@ -10,23 +10,23 @@
 packs:
   - id: selection-conseillee
     name: Sélection conseillée
-    modules: [gitleaks, osv-scanner, trivy, syft, grype, shellcheck, actionlint]
+    modules: [gitleaks, secret-check, osv-scanner, trivy, syft, grype, shellcheck, actionlint]
     technologies: []
   - id: node
     name: Node.js
-    modules: [gitleaks, osv-scanner, trivy, syft, grype, supply-check, agent-check]
+    modules: [gitleaks, secret-check, osv-scanner, trivy, syft, grype, supply-check, agent-check]
     technologies: [javascript, typescript, npm]
   - id: python
     name: Python
-    modules: [gitleaks, osv-scanner, trivy, syft, grype, supply-check, agent-check]
+    modules: [gitleaks, secret-check, osv-scanner, trivy, syft, grype, supply-check, agent-check]
     technologies: [python, pip, poetry]
   - id: java
     name: Java
-    modules: [gitleaks, osv-scanner, trivy, syft, grype]
+    modules: [gitleaks, secret-check, osv-scanner, trivy, syft, grype]
     technologies: [java, maven, gradle]
   - id: iac
     name: IaC
-    modules: [gitleaks, trivy, hadolint, cicd-check]
+    modules: [gitleaks, secret-check, trivy, hadolint, cicd-check]
     technologies: [terraform, kubernetes, helm, dockerfile]
   - id: conteneurs
     name: Conteneurs

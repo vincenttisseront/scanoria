@@ -173,6 +173,11 @@ until …` or `fixed`.
   end date. An administrator approves or refuses it; it becomes blocking
   again when it expires. You cannot approve your own request, nor an
   exception about your own commit.
+- **Secret validity** (sheet and *Secret validity* filter): what its shape tells
+  without asking the provider, with the *Secret validity* module: expired, still
+  valid, encrypted, known example, test key or impossible token. "Unknown" means
+  treat it as valid. Severity and verdict do not change: marking the secret
+  revoked or "not a secret" is up to you.
 - **Data path** (sheet of a code analysis finding): how a received value reaches
   the dangerous call, step by step, across functions and files. A step that
   already validates or cleans the value is a good reason for a false positive.

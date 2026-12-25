@@ -10,6 +10,16 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.6.3 — non publiée
+
+### Ajouté
+
+- **Validité des secrets, sans rien demander à personne** (Q6) : le nouveau module *Validité des secrets* (catalogue 66) lit la forme de chaque secret dans son conteneur, sans réseau. Il reconnaît un jeton JWT ou le certificat d'une clé privée expirés ou non, une clé protégée par une phrase de passe, un jeton GitHub ou npm dont la somme de contrôle est juste ou fausse, une valeur d'exemple publiée par son éditeur, une clé de test ou publiable. Seule la conclusion sort du conteneur, jamais la valeur.
+- La fiche d'un secret dit ce que l'on en sait et quoi en faire, la liste porte une pastille, et un filtre sépare les secrets **encore utilisables d'après leur forme**, ceux qui ne le sont plus et ceux dont la validité est inconnue.
+- **Rien n'est décidé tout seul** : ni la gravité, ni le suivi, ni le verdict ne changent. Un secret sans conclusion est annoncé comme tel, à traiter comme valide.
+
+Le module s'installe depuis le catalogue ; il fait partie des packs qui contiennent gitleaks. Un secret présent seulement dans l'historique Git n'est pas vérifié. Une clé dont le certificat a expiré reste à traiter : la clé, elle, n'expire pas.
+
 ## 1.6.2 — non publiée
 
 ### Ajouté
