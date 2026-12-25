@@ -400,7 +400,7 @@ def index_java(text, emit):
 
 # Rust : chaînes (brutes comprises), caractères et commentaires vidés en gardant
 # les sauts de ligne ; une durée de vie (« 'a ») n'est pas un caractère.
-RUST_BLANK_RE = re.compile(r"""//[^\n]*|/\*.*?(?:\*/|\Z)|\br\#{0,8}"[^"\n]*"\#{0,8}|"(?:\\.|[^"\\])*(?:"|\\?\Z)|'(?:\\[^\n]{1,10}?|[^'\\\n])'""", re.S)
+RUST_BLANK_RE = re.compile(r"""//[^\n]*|/\*.*?(?:\*/|\Z)|\br\#{0,8}"[^"\n]*"\#{0,8}|"(?:\\.|[^"\\])*\\?(?:"|\Z)|'(?:\\[^\n]{1,10}?|[^'\\\n])'""", re.S)
 RUST_USE_RE = re.compile(r"(?<![\w.$:#])use\s+(?=[\w:{*])")
 RUST_CRATE_RE = re.compile(r"^[ \t]*(?:pub[ \t]+)?extern\s+crate\s+([A-Za-z_]\w*)(?:\s+as\s+([A-Za-z_]\w*))?\s*;", re.M)
 RUST_MOD_RE = re.compile(r"^[ \t]*(?:pub(?:\([^)\n]{0,80}\))?[ \t]+)?mod\s+([A-Za-z_]\w*)", re.M)
