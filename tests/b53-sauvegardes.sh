@@ -290,7 +290,8 @@ cp "$TMP/arch.orig" "$LD/$ARCH"
 setdb ".runs[\"$RID\"].sha256 = \"$(sha256sum "$LD/$ARCH" | cut -d' ' -f1)\" | .runs[\"$RID\"].size_bytes = $(stat -c %s "$LD/$ARCH")"
 
 # === 6. Rétention ======================================================================
-for s in 20250101T000000Z 20261101T000000Z 20261120T000000Z 20261125T000000Z; do
+# Dates relatives au jour du test : fixes, elles finissent par dépasser retention_days (30).
+for s in 20250101T000000Z $(for d in 20 10 5; do date -u -d "$d days ago" +%Y%m%dT000000Z; done); do
 	: > "$LD/scanoria-$s-0000000${s:7:1}.scnbk"; echo '{}' > "$LD/scanoria-$s-0000000${s:7:1}.scnbk.json"
 done
 : > "$LD/autre-fichier.txt"
@@ -471,8 +472,9 @@ setdb ".destinations[\"$S3D\"].enabled = false | .destinations[\"$LOCALD\"].enab
 
 # === 9. Appliance neuve : archives retrouvées sur la destination =======================
 NEWRUN=$(python3 -c 'import uuid; print(uuid.uuid4())')
-cp "$LD/$ARCH4" "$LD/scanoria-20261129T000000Z-${NEWRUN:0:8}.scnbk"
-jq --arg id "$NEWRUN" '.run_id = $id | .created_at = "2026-11-29T00:00:00Z"' "$LD/$ARCH4.json" > "$LD/scanoria-20261129T000000Z-${NEWRUN:0:8}.scnbk.json"
+NEWDAY=$(date -u -d "2 days ago" +%Y-%m-%d) # relatif au jour du test (rétention de 30 jours)
+cp "$LD/$ARCH4" "$LD/scanoria-${NEWDAY//-/}T000000Z-${NEWRUN:0:8}.scnbk"
+jq --arg id "$NEWRUN" '.run_id = $id | .created_at = "'"$NEWDAY"'T00:00:00Z"' "$LD/$ARCH4.json" > "$LD/scanoria-${NEWDAY//-/}T000000Z-${NEWRUN:0:8}.scnbk.json"
 hx test-backup-destination "{\"destination_id\":\"$LOCALD\"}"
 expect "essai local" "$(code)" OK
 expect "archive inconnue enregistrée comme importée" "$(jqdb -c ".runs[\"$NEWRUN\"] | [.status, .contents.imported, .contents.same_key]")" '["succeeded",true,true]'
