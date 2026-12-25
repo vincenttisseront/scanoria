@@ -1,5 +1,5 @@
 {
- "_comment": "SPDX-License-Identifier: AGPL-3.0-or-later. Défauts témoins (1.6.6, Q2) : écrits dans une copie temporaire, analysés, jamais exécutés.",
+ "_comment": "SPDX-License-Identifier: AGPL-3.0-or-later. Copyright (C) 2026 Vincent Tisseront. Défauts témoins (1.6.6, Q2) : écrits dans une copie temporaire, analysés, jamais exécutés.",
  "languages": {
   "python": {
    "ext": "py",
