@@ -377,6 +377,8 @@ UB=$(jq -r .output.backup <<< "$R")
 expect "update : tirage, puis sauvegarde avant tout changement" "$(jq -r .reason "$T/var/lib/scanoria/backups/modules/app/$UB/manifest.json")/$(grep -n -F -e '"volume","export"' -e '"pull"' "$CALLS" | head -1 | sed "s/^[0-9]*://" | jq -r '.[1]')" update/pull
 expect "update : retour arrière journalisé" "$(jq -r '.output.log | map(split(" ")[0]) | join(",")' <<< "$R")" "pulled,backup,failed:,restored,previous"
 expect "update : unités d'avant remises" "$(grep -c -F "Image=$(img app-1.0.0)" "$CONT")" 1
+expect "update : compteur de démarrages remis à zéro avant chaque lancement (StartLimitBurst)" \
+	"$(grep -F -e '"reset-failed","scanoria-mod-app.service"' -e '"start","scanoria-mod-app.service"' "$CALLS" | jq -r '.[1]' | uniq | paste -sd' ' | grep -cE '^(reset-failed start ?)+$')" 1
 expect "update : image cassée retirée" "$(called "\"rmi\",\"--ignore\",\"$(img app-1.1.0)\"")" 1
 rm "$FIX/health-fail-image"
 touch "$T/provision-fail"

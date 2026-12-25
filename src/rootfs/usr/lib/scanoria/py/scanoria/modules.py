@@ -691,6 +691,9 @@ def start_service(m, entry, timeout):
         runners.start_module(mid, timeout)
         return
     systemctl("daemon-reload")
+    # Démarrages rapprochés (sauvegarde, restauration, version qui s'arrête aussitôt) : sans remise à
+    # zéro, systemd peut refuser le démarrage suivant (StartLimitBurst), retour arrière compris.
+    systemctl("reset-failed", quadlet.unit_name(mid), check=False)
     try:
         systemctl("start", quadlet.unit_name(mid), timeout=min(timeout, 900))
         if systemctl("is-active", "--quiet", quadlet.unit_name(mid), check=False) != 0:

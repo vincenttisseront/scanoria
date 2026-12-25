@@ -21,6 +21,10 @@ jamais reconstruits : une version rejetée est remplacée par la suivante.
 
 Les verrous de pnpm, Yarn et Bun, et les écosystèmes Go, Rust, Java et Ruby, ne donnent pas encore de portée. Un moyen de livraison autre qu'une image du dépôt n'est pas vu.
 
+### Corrigé
+
+- Mise à jour de module : quand la nouvelle version s'arrêtait plusieurs fois de suite, systemd pouvait aussi refuser de relancer l'ancienne, et le module restait arrêté. Le compteur de démarrages est maintenant remis à zéro avant chaque lancement.
+
 ## 1.6.3 — non publiée
 
 ### Ajouté
