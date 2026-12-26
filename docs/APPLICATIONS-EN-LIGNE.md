@@ -28,7 +28,7 @@ Une application qui sert de vrais utilisateurs ne se teste pas comme une recette
 | T6 | Sessions et droits par rôle, avec deux comptes de test | 1.6.15 |
 | T5 | Tests d'API à partir de leur description | 1.6.16 |
 | T10 | Vérification immédiate d'une nouvelle faille exploitée | 1.6.17 |
-| T9 | Version en ligne comparée à la version validée | à suivre |
+| T9 | Version en ligne comparée à la version validée | 1.6.18 |
 
 ![Liste des applications en ligne](captures/applications-en-ligne/liste.webp)
 
@@ -137,7 +137,7 @@ Limites, rappelées sur l'écran : un script chargé par un autre script pendant
 
 ## 10. T6 : sessions et droits par rôle
 
-- **Second compte** : réglé par un administrateur dans l'onglet « Connexion et surveillance », avec un autre identifiant que le premier et ses droits par rapport à lui (moins de droits, ou les mêmes sur d'autres données). Migration 060, routes `/api/applications/:id/second-account`. Seul le module `roles-check` le reçoit ; retirer le premier compte retire le second.
+- **Second compte** : réglé par un administrateur dans l'onglet « Réglages », avec un autre identifiant que le premier et ses droits par rapport à lui (moins de droits, ou les mêmes sur d'autres données). Migration 060, routes `/api/applications/:id/second-account`. Seul le module `roles-check` le reçoit ; retirer le premier compte retire le second.
 - **Connexion** : le navigateur confiné connecte chaque compte dans un conteneur neuf (T3), puis rend la session, les attributs des cookies et les adresses que l'application a demandées. Le module ne reçoit aucun identifiant. Si l'un des deux comptes ne peut pas se connecter, le module est non concluant et dit lequel.
 - **Droits** : l'application est visitée avec chaque compte (50 pages en production, 150 en recette). Une page que seul le premier voit liée est demandée sans session, puis avec celle du second. Elle est dite « ouverte » seulement si au moins 80 % des mots propres à cette page (cinq au moins, absents du cadre et de ce que le second compte a vu) lui sont rendus. Un code 200 ne suffit jamais. Avec « les mêmes droits », la comparaison se fait dans les deux sens.
 
@@ -206,3 +206,28 @@ Mesuré sur la version 10.5.4 des modèles : 2 012 des 4 988 modèles de CVE (40
 **Modèles à jour** : la base `nuclei-templates` reste épinglée par empreinte. `catalog/nuclei_templates.py` relève la dernière version amont, télécharge l'archive et recalcule son arbre Git ; le workflow `nuclei-templates.yml` le lance chaque lundi et ouvre un ticket quand l'épinglage est en retard.
 
 Limites : un modèle reconnaît souvent une version ou une réponse, sans exploiter la faille ; il peut se tromper dans les deux sens. Une faille d'une bibliothèque sans effet visible en HTTP n'a en général pas de modèle.
+
+## 13. T9 : version en ligne et version validée
+
+- **Ce qui est relevé**, à chaque test complet, par le module `online-check`, en `GET` : la version ou le commit annoncé (balise `meta` et en-têtes de l'accueil, puis `/version.json`, `/version`, `/version.txt`, `/api/version` et `/actuator/info`), et l'empreinte Git d'au plus 40 fichiers publics. Seule une valeur qui a la forme d'une version ou d'un commit est gardée.
+- **À quoi c'est comparé** : aux releases du projet et à leur verdict actuel (section 7 de `CLAUDE.md`). Les fichiers publics d'une release (`public/`, `static/`, `wwwroot/`…) sont relevés par `surface-index` pendant son analyse ; une release analysée avant la 1.6.18 n'en a pas.
+- **Jugement refait à chaque lecture** : une release acceptée après le test met aussitôt l'application « plus ancienne ».
+- **Réglage facultatif** : un opérateur déclare l'adresse où l'application annonce sa version, et la clé si la réponse est du JSON.
+- **Message** : version non validée ou modifiée, ou retour à une version plus ancienne, une fois, quand la situation change. Une release validée qui attend son déploiement n'envoie rien.
+- **Aucun effet sur un verdict**, aucun résultat créé.
+
+| État affiché | Ce qu'il veut dire |
+|---|---|
+| Dernière version validée | annonce appuyée par des fichiers publics identiques, ou fichiers propres à cette seule release |
+| Version validée, selon l'application | annonce reconnue, sans fichier public pour la confirmer |
+| Compatible avec la version validée | fichiers identiques, mais une autre release a les mêmes n'a pas été relevée, ou le relevé est incomplet |
+| Version modifiée | des fichiers, ou le commit annoncé, diffèrent de la release reconnue |
+| Version plus ancienne | une release plus récente est validée |
+| Version non validée | release refusée par le quality gate, ou au verdict non concluant |
+| Version jamais analysée | release connue de la forge, sans analyse terminée |
+| Version sans release connue | l'application annonce une version qui n'est aucune release |
+| Version inconnue | rien ne permet de conclure ; la raison est donnée |
+
+![Version en ligne et version validée](captures/applications-en-ligne/version.webp)
+
+Limites : une annonce est une déclaration de l'application, pas une preuve de son code. Les fichiers construits au déploiement (noms avec empreinte, minification) ne sont pas dans le dépôt et ne se comparent pas ; les pages HTML non plus, trop souvent réécrites en route.

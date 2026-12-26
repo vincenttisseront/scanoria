@@ -5,6 +5,7 @@
 # l'appliance sur une application en ligne autorisée, EN LECTURE SEULE quel que
 # soit le mode (des GET, une requête à la fois, à la cadence de la garde).
 # T4 : routes du code (surface-index, I22) comparées aux routes en ligne.
+# T9 (1.6.18) : version que l'application laisse voir, comparée aux releases par la console.
 # Outil de l'appliance (scan-tools/dast, bibliothèque standard), monté en
 # lecture seule sur /scanoria et lancé par le python3 de l'image officielle
 # python, la même que cicd-check et agent-check.
@@ -13,8 +14,8 @@
 id: online-check
 name: Contrôles d'une application en ligne
 description:
-  fr: Compare, en lecture seule et sans être connecté, les routes du code à celles que l'application en ligne expose (route protégée dans le code mais ouverte, adresse sensible, route introuvable).
-  en: Compares, read-only and without signing in, the routes of the code with those the online application exposes (route protected in the code but open, sensitive address, route not found).
+  fr: Compare, en lecture seule et sans être connecté, les routes du code à celles que l'application en ligne expose (route protégée dans le code mais ouverte, adresse sensible, route introuvable), et relève la version en ligne pour la comparer aux releases validées.
+  en: Compares, read-only and without signing in, the routes of the code with those the online application exposes (route protected in the code but open, sensitive address, route not found), and reads the version online to compare it with the approved releases.
 type: scanner
 categories: [dast]
 license:
@@ -28,10 +29,10 @@ upstream:
   homepage: https://www.python.org/
   source: https://github.com/docker-library/python
 image: docker.io/library/python@sha256:7249d5587b78209a006dc4a3b5340678f84ea729239193aa559962cd8c1fce50
-version: "1.0.0"
+version: "1.1.0"
 resources: { min_ram_mb: 256, min_cpu: 1, disk_mb: 200 }
 hostname: null
-requires: { modules: [git-fetch], feeds: [], appliance: ">=1.6.9" }
+requires: { modules: [git-fetch], feeds: [], appliance: ">=1.6.18" }
 conflicts: []
 needs: { sysctl: {}, postgres: false }
 options:

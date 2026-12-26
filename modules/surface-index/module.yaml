@@ -33,10 +33,10 @@ upstream:
   homepage: https://www.python.org/
   source: https://github.com/docker-library/python
 image: docker.io/library/python@sha256:7249d5587b78209a006dc4a3b5340678f84ea729239193aa559962cd8c1fce50
-version: "1.0.0"
+version: "1.1.0"
 resources: { min_ram_mb: 256, min_cpu: 1, disk_mb: 200 }
 hostname: null
-requires: { modules: [git-fetch], feeds: [], appliance: ">=0.10.0" }
+requires: { modules: [git-fetch], feeds: [], appliance: ">=1.6.18" }
 conflicts: []
 needs: { sysctl: {}, postgres: false }
 options:
@@ -52,6 +52,8 @@ scan:
   # de ces fichiers, le module n'est pas lancé (« not-applicable »).
   applies_to:
     detect: [python, javascript, go, java]
+    # 1.6.18 (T9) : fichiers publics, comparés à ceux de l'application en ligne.
+    paths: ["**/public/**", "**/static/**", "**/wwwroot/**", "**/htdocs/**", "**/www/**", "**/public_html/**", "**/webroot/**", "**/web/**"]
   timeout_s: 600
   network: none
   exit_codes_ok: [0]

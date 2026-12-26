@@ -18,10 +18,12 @@ import { monitoringOf } from './monitor'
 import { FACT_MODULE, lastFact, type FactSource } from './facts'
 import { readyModules } from './routes'
 import { lastDns } from './tls'
+import { versionOf, versionSourceOf } from './version'
 import type { RoutesReport } from '#shared/online-routes'
 import type { RolesReport } from '#shared/online-roles'
 import type { ApiReport } from '#shared/online-api'
 import type { CveCheck } from '#shared/online-cves'
+import type { VersionSource, VersionVerdict } from '#shared/online-version'
 import type { ScriptsReport } from '#shared/online-scripts'
 import type { DnsReport, TlsReport } from '#shared/online-tls'
 
@@ -151,6 +153,9 @@ export interface ApplicationDetail {
   dns: (DnsReport & { at: string }) | null
   /** Failles exploitées signalées par la veille (T10). */
   cves: CveCheck[]
+  /** Version en ligne comparée aux releases (T9). */
+  version: (VersionVerdict & FactSource & { complete: boolean }) | null
+  version_source: VersionSource | null
   /** Modules des contrôles en ligne installés et actifs. */
   ready: string[]
 }
@@ -166,7 +171,7 @@ export async function getApplication(db: Queryable, id: string, withUsername = f
     application: build(t, scans, counts), scans: scans.map(toScan), monitoring: await monitoringOf(db, t.id), account: await accountOf(db, t.id, withUsername),
     second_account: await secondAccountOf(db, t.id, withUsername), roles: await lastFact(db, t.id, 'roles'), api: await lastFact(db, t.id, 'api'),
     routes: await lastFact(db, t.id, 'routes'), tls: await lastFact(db, t.id, 'tls'), scripts: await lastFact(db, t.id, 'scripts'), dns: await lastDns(db, t.id),
-    cves: await cveChecks(db, t.id),
+    cves: await cveChecks(db, t.id), version: await versionOf(db, t.id, t.project_id), version_source: await versionSourceOf(db, t.id),
     ready: await readyModules(Object.values(FACT_MODULE)),
   }
 }

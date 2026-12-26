@@ -16,6 +16,7 @@ import type { Queryable } from '../utils/db'
 import { readContainedFile, readResult, resultDir, resultsRoot } from '../scans/files'
 import { loadWorkerConfig } from '../scans/config'
 import { AI_PRIORITY, enqueueAiTask } from '../ai/enqueue'
+import { recordPublicFiles } from '../online/version'
 import { parseSurfaceSarif, SURFACE_MODULE, type SurfaceData } from './parse'
 
 export { SURFACE_MODULE } from './parse'
@@ -38,8 +39,8 @@ export interface BuildResult {
   ai_task_id: string | null
 }
 
-/** Sortie surface-index d'une analyse, lue dans le dossier de résultats du runner ; null sinon. */
-export async function readSurfaceOutput(scansDir: string, jobId: string, scanId: string): Promise<SurfaceData | null> {
+/** SARIF de surface-index d'une analyse, lu dans le dossier de résultats du runner ; null sinon. */
+async function readSurfaceSarif(scansDir: string, jobId: string): Promise<unknown> {
   const res = await readResult(scansDir, jobId)
   if (res.kind !== 'ok') return null
   const m = res.result.modules.find(x => x.id === SURFACE_MODULE)
@@ -48,11 +49,19 @@ export async function readSurfaceOutput(scansDir: string, jobId: string, scanId:
   const raw = await readContainedFile(resultsRoot(scansDir), join(resultDir(scansDir, jobId), rel), MAX_SARIF_BYTES)
   if (!Buffer.isBuffer(raw)) return null
   try {
-    return parseSurfaceSarif(JSON.parse(raw.toString('utf8')), scanId)
+    return JSON.parse(raw.toString('utf8'))
   }
   catch {
     return null
   }
+}
+
+/** Cartographie d'une analyse ; null si elle n'en a pas. */
+export async function readSurfaceOutput(scansDir: string, jobId: string, scanId: string): Promise<SurfaceData | null> {
+  const doc = await readSurfaceSarif(scansDir, jobId)
+  const data = doc ? parseSurfaceSarif(doc, scanId) : null
+  // 1.6.18 : dépôt lancé pour ses seuls fichiers publics, sans rien à cartographier.
+  return data && (data.languages.length || Object.values(data.totals).some(n => n > 0)) ? data : null
 }
 
 /**
@@ -113,10 +122,12 @@ export async function requestProposals(db: Queryable, projectId: string, surface
 /** Après le verdict d'une analyse (file d'analyses) : cartographie de son commit. Ne lève jamais. */
 export async function recordAttackSurface(db: Queryable, input: { scanId: string, projectId: string, scansDir: string }): Promise<void> {
   try {
-    const s = await db.query<{ commit_sha: string | null }>(
-      `SELECT s.commit_sha FROM scans s JOIN projects p ON p.id = s.project_id
+    const s = await db.query<{ commit_sha: string | null, job_id: string | null, release: boolean }>(
+      `SELECT s.commit_sha, s.job_id, s.trigger = 'release' AS release FROM scans s JOIN projects p ON p.id = s.project_id
         WHERE s.id = $1 AND s.project_id = $2 AND p.archived_at IS NULL`, [input.scanId, input.projectId])
     const sha = s.rows[0]?.commit_sha
+    // T9 : fichiers publics de la release, comparés ensuite à ceux de l'application en ligne.
+    if (sha && s.rows[0]?.release && s.rows[0].job_id) await recordPublicFiles(db, input.projectId, sha, await readSurfaceSarif(input.scansDir, s.rows[0].job_id))
     if (sha) await buildAttackSurface(db, input.projectId, sha, { scansDir: input.scansDir, scanId: input.scanId })
   }
   catch (err) {

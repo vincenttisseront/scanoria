@@ -10,6 +10,26 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.6.18 — non publiée
+
+### Ajouté
+
+- **Version en ligne et version validée** (T9, série « applications en ligne ») :
+  à chaque test, l'appliance relève la version que l'application annonce et
+  l'empreinte de quelques fichiers publics, puis les compare aux releases passées
+  par le quality gate. Elle reconnaît la dernière version validée, une version plus
+  ancienne, non validée, jamais analysée ou modifiée sur le serveur. Une version
+  qui ne se laisse pas identifier est « inconnue », jamais « conforme ».
+- Panneau « Version en ligne et version validée » sur la page d'une application,
+  avec la preuve, les fichiers différents, et une alerte pour une version non
+  validée ou modifiée. Réglage facultatif : l'adresse où l'application annonce sa
+  version. Le message de surveillance signale un changement de situation.
+- Aucun effet sur un verdict, aucun résultat créé.
+
+### Modifié
+
+- L'onglet « Connexion et surveillance » d'une application s'appelle « Réglages ».
+
 ## 1.6.17 — non publiée
 
 ### Ajouté

@@ -126,7 +126,7 @@ describe.skipIf(!DATABASE_URL)('DAST dans le worker (PostgreSQL réel, faux runn
     expect(await worker().dispatchOne()).toBe('dispatched')
     const j = await job()
     expect(j.modules.map(m => m.id).sort((a, b) => a.localeCompare(b))).toEqual(['gitleaks', 'nuclei', 'online-check', 'zap'])
-    expect(j.dast).toEqual({ target_id: t.id, url: t.url, mode: 'passive', auth_header: `Cookie: ${cookie}` })
+    expect(j.dast).toEqual({ target_id: t.id, url: t.url, mode: 'passive', auth_header: `Cookie: ${cookie}`, version: { files: [] } })
     const row = (await db.pool.query<{ plan: unknown }>('SELECT plan FROM scans WHERE id = $1', [s.scanId])).rows[0]!
     const plan = parsePlan(row.plan)!
     expect(plan.dast).toEqual({ target_id: t.id, mode: 'passive' })

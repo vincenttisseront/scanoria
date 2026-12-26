@@ -25,6 +25,7 @@ import { VStack } from '@astryxdesign/core/VStack'
 import { Copy, RefreshCw } from 'lucide-react'
 import { accessConclusive, accessReasonText, SCAN_ID_HEADER, type ModuleAccess, type Monitoring, type OnlineApplication, type OnlineScan, type SecondAccount, type TestAccount } from '#shared/online'
 import type { CveCheck } from '#shared/online-cves'
+import type { VersionSource } from '#shared/online-version'
 import { scanState } from '../components/dashboard/RecentScans'
 import { ErrorAlert } from '../components/ErrorAlert'
 import { AccessBadge, OpenFindings, shownState } from '../components/online/access'
@@ -36,6 +37,7 @@ import { RolesPanel, type RolesView } from '../components/online/roles'
 import { RoutesPanel, type RoutesView } from '../components/online/routes'
 import { ScriptsPanel, type ScriptsView } from '../components/online/scripts'
 import { DnsPanel, TlsPanel, type DnsView, type TlsView } from '../components/online/tls'
+import { VersionPanel, VersionSourcePanel, type VersionView } from '../components/online/version'
 import { Panel } from '../components/Panel'
 import { ApiError } from '../lib/api'
 import { useFormat } from '../lib/format'
@@ -44,7 +46,7 @@ import { useSession } from '../lib/session'
 import { useLiveQuery } from '../lib/useLiveQuery'
 import { PageFrame } from '../shell/PageFrame'
 
-interface Detail { application: OnlineApplication, scans: OnlineScan[], monitoring: Monitoring | null, account: TestAccount | null, second_account: SecondAccount | null, roles: RolesView | null, api: ApiView | null, routes: RoutesView | null, tls: TlsView | null, scripts: ScriptsView | null, dns: DnsView | null, cves: CveCheck[], ready: string[] }
+interface Detail { application: OnlineApplication, scans: OnlineScan[], monitoring: Monitoring | null, account: TestAccount | null, second_account: SecondAccount | null, roles: RolesView | null, api: ApiView | null, routes: RoutesView | null, tls: TlsView | null, scripts: ScriptsView | null, dns: DnsView | null, cves: CveCheck[], version: VersionView | null, version_source: VersionSource | null, ready: string[] }
 
 /** Faits mesurés d'un outil ; une mesure absente n'est pas affichée. */
 function ModuleFacts({ m }: { m: ModuleAccess }) {
@@ -152,6 +154,16 @@ function Content({ detail, reload }: { detail: Detail, reload: () => Promise<voi
           data-testid="exploited"
         />
       )}
+      {detail.version && (detail.version.state === 'refused' || detail.version.state === 'modified') && (
+        <Banner
+          status={detail.version.state === 'refused' ? 'error' : 'warning'}
+          title={t(`online.versionStates.${detail.version.state}`)}
+          description={t(`online.versionHelpOf.${detail.version.state}`)}
+          endContent={tab === 'checks' ? undefined : <Button label={t('online.versionSee')} size="sm" variant="ghost" onClick={() => setParams({ tab: 'checks' }, { replace: true })} />}
+          collapsible={false}
+          data-testid="version-banner"
+        />
+      )}
       <TabList value={tab} onChange={v => setParams(v === 'summary' ? {} : { tab: v }, { replace: true })} hasDivider aria-label={t('online.tabs.label')}>
         {TABS.map(v => <Tab key={v} value={v} label={t(`online.tabs.${v}`)} />)}
       </TabList>
@@ -159,6 +171,7 @@ function Content({ detail, reload }: { detail: Detail, reload: () => Promise<voi
       {tab === 'checks' && (
         <>
           <CvesPanel targetId={app.id} cves={detail.cves} ready={detail.ready.includes('nuclei')} startable={app.state === 'active' && app.project_id !== null} onStarted={reload} />
+          <VersionPanel version={detail.version} ready={detail.ready.includes('online-check')} hasProject={app.project_id !== null} />
           <TlsPanel tls={detail.tls} ready={detail.ready.includes('sslyze')} />
           <DnsPanel dns={detail.dns} />
           <ScriptsPanel scripts={detail.scripts} ready={detail.ready.includes('web-scripts')} />
@@ -171,6 +184,7 @@ function Content({ detail, reload }: { detail: Detail, reload: () => Promise<voi
         <>
           <AccountPanel targetId={app.id} url={app.url} account={detail.account} onSaved={reload} />
           <AccountPanel second targetId={app.id} url={app.url} account={detail.second_account} first={detail.account} onSaved={reload} />
+          <VersionSourcePanel targetId={app.id} source={detail.version_source} onSaved={reload} />
           {detail.monitoring && <MonitoringPanel targetId={app.id} monitoring={detail.monitoring} onSaved={reload} />}
         </>
       )}

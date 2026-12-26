@@ -39,9 +39,15 @@ login_required, Depends(get_current_user), middleware requireAuth, @UseGuards,
 DANS LE FICHIER ; pas de propriété quand on ne sait pas (Go, Django, Next.js).
 « not-seen » n'affirme pas que la route est ouverte : une garde globale déclarée
 ailleurs n'est pas suivie.
+
+Fichiers publics (1.2.0, « applications en ligne » T9) : les fichiers d'un
+dossier public (public/, static/, wwwroot/…) sont relevés avec leur empreinte Git,
+dans runs[0].properties["scanoria/public"] = { files: [[chemin, empreinte]],
+truncated }. La console les compare à ceux que l'application en ligne sert.
 """
 
 import ast
+import hashlib
 import json
 import os
 import re
@@ -49,7 +55,7 @@ import stat
 import sys
 from urllib.parse import quote
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 SURFACE_VERSION = 1
 MAX_FILES = 20000
 MAX_FILE_BYTES = 1 << 20
@@ -69,6 +75,14 @@ LANG_BY_EXT = {
     ".go": "go",
     ".java": "java",
 }
+# Dossiers dont le contenu est servi tel quel ; pages HTML écartées, trop souvent réécrites en route.
+PUBLIC_DIRS = {"public", "static", "wwwroot", "htdocs", "www", "public_html", "webroot", "web"}
+PUBLIC_EXTS = {".css", ".js", ".mjs", ".txt", ".json", ".xml", ".svg", ".ico", ".png", ".jpg", ".jpeg", ".gif", ".webp",
+               ".woff", ".woff2", ".ttf", ".webmanifest"}
+NOT_SERVED = {"test", "tests", "spec", "fixtures", "testbed", "examples", "docs", "node_modules", ".git"}
+PUBLIC_NAME_RE = re.compile(r"[A-Za-z0-9._~@+/-]{1,280}\Z")
+MAX_PUBLIC = 300
+MAX_PUBLIC_SEEN = 100000
 TEMPLATE_EXTS = {".html", ".htm", ".jinja", ".jinja2", ".j2", ".vue", ".jsx", ".tsx", ".ejs", ".hbs", ".twig", ".erb"}
 METHODS = ("GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS")
 CTRL_RE = re.compile(r"[\x00-\x1f\x7f\u2028\u2029]")
@@ -747,8 +761,8 @@ def index_openapi(text, em, rel):
 # Parcours
 # --------------------------------------------------------------------------
 
-def read_regular(path):
-    """Contenu d'un fichier ordinaire (jamais un lien), ou None."""
+def read_bytes(path):
+    """Octets d'un fichier ordinaire (jamais un lien), ou None."""
     try:
         fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
     except OSError:
@@ -762,7 +776,41 @@ def read_regular(path):
         os.close(fd)
     if len(data) > MAX_FILE_BYTES:
         return None
-    return data.decode("utf-8", errors="replace")
+    return data
+
+
+def read_regular(path):
+    """Texte d'un fichier ordinaire (jamais un lien), ou None."""
+    data = read_bytes(path)
+    return None if data is None else data.decode("utf-8", errors="replace")
+
+
+def public_files(root):
+    """Fichiers des dossiers publics avec leur empreinte Git, les plus proches de la racine d'abord ; (liste, tronquée)."""
+    root = os.path.abspath(root)
+    found, seen = [], 0
+    for base, dirs, files in os.walk(root, followlinks=False):
+        rel = os.path.relpath(base, root)
+        parts = [] if rel == "." else rel.split(os.sep)
+        served = any(p in PUBLIC_DIRS for p in parts)
+        # Hors d'un dossier public, les dossiers générés sont ignorés ; dedans, ils sont servis.
+        dirs[:] = [d for d in sorted(dirs) if d.lower() not in NOT_SERVED and (served or d not in SKIP_DIRS)
+                   and len(parts) < MAX_DEPTH and not os.path.islink(os.path.join(base, d))]
+        seen += len(files)
+        for f in files if served else []:
+            path = "/".join(parts + [f])
+            if os.path.splitext(f)[1].lower() in PUBLIC_EXTS and not f.startswith(".") and PUBLIC_NAME_RE.match(path):
+                found.append((len(parts), path))
+        if seen > MAX_PUBLIC_SEEN:
+            break
+    out = []
+    found.sort()
+    for _, path in found[:MAX_PUBLIC]:
+        data = read_bytes(os.path.join(root, *path.split("/")))
+        # Un pointeur Git LFS n'est pas le fichier servi.
+        if data and not data.startswith(b"version https://git-lfs"):
+            out.append([path, hashlib.sha1(b"blob %d\0" % len(data) + data, usedforsecurity=False).hexdigest()])
+    return out, len(found) > MAX_PUBLIC or seen > MAX_PUBLIC_SEEN
 
 
 def classify(name, rel):
@@ -858,7 +906,7 @@ RULES = [
 ]
 
 
-def sarif(surface):
+def sarif(surface, public=((), False)):
     frameworks = [{"name": n, "language": lang, "files": c} for (n, lang), c in sorted(surface.frameworks.items())]
     return {
         "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
@@ -873,7 +921,7 @@ def sarif(surface):
             "properties": {"scanoria/surface": {
                 "version": SURFACE_VERSION, "languages": sorted(surface.languages), "frameworks": frameworks,
                 "files": surface.files, "truncated": surface.truncated, "errors": surface.errors, "skipped": surface.skipped,
-            }},
+            }, "scanoria/public": {"files": [list(f) for f in public[0]], "truncated": public[1]}},
             "results": surface.results,
         }],
     }
@@ -888,7 +936,7 @@ def run(src, out):
     surface = build(src)
     tmp = out + ".tmp"
     with open(tmp, "w", encoding="utf-8") as fh:
-        json.dump(sarif(surface), fh, ensure_ascii=False, separators=(",", ":"))
+        json.dump(sarif(surface, public_files(src)), fh, ensure_ascii=False, separators=(",", ":"))
     os.replace(tmp, out)
     print("surface-index: %d fichiers, %d entrées, frameworks %s%s" % (
         surface.files, len(surface.results), ",".join(sorted({n for n, _ in surface.frameworks})) or "-",

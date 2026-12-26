@@ -159,6 +159,11 @@ ligne (1.6.17) : modèles choisis par CVE, six états, contrôle ciblé et test
 complet avec un faux Nuclei, liste hostile, relevé de la dernière version des
 modèles. Console : `failles-exploitees`, `dast-worker` et `applications`.
 
+`tests/b78-version-en-ligne.sh` (sans root) : version en ligne (1.6.18) : fichiers
+publics d'un dépôt et leur empreinte Git, version annoncée, adresse déclarée,
+réponses et demandes hostiles. Console : `online-version`, `version-en-ligne` et
+`applications`.
+
 ### Agents IA, MCP et prompt de correction (1.4.14)
 
 `tests/b69-contexte.sh` (sans root) : contexte d'un résultat relu dans les

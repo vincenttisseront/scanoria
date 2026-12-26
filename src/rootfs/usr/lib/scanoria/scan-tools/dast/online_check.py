@@ -12,6 +12,10 @@ qui n'est pas connecté.
 T4 (1.6.9) : routes du code comparées aux routes en ligne (routes.py). Le
 relevé part dans run.properties.scanoria.online.routes ; les écarts qui
 méritent un regard deviennent des résultats, de gravité moyenne au plus.
+
+T9 (1.6.18) : version que l'application laisse voir (online_version.py), relevée
+avant les routes. Elle ne crée aucun résultat : la console la compare aux
+releases du projet.
 """
 
 import json
@@ -22,9 +26,10 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import crawl  # noqa: E402
 import dast_run  # noqa: E402
+import online_version  # noqa: E402
 import routes  # noqa: E402
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 BUDGET_S = 900
 PAGES = {"production": 120, "recette": 300}
 METHODS = ("GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS", "ANY")
@@ -79,11 +84,18 @@ def to_sarif(found, root):
 def run(out):
     url, _, _, _, auth = dast_run.target()
     code = code_routes()
+    want = online_version.wanted()
     g = dast_run.new_guard(url, auth)
-    report, found = None, []
+    report, seen, found = None, None, []
     if g.preflight():
         g.start()
         site = crawl.Site(g, BUDGET_S, max_requests=PAGES[g.pace_kind] + routes.MAX_CODE + 10)
+        if want:
+            # Budget à part : la version ne prive pas les routes de leurs requêtes.
+            site.left += online_version.REQUESTS
+            left = site.left
+            seen = online_version.survey(site, g.base, want)
+            site.left -= online_version.REQUESTS - (left - site.left)
         report = routes.compare(site, g.base, code or [], PAGES[g.pace_kind])
         report["declared"] = bool(report["code"])
         report["gated"] = bool(auth)   # authentification fournie par l'administrateur : « ouverte » l'est derrière elle
@@ -91,7 +103,7 @@ def run(out):
         g.finish()
     doc = to_sarif(found, "%s://%s" % (g.scheme, g.url.split("://", 1)[1].split("/", 1)[0]))
     if report:
-        doc["runs"][0]["properties"]["scanoria"]["online"] = {"routes": report}
+        doc["runs"][0]["properties"]["scanoria"]["online"] = dict({"routes": report}, **({"version": seen} if seen else {}))
     dast_run.write(out, dast_run.with_access(doc, g))
     return dast_run.RC_OK
 

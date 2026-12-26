@@ -114,7 +114,7 @@ With the module "Scripts served by an application", the same tab lists the
 JavaScript libraries your users really receive, their flaws and the version that
 fixes them, and the scripts loaded from another site.
 
-With a second test account ("Sign-in and monitoring" tab) and the module
+With a second test account ("Settings" tab) and the module
 "Sessions and rights by role", the page also tells whether one account can read
 the pages reserved for the other, and whether the session is well protected.
 
@@ -125,6 +125,12 @@ When the watch reports an **exploited vulnerability** in a component of the
 project, the Nuclei module immediately looks for it on the online application,
 read-only. If it is visible there, the page shows it at the top and you are told.
 "Nothing seen" does not mean "fixed": only updating the component does.
+
+The **"Online version and approved version"** panel says whether the running
+application is the latest release accepted by the quality gate, an older one, a
+refused release or a version modified on the server. If the application does not
+announce its version, declare the address where to read it in the "Settings" tab.
+"Unknown version" does not mean "compliant".
 
 ## 4. Reading findings
 

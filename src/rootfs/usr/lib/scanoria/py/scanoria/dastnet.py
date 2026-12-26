@@ -272,6 +272,9 @@ class Lease:
         if self.m.get("id") == ROUTES_MODULE and isinstance(self.d.get("routes"), dict):
             # 1.6.9 (T4) : routes du code, par nom comme le reste (trop longues pour l'argv).
             out["SCANORIA_DAST_ROUTES"] = json.dumps(self.d["routes"], separators=(",", ":"))
+        if self.m.get("id") == ROUTES_MODULE and isinstance(self.d.get("version"), dict):
+            # 1.6.18 (T9) : fichiers publics des releases et source déclarée de la version.
+            out["SCANORIA_DAST_VERSION"] = json.dumps(self.d["version"], separators=(",", ":"))
         if self.m.get("id") == CVES_MODULE and isinstance(self.d.get("cves"), dict):
             # 1.6.17 (T10) : CVE à haut risque de la veille, à vérifier seules ou en premier.
             out["SCANORIA_DAST_CVES"] = json.dumps(self.d["cves"], separators=(",", ":"))
