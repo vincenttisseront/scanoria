@@ -41,7 +41,7 @@ export type EnqueueScan = (db: ScheduleDb, input: {
   trigger: ScanTrigger | 'dast'
   profileSlug?: string | null
   requestedBy?: number | null
-  dast?: { targetId: string, mode: 'passive' } | null
+  dast?: { targetId: string, mode: 'passive', cves?: string[] } | null
 }) => Promise<{ scanId: string, number: number }>
 
 export interface ScheduleResult {
