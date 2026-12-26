@@ -11,7 +11,8 @@ import { writeAudit, type AuditActor } from '../utils/audit'
 import { enqueueScan, EnqueueScanError } from '../scans/enqueue'
 import { gitRef } from '../scans/contract'
 import { DastError, assertHumanRole, getDastTarget } from './targets'
-import type { DastMode } from '#shared/dast'
+import { installedDastModules } from './readiness'
+import type { DastLaunchModule, DastMode } from '#shared/dast'
 
 export const DAST_PROFILE = 'dast'
 
@@ -21,7 +22,16 @@ export interface LaunchInput {
   mode: DastMode
 }
 
-export async function launchDastScan(db: pg.Pool, targetId: string, input: LaunchInput, actor: AuditActor): Promise<{ scanId: string, number: number }> {
+/**
+ * 1.6.19 : modules DAST installés qui tournent dans ce mode. Aucun en passif alors que des modules sont installés
+ * (agent navigateur seul, Xalgorix…) : l'analyse serait « acceptée » sans rien tester ; elle est refusée avec la raison.
+ */
+export function runsInMode(modules: DastLaunchModule[], mode: DastMode): boolean {
+  return !modules.length || modules.some(m => !m.constraints || m.constraints.modes.includes(mode))
+}
+
+export async function launchDastScan(db: pg.Pool, targetId: string, input: LaunchInput, actor: AuditActor,
+  modules: () => Promise<DastLaunchModule[]> = installedDastModules): Promise<{ scanId: string, number: number }> {
   const person = await assertHumanRole(db, actor.userId, input.mode === 'active' ? 'admin' : 'operator')
   const target = await getDastTarget(db, targetId)
   if (!target || target.state === 'removed') throw new DastError('E_NOT_FOUND')
@@ -32,6 +42,7 @@ export async function launchDastScan(db: pg.Pool, targetId: string, input: Launc
   if (!p.rows[0]) throw new DastError('E_NOT_FOUND', 'project')
   const ref = input.ref ?? p.rows[0].default_branch ?? 'main'
   if (!gitRef.safeParse(ref).success) throw new DastError('E_VALIDATION', 'ref')
+  if (input.mode === 'passive' && !runsInMode(await modules().catch(() => []), 'passive')) throw new DastError('E_PRECONDITION', 'passive-no-module')
   let res
   try {
     res = await enqueueScan(db, {

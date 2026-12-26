@@ -117,6 +117,33 @@ describe('page d\'une application', () => {
     expect(document.body.textContent).toContain('Cible suspendue.')
   })
 
+  it('test actif (1.6.19) : administrateur, cible confirmée en actif, modale et avertissement de cible permanente', async () => {
+    detail(app({ mode: 'active' }))
+    let reason: string | null = 'passive-no-module'
+    route('POST', `/api/dast/targets/${ID}/scans`, () => reason ? apiFail(409, 'E_PRECONDITION', reason) : { scan_id: 's2', number: 13, url: '/scans/s2' })
+    const r = await renderApp(`/applications/${ID}`, { user: user('admin') })
+    fireEvent.click(screen.getByRole('button', { name: 'Tester maintenant' }))
+    await settle()
+    expect(document.body.textContent).toContain('l’agent navigateur n’agit qu’en mode actif')
+    reason = null
+    fireEvent.click(screen.getByTestId('test-active'))
+    await settle()
+    expect(screen.getByTestId('test-active-permanent').textContent).toContain('https://portail.exemple.test/')
+    const dialog = screen.getByTestId('confirm-dialog')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Tester (actif)' }))
+    await settle()
+    expect(callsTo('POST', `/api/dast/targets/${ID}/scans`).at(-1)?.body).toEqual({ mode: 'active' })
+    expect(document.body.textContent).toContain('Test actif de Portail lancé.')
+    r.unmount()
+    detail(app({ mode: 'active' }))
+    const o = await renderApp(`/applications/${ID}`, { user: user('operator') })
+    expect(screen.queryByTestId('test-active')).toBeNull()
+    o.unmount()
+    detail(app())
+    await renderApp(`/applications/${ID}`, { user: user('admin') })
+    expect(screen.queryByTestId('test-active')).toBeNull()
+  })
+
   it('jamais testée, et application introuvable', async () => {
     detail(app({ last_scan: null, findings: null, findings_scan_id: null, findings_at: null, project_id: null, project_name: null }))
     const r = await renderApp(`/applications/${ID}`, { user: user('operator') })

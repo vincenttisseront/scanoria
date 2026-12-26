@@ -10,6 +10,16 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.6.19 — non publiée
+
+### Corrigé
+
+- **Test DAST passif qui ne testait rien** : quand le seul module DAST installé est l'agent navigateur, qui n'agit qu'en mode actif, un test passif (« Tester maintenant » d'une application en ligne, « Analyser (passif) » des Cibles DAST) était mis en file, l'agent était sauté (`E_DAST_AI_REFUSED : … does not run in passive mode`), puis l'analyse finissait « Acceptée » sans aucun test. Un tel test est maintenant refusé dès le lancement, et le message dit d'utiliser le mode actif. Avec ZAP ou Nuclei installés, rien ne change.
+
+### Ajouté
+
+- **« Tester (actif) » sur la page d'une application en ligne** : jusqu'ici, la page ne lançait que des tests en lecture seule. Pour une application confirmée en mode actif, un administrateur lance maintenant le test actif (agent navigateur compris) depuis la page, après une modale qui dit ce qui part vers l'application. Pour une cible permanente, un avertissement rouge s'ajoute, comme dans les Cibles DAST.
+
 ## 1.6.18 — non publiée
 
 ### Ajouté
