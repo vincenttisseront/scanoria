@@ -122,7 +122,7 @@ check("route montée sous un préfixe : reconnue par ce qui est en ligne", state
 check("autre méthode et action : jamais demandées", [(by[k]["online"], by[k]["why"]) for k in (("POST", "/panier"), ("DELETE", "/articles/{id}"),
       ("GET", "/articles/{id}/supprimer"), ("ANY", "/tout/purge"))] == [("skipped", "method")] * 2 + [("skipped", "action")] * 2)
 check("GET seulement, même en mode actif", {m for m, _, _ in seen} == {"GET"})
-asked = [p for _, p, _ in seen]
+asked = [p for _, p, _ in seen if not p.startswith("/scanoria-")]   # l'adresse aléatoire de la garde peut contenir « add » ou « del »
 check("aucune adresse d'action, de déconnexion ni de fichier appelée", not [p for p in asked if crawl.acts(p) or "logout" in p or p.endswith(".png")], asked)
 check("autre origine jamais demandée", not [p for p in asked if "ailleurs" in p or p.startswith("//")])
 online = {o["path"]: o for o in rep["online"]}
@@ -206,7 +206,7 @@ check("compte de test : jamais utilisé ici", dastsession.wanted(job, dict(scan,
 quiet = type("Q", (http.server.SimpleHTTPRequestHandler,), {"log_message": lambda *a: None})
 bed = root + "/modules/online-check/testbed"
 _, tb = serve(functools.partial(quiet, directory=bed + "/site"))
-env = dastnet.testbed_routes(bed)
+env = dastnet.testbed_input("online-check", bed)
 os.environ["SCANORIA_DAST_URL"] = tb
 os.environ["SCANORIA_DAST_KIND"] = "ephemeral"
 os.environ.update(env)

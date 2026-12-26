@@ -149,6 +149,11 @@ export const scanJobSchema = z.strictObject({
       username: z.string().min(1).max(254), password: z.string().min(1).max(1024),
       path: z.string().max(512).regex(/^\/[!-~]*$/), marker: z.string().min(3).max(120),
     }).optional(),
+    // 1.6.15 (T6) : second compte, pour le seul module roles-check.
+    login2: z.strictObject({
+      username: z.string().min(1).max(254), password: z.string().min(1).max(1024),
+      path: z.string().max(512).regex(/^\/[!-~]*$/), marker: z.string().min(3).max(120), rights: z.enum(['lower', 'same']),
+    }).optional(),
   }).optional(),
 }).superRefine((job, ctx) => {
   const single = job.modules.length === 1 && job.cache === false && job.source.kind === 'git'

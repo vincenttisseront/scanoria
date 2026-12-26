@@ -43,7 +43,7 @@ PY="$ROOT/src/rootfs/usr/lib/scanoria/py"
 TMP=$(mktemp -d)
 NS=scanoria-b46
 VETH=scb46h
-read -r -a MODS <<< "${B46_MODULES:-zap online-check sslyze web-scripts nuclei}"
+read -r -a MODS <<< "${B46_MODULES:-zap online-check sslyze web-scripts roles-check nuclei}"
 # Options de construction en plus (poste de développement derrière un mandataire, par exemple) ; vide en CI.
 read -r -a BUILD_OPTS <<< "${B46_BUILD_OPTS:-}"
 
@@ -205,7 +205,7 @@ for id in "${MODS[@]}"; do
 		--tmpfs /tmp --env HOME=/tmp --entrypoint "${health[0]}" "${IMG[$id]}" "${health[@]:1}" 2>&1 | tr '\n' ' ' || true)
 	echo "     $id : ${health[*]} → ${v:0:160}"
 	want=$(jq -r .version "$TMP/$id.json")
-	[[ "$id" == online-check || "$id" == web-scripts ]] && want=Python   # outil de l'appliance : l'image n'apporte que l'interpréteur
+	[[ "$id" == online-check || "$id" == web-scripts || "$id" == roles-check ]] && want=Python   # outil de l'appliance : l'image n'apporte que l'interpréteur
 	[[ "$v" == *"$want"* ]] && ok "$id : version $want de l'outil" || ko "$id : version de l'outil différente du manifeste ($want)"
 done
 FEEDS_NEEDED=$(for id in "${MODS[@]}"; do jq -r '.requires.feeds[]?' "$TMP/$id.json"; done | sort -u)
@@ -374,7 +374,7 @@ for id in "${MODS[@]}"; do
 		[[ "$id" == online-check ]] && expect "$id : routes du code comparées" \
 			"$(jq -c '.runs[0].properties.scanoria.online.routes.code | map([.path, .online != "skipped"])' "$S")" '[["/",true],["/panier",false]]'
 		[[ "$id" == web-scripts ]] && expect "$id : relevé des scripts rendu" "$(jq -c '.runs[0].properties.scanoria.online.scripts | [.complete, .third_total >= 0]' "$S")" '[true,true]'
-		for r in $([[ "$id" == online-check || "$id" == web-scripts ]] || jq -r '.testbed.expect[].rule' "$TMP/$id.json"); do
+		for r in $([[ "$id" == online-check || "$id" == web-scripts || "$id" == roles-check ]] || jq -r '.testbed.expect[].rule' "$TMP/$id.json"); do
 			[[ "$(jq --arg r "$r" '[.runs[].results[]? | select(.ruleId == $r)] | length' "$S")" -gt 0 ]] && ok "$id : $r trouvé" || ko "$id : $r absent"
 		done
 		echo "     $id : règles trouvées $(jq -c '[.runs[].results[]?.ruleId] | group_by(.) | map({(.[0]): length}) | add' "$S")"

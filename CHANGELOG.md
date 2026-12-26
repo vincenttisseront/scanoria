@@ -10,6 +10,18 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.6.15 — non publiée
+
+### Ajouté
+
+- **Droits entre deux comptes de test** : la page d'une application accepte un second compte. Les pages que seul le premier voit liées sont demandées avec le second. Une page dont seul le lien était caché est signalée, avec sa preuve : le même contenu est rendu. Un refus, un contenu différent et une réponse qui ne permet pas de conclure sont distingués.
+- **Session d'une application** : cookies qui la portent vraiment (« Secure », « HttpOnly »), durée annoncée et, sur une recette seulement, session encore acceptée ou non après la déconnexion du second compte.
+- Nouveau module **« Sessions et droits par rôle »** (`roles-check`), en lecture seule. Il reçoit des sessions, jamais un identifiant ni un mot de passe. Résultats de gravité moyenne ou basse : avec les réglages par défaut, ils ne bloquent aucune release.
+
+### Modifié
+
+- Retirer le premier compte de test retire aussi le second.
+
 ## 1.6.14 — non publiée
 
 ### Ajouté

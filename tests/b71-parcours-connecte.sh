@@ -161,6 +161,7 @@ for _ in $(seq 100); do [[ -s "$TMP/simple.json" && -s "$TMP/etapes.json" ]] && 
 login spa /spa/ "Bonjour Compte Essai"
 expect "formulaire simple : connecté, session en cookie" "$(jq -c '[.state, .header.name, .header.value]' "$TMP/simple.json")" '["verified","Cookie","sid=session-ouverte-b71"]'
 expect "formulaire simple : sonde de session par le repère" "$(jq -c .probe "$TMP/simple.json")" '{"path":"/simple/compte","kind":"marker"}'
+expect "attributs du cookie et adresses, jamais la valeur" "$(jq -c '[.cookies, .paths]' "$TMP/simple.json")" '[[{"name":"sid","secure":false,"http_only":true,"same_site":"Lax","days":null}],["/simple/compte"]]'
 expect "identifiant puis mot de passe : connecté, espaces du repère réduits" "$(r etapes)" "verified -"
 expect "application monopage : jeton relevé dans ses propres requêtes" "$(jq -c '[.state, .header.name, .probe]' "$TMP/spa.json")" \
 	'["verified","Authorization",{"path":"/spa/api/moi","kind":"status"}]'

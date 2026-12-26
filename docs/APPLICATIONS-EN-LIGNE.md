@@ -25,7 +25,7 @@ Une application qui sert de vrais utilisateurs ne se teste pas comme une recette
 | T4 | Routes du code comparées aux routes en ligne | 1.6.9 |
 | T8 | TLS, certificats et DNS | 1.6.11 |
 | T7 | Scripts et bibliothèques réellement servis | 1.6.13 |
-| T6 | Sessions et droits par rôle, avec deux comptes de test | à suivre |
+| T6 | Sessions et droits par rôle, avec deux comptes de test | 1.6.15 |
 | T5 | Tests d'API à partir de leur description | à suivre |
 | T10 | Vérification immédiate d'une nouvelle faille exploitée | à suivre |
 | T9 | Version en ligne comparée à la version validée | à suivre |
@@ -134,3 +134,24 @@ Limites : la lecture DNS se fait depuis l'appliance ; un DNS interne peut répon
 Un script dont l'adresse annonce une action (« delete », « logout ») n'est jamais demandé : il est compté comme non lu. Un relevé arrêté par la limite de temps, de pages ou de scripts est affiché comme incomplet.
 
 Limites, rappelées sur l'écran : un script chargé par un autre script pendant l'exécution, ou écrit directement dans la page, n'est pas vu. Une bibliothèque fondue dans un fichier construit peut perdre son en-tête et rester « non reconnue ». Une page derrière la connexion n'est pas visitée.
+
+## 10. T6 : sessions et droits par rôle
+
+- **Second compte** : réglé par un administrateur dans l'onglet « Connexion et surveillance », avec un autre identifiant que le premier et ses droits par rapport à lui (moins de droits, ou les mêmes sur d'autres données). Migration 060, routes `/api/applications/:id/second-account`. Seul le module `roles-check` le reçoit ; retirer le premier compte retire le second.
+- **Connexion** : le navigateur confiné connecte chaque compte dans un conteneur neuf (T3), puis rend la session, les attributs des cookies et les adresses que l'application a demandées. Le module ne reçoit aucun identifiant. Si l'un des deux comptes ne peut pas se connecter, le module est non concluant et dit lequel.
+- **Droits** : l'application est visitée avec chaque compte (50 pages en production, 150 en recette). Une page que seul le premier voit liée est demandée sans session, puis avec celle du second. Elle est dite « ouverte » seulement si au moins 80 % des mots propres à cette page (cinq au moins, absents du cadre et de ce que le second compte a vu) lui sont rendus. Un code 200 ne suffit jamais. Avec « les mêmes droits », la comparaison se fait dans les deux sens.
+
+| État | Sens |
+|---|---|
+| ouverte à l'autre compte | même contenu rendu : résultat `open-to-other-role`, gravité moyenne |
+| ouverte sans connexion | même contenu sans session ; résultat (gravité basse) seulement si l'adresse paraît réservée |
+| contenu différent | une page est rendue, mais pas ce contenu |
+| à vérifier | page trop courte, erreur, ou session du second compte perdue |
+| refusée | 401, 403, 404, renvoi ou page de connexion |
+
+- **Session** : les cookies sont retirés un à un, et seuls ceux sans lesquels la session ne tient plus sont jugés. La durée est celle du cookie ou du jeton JWT ; au-delà de 30 jours, elle est signalée.
+- **Déconnexion** : en recette seulement, le second compte est déconnecté par le lien ou le formulaire de l'application, puis son ancienne session est rejouée. C'est la seule requête du module qui agit ; la garde la refuse en production. Sans preuve que la déconnexion a eu lieu, elle est « non vérifiée ».
+
+![Droits entre deux comptes de test](captures/applications-en-ligne/droits.webp)
+
+Limites : une application qui construit ses pages dans le navigateur n'est comparée que sur les adresses demandées à la connexion. Une page d'aide liée pour un seul compte peut être signalée à tort. Seules les lectures sont comparées : une action (création, suppression) ouverte à tort n'est pas testée.

@@ -53,6 +53,7 @@ import time
 import urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import crawl  # noqa: E402
 import guard as dast_guard  # noqa: E402
 
 TOOL_VERSION = "1.2.0"
@@ -160,12 +161,16 @@ def session():
     v = json.loads(raw)
     if not isinstance(v, dict) or v.get("state") not in ("verified", "failed"):
         raise ConfigError("invalid SCANORIA_DAST_SESSION")
+    probe = v.get("probe")
+    if isinstance(probe, dict) and crawl.acts(str(probe.get("path"))):
+        # Sonde rejouée toutes les quelques secondes : jamais une adresse qui annonce une action.
+        v["probe"] = None
     return v
 
 
 def tool_environment():
     env = dict(os.environ)
-    for var in AUTH_VARS + ("SCANORIA_DAST_SESSION",):
+    for var in AUTH_VARS + ("SCANORIA_DAST_SESSION", "SCANORIA_DAST_ROLES"):
         env.pop(var, None)
     return env
 

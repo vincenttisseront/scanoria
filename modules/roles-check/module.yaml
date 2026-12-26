@@ -1,0 +1,59 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Vincent Tisseront
+#
+# Module roles-check (1.6.15, série « applications en ligne », T6) : sessions et
+# droits par rôle, EN LECTURE SEULE quel que soit le mode. Les deux comptes de
+# test sont connectés par le navigateur confiné (module browser-agent) ; ce
+# module ne reçoit que leurs sessions. Sur une recette éphémère seulement, le
+# second compte est déconnecté à la fin pour vérifier que sa session est fermée.
+# Outil de l'appliance (scan-tools/dast, bibliothèque standard), monté en
+# lecture seule sur /scanoria et lancé par le python3 de l'image officielle
+# python, la même que online-check.
+#
+# Gravités ≤ medium : aucun verdict ne change avec le gate par défaut.
+id: roles-check
+name: Sessions et droits par rôle
+description:
+  fr: Demande avec un second compte de test les pages réservées au premier, en lecture seule, et vérifie la session (cookies, durée, déconnexion en recette). Sans compte de test, il ne vérifie rien et le dit.
+  en: Asks for the pages of the first test account with a second one, read-only, and checks the session (cookies, duration, sign-out on staging). Without a test account it checks nothing and says so.
+type: scanner
+categories: [dast]
+license:
+  spdx: AGPL-3.0-or-later
+  url: https://spdx.org/licenses/AGPL-3.0-or-later.html
+  restrictions: none
+  verified_at: "2026-12-25"
+# Outil livré avec l'appliance (src/rootfs/usr/lib/scanoria/scan-tools/dast, AGPL-3.0-or-later) ;
+# l'amont ci-dessous est celui de l'image qui l'exécute.
+upstream:
+  homepage: https://www.python.org/
+  source: https://github.com/docker-library/python
+image: docker.io/library/python@sha256:7249d5587b78209a006dc4a3b5340678f84ea729239193aa559962cd8c1fce50
+version: "1.0.0"
+resources: { min_ram_mb: 256, min_cpu: 1, disk_mb: 200 }
+hostname: null
+requires: { modules: [git-fetch], feeds: [], appliance: ">=1.6.15" }
+conflicts: []
+needs: { sysctl: {}, postgres: false }
+options:
+  type: object
+  additionalProperties: false
+  properties: {}
+scan:
+  inputs: [repo, archive]
+  command: ["python3", "-I", "/scanoria/roles_check.py", "--out=/out/roles.sarif"]
+  tool: dast
+  env:
+    PYTHONDONTWRITEBYTECODE: "1"
+  timeout_s: 1200
+  network: target
+  exit_codes_ok: [0]
+outputs:
+  sarif: { path: /out/roles.sarif, version: "2.1.0" }
+testbed:
+  path: testbed/
+  expect:
+    # testbed/roles.json : « admin/comptes.html » n'est liée que pour le premier compte, mais répond à tous.
+    - { rule: roles-check/reserved-open-without-session, category: dast, min: 1 }
+health: { command: ["python3", "--version"] }
+upgrade: { policy: on-demand }

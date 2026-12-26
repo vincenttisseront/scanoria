@@ -10,6 +10,8 @@ import type { Queryable } from '../utils/db'
 import type { ScanJob } from '../scans/contract'
 
 export const ONLINE_CHECK = 'online-check'
+/** Seul module qui reçoit le second compte de test (1.6.15, T6). */
+export const ROLES_CHECK = 'roles-check'
 const MAX_ITEMS = 400
 /** Une variable d'environnement ne dépasse pas 128 Kio ; marge pour l'échappement. */
 const MAX_BYTES = 96 * 1024

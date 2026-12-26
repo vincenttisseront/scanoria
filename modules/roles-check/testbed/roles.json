@@ -1,0 +1,3 @@
+{"anonymous": [], "rights": "lower",
+ "first": {"state": "verified", "reason": null, "headers": [["Cookie", "essai=premier"]], "probe": null, "marker": "Compte un", "cookies": [], "paths": ["/admin/comptes.html"]},
+ "second": {"state": "verified", "reason": null, "headers": [["Cookie", "essai=second"]], "probe": null, "marker": "Compte deux", "cookies": [], "paths": ["/index.html"]}}

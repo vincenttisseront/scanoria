@@ -23,6 +23,7 @@ const STEP_MS = 10000
 const MARKER_MS = 15000
 const HEADER_MAX = 4000
 const CANDIDATES = 12
+const PATHS = 40
 const PASSWORD = 'input[type=password]'
 const USERNAME = ['input[autocomplete=username]', 'input[type=email]', 'input[name*="user" i]', 'input[name*="login" i]',
   'input[name*="mail" i]', 'input[id*="user" i]', 'input[id*="login" i]', 'input[type=text]', 'input[type=tel]', 'input:not([type])'].join(', ')
@@ -195,7 +196,13 @@ async function login(broker, creds) {
     else if (cookies.length) header = { name: 'Cookie', value: cookies.map(c => `${c.name}=${c.value}`).join('; ') }
     if (!header) throw new LoginFailed('no-session')
     if (header.value.length > HEADER_MAX || !/^[\x20-\x7e]+$/.test(header.value)) throw new LoginFailed('session-unusable')
-    return { state: 'verified', header, probe: await findProbe(broker, creds, header, seen), marker: creds.marker }
+    // 1.6.15 (T6) : attributs des cookies (jamais leur valeur) et chemins que l'application a elle-même
+    // demandés, sans leur requête, qui peut porter un code à usage unique.
+    const now = Date.now() / 1000
+    const attributes = cookies.slice(0, 40).map(c => ({ name: c.name, secure: c.secure, http_only: c.httpOnly, same_site: c.sameSite || null,
+      days: c.expires > 0 ? Math.round((c.expires - now) / 8640) / 10 : null }))
+    const paths = [page.url(), ...seen].filter(u => broker.inScope(u) && !isLogout(u)).slice(0, PATHS).map((u) => { return new URL(u).pathname })
+    return { state: 'verified', header, probe: await findProbe(broker, creds, header, seen), marker: creds.marker, cookies: attributes, paths }
   }
   catch (e) {
     // Classe et première ligne de Playwright seulement, masquées : utiles au diagnostic de l'appliance.

@@ -31,6 +31,8 @@ export interface OnlineAccess {
   planned: number | null
   /** Compte de test (T3) : session revérifiée pendant le test ou non, et combien de fois ; null sans compte. */
   session: { during: boolean, checks: number } | null
+  /** Compte dont la connexion a échoué, quand ce n'est pas le premier (T6). */
+  account?: 2 | null
 }
 
 /** Le test a-t-il vraiment porté sur l'application ? Sinon le module est non concluant (G13). */
@@ -73,6 +75,7 @@ export function parseAccess(raw: unknown): OnlineAccess | null {
     tested: count(r.tested),
     planned: count(r.planned),
     session: parseSession(r.session),
+    account: r.account === 2 ? 2 : null,
   }
 }
 
@@ -135,6 +138,13 @@ export interface TestAccount {
   login_path: string
   marker: string
   updated_at: string
+}
+
+/** Second compte (T6) : ses droits par rapport au premier. */
+export const ACCOUNT_RIGHTS = ['lower', 'same'] as const
+export type AccountRights = (typeof ACCOUNT_RIGHTS)[number]
+export interface SecondAccount extends TestAccount {
+  rights: AccountRights
 }
 
 export interface SeverityCounts { critical: number, high: number, medium: number, low: number, info: number }

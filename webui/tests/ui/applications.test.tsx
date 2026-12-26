@@ -5,11 +5,12 @@
 // présenté comme bon, des résultats inconnus ne sont jamais « 0 », conseils de
 // pare-feu seulement quand une protection a refusé, test lancé par un opérateur.
 
-import { fireEvent } from '@testing-library/react'
+import { fireEvent, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
-import type { ModuleAccess, Monitoring, OnlineApplication, OnlineChanges, OnlineScan, TestAccount } from '#shared/online'
+import type { ModuleAccess, Monitoring, OnlineApplication, OnlineChanges, OnlineScan, SecondAccount, TestAccount } from '#shared/online'
 import type { OnlineRoute } from '#shared/online-routes'
 import type { RoutesView } from '../../ui/src/components/online/routes'
+import type { RolesView } from '../../ui/src/components/online/roles'
 import type { ScriptsView } from '../../ui/src/components/online/scripts'
 import type { DnsView, TlsView } from '../../ui/src/components/online/tls'
 import { apiFail, callsTo, renderApp, route, screen, settle, user } from './helpers'
@@ -29,9 +30,9 @@ const app = (over: Partial<OnlineApplication> = {}): OnlineApplication => ({
 })
 const WEEKLY: Monitoring = { enabled: true, hour_from: 1, hour_to: 5, reason: null, next_at: '2027-01-01T00:00:00Z' }
 const NO_CHANGE: OnlineChanges = { scan_id: 's1', introduced: [], gone: [], introduced_total: 0, gone_total: 0, compared: [{ module_id: 'nuclei', previous_scan_id: 's0', complete: true }], not_compared: [] }
-function detail(a: OnlineApplication, monitoring: Monitoring | null = WEEKLY, changes: Partial<OnlineChanges> = {}, more: OnlineScan[] = [], account: TestAccount | null = null, facts: { routes?: RoutesView | null, tls?: TlsView | null, scripts?: ScriptsView | null, dns?: DnsView | null, ready?: string[] } = {}) {
+function detail(a: OnlineApplication, monitoring: Monitoring | null = WEEKLY, changes: Partial<OnlineChanges> = {}, more: OnlineScan[] = [], account: TestAccount | null = null, facts: { routes?: RoutesView | null, tls?: TlsView | null, scripts?: ScriptsView | null, roles?: RolesView | null, second_account?: SecondAccount | null, dns?: DnsView | null, ready?: string[] } = {}) {
   route('GET', `/api/applications/${ID}/changes`, () => ({ ...NO_CHANGE, ...changes }))
-  route('GET', `/api/applications/${ID}`, () => ({ application: a, scans: [...(a.last_scan ? [a.last_scan] : []), ...more], monitoring, account, routes: null, tls: null, scripts: null, dns: null, ready: [], ...facts }))
+  route('GET', `/api/applications/${ID}`, () => ({ application: a, scans: [...(a.last_scan ? [a.last_scan] : []), ...more], monitoring, account, routes: null, second_account: null, roles: null, tls: null, scripts: null, dns: null, ready: [], ...facts }))
 }
 const blocked = app({ last_scan: scan([access({ state: 'blocked', reason: 'challenge', refused: 3, probes: 3, tested: 0 })], { verdict: 'inconclusive' }), findings: null, findings_scan_id: null, findings_at: null })
 
@@ -179,8 +180,8 @@ describe('surveillance et changements (1.6.2, T2)', () => {
 
 describe('connexion de test (1.6.7, T3)', () => {
   const ACCOUNT: TestAccount = { username: 'test-portail', login_path: '/connexion', marker: 'Déconnexion', updated_at: '2026-12-25T08:00:00Z' }
-  const field = (name: RegExp, value: string) => fireEvent.change(screen.getByLabelText(name), { target: { value } })
-  const saveButton = () => screen.getByRole('button', { name: 'Enregistrer' })
+  const field = (name: RegExp, value: string) => fireEvent.change(within(screen.getByTestId('account-dialog')).getByLabelText(name), { target: { value } })
+  const saveButton = () => within(screen.getByTestId('account-dialog')).getByRole('button', { name: 'Enregistrer' })
 
   it('sans compte : dit que seul le visible est testé ; un administrateur en ajoute un', async () => {
     detail(app({ url: 'http://portail.exemple.test/' }))
@@ -209,14 +210,14 @@ describe('connexion de test (1.6.7, T3)', () => {
     route('PUT', `/api/applications/${ID}/account`, () => ({ account: ACCOUNT }))
     route('DELETE', `/api/applications/${ID}/account`, () => ({ ok: true }))
     await renderApp(`/applications/${ID}?tab=settings`, { user: user('admin') })
-    fireEvent.click(screen.getByRole('button', { name: 'Modifier' }))
+    fireEvent.click(within(screen.getByTestId('account')).getByRole('button', { name: 'Modifier' }))
     await settle()
     expect(screen.getByTestId('account-dialog').textContent).not.toContain('circulera en clair')
     field(/Repère/, 'Mon compte')
     fireEvent.click(saveButton())
     await settle()
     expect(callsTo('PUT', `/api/applications/${ID}/account`)[0]?.body).toEqual({ username: 'test-portail', login_path: '/connexion', marker: 'Mon compte' })
-    fireEvent.click(screen.getByRole('button', { name: 'Retirer' }))
+    fireEvent.click(within(screen.getByTestId('account')).getByRole('button', { name: 'Retirer' }))
     await settle()
     expect(callsTo('DELETE', `/api/applications/${ID}/account`)).toHaveLength(0)
     const confirm = screen.getAllByRole('button', { name: 'Retirer' }).find(b => b.closest('dialog, [role=alertdialog]'))
@@ -432,5 +433,71 @@ describe('scripts envoyés aux utilisateurs (1.6.13, T7)', () => {
     v.unmount()
     await open(null)
     expect(screen.getByTestId('scripts').textContent).toContain('Pas encore de relevé')
+  })
+})
+
+describe('sessions et droits par rôle (1.6.15, T6)', () => {
+  const FIRST: TestAccount = { username: 'test-gestion', login_path: '/connexion', marker: 'Déconnexion', updated_at: '2026-12-25T08:00:00Z' }
+  const SECOND: SecondAccount = { ...FIRST, username: 'test-lecture', rights: 'lower' }
+  const page = (path: string, state: string, over: object = {}) => ({ path, of: 'first', state, status: 200, own: 20, found: 19, ...over })
+  const report = (over: object = {}): RolesView => ({
+    rights: 'lower', second: true, complete: true, pages: { first: 12, second: 8 }, compared: 0, shared: 6, held: true, items: [], items_total: 0,
+    session: { kind: 'cookie', checked: true, days: 45, cookies: [{ name: 'sid', secure: true, http_only: false, same_site: 'Lax', days: 45 }] },
+    signed_out: 'not-tested', scan_id: 's1', scan_number: 12, at: '2026-12-25T08:10:00Z', ...over,
+  } as RolesView)
+  const open = (roles: RolesView | null, first: TestAccount | null = FIRST, second: SecondAccount | null = SECOND, ready = ['roles-check']) => {
+    detail(app(), WEEKLY, {}, [], first, { roles, second_account: second, ready })
+    return renderApp(`/applications/${ID}?tab=checks`)
+  }
+
+  it('page rendue à l\'autre compte d\'abord, refus à la demande, session décrite', async () => {
+    await open(report({ compared: 3, items: [page('/admin/utilisateurs', 'open'), page('/admin/journal', 'closed', { status: 403 }), page('/prefs', 'different')], items_total: 3 }))
+    const panel = screen.getByTestId('roles')
+    expect(panel.textContent).toContain('1 page d’un compte est rendue à l’autre')
+    expect(panel.textContent).toContain('19 des 20 mots propres')
+    expect(panel.textContent).not.toContain('/admin/journal')
+    fireEvent.click(screen.getByRole('button', { name: 'Voir les 2 autres pages' }))
+    await settle()
+    expect(screen.getByTestId('role-closed').textContent).toContain('/admin/journal')
+    const session = screen.getByTestId('role-session').textContent
+    for (const w of ['HTTPS seulement', 'Lisible par les scripts', '45 jours', 'Longue', 'Déconnexion non testée']) expect(session).toContain(w)
+  })
+
+  it('rien de comparé, session perdue ou non vérifiable : dit, jamais « protégé »', async () => {
+    await open(report({ held: false, complete: false, session: { kind: 'cookie', checked: false, days: null, cookies: [] }, signed_out: 'unknown' }))
+    const text = screen.getByTestId('roles').textContent
+    for (const w of ['Aucune page n’a pu être comparée', 'ses refus ne prouvent rien', 'Relevé incomplet', 'Non vérifiée', 'Déconnexion non vérifiée']) expect(text).toContain(w)
+  })
+
+  it('comptes ou module absents : ce qu\'il manque est dit', async () => {
+    let v = await open(null, null, null, [])
+    expect(screen.getByTestId('roles').textContent).toContain('Sans compte de test')
+    expect(screen.getByTestId('roles').textContent).toContain('Installez le module')
+    v.unmount()
+    v = await open(report({ second: false, rights: null }), FIRST, null)
+    expect(screen.getByTestId('roles').textContent).toContain('Les droits demandent un second compte')
+    expect(screen.getByTestId('roles').textContent).not.toContain('Droits entre les deux comptes')
+    v.unmount()
+  })
+
+  it('second compte réglé par un administrateur ; le premier refusé comme second', async () => {
+    detail(app(), WEEKLY, {}, [], FIRST, {})
+    route('PUT', `/api/applications/${ID}/second-account`, () => ({ account: SECOND }))
+    await renderApp(`/applications/${ID}?tab=settings`, { user: user('admin') })
+    const panel = screen.getByTestId('second-account')
+    expect(panel.textContent).toContain('Aucun second compte')
+    fireEvent.click(within(panel).getByRole('button', { name: 'Ajouter un compte' }))
+    await settle()
+    const dialog = within(screen.getByTestId('second-account-dialog'))
+    fireEvent.change(dialog.getByLabelText(/Identifiant/), { target: { value: 'test-gestion' } })
+    fireEvent.change(dialog.getByLabelText(/Mot de passe/), { target: { value: 'motdepasse' } })
+    fireEvent.change(dialog.getByLabelText(/Repère/), { target: { value: 'Déconnexion' } })
+    await settle()
+    expect(screen.getByTestId('second-account-dialog').textContent).toContain('Ce compte est déjà le premier')
+    fireEvent.change(dialog.getByLabelText(/Identifiant/), { target: { value: 'test-lecture' } })
+    await settle()
+    fireEvent.click(dialog.getByRole('button', { name: 'Enregistrer' }))
+    await settle()
+    expect(callsTo('PUT', `/api/applications/${ID}/second-account`)[0]?.body).toEqual({ username: 'test-lecture', password: 'motdepasse', login_path: '/connexion', marker: 'Déconnexion', rights: 'lower' })
   })
 })

@@ -23,7 +23,7 @@ describe('accès à une application en ligne', () => {
     expect(parseAccess({ state: 'parfait' })).toBeNull()
     expect(parseAccess({ state: 'blocked', reason: '<b>x</b>', rate: '15', probes: -1, last_status: 1000, tested: 1.5, pace: 'folle' })).toEqual({
       state: 'blocked', reason: null, pace: null, rate: null, slowdowns: null, probes: null, refused: null,
-      baseline_ms: null, during_ms: null, last_status: null, tested: null, planned: null, session: null,
+      baseline_ms: null, during_ms: null, last_status: null, tested: null, planned: null, session: null, account: null,
     })
     expect(parseAccess({ state: 'reached', reason: null, pace: 'production', rate: 25, probes: 12, last_status: 200 })).toMatchObject({ state: 'reached', pace: 'production', rate: 25, probes: 12, last_status: 200 })
   })
