@@ -14,7 +14,9 @@ La cible arrive du runner (contrat 50), jamais de la commande :
   SCANORIA_DAST_AUTH_HEADER « Nom: valeur » facultatif, jamais recopié ;
   SCANORIA_DAST_KIND        « permanent » ou « ephemeral » (cadence, guard.py) ;
   SCANORIA_DAST_TARGET_ID   identifiant de la cible, envoyé dans l'en-tête
-                            X-Scanoria-Scan pour reconnaître le test.
+                            X-Scanoria-Scan pour reconnaître le test ;
+  SCANORIA_DAST_CVES        Nuclei : CVE à haut risque à vérifier, seules ou en
+                            premier (watched_cves.py, 1.6.17).
 Le conteneur n'a d'accès réseau que vers cette cible ; ni DNS, ni Internet.
 
 Modes :
@@ -55,6 +57,7 @@ import urllib.parse
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import crawl  # noqa: E402
 import guard as dast_guard  # noqa: E402
+import watched_cves  # noqa: E402
 
 TOOL_VERSION = "1.2.0"
 TMP = None   # dossier privé (0700) créé par main() dans le /tmp du conteneur
@@ -606,6 +609,10 @@ def run_nuclei(out):
     if not os.path.isdir(os.path.join(templates, "http")):
         sys.stderr.write("dast_run: Nuclei templates missing in %s\n" % templates)
         return RC_CONFIG
+    try:
+        cves, only = watched_cves.requested()
+    except watched_cves.InvalidList as e:
+        raise ConfigError(str(e)) from None
     if mode == "passive":
         selected = passive_templates(templates)
         if not selected:
@@ -618,9 +625,14 @@ def run_nuclei(out):
             return RC_CONFIG
     if session():
         selected = [t for t in selected if not signs_out(t)]
+    by_cve = watched_cves.index(templates, cves) if cves else {}
+    watched = {p for paths in by_cve.values() for p in paths}
+    # Les modèles des CVE à vérifier passent en premier : un délai atteint ne les écarte pas.
+    first = [t for t in selected if t in watched]
+    selected = first if only else first + [t for t in selected if t not in watched]
     g = new_guard(url, auth)
     started = time.monotonic()
-    lines, failed, tested = [], False, 0
+    lines, failed, tested, done = [], False, 0, set()
     if g.preflight():
         env = tool_environment()
         env["DISABLE_NUCLEI_TEMPLATES_PUBLIC_DOWNLOAD"] = "true"
@@ -649,12 +661,20 @@ def run_nuclei(out):
                 continue   # arrêté par la garde ou au délai : le lot n'est pas compté comme testé
             failed = failed or rc != 0
             tested += len(batch)
+            if rc == 0:
+                done.update(batch)
         g.finish()
     doc = convert_nuclei(lines, nuclei_version(), secret_values(auth))
     if failed or tested < len(selected):
         # Lot en échec, ou délai atteint avant la fin : test incomplet, donc non concluant (G13).
         doc["runs"][0]["invocations"] = [{"executionSuccessful": False}]
-    write(out, with_access(doc, g, tested=tested, planned=len(selected)))
+    with_access(doc, g, tested=tested, planned=len(selected))
+    if cves:
+        whole = g.state == "reached" and not (g.session and g.report()["session"]["during"] is False)
+        hits = {r["ruleId"].partition("/")[2] for r in doc["runs"][0]["results"]}
+        doc["runs"][0]["properties"]["scanoria"]["online"] = {
+            "cves": watched_cves.report(cves, only, by_cve, set(first), done, hits, whole)}
+    write(out, doc)
     return RC_TOOL if failed else RC_OK
 
 

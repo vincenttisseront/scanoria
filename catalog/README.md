@@ -18,6 +18,7 @@ console**, sous le tag `catalog-v<N>`.
 | `schema/packs.schema.json` | Schéma de `packs.yaml`. |
 | `schema/module.schema.json` | Schéma d'un manifeste (chantier modules). |
 | `build.py` | Construction et vérification. |
+| `nuclei_templates.py` | Dernière version des modèles Nuclei, avec commit et arbre Git recalculé ; `--write` met à jour le manifeste épinglé (1.6.17). |
 | `tests/fixtures/` | Manifestes fictifs de la batterie `tests/b11-catalog.sh`. |
 
 Les schémas restent dans le sous-ensemble de JSON Schema que valide

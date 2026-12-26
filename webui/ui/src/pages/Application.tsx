@@ -24,24 +24,27 @@ import { useToast } from '@astryxdesign/core/Toast'
 import { VStack } from '@astryxdesign/core/VStack'
 import { Copy, RefreshCw } from 'lucide-react'
 import { accessConclusive, accessReasonText, SCAN_ID_HEADER, type ModuleAccess, type Monitoring, type OnlineApplication, type OnlineScan, type SecondAccount, type TestAccount } from '#shared/online'
+import type { CveCheck } from '#shared/online-cves'
 import { scanState } from '../components/dashboard/RecentScans'
 import { ErrorAlert } from '../components/ErrorAlert'
 import { AccessBadge, OpenFindings, shownState } from '../components/online/access'
 import { AccountPanel } from '../components/online/account'
 import { ApiPanel, type ApiView } from '../components/online/api'
+import { CvesPanel } from '../components/online/cves'
 import { ChangesPanel, MonitoredBadge, MonitoringPanel } from '../components/online/monitoring'
 import { RolesPanel, type RolesView } from '../components/online/roles'
 import { RoutesPanel, type RoutesView } from '../components/online/routes'
 import { ScriptsPanel, type ScriptsView } from '../components/online/scripts'
 import { DnsPanel, TlsPanel, type DnsView, type TlsView } from '../components/online/tls'
 import { Panel } from '../components/Panel'
+import { ApiError } from '../lib/api'
 import { useFormat } from '../lib/format'
 import { useI18n } from '../lib/i18n'
 import { useSession } from '../lib/session'
 import { useLiveQuery } from '../lib/useLiveQuery'
 import { PageFrame } from '../shell/PageFrame'
 
-interface Detail { application: OnlineApplication, scans: OnlineScan[], monitoring: Monitoring | null, account: TestAccount | null, second_account: SecondAccount | null, roles: RolesView | null, api: ApiView | null, routes: RoutesView | null, tls: TlsView | null, scripts: ScriptsView | null, dns: DnsView | null, ready: string[] }
+interface Detail { application: OnlineApplication, scans: OnlineScan[], monitoring: Monitoring | null, account: TestAccount | null, second_account: SecondAccount | null, roles: RolesView | null, api: ApiView | null, routes: RoutesView | null, tls: TlsView | null, scripts: ScriptsView | null, dns: DnsView | null, cves: CveCheck[], ready: string[] }
 
 /** Faits mesurés d'un outil ; une mesure absente n'est pas affichée. */
 function ModuleFacts({ m }: { m: ModuleAccess }) {
@@ -108,6 +111,7 @@ function ScanRow({ scan }: { scan: OnlineScan }) {
       endContent={(
         <HStack gap={1} wrap="wrap" hAlign="end">
           {scan.monitored && <MonitoredBadge />}
+          {scan.targeted && <Badge variant="neutral" label={t('online.targeted')} />}
           {scan.access && <AccessBadge state={scan.access} />}
         </HStack>
       )}
@@ -119,9 +123,10 @@ function ScanRow({ scan }: { scan: OnlineScan }) {
 const TABS = ['summary', 'checks', 'settings'] as const
 
 function Content({ detail, reload }: { detail: Detail, reload: () => Promise<void> }) {
-  const { t } = useI18n()
+  const { t, tn } = useI18n()
   const app = detail.application
   const last = app.last_scan
+  const exploited = detail.cves.filter(c => c.state === 'found')
   const state = shownState(app)
   const concluded = last?.access ? accessConclusive(last.access) : false
   // Onglet dans l'adresse : un lien ou un retour en arrière y ramène.
@@ -137,12 +142,23 @@ function Content({ detail, reload }: { detail: Detail, reload: () => Promise<voi
         collapsible={false}
         data-testid="access-summary"
       />
+      {exploited.length > 0 && (
+        <Banner
+          status="error"
+          title={tn('online.cvesFound', exploited.length)}
+          description={exploited.slice(0, 5).map(c => c.cve).join(', ')}
+          endContent={tab === 'checks' ? undefined : <Button label={t('online.cvesOpen')} size="sm" variant="ghost" onClick={() => setParams({ tab: 'checks' }, { replace: true })} />}
+          collapsible={false}
+          data-testid="exploited"
+        />
+      )}
       <TabList value={tab} onChange={v => setParams(v === 'summary' ? {} : { tab: v }, { replace: true })} hasDivider aria-label={t('online.tabs.label')}>
         {TABS.map(v => <Tab key={v} value={v} label={t(`online.tabs.${v}`)} />)}
       </TabList>
       {tab === 'summary' && <Summary detail={detail} reload={reload} refused={!!refused} />}
       {tab === 'checks' && (
         <>
+          <CvesPanel targetId={app.id} cves={detail.cves} ready={detail.ready.includes('nuclei')} startable={app.state === 'active' && app.project_id !== null} onStarted={reload} />
           <TlsPanel tls={detail.tls} ready={detail.ready.includes('sslyze')} />
           <DnsPanel dns={detail.dns} />
           <ScriptsPanel scripts={detail.scripts} ready={detail.ready.includes('web-scripts')} />
@@ -219,7 +235,7 @@ function TestButton({ app, onStarted }: { app: OnlineApplication, onStarted: () 
       await onStarted()
     }
     catch (err) {
-      const reason = (err as { data?: { data?: { reason?: string } } })?.data?.data?.reason
+      const reason = err instanceof ApiError ? err.reason : undefined
       showToast({ type: 'error', body: reason && te(`dast.reasons.${reason}`) ? t(`dast.reasons.${reason}`) : errorMessage(err) })
     }
     finally {

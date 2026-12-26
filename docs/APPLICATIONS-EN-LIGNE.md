@@ -27,7 +27,7 @@ Une application qui sert de vrais utilisateurs ne se teste pas comme une recette
 | T7 | Scripts et bibliothèques réellement servis | 1.6.13 |
 | T6 | Sessions et droits par rôle, avec deux comptes de test | 1.6.15 |
 | T5 | Tests d'API à partir de leur description | 1.6.16 |
-| T10 | Vérification immédiate d'une nouvelle faille exploitée | à suivre |
+| T10 | Vérification immédiate d'une nouvelle faille exploitée | 1.6.17 |
 | T9 | Version en ligne comparée à la version validée | à suivre |
 
 ![Liste des applications en ligne](captures/applications-en-ligne/liste.webp)
@@ -179,3 +179,30 @@ Une opération n'est dite « testée » que si elle a rendu une vraie réponse o
 ![Tests de l'API d'une application](captures/applications-en-ligne/api.webp)
 
 Limites : la qualité du test suit celle de la description. Un `GET` qui modifie des données sans que son nom le dise reste possible. Une réponse vide, un compteur ou un message rendus sans connexion ne sont pas signalés, car rien ne dit qu'ils devraient être refusés. Une description YAML avec des clés de fusion (`<<`) n'est pas lue. Une API gRPC ou SOAP n'est pas testée.
+
+## 12. T10 : nouvelle faille exploitée
+
+- **Déclenchement** : la veille signale une faille **exploitée** ou dont l'exploit est **outillé** (W13) dans un composant ouvert d'un projet. Dans la minute, chaque application permanente de ce projet reçoit les seuls modèles Nuclei de cette CVE, en lecture seule, sans attendre la plage horaire de la surveillance : quelques requêtes `GET`. Une faille part une fois par application, une vérification à la fois.
+- **Ensuite** : chaque test complet, hebdomadaire ou à la demande, repasse ces modèles en premier. Une faille reste suivie 90 jours après sa disparition du code, car l'application en ligne peut encore tourner sur l'ancienne version.
+- **À la demande** : un opérateur lance « Vérifier maintenant », qui reprend toutes les failles exploitées ouvertes du projet, celles déjà connues à la mise en service de la veille comprises.
+- **Contrôle ciblé** (`scans.dast_cves`) : Nuclei seul. Il ne compte pas comme un test complet : il ne sert ni aux écarts, ni au dernier état, ni au dernier verdict du projet, n'écrit aucun statut dans la forge et ne ferme aucun résultat.
+- **Une faille vue le reste** tant qu'un test plus récent n'a pas fait tourner le modèle sur toute l'application sans rien voir.
+- **Message** : un seul, et seulement si une faille est visible en ligne.
+
+| État affiché | Ce qu'il veut dire |
+|---|---|
+| Visible en ligne | un modèle de la CVE a répondu |
+| Rien vu | le modèle a tourné sur toute l'application ; ce n'est pas une preuve de correction |
+| En partie caché | il a tourné, mais une protection ou une page de connexion a caché une partie de l'application |
+| Non vérifiable en lecture seule | le seul modèle connu peut modifier l'application : il n'est pas lancé |
+| Non vérifiée | le test n'a pas abouti |
+| Aucun test connu | la base de Nuclei n'a pas de modèle pour cette CVE |
+| En attente | module absent, surveillance coupée ou départ refusé : la raison est donnée |
+
+![Failles exploitées vérifiées en ligne](captures/applications-en-ligne/failles.webp)
+
+Mesuré sur la version 10.5.4 des modèles : 2 012 des 4 988 modèles de CVE (40 %) peuvent tourner en lecture seule, et 790 des 2 343 modèles marqués « exploitée » (34 %). Les autres écrivent, exécutent un script ou n'emploient pas le HTTP simple : ils ne sont jamais lancés sur une application permanente sans mode actif confirmé, et l'écran le dit.
+
+**Modèles à jour** : la base `nuclei-templates` reste épinglée par empreinte. `catalog/nuclei_templates.py` relève la dernière version amont, télécharge l'archive et recalcule son arbre Git ; le workflow `nuclei-templates.yml` le lance chaque lundi et ouvre un ticket quand l'épinglage est en retard.
+
+Limites : un modèle reconnaît souvent une version ou une réponse, sans exploiter la faille ; il peut se tromper dans les deux sens. Une faille d'une bibliothèque sans effet visible en HTTP n'a en général pas de modèle.

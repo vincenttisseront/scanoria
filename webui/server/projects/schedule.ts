@@ -24,6 +24,7 @@ import { runCiIntegration } from '../ci/integration'
 import { nightlyFullScans, pollPullRequests } from '../forges/poll'
 import { pollReleases } from '../release/poll'
 import { forgeAlertsPass } from '../forges/alerts'
+import { exploitPass } from '../online/exploits'
 import { monitorPass } from '../online/monitor'
 import { certificatePass } from '../online/tls'
 import { getProject, projectClient, refreshDetection, type ProjectRow } from './service'
@@ -246,6 +247,10 @@ export async function runProjectSchedules(db: ScheduleDb, now: Date, enqueue: En
   const online = await monitorPass(db, now, enqueue).catch(() => ({ enqueued: 0, errors: 1 }))
   result.enqueued += online.enqueued
   result.errors += online.errors
+  // 1.6.17 (T10) : faille exploitée signalée par la veille, vérifiée aussitôt sur les applications du projet.
+  const exploits = await exploitPass(db, now, enqueue).catch(() => ({ enqueued: 0, errors: 1 }))
+  result.enqueued += exploits.enqueued
+  result.errors += exploits.errors
   // 1.6.11 (T8) : certificat d'une application en ligne proche de son échéance ; un message par seuil.
   result.errors += await certificatePass(db, now).then(() => 0, () => 1)
   // 1.3.5 (W11) : alertes de sécurité des forges, lecture seule, 6 h par projet au plus ; ne lève jamais.

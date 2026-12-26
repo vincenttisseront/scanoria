@@ -10,6 +10,28 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.6.17 — non publiée
+
+### Ajouté
+
+- **Nouvelle faille exploitée** (T10, série « applications en ligne ») : quand la
+  veille signale une faille exploitée, ou dont l'exploit est outillé, dans un
+  composant d'un projet, ses applications en ligne sont vérifiées dans la minute,
+  en lecture seule, avec les seuls modèles Nuclei de cette faille. Chaque test
+  complet les repasse ensuite en premier.
+- Panneau « Failles exploitées vérifiées en ligne » sur la page d'une
+  application : visible, rien vu, en partie caché, non vérifiée, aucun test connu
+  ou en attente, avec la raison. « Rien vu » n'est jamais présenté comme corrigé.
+  Un opérateur peut lancer la vérification à la main.
+- Modèles Nuclei 10.5.4 ; un relevé hebdomadaire signale une version plus récente.
+- Le module **Schemathesis** (1.6.16) entre au catalogue : son image est publiée et
+  épinglée par empreinte. Il peut maintenant être installé.
+
+### Corrigé
+
+- Un test d'application en ligne refusé dit maintenant pourquoi (cible suspendue,
+  expirée…) au lieu d'un message général.
+
 ## 1.6.16 — non publiée
 
 ### Ajouté

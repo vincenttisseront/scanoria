@@ -8,6 +8,7 @@
 import { fireEvent, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import type { ModuleAccess, Monitoring, OnlineApplication, OnlineChanges, OnlineScan, SecondAccount, TestAccount } from '#shared/online'
+import type { CveCheck } from '#shared/online-cves'
 import type { OnlineRoute } from '#shared/online-routes'
 import type { RoutesView } from '../../ui/src/components/online/routes'
 import type { ApiView } from '../../ui/src/components/online/api'
@@ -23,7 +24,7 @@ const access = (over: Partial<ModuleAccess> = {}): ModuleAccess => ({
 })
 const scan = (modules: ModuleAccess[], over: Partial<OnlineScan> = {}): OnlineScan => ({
   id: 's1', number: 12, status: 'done', verdict: 'passed', mode: 'passive', queued_at: '2026-12-25T08:00:00Z', finished_at: '2026-12-25T08:10:00Z',
-  access: modules[0]?.state ?? null, modules, monitored: false, ...over,
+  access: modules[0]?.state ?? null, modules, monitored: false, targeted: false, ...over,
 })
 const app = (over: Partial<OnlineApplication> = {}): OnlineApplication => ({
   id: ID, name: 'Portail', url: 'https://portail.exemple.test/', kind: 'permanent', mode: 'passive', state: 'active', project_id: 'p1', project_name: 'Portail client',
@@ -31,9 +32,9 @@ const app = (over: Partial<OnlineApplication> = {}): OnlineApplication => ({
 })
 const WEEKLY: Monitoring = { enabled: true, hour_from: 1, hour_to: 5, reason: null, next_at: '2027-01-01T00:00:00Z' }
 const NO_CHANGE: OnlineChanges = { scan_id: 's1', introduced: [], gone: [], introduced_total: 0, gone_total: 0, compared: [{ module_id: 'nuclei', previous_scan_id: 's0', complete: true }], not_compared: [] }
-function detail(a: OnlineApplication, monitoring: Monitoring | null = WEEKLY, changes: Partial<OnlineChanges> = {}, more: OnlineScan[] = [], account: TestAccount | null = null, facts: { routes?: RoutesView | null, tls?: TlsView | null, scripts?: ScriptsView | null, roles?: RolesView | null, api?: ApiView | null, second_account?: SecondAccount | null, dns?: DnsView | null, ready?: string[] } = {}) {
+function detail(a: OnlineApplication, monitoring: Monitoring | null = WEEKLY, changes: Partial<OnlineChanges> = {}, more: OnlineScan[] = [], account: TestAccount | null = null, facts: { routes?: RoutesView | null, tls?: TlsView | null, scripts?: ScriptsView | null, roles?: RolesView | null, api?: ApiView | null, second_account?: SecondAccount | null, dns?: DnsView | null, cves?: CveCheck[], ready?: string[] } = {}) {
   route('GET', `/api/applications/${ID}/changes`, () => ({ ...NO_CHANGE, ...changes }))
-  route('GET', `/api/applications/${ID}`, () => ({ application: a, scans: [...(a.last_scan ? [a.last_scan] : []), ...more], monitoring, account, routes: null, second_account: null, roles: null, api: null, tls: null, scripts: null, dns: null, ready: [], ...facts }))
+  route('GET', `/api/applications/${ID}`, () => ({ application: a, scans: [...(a.last_scan ? [a.last_scan] : []), ...more], monitoring, account, routes: null, second_account: null, roles: null, api: null, tls: null, scripts: null, dns: null, cves: [], ready: [], ...facts }))
 }
 const blocked = app({ last_scan: scan([access({ state: 'blocked', reason: 'challenge', refused: 3, probes: 3, tested: 0 })], { verdict: 'inconclusive' }), findings: null, findings_scan_id: null, findings_at: null })
 
@@ -101,7 +102,7 @@ describe('page d\'une application', () => {
   it('opérateur : test en lecture seule lancé, erreur expliquée', async () => {
     detail(app())
     let fail = false
-    route('POST', `/api/dast/targets/${ID}/scans`, () => fail ? apiFail(409, 'E_CONFLICT', 'target-inactive') : { scan_id: 's2', number: 13, url: '/scans/s2' })
+    route('POST', `/api/dast/targets/${ID}/scans`, () => fail ? apiFail(409, 'E_CONFLICT', 'target-suspended') : { scan_id: 's2', number: 13, url: '/scans/s2' })
     await renderApp(`/applications/${ID}`, { user: user('operator') })
     fireEvent.click(screen.getByRole('button', { name: 'Tester maintenant' }))
     await settle()
@@ -112,6 +113,7 @@ describe('page d\'une application', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Tester maintenant' }))
     await settle()
     expect(callsTo('POST', `/api/dast/targets/${ID}/scans`)).toHaveLength(2)
+    expect(document.body.textContent).toContain('Cible suspendue.')
   })
 
   it('jamais testée, et application introuvable', async () => {
@@ -547,5 +549,67 @@ describe('tests d\'API (1.6.16, T5)', () => {
     expect(text()).toContain('testées que sur une recette')
     v.unmount()
     expect((await open(null, [])).text()).toContain('Installez le module')
+  })
+})
+
+describe('failles exploitées vérifiées en ligne (1.6.17, T10)', () => {
+  const check = (cve: string, state: CveCheck['state'], over: Partial<CveCheck> = {}): CveCheck => ({
+    cve, state, reasons: ['exploited'], created_at: '2026-12-25T07:00:00Z', component: 'lodash 4.17.0', open: true, hold: null, templates: [cve],
+    scan: ['waiting', 'running'].includes(state) ? null : { id: 's9', number: 14, at: '2026-12-25T08:00:00Z' }, ...over,
+  })
+
+  it('faille visible : dite dès l\'ouverture, en tête du détail', async () => {
+    detail(app(), WEEKLY, {}, [scan([access()], { id: 's9', number: 14, targeted: true })], null, {
+      ready: ['nuclei'], cves: [check('CVE-2026-1001', 'no-match'), check('CVE-2026-1002', 'found', { reasons: ['exploited', 'weaponized'] })] })
+    await renderApp(`/applications/${ID}`)
+    expect(screen.getByTestId('exploited').textContent).toContain('1 faille exploitée est visible en ligne.')
+    expect(screen.getByTestId('exploited').textContent).toContain('CVE-2026-1002')
+    expect(screen.getByTestId('history-s9').textContent).toContain('faille exploitée')
+    fireEvent.click(screen.getByRole('button', { name: 'Voir le détail' }))
+    await settle()
+    const rows = within(screen.getByTestId('cves')).getAllByRole('listitem')
+    expect(rows[0]!.textContent).toContain('CVE-2026-1002')
+    expect(rows[0]!.textContent).toContain('exploit outillé')
+    expect(rows[0]!.textContent).toContain('lodash 4.17.0')
+    expect(rows[0]!.textContent).toContain('Test n° 14')
+  })
+
+  it('rien vu, caché, trop risqué, sans test : jamais présenté comme corrigé', async () => {
+    detail(app(), WEEKLY, {}, [], null, { ready: ['nuclei'], cves: [
+      check('CVE-2026-1001', 'no-match'), check('CVE-2026-1002', 'hidden'), check('CVE-2026-1003', 'unsafe'), check('CVE-2026-1004', 'no-template'),
+      check('CVE-2026-1005', 'waiting', { hold: 'monitoring-off' }), check('CVE-2026-1006', 'not-tested', { open: false, component: null }), check('CVE-2026-1007', 'waiting')] })
+    await renderApp(`/applications/${ID}?tab=checks`)
+    expect(screen.queryByTestId('exploited')).toBeNull()
+    expect(screen.getByTestId('cves').textContent).toContain('Cela ne prouve pas que l’application est corrigée')
+    const row = (cve: string) => screen.getByTestId(`cve-${cve}`).textContent
+    expect(row('CVE-2026-1002')).toContain('En partie caché')
+    expect(row('CVE-2026-1003')).toContain('il n’est jamais lancé en lecture seule')
+    expect(row('CVE-2026-1004')).toContain('Aucun test connu')
+    expect(row('CVE-2026-1005')).toContain('La surveillance de cette application est coupée')
+    expect(row('CVE-2026-1006')).toContain('peut encore tourner sur l’ancienne version')
+    expect(row('CVE-2026-1007')).toContain('part dans la minute')
+    expect(screen.queryByRole('button', { name: 'Vérifier maintenant' })).toBeNull()
+  })
+
+  it('un opérateur lance la vérification ; refus expliqué ; module absent', async () => {
+    let reason: string | null = 'no-exploited-cve'
+    route('POST', `/api/applications/${ID}/cve-checks`, () => reason ? apiFail(409, 'E_PRECONDITION', reason) : { scan_id: 's3', number: 15, count: 2 })
+    detail(app(), WEEKLY, {}, [], null, { ready: ['nuclei'], cves: Array.from({ length: 12 }, (_, i) => check(`CVE-2026-20${10 + i}`, 'no-match')) })
+    const r = await renderApp(`/applications/${ID}?tab=checks`, { user: user('operator') })
+    fireEvent.click(screen.getByRole('button', { name: 'Vérifier maintenant' }))
+    await settle()
+    expect(document.body.textContent).toContain('il n’y a rien à vérifier')
+    reason = null
+    fireEvent.click(screen.getByRole('button', { name: 'Vérifier maintenant' }))
+    await settle()
+    expect(document.body.textContent).toContain('Vérification de 2 failles lancée.')
+    expect(within(screen.getByTestId('cves')).getAllByRole('listitem')).toHaveLength(10)
+    fireEvent.click(screen.getByRole('button', { name: 'Voir les 2 autres failles' }))
+    expect(within(screen.getByTestId('cves')).getAllByRole('listitem')).toHaveLength(12)
+    r.unmount()
+    detail(app())
+    await renderApp(`/applications/${ID}?tab=checks`, { user: user('operator') })
+    expect(screen.getByTestId('cves').textContent).toContain('Installez le module Nuclei')
+    expect(screen.queryByRole('button', { name: 'Vérifier maintenant' })).toBeNull()
   })
 })

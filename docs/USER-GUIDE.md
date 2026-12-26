@@ -121,6 +121,11 @@ the pages reserved for the other, and whether the session is well protected.
 With the "Schemathesis" module, the "Checks" tab also shows which operations of
 the API were tested, their defects, and those that were not, with the reason.
 
+When the watch reports an **exploited vulnerability** in a component of the
+project, the Nuclei module immediately looks for it on the online application,
+read-only. If it is visible there, the page shows it at the top and you are told.
+"Nothing seen" does not mean "fixed": only updating the component does.
+
 ## 4. Reading findings
 
 **Findings** gathers what all tools found, in a common format: tool, rule,

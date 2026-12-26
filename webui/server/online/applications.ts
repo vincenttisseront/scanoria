@@ -13,6 +13,7 @@ import {
   type AccessState, type ModuleAccess, type Monitoring, type OnlineApplication, type OnlineScan, type SeverityCounts, type SecondAccount, type TestAccount,
 } from '#shared/online'
 import { accountOf, secondAccountOf } from './account'
+import { cveChecks } from './exploits'
 import { monitoringOf } from './monitor'
 import { FACT_MODULE, lastFact, type FactSource } from './facts'
 import { readyModules } from './routes'
@@ -20,6 +21,7 @@ import { lastDns } from './tls'
 import type { RoutesReport } from '#shared/online-routes'
 import type { RolesReport } from '#shared/online-roles'
 import type { ApiReport } from '#shared/online-api'
+import type { CveCheck } from '#shared/online-cves'
 import type { ScriptsReport } from '#shared/online-scripts'
 import type { DnsReport, TlsReport } from '#shared/online-tls'
 
@@ -45,6 +47,7 @@ interface ScanRow {
   queued_at: Date
   finished_at: Date | null
   monitored: boolean
+  targeted: boolean
   access: { module_id: string, state: string, ok: boolean, detail: Record<string, unknown> }[]
 }
 
@@ -60,7 +63,7 @@ const SCANS = `SELECT s.*, EXISTS (SELECT 1 FROM dast_monitor_runs r WHERE r.sca
                                                              'ok', COALESCE(m.status = 'ok', false)) ORDER BY a.module_id)
                          FROM dast_access a LEFT JOIN scan_modules m ON m.scan_id = a.scan_id AND m.module_id = a.module_id
                         WHERE a.scan_id = s.id), '[]'::jsonb) AS access
-  FROM (SELECT id, dast_target_id::text AS target_id, number, status, verdict, dast_mode AS mode, queued_at, finished_at,
+  FROM (SELECT id, dast_target_id::text AS target_id, number, status, verdict, dast_mode AS mode, queued_at, finished_at, dast_cves IS NOT NULL AS targeted,
                row_number() OVER (PARTITION BY dast_target_id ORDER BY queued_at DESC, number DESC) AS rank
           FROM scans WHERE dast_target_id = ANY($1::uuid[])) s
  WHERE s.rank <= $2 ORDER BY s.rank`
@@ -73,7 +76,7 @@ function toScan(r: ScanRow): OnlineScan {
   return {
     id: r.id, number: r.number, status: r.status, verdict: r.verdict, mode: r.mode,
     queued_at: r.queued_at.toISOString(), finished_at: r.finished_at?.toISOString() ?? null,
-    access: worstAccess(modules.map(m => m.state)), modules, monitored: r.monitored,
+    access: worstAccess(modules.map(m => m.state)), modules, monitored: r.monitored, targeted: r.targeted,
   }
 }
 
@@ -82,9 +85,9 @@ const isDone = (s: { status: string }) => s.status === 'done' || s.status === 'e
 type AccessRow = ScanRow['access'][number]
 const concluded = (a: AccessRow) => a.ok && accessConclusive(a.state as AccessState)
 
-/** Dernier test terminé dont au moins un module a atteint l'application et fini son travail. */
+/** Dernier test complet terminé dont au moins un module a atteint l'application et fini son travail. */
 function conclusive(scans: ScanRow[]): ScanRow | undefined {
-  return scans.find(s => s.status === 'done' && s.access.some(concluded))
+  return scans.find(s => s.status === 'done' && !s.targeted && s.access.some(concluded))
 }
 
 /** Un outil manqué ou une application en partie cachée : l'absence de résultat ne vaut que pour la partie vue. */
@@ -107,12 +110,12 @@ async function countFindings(db: Queryable, scanIds: string[]): Promise<Map<stri
 }
 
 function build(t: TargetRow, scans: ScanRow[], counts: Map<string, SeverityCounts>): OnlineApplication {
-  const last = scans.find(isDone)
+  const last = scans.find(s => isDone(s) && !s.targeted)
   const source = conclusive(scans)
   return {
     ...t,
     last_scan: last ? toScan(last) : null,
-    running: scans.some(s => !isDone(s) && s.status !== 'cancelled'),
+    running: scans.some(s => !s.targeted && !isDone(s) && s.status !== 'cancelled'),
     findings: source ? counts.get(source.id) ?? null : null,
     findings_partial: source ? partial(source) : false,
     findings_scan_id: source?.id ?? null,
@@ -146,6 +149,8 @@ export interface ApplicationDetail {
   roles: (RolesReport & FactSource) | null
   api: (ApiReport & FactSource) | null
   dns: (DnsReport & { at: string }) | null
+  /** Failles exploitées signalées par la veille (T10). */
+  cves: CveCheck[]
   /** Modules des contrôles en ligne installés et actifs. */
   ready: string[]
 }
@@ -161,6 +166,7 @@ export async function getApplication(db: Queryable, id: string, withUsername = f
     application: build(t, scans, counts), scans: scans.map(toScan), monitoring: await monitoringOf(db, t.id), account: await accountOf(db, t.id, withUsername),
     second_account: await secondAccountOf(db, t.id, withUsername), roles: await lastFact(db, t.id, 'roles'), api: await lastFact(db, t.id, 'api'),
     routes: await lastFact(db, t.id, 'routes'), tls: await lastFact(db, t.id, 'tls'), scripts: await lastFact(db, t.id, 'scripts'), dns: await lastDns(db, t.id),
+    cves: await cveChecks(db, t.id),
     ready: await readyModules(Object.values(FACT_MODULE)),
   }
 }

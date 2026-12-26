@@ -65,7 +65,7 @@ export const DAST_FORBIDDEN_HEADERS = ['host', 'content-length', 'transfer-encod
 /** Refus de authorizeDastScan (contrat 49). */
 export const DAST_REFUSALS = [
   'target-missing', 'target-suspended', 'target-expired', 'target-unresolved',
-  'target-other-project', 'mode-not-confirmed', 'project-no-send',
+  'target-other-project', 'mode-not-confirmed', 'project-no-send', 'already-running',
 ] as const
 export type DastRefusal = (typeof DAST_REFUSALS)[number]
 

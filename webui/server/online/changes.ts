@@ -23,14 +23,14 @@ const bySeverity = (a: ChangeItem, b: ChangeItem) =>
 export async function changesOf(db: Queryable, targetId: string, scanId: string): Promise<OnlineChanges | null> {
   if (!UUID_V4_RE.test(scanId) || !UUID_V4_RE.test(targetId)) return null
   const scan = (await db.query<{ status: string }>(
-    'SELECT status FROM scans WHERE id = $1 AND dast_target_id = $2', [scanId, targetId])).rows[0]
+    'SELECT status FROM scans WHERE id = $1 AND dast_target_id = $2 AND dast_cves IS NULL', [scanId, targetId])).rows[0]
   if (!scan) return null
   const { rows: modules } = await db.query<ModuleRow>(
     `SELECT a.module_id, a.state, (a.detail->'session'->>'during') IS DISTINCT FROM 'false' AS held, COALESCE(m.status = 'ok', false) AS ok,
             (SELECT ps.id::text FROM scans ps
                JOIN dast_access pa ON pa.scan_id = ps.id AND pa.module_id = a.module_id AND (pa.state = 'reached' OR pa.state = a.state)
                JOIN scan_modules pm ON pm.scan_id = ps.id AND pm.module_id = a.module_id AND pm.status = 'ok'
-              WHERE ps.dast_target_id = s.dast_target_id AND ps.dast_mode IS NOT DISTINCT FROM s.dast_mode AND ps.status = 'done'
+              WHERE ps.dast_target_id = s.dast_target_id AND ps.dast_mode IS NOT DISTINCT FROM s.dast_mode AND ps.status = 'done' AND ps.dast_cves IS NULL
                 AND (ps.queued_at, ps.number) < (s.queued_at, s.number)
               ORDER BY ps.queued_at DESC, ps.number DESC LIMIT 1) AS previous
        FROM dast_access a JOIN scans s ON s.id = a.scan_id

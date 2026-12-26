@@ -50,7 +50,7 @@ export function badgeSvg(verdict: Verdict | null): string {
 export async function latestVerdict(db: Queryable, projectId: string, defaultBranch: string | null): Promise<Verdict | null> {
   const res = await db.query<{ verdict: Verdict }>(
     `SELECT verdict FROM scans
-      WHERE project_id = $1 AND verdict IS NOT NULL AND status = 'done' AND trigger <> 'external'
+      WHERE project_id = $1 AND verdict IS NOT NULL AND status = 'done' AND trigger <> 'external' AND dast_cves IS NULL
       -- Un test d'application en ligne ne juge pas le code : il ne compte qu'à défaut d'analyse.
       ORDER BY (trigger = 'dast'), (ref = $2) DESC, finished_at DESC NULLS LAST, number DESC
       LIMIT 1`,

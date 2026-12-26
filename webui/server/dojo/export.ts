@@ -112,7 +112,7 @@ export async function enqueueDojoExport(db: Queryable, scanId: string, opts: { m
   if (!mod.exportEnabled) return false
   const r = await db.query(
     `INSERT INTO defectdojo_exports (scan_id, product_id, status)
-     SELECT id, 0, 'pending' FROM scans WHERE id = $1 AND status = 'done' AND trigger = ANY($2::text[])
+     SELECT id, 0, 'pending' FROM scans WHERE id = $1 AND status = 'done' AND trigger = ANY($2::text[]) AND dast_cves IS NULL
      ON CONFLICT (scan_id) DO NOTHING`, [scanId, [...EXPORTED_TRIGGERS]])
   return (r.rowCount ?? 0) > 0
 }

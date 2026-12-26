@@ -56,6 +56,7 @@ import { notifyScan } from '../notify/scan'
 import { enqueueDojoExport } from '../dojo/export'
 import { authorizeDastScan } from '../dast/authorize'
 import { loginBlocks } from '../online/account'
+import { NUCLEI, cvesToCheck } from '../online/exploits'
 import { ONLINE_CHECK, ROLES_CHECK, codeRoutes } from '../online/routes'
 import { requestDns } from '../online/tls'
 
@@ -88,6 +89,8 @@ interface QueuedRow {
   /** 0.10 (A, contrat 49) : cible DAST et mode demandés à la mise en file. */
   dast_target_id?: string | null
   dast_mode?: 'passive' | 'active' | null
+  /** 1.6.17 (T10) : contrôle ciblé de ces CVE. */
+  dast_cves: string[] | null
 }
 
 interface ActiveRow {
@@ -203,7 +206,7 @@ export class ScanWorker {
         `SELECT s.id, s.project_id, s.trigger, s.ref, s.commit_sha, s.upload_id, s.attempt, s.plan, s.profile_id, s.gate_id,
                 s.pull_request, s.incremental, s.registry_image_id,
                 (SELECT ri.digest FROM registry_images ri WHERE ri.id = s.registry_image_id) AS image_digest,
-                s.dast_target_id::text, s.dast_mode
+                s.dast_target_id::text, s.dast_mode, s.dast_cves
            FROM scans s
           WHERE s.status = 'queued'
             AND (s.error ->> 'retry_at' IS NULL OR (s.error ->> 'retry_at')::timestamptz <= now())
@@ -313,10 +316,12 @@ export class ScanWorker {
       'SELECT source_kind, spdx_license FROM projects WHERE id = $1', [scan.project_id])
     const project = pr.rows[0]!
     // 0.7 (G8, G9, J8, contrat 29) : profil effectif (héritage, verrous, configuration du dépôt), figé dans le plan.
-    const { profile, config: repoConfig } = await planProfile(client, scan).catch((e: unknown) => {
+    const { profile: effective, config: repoConfig } = await planProfile(client, scan).catch((e: unknown) => {
       if (e instanceof RepoConfigPending) throw new Deferred(err('E_REPO_CONFIG_PENDING', 'infra', e.message))
       throw e
     })
+    // 1.6.17 (T10) : contrôle ciblé d'une faille exploitée, Nuclei seul ; les catégories imposées à une analyse du code n'y manquent pas.
+    const profile = scan.dast_cves ? { ...effective, categories: ['dast'], include_modules: [NUCLEI] } : effective
     const gate = await client.query<{ id: string, slug: string, rules: unknown }>('SELECT id, slug, rules FROM gates WHERE id = $1', [scan.gate_id])
     const rules = GateRules.safeParse(gate.rows[0]!.rules)
     if (!rules.success) throw new ScanFailure(err('E_SCAN_GATE', 'input', 'quality gate rules are invalid'))
@@ -335,7 +340,9 @@ export class ScanWorker {
           profile,
           sourceKind: local ? 'archive' : scan.registry_image_id ? 'image' : project.source_kind,
           projectLicense: project.spdx_license,
-          installed: local ? state.modules.filter(m => isolatedModule(catalog, m)) : state.modules,
+          installed: local
+            ? state.modules.filter(m => isolatedModule(catalog, m))
+            : scan.dast_cves ? state.modules.filter(m => m.id === NUCLEI) : state.modules,
           catalog,
           timeoutOverrides: await loadTimeoutOverrides(client),
           // 0.6 (B, contrat 24) : versions figées du projet (G6).
@@ -475,7 +482,8 @@ export class ScanWorker {
     const logins = await loginBlocks(client, auth.target.id, modules.some(m => m.id === ROLES_CHECK), this.integrations.decryptSecret)
       .catch(() => { throw new ScanFailure(err('E_SCAN_CREDENTIAL', 'input', 'test account of the DAST target cannot be decrypted')) })
     const routes = scan.project_id && modules.some(m => m.id === ONLINE_CHECK) ? await codeRoutes(client, scan.project_id) : null
-    return { ...(routes ? { routes } : {}), target_id: auth.target.id, url: auth.target.url, mode: auth.mode, ...(authHeader ? { auth_header: authHeader } : {}), ...logins }
+    const cves = modules.some(m => m.id === NUCLEI) ? await cvesToCheck(client, auth.target.id, scan.dast_cves) : null
+    return { ...(routes ? { routes } : {}), ...(cves ? { cves } : {}), target_id: auth.target.id, url: auth.target.url, mode: auth.mode, ...(authHeader ? { auth_header: authHeader } : {}), ...logins }
   }
 
   private async credential(client: pg.PoolClient, credentialId: string | null, extra: Record<string, unknown>): Promise<JobCredential> {

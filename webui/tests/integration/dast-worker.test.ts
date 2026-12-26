@@ -143,6 +143,27 @@ describe.skipIf(!DATABASE_URL)('DAST dans le worker (PostgreSQL réel, faux runn
     expect((await job()).dast?.routes).toEqual({ commit: 'a'.repeat(40), items: [{ method: 'GET', path: '/admin', auth: 'seen' }] })
   })
 
+  it('1.6.17 : contrôle ciblé, Nuclei seul avec ses CVE ; test complet, CVE suivies en plus', async () => {
+    const p = await newProject()
+    const t = await target(p)
+    const dast = { targetId: t.id, mode: 'passive' as const }
+    await enqueueScan(db.pool, { projectId: p, ref: 'main', trigger: 'dast', profileSlug: 'dast', dast: { ...dast, cves: ['CVE-2026-1001'] } })
+    expect(await worker().dispatchOne()).toBe('dispatched')
+    const targeted = await job()
+    expect(targeted.modules.map(m => m.id)).toEqual(['nuclei'])
+    const plan = (await db.pool.query<{ plan: { gaps: unknown[] } }>('SELECT plan FROM scans WHERE dast_cves IS NOT NULL')).rows[0]!.plan
+    expect(plan.gaps).toEqual([])
+    expect(targeted.dast?.cves).toEqual({ only: true, items: ['CVE-2026-1001'] })
+    await db.pool.query(`UPDATE scans SET status = 'cancelled' WHERE status = 'dispatched'`)
+    for (const f of await readdir(join(cfg.scansDir, 'jobs', 'incoming'))) await rm(join(cfg.scansDir, 'jobs', 'incoming', f))
+    await db.pool.query(`INSERT INTO dast_cve_checks (target_id, cve) VALUES ($1, 'CVE-2026-1002')`, [t.id])
+    await enqueueScan(db.pool, { projectId: p, ref: 'main', trigger: 'dast', profileSlug: 'dast', dast })
+    expect(await worker().dispatchOne()).toBe('dispatched')
+    const full = await job()
+    expect(full.modules.map(m => m.id).filter(id => id !== 'gitleaks').sort((a, b) => a.localeCompare(b))).toEqual(['nuclei', 'online-check', 'zap'])
+    expect(full.dast?.cves).toEqual({ only: false, items: ['CVE-2026-1002'] })
+  })
+
   it('cible suspendue après la mise en file : bloc dast retiré (le runner rend les modules non concluants)', async () => {
     const p = await newProject()
     const t = await target(p)

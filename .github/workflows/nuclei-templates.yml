@@ -1,0 +1,66 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Vincent Tisseront
+#
+# Modèles Nuclei à jour (1.6.17, T10). Une faille exploitée ne se vérifie en
+# ligne que si la base épinglée contient son modèle. Chaque lundi, la dernière
+# version amont est relevée (catalog/nuclei_templates.py) ; si l'épinglage est
+# en retard, un seul ticket du dépôt en donne le commit et l'arbre, prêts pour
+# une PR. Rien n'est modifié, publié ni exécuté ici.
+name: Nuclei templates
+
+on:
+  schedule:
+    - cron: "41 4 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: nuclei-templates
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  check:
+    name: dernière version des modèles
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      outdated: ${{ steps.read.outputs.outdated }}
+      report: ${{ steps.read.outputs.report }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: read
+        run: |
+          python3 catalog/nuclei_templates.py > "$RUNNER_TEMP/report.json"
+          {
+            echo "outdated=$(jq -r .outdated "$RUNNER_TEMP/report.json")"
+            echo "report=$(jq -c . "$RUNNER_TEMP/report.json")"
+          } >> "$GITHUB_OUTPUT"
+
+  report:
+    name: ticket de mise à jour
+    needs: check
+    if: needs.check.outputs.outdated == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPORT: ${{ needs.check.outputs.report }}
+        run: |
+          title="Modèles Nuclei à mettre à jour"
+          body=$(jq -r '"La base `nuclei-templates` est épinglée en \(.pinned.version) ; la dernière version est **\(.latest.version)**.\n\n- commit : `\(.latest.commit)`\n- arbre Git : `\(.latest.tree)`\n\nPour la PR : `python3 catalog/nuclei_templates.py --write`, puis augmenter `catalog/VERSION`."' <<< "$REPORT")
+          number=$(gh api "repos/$GITHUB_REPOSITORY/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" \
+            | jq -r --arg t "$title" '[.[] | select(.title == $t and .pull_request == null) | .number][0] // empty')
+          if [[ -n "$number" ]]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/$number" -f body="$body" --silent
+          else
+            gh api "repos/$GITHUB_REPOSITORY/issues" -f title="$title" -f body="$body" --silent
+          fi

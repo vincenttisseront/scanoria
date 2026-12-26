@@ -139,7 +139,7 @@ async function loadInput(db: Queryable, projectId: string): Promise<SuggestGateI
               count(*) FILTER (WHERE verdict = 'inconclusive')::int AS inconclusive,
               count(*) FILTER (WHERE trigger = 'release')::int AS releases,
               count(*) FILTER (WHERE trigger = 'release' AND verdict <> 'passed')::int AS releases_blocked
-         FROM scans WHERE project_id = $1 AND status = 'done' AND verdict IS NOT NULL AND finished_at >= ${since}`, [projectId]),
+         FROM scans WHERE project_id = $1 AND status = 'done' AND verdict IS NOT NULL AND dast_cves IS NULL AND finished_at >= ${since}`, [projectId]),
     db.query<{ code: string, scans: number }>(
       `SELECT r->>'code' AS code, count(DISTINCT s.id)::int AS scans
          FROM scans s, jsonb_array_elements(CASE WHEN jsonb_typeof(s.verdict_details->'reasons') = 'array' THEN s.verdict_details->'reasons' ELSE '[]'::jsonb END) r

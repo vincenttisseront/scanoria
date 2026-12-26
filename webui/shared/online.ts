@@ -129,6 +129,8 @@ export interface OnlineScan {
   modules: ModuleAccess[]
   /** Lancé par la surveillance (T2). */
   monitored: boolean
+  /** Contrôle ciblé d'une faille exploitée (T10) : jamais un test complet. */
+  targeted: boolean
 }
 
 /** Compte de test d'une application (T3) ; le mot de passe n'est jamais rendu. */

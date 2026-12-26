@@ -38,6 +38,8 @@ interface ScanRow {
   early_failure: { reasons?: unknown } | null
   status: string
   trigger: string
+  /** Contrôle ciblé d'une faille exploitée (1.6.17, T10). */
+  targeted: boolean
   profile_slug: string | null
   quarantine_days: number | null
 }
@@ -45,7 +47,7 @@ interface ScanRow {
 async function loadScan(db: Queryable, scanId: string): Promise<ScanRow | null> {
   const r = await db.query<ScanRow>(
     `SELECT s.id, s.project_id, s.number, s.ref, s.commit_sha, s.pull_request, s.verdict, s.verdict_details, s.early_failure,
-            s.status, s.trigger, COALESCE(s.plan -> 'profile' ->> 'slug', p.slug) AS profile_slug,
+            s.status, s.trigger, s.dast_cves IS NOT NULL AS targeted, COALESCE(s.plan -> 'profile' ->> 'slug', p.slug) AS profile_slug,
             (COALESCE(s.plan -> 'gate' -> 'rules', g.rules) ->> 'quarantine_days')::int AS quarantine_days
        FROM scans s JOIN profiles p ON p.id = s.profile_id JOIN gates g ON g.id = s.gate_id
       WHERE s.id = $1`, [scanId])
@@ -195,6 +197,8 @@ export async function publishScan(db: Queryable, scanId: string, opts: PublishOp
   try {
     scan = await loadScan(db, scanId)
     if (!scan || ['trial', 'external', 'recorrelate', 'replay', 'verify', 'remediation', 'local'].includes(scan.trigger)) return 'skipped'
+    // Son verdict ne porte que sur quelques modèles : il n'écrase pas celui du dernier test complet.
+    if (scan.targeted) return 'skipped'
     const sha = scan.pull_request?.head_sha ?? scan.commit_sha
     if (!sha) return 'skipped'
     ctx = await projectForge(db, scan.project_id)
