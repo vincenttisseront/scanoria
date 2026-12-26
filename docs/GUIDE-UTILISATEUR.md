@@ -134,6 +134,10 @@ Avec le module « Scripts servis par une application », le même onglet liste l
 bibliothèques JavaScript que vos utilisateurs reçoivent vraiment, leurs failles
 et la version qui les corrige, ainsi que les scripts venus d'un autre site.
 
+Avec un second compte de test (onglet « Connexion et surveillance ») et le module
+« Sessions et droits par rôle », la page dit aussi si un compte peut lire les
+pages réservées à l'autre, et si la session est bien protégée.
+
 ## 4. Lire les résultats
 
 **Résultats** réunit ce que tous les outils ont trouvé, dans un format

@@ -124,11 +124,11 @@ class Guard:
 
     # -- sondes ------------------------------------------------------------
 
-    def headers(self):
+    def headers(self, auth=None):
         h = {"User-Agent": USER_AGENT, "Accept": "text/html,*/*;q=0.5", "Connection": "close"}
         if self.target_id:
             h[ID_HEADER] = self.target_id
-        for name, value in self.auth:
+        for name, value in self.auth if auth is None else auth:
             h[name] = value
         return h
 
@@ -144,15 +144,36 @@ class Guard:
             return http.client.HTTPSConnection(self.host, self.port, timeout=TIMEOUT_S, context=ctx)
         return http.client.HTTPConnection(self.host, self.port, timeout=TIMEOUT_S)
 
-    def fetch(self, path, limit=MAX_BODY):
-        """(code HTTP ou None, en-têtes, corps borné) d'un GET ; jamais de redirection suivie."""
+    def fetch(self, path, limit=MAX_BODY, auth=None):
+        """(code HTTP ou None, en-têtes, corps borné) d'un GET ; jamais de redirection suivie. auth : en-têtes
+        d'un autre compte, ou d'aucun, à la place de ceux du test (1.6.15, T6)."""
         conn = self.connection()
         try:
-            conn.request("GET", path, headers=self.headers())
+            conn.request("GET", path, headers=self.headers(auth))
             r = conn.getresponse()
             return r.status, r.getheaders(), r.read(limit)
         except (OSError, http.client.HTTPException, ValueError):
             return None, [], b""
+        finally:
+            conn.close()
+
+    def submit(self, path, auth, body=None):
+        """Déconnexion d'un compte de test sur une recette (1.6.15, T6), seule requête qui agit : (code HTTP ou
+        None, en-têtes). Refusée en production, quoi que demande l'appelant."""
+        if self.pace_kind != "recette":
+            raise ValueError("signing out is never done in production")
+        conn = self.connection()
+        try:
+            headers = self.headers(auth)
+            if body is not None:
+                headers.update({"Content-Type": "application/x-www-form-urlencoded", "Origin": self.url.split("/", 3)[0] + "//" + self.url.split("/", 3)[2],
+                                "Referer": self.url})
+            conn.request("GET" if body is None else "POST", path, body=body, headers=headers)
+            r = conn.getresponse()
+            r.read(MAX_BODY)
+            return r.status, r.getheaders()
+        except (OSError, http.client.HTTPException, ValueError):
+            return None, []
         finally:
             conn.close()
 

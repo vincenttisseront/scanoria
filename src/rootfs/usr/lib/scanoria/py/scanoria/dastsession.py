@@ -29,6 +29,9 @@ from .common import Fail
 IMAGE_MODULE = "browser-agent"
 # 1.6.9 (T4) : contrôles faits exprès sans être connecté.
 ANONYMOUS_MODULES = ("online-check", "sslyze", "web-scripts")
+# 1.6.15 (T6) : seul module qui reçoit aussi la session du second compte de test.
+ROLES_MODULE = "roles-check"
+MAX_PATHS, MAX_COOKIES = 40, 40
 SESSION_NAME = "session.json"
 MAX_SESSION = 64 << 10
 BUDGET_S = 180
@@ -41,20 +44,20 @@ LOGOUT_RE = re.compile(r"(?i)(?<![a-z0-9])(?:log-?_?out|sign-?_?out|logoff|d(?:e
 LOGIN_KEYS = ("username", "password", "path", "marker")
 
 
-def login_of(job):
+def login_of(job, which="login"):
     d = job.get("dast")
-    v = d.get("login") if isinstance(d, dict) else None
+    v = d.get(which) if isinstance(d, dict) else None
     return {k: v[k] for k in LOGIN_KEYS} if isinstance(v, dict) and all(isinstance(v.get(k), str) and v[k] for k in LOGIN_KEYS) else None
 
 
 def secrets(job):
-    v = login_of(job)
-    return [v[k] for k in ("password", "username") if len(v[k]) >= 4] if v else []
+    found = [v for v in (login_of(job), login_of(job, "login2")) if v]
+    return [v[k] for v in found for k in ("password", "username") if len(v[k]) >= 4]
 
 
-def companion_env(job):
+def companion_env(job, which="login"):
     """Secret du compagnon d'un agent navigateur : il se connecte lui-même au démarrage."""
-    v = login_of(job)
+    v = login_of(job, which)
     return {"SCANORIA_DAST_LOGIN": json.dumps(v)} if v else {}
 
 
@@ -123,7 +126,19 @@ def parse(raw):
             and not LOGOUT_RE.search(p["path"]) \
             and p.get("kind") in ("marker", "status"):
         out["probe"] = {"path": p["path"], "kind": p["kind"]}
+    out["cookies"] = [c for c in map(_cookie, v["cookies"][:MAX_COOKIES]) if c] if isinstance(v.get("cookies"), list) else []
+    out["paths"] = [x for x in v["paths"][:MAX_PATHS] if isinstance(x, str) and PATH_RE.fullmatch(x) and not LOGOUT_RE.search(x)] if isinstance(v.get("paths"), list) else []
     return out
+
+
+def _cookie(c):
+    """Attributs d'un cookie rendus par le navigateur, sans sa valeur ; None s'ils sont mal formés."""
+    if not isinstance(c, dict) or not isinstance(c.get("name"), str) or not HEADER_RE.fullmatch(c["name"]) or len(c["name"]) > 200:
+        return None
+    days = c.get("days")
+    return {"name": c["name"], "secure": c.get("secure") is True, "http_only": c.get("http_only") is True,
+            "same_site": c.get("same_site") if c.get("same_site") in ("Strict", "Lax", "None") else None,
+            "days": days if isinstance(days, (int, float)) and not isinstance(days, bool) and 0 <= days <= 36500 else None}
 
 
 def image_manifest():
@@ -136,9 +151,9 @@ def image_manifest():
     return m
 
 
-def open_session(job, lease, ws):
+def open_session(job, lease, ws, which="login"):
     """Connexion rejouée avec le réseau de la cible déjà ouvert par lease (dastnet.Lease)."""
-    env = dict(lease.secret_env(), **companion_env(job))
+    env = dict(lease.secret_env(), **companion_env(job, which))
     net = lease.args(["--network=none"]) + ["--env", "SCANORIA_DAST_LOGIN"]
     with _Login(image_manifest(), ws, net, env={"SCANORIA_BROWSER_LOGIN_ONLY": "1"}, secret_env=env, budget_s=BUDGET_S) as c:
         return c.session
@@ -162,6 +177,31 @@ def tool_env(job, session, base):
         else:
             env["SCANORIA_DAST_SESSION_HEADER"] = "%s: %s" % (name, value)
     return env
+
+
+def _merged(session, base):
+    """En-têtes d'un compte : authentification de la cible et session, réunies comme dans tool_env."""
+    given = base.get("SCANORIA_DAST_AUTH_HEADER") or ""
+    out = [[given.split(":", 1)[0].strip(), given.split(":", 1)[1].strip()]] if ":" in given else []
+    if session["state"] == "verified":
+        name, value = session["header"]
+        if out and out[0][0].lower() == name.lower():
+            out = [[name, "%s; %s" % (out[0][1], value) if name == "Cookie" else value]]
+        else:
+            out.append([name, value])
+    return out
+
+
+def roles_env(job, first, second, base):
+    """Sessions des deux comptes pour roles-check (1.6.15, T6) : jamais un identifiant ni un mot de passe."""
+    def account(session, which):
+        return {"state": session["state"], "reason": session.get("reason"), "headers": _merged(session, base), "probe": session.get("probe"),
+                "marker": login_of(job, which)["marker"], "cookies": session.get("cookies") or [], "paths": session.get("paths") or []}
+    return {"SCANORIA_DAST_ROLES": json.dumps(
+        {"anonymous": _merged({"state": "none"}, base), "first": account(first, "login"),
+         "second": account(second, "login2") if second else None,
+         "rights": "same" if job["dast"]["login2"].get("rights") == "same" else "lower"} if second else
+        {"anonymous": _merged({"state": "none"}, base), "first": account(first, "login"), "second": None}, separators=(",", ":"))}
 
 
 def session_secrets(session):

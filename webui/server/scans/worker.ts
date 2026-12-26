@@ -55,8 +55,8 @@ import { REMEDIATION_TRIGGER, concludeRemediation, isRemediationScan, recordReno
 import { notifyScan } from '../notify/scan'
 import { enqueueDojoExport } from '../dojo/export'
 import { authorizeDastScan } from '../dast/authorize'
-import { loginBlock } from '../online/account'
-import { ONLINE_CHECK, codeRoutes } from '../online/routes'
+import { loginBlocks } from '../online/account'
+import { ONLINE_CHECK, ROLES_CHECK, codeRoutes } from '../online/routes'
 import { requestDns } from '../online/tls'
 
 export interface WorkerPaths {
@@ -472,10 +472,10 @@ export class ScanWorker {
         throw new ScanFailure(err('E_SCAN_CREDENTIAL', 'input', 'DAST target authentication cannot be decrypted'))
       }
     }
-    const login = await loginBlock(client, auth.target.id, this.integrations.decryptSecret)
+    const logins = await loginBlocks(client, auth.target.id, modules.some(m => m.id === ROLES_CHECK), this.integrations.decryptSecret)
       .catch(() => { throw new ScanFailure(err('E_SCAN_CREDENTIAL', 'input', 'test account of the DAST target cannot be decrypted')) })
     const routes = scan.project_id && modules.some(m => m.id === ONLINE_CHECK) ? await codeRoutes(client, scan.project_id) : null
-    return { ...(routes ? { routes } : {}), target_id: auth.target.id, url: auth.target.url, mode: auth.mode, ...(authHeader ? { auth_header: authHeader } : {}), ...(login ? { login } : {}) }
+    return { ...(routes ? { routes } : {}), target_id: auth.target.id, url: auth.target.url, mode: auth.mode, ...(authHeader ? { auth_header: authHeader } : {}), ...logins }
   }
 
   private async credential(client: pg.PoolClient, credentialId: string | null, extra: Record<string, unknown>): Promise<JobCredential> {

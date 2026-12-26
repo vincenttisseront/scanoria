@@ -330,14 +330,21 @@ def _self_signed(work, ip):
     return cert, key
 
 
-def testbed_routes(src):
-    """Routes du code du banc d'essai (testbed/routes.json, 1.6.9), comme la console les transmet."""
+# Entrée propre à un module, lue dans son banc d'essai comme l'appliance la transmet : routes du code
+# (1.6.3, T4) et sessions fictives de deux comptes (1.6.15, T6).
+TESTBED_INPUTS = {ROUTES_MODULE: ("routes.json", "SCANORIA_DAST_ROUTES"), "roles-check": ("roles.json", "SCANORIA_DAST_ROLES")}
+
+
+def testbed_input(module_id, src):
+    if module_id not in TESTBED_INPUTS:
+        return {}
+    name, var = TESTBED_INPUTS[module_id]
     try:
-        fd = os.open(os.path.join(src, "routes.json"), os.O_RDONLY | os.O_NOFOLLOW)
+        fd = os.open(os.path.join(src, name), os.O_RDONLY | os.O_NOFOLLOW)
     except OSError:
         return {}
     with os.fdopen(fd, encoding="utf-8") as f:
-        return {"SCANORIA_DAST_ROUTES": f.read(64 << 10)}
+        return {var: f.read(64 << 10)}
 
 
 class TestbedLease:

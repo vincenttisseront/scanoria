@@ -539,6 +539,19 @@
             "path": { "type": "string", "maxLength": 512, "pattern": "^/[!-~]*$" },
             "marker": { "type": "string", "minLength": 3, "maxLength": 120 }
           }
+        },
+        "login2": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["username", "password", "path", "marker", "rights"],
+          "description": "1.6.15 (T6) : second compte de test, pour le seul module roles-check ; mêmes règles que login.",
+          "properties": {
+            "username": { "type": "string", "minLength": 1, "maxLength": 254 },
+            "password": { "type": "string", "minLength": 1, "maxLength": 1024 },
+            "path": { "type": "string", "maxLength": 512, "pattern": "^/[!-~]*$" },
+            "marker": { "type": "string", "minLength": 3, "maxLength": 120 },
+            "rights": { "enum": ["lower", "same"] }
+          }
         }
       }
     }

@@ -1,0 +1,117 @@
+{
+ "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+ "version": "2.1.0",
+ "runs": [
+  {
+   "tool": {
+    "driver": {
+     "name": "Scanoria roles-check",
+     "version": "1.0.0",
+     "informationUri": "https://github.com/vincenttisseront/scanoria",
+     "rules": [
+      {
+       "id": "roles-check/reserved-open-without-session",
+       "name": "Reserved page open without signing in",
+       "shortDescription": {
+        "text": "Reserved page open without signing in"
+       },
+       "fullDescription": {
+        "text": "This page is linked only after signing in and its address looks reserved, but it gives the same content to someone who is not signed in."
+       },
+       "help": {
+        "text": "This page is linked only after signing in and its address looks reserved, but it gives the same content to someone who is not signed in."
+       },
+       "properties": {
+        "severity": "low",
+        "tags": [
+         "dast",
+         "CWE-306"
+        ]
+       }
+      }
+     ]
+    }
+   },
+   "invocations": [
+    {
+     "executionSuccessful": true
+    }
+   ],
+   "properties": {
+    "scanoria": {
+     "wrapper": "1.1.0",
+     "truncated": false,
+     "online": {
+      "roles": {
+       "rights": "lower",
+       "pages": {
+        "first": 2,
+        "second": 2
+       },
+       "complete": true,
+       "compared": 1,
+       "shared": 1,
+       "items": [
+        {
+         "path": "/admin/comptes.html",
+         "state": "public",
+         "status": 200,
+         "own": 11,
+         "found": 11,
+         "of": "first"
+        }
+       ],
+       "items_total": 1,
+       "second": true,
+       "held": null,
+       "signed_out": "unknown",
+       "session": {
+        "kind": "cookie",
+        "cookies": [],
+        "days": null,
+        "checked": false
+       }
+      }
+     },
+     "access": {
+      "state": "reached",
+      "reason": null,
+      "pace": "recette",
+      "rate": 500,
+      "slowdowns": 0,
+      "probes": 8,
+      "refused": 0,
+      "baseline_ms": 0,
+      "during_ms": 0,
+      "last_status": 200
+     }
+    }
+   },
+   "results": [
+    {
+     "ruleId": "roles-check/reserved-open-without-session",
+     "level": "note",
+     "message": {
+      "text": "GET /admin/comptes.html, linked only after signing in, answers without a session with the same content"
+     },
+     "partialFingerprints": {
+      "scanoriaDast/v1": "08cff457cd9bb3370975cd50097eb099"
+     },
+     "properties": {
+      "url": "https://192.0.2.10:8443/admin/comptes.html",
+      "severity": "low"
+     },
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "admin/comptes.html"
+        }
+       }
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

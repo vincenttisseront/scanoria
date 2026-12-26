@@ -8,7 +8,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { DATABASE_URL } from '../helpers/db'
 import { startHarness, type Client, type Harness } from '../helpers/console-harness'
-import { loginBlock } from '../../server/online/account'
+import { loginBlocks } from '../../server/online/account'
 import { decryptSecret } from '../../server/utils/secrets'
 import { scanJobSchema } from '../../server/scans/contract'
 
@@ -60,12 +60,12 @@ describe.skipIf(!DATABASE_URL)('compte de test (PostgreSQL)', () => {
     expect((await put(same)).status).toBe(400)
     await put(ACCOUNT)
     expect((await put({ ...same, marker: 'Mon compte' })).status).toBe(200)
-    const block = await loginBlock(h.db.pool, target, decryptSecret)
+    const { login: block } = await loginBlocks(h.db.pool, target, false, decryptSecret)
     expect(block).toEqual({ username: 'test-portail', password: PASSWORD, path: '/connexion', marker: 'Mon compte' })
     expect(scanJobSchema.shape.dast.unwrap().safeParse({ target_id: target, url: 'https://portail.exemple.test/', mode: 'passive', login: block }).success).toBe(true)
     expect((await put({ ...same, username: 'autre' })).status).toBe(400)
     expect((await put({ ...ACCOUNT, password: 'nouveau' })).status).toBe(200)
-    expect((await loginBlock(h.db.pool, target, decryptSecret))?.password).toBe('nouveau')
+    expect((await loginBlocks(h.db.pool, target, false, decryptSecret)).login?.password).toBe('nouveau')
     expect(await secrets()).toHaveLength(1)
   })
 
@@ -83,9 +83,33 @@ describe.skipIf(!DATABASE_URL)('compte de test (PostgreSQL)', () => {
     expect((await del(operator)).status).toBe(403)
     expect((await del()).status).toBe(200)
     expect(await secrets()).toEqual([])
-    expect(await loginBlock(h.db.pool, target, decryptSecret)).toBeNull()
+    expect(await loginBlocks(h.db.pool, target, true, decryptSecret)).toEqual({})
     await put(ACCOUNT)
     await h.call(`/api/dast/targets/${target}`, { method: 'DELETE', client: admin })
+    expect(await secrets()).toEqual([])
+    expect((await q('SELECT 1 FROM dast_accounts')).rowCount).toBe(0)
+  })
+
+  it('second compte (T6) : après le premier, autre identifiant, donné au seul module des droits, retiré avec le premier', async () => {
+    const SECOND = { ...ACCOUNT, username: 'test-lecture', password: 'autre-mot-de-passe', rights: 'lower' }
+    const second = (method: string, json?: unknown, client = admin) => h.call(`/api/applications/${target}/second-account`, { method, client, json })
+    expect((await second('PUT', SECOND)).status).toBe(400)
+    await put(ACCOUNT)
+    expect((await second('PUT', SECOND, operator)).status).toBe(403)
+    for (const bad of [{ username: 'test-portail' }, { rights: 'admin' }, { rights: undefined }]) expect((await second('PUT', { ...SECOND, ...bad })).status, JSON.stringify(bad)).toBe(400)
+    expect((await second('PUT', SECOND)).data.account).toMatchObject({ username: 'test-lecture', rights: 'lower' })
+    expect((await put({ ...ACCOUNT, username: 'test-lecture' })).status).toBe(400)
+    const page = await h.call(`/api/applications/${target}`, { client: viewer })
+    expect(page.data.second_account).toMatchObject({ username: null, rights: 'lower' })
+    expect(JSON.stringify(page.data)).not.toContain('autre-mot-de-passe')
+    expect(await loginBlocks(h.db.pool, target, false, decryptSecret)).not.toHaveProperty('login2')
+    const logins = await loginBlocks(h.db.pool, target, true, decryptSecret)
+    expect(logins.login2).toEqual({ username: 'test-lecture', password: 'autre-mot-de-passe', path: '/connexion', marker: 'Déconnexion', rights: 'lower' })
+    expect(scanJobSchema.shape.dast.unwrap().safeParse({ target_id: target, url: 'https://portail.exemple.test/', mode: 'passive', ...logins }).success).toBe(true)
+    expect((await second('DELETE')).status).toBe(200)
+    expect(await secrets()).toHaveLength(1)
+    await second('PUT', { ...SECOND, rights: 'same' })
+    expect((await del()).status).toBe(200)
     expect(await secrets()).toEqual([])
     expect((await q('SELECT 1 FROM dast_accounts')).rowCount).toBe(0)
   })

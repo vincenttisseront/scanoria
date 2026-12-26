@@ -23,12 +23,13 @@ import { Text } from '@astryxdesign/core/Text'
 import { useToast } from '@astryxdesign/core/Toast'
 import { VStack } from '@astryxdesign/core/VStack'
 import { Copy, RefreshCw } from 'lucide-react'
-import { accessConclusive, accessReasonText, SCAN_ID_HEADER, type ModuleAccess, type Monitoring, type OnlineApplication, type OnlineScan, type TestAccount } from '#shared/online'
+import { accessConclusive, accessReasonText, SCAN_ID_HEADER, type ModuleAccess, type Monitoring, type OnlineApplication, type OnlineScan, type SecondAccount, type TestAccount } from '#shared/online'
 import { scanState } from '../components/dashboard/RecentScans'
 import { ErrorAlert } from '../components/ErrorAlert'
 import { AccessBadge, OpenFindings, shownState } from '../components/online/access'
 import { AccountPanel } from '../components/online/account'
 import { ChangesPanel, MonitoredBadge, MonitoringPanel } from '../components/online/monitoring'
+import { RolesPanel, type RolesView } from '../components/online/roles'
 import { RoutesPanel, type RoutesView } from '../components/online/routes'
 import { ScriptsPanel, type ScriptsView } from '../components/online/scripts'
 import { DnsPanel, TlsPanel, type DnsView, type TlsView } from '../components/online/tls'
@@ -39,7 +40,7 @@ import { useSession } from '../lib/session'
 import { useLiveQuery } from '../lib/useLiveQuery'
 import { PageFrame } from '../shell/PageFrame'
 
-interface Detail { application: OnlineApplication, scans: OnlineScan[], monitoring: Monitoring | null, account: TestAccount | null, routes: RoutesView | null, tls: TlsView | null, scripts: ScriptsView | null, dns: DnsView | null, ready: string[] }
+interface Detail { application: OnlineApplication, scans: OnlineScan[], monitoring: Monitoring | null, account: TestAccount | null, second_account: SecondAccount | null, roles: RolesView | null, routes: RoutesView | null, tls: TlsView | null, scripts: ScriptsView | null, dns: DnsView | null, ready: string[] }
 
 /** Faits mesurés d'un outil ; une mesure absente n'est pas affichée. */
 function ModuleFacts({ m }: { m: ModuleAccess }) {
@@ -55,7 +56,7 @@ function ModuleFacts({ m }: { m: ModuleAccess }) {
       <HStack gap={2} vAlign="center" wrap="wrap">
         <Text weight="medium">{m.module_id}</Text>
         <AccessBadge state={m.state} />
-        {m.reason && <Text type="supporting" color="secondary">{accessReasonText(m.reason, locale)}</Text>}
+        {m.reason && <Text type="supporting" color="secondary">{[accessReasonText(m.reason, locale), m.account === 2 ? t('online.account2Failed') : ''].filter(Boolean).join(' ')}</Text>}
       </HStack>
       {facts.length > 0 && (
         <MetadataList columns="multi">
@@ -144,12 +145,14 @@ function Content({ detail, reload }: { detail: Detail, reload: () => Promise<voi
           <TlsPanel tls={detail.tls} ready={detail.ready.includes('sslyze')} />
           <DnsPanel dns={detail.dns} />
           <ScriptsPanel scripts={detail.scripts} ready={detail.ready.includes('web-scripts')} />
+          <RolesPanel roles={detail.roles} ready={detail.ready.includes('roles-check')} hasAccount={detail.account !== null} hasSecond={detail.second_account !== null} />
           <RoutesPanel routes={detail.routes} ready={detail.ready.includes('online-check')} />
         </>
       )}
       {tab === 'settings' && (
         <>
           <AccountPanel targetId={app.id} url={app.url} account={detail.account} onSaved={reload} />
+          <AccountPanel second targetId={app.id} url={app.url} account={detail.second_account} first={detail.account} onSaved={reload} />
           {detail.monitoring && <MonitoringPanel targetId={app.id} monitoring={detail.monitoring} onSaved={reload} />}
         </>
       )}

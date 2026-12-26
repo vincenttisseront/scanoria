@@ -133,6 +133,7 @@ class Site:
         self.left = max_requests
         self.next_at = 0.0
         self.requests = 0
+        self.auth = None   # en-têtes d'un autre compte que celui du test (1.6.15, T6)
         self.odd = 0
         u = urllib.parse.urlsplit(g.url)
         self.origin = guard.origin(u)
@@ -177,7 +178,7 @@ class Site:
         self.left -= 1
         self.requests += 1
         t0 = self.clock()
-        status, headers, body = self.g.fetch(path, limit)
+        status, headers, body = self.g.fetch(path, limit, self.auth)
         cls = "unreachable" if status is None else guard.classify(status, headers, body, self.root + path)
         self.watch(cls, int((self.clock() - t0) * 1000))
         if status is None:
@@ -220,9 +221,11 @@ class Site:
                 self.odd = 0   # l'application va bien : ces pages-là seulement répondent mal
 
 
-def crawl(site, start, max_pages, visit):
-    """Parcourt les liens en largeur ; visit(page) pour chaque page lue. Rend (chemins vus, écartés, fini)."""
-    queue, seen, skipped = [start], {start.split("?")[0]}, set()
+def crawl(site, start, max_pages, visit, seeds=(), keep=False):
+    """Parcourt les liens en largeur ; visit(page) pour chaque page lue. Rend (chemins vus, écartés, fini).
+
+    seeds : adresses déjà connues, visitées après start ; keep : corps des pages laissé à visit."""
+    queue, seen, skipped = [start, *seeds], {start.split("?")[0]}, set()
     for extra in ("/robots.txt", "/sitemap.xml"):
         page = site.get(extra, keep=True)
         if page is None or page.status != 200 or "html" in page.ctype:
@@ -244,7 +247,7 @@ def crawl(site, start, max_pages, visit):
             continue
         if pages >= max_pages:
             return seen, skipped, False
-        page = site.get(path)
+        page = site.get(path, keep=keep)
         if page is None:
             return seen, skipped, False
         pages += 1

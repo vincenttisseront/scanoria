@@ -144,6 +144,11 @@ Lecture DNS : b46-dast. Console : `online-tls`, `tls-en-ligne` et `applications`
 locale, banc d'essai. `RECORD=1 SCANORIA_RETIRE_DB=<jsrepository-v5.json>` refait
 `recorded.sarif`. Console : `online-scripts`, `scripts-en-ligne` et `applications`.
 
+`tests/b75-roles.sh` (sans root) : module `roles-check` (1.6.15) face à une
+application à deux comptes : lien caché, refus, contenu propre, cookies, durée,
+déconnexion en recette et jamais en production, sessions transmises par le
+runner. Console : `online-roles`, `compte-de-test` et `applications`.
+
 ### Agents IA, MCP et prompt de correction (1.4.14)
 
 `tests/b69-contexte.sh` (sans root) : contexte d'un résultat relu dans les

@@ -591,8 +591,7 @@ def run(manifest, timeout=None):
             try:
                 with dastnet.TestbedLease(site, work) as tl:
                     env.update(tl.env())
-                    if manifest["id"] == dastnet.ROUTES_MODULE:
-                        env.update(dastnet.testbed_routes(src))
+                    env.update(dastnet.testbed_input(manifest["id"], src))
                     rc, hint = run_confined(manifest, cmd, mounts, timeout=t, env=env, with_stderr=True,
                                             network=tl.network(), tmp_size=dastnet.TMP_SIZE)
             except dastnet.DastNetError as e:

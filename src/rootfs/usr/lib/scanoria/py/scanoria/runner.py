@@ -1220,11 +1220,14 @@ def run_module(job, entry, spec, ws, rdir, reg, secrets, ctx=None):
         except (Fail, OSError) as f:
             stack.close()
             return finish("error", _err("E_DAST_NETWORK", "infra", getattr(f, "message", str(f))))
-        session = None
+        session = second = None
         if dastsession.wanted(job, m):
             # 1.6.7 (T3) : connexion du compte de test rejouée et vérifiée avant l'outil, puis navigateur retiré.
             try:
                 session = dastsession.open_session(job, dl, ws)
+                if mid == dastsession.ROLES_MODULE and session["state"] == "verified" and dastsession.login_of(job, "login2"):
+                    # 1.6.15 (T6) : second compte de test, dans un navigateur neuf.
+                    second = dastsession.open_session(job, dl, ws, "login2")
             except (Fail, OSError) as f:
                 stack.close()
                 code = getattr(f, "code", browser.E_BROWSER)
@@ -1234,6 +1237,8 @@ def run_module(job, entry, spec, ws, rdir, reg, secrets, ctx=None):
                 stack.close()
                 raise
             journal.emit("module.session", mod=mid, state=session["state"], reason=session.get("reason"))
+            if second:
+                journal.emit("module.session", mod=mid, state=second["state"], reason=second.get("reason"))
         elif dast_ai and dastsession.login_of(job):
             journal.emit("module.session", mod=mid, state="not-used", reason=None)   # outil qui parle à une API
         try:
@@ -1264,6 +1269,9 @@ def run_module(job, entry, spec, ws, rdir, reg, secrets, ctx=None):
                 forge_env = dict(forge_env or {}, **dl.secret_env())
                 if session:
                     given = dastsession.tool_env(job, session, dl.secret_env())
+                    if mid == dastsession.ROLES_MODULE:
+                        given.update(dastsession.roles_env(job, session, second, dl.secret_env()))
+                        secrets = list(secrets or []) + (dastsession.session_secrets(second) if second else [])
                     for k in sorted(given):
                         if k not in forge_env:
                             args += ["--env", k]   # valeur héritée de l'environnement de podman

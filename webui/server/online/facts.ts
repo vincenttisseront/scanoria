@@ -6,12 +6,13 @@
 
 import type { Queryable } from '../utils/db'
 import { parseRoutes, type FactKind } from '#shared/online-routes'
+import { parseRoles } from '#shared/online-roles'
 import { parseScripts } from '#shared/online-scripts'
 import { parseTls } from '#shared/online-tls'
 
 /** Module qui produit chaque relevé : écrit par un autre, il n'est pas gardé. */
-export const FACT_MODULE: Record<FactKind, string> = { routes: 'online-check', tls: 'sslyze', scripts: 'web-scripts' }
-const PARSERS = { routes: parseRoutes, tls: parseTls, scripts: parseScripts } as const
+export const FACT_MODULE: Record<FactKind, string> = { routes: 'online-check', tls: 'sslyze', scripts: 'web-scripts', roles: 'roles-check' }
+const PARSERS = { routes: parseRoutes, tls: parseTls, scripts: parseScripts, roles: parseRoles } as const
 
 export interface FactSource { scan_id: string, scan_number: number, at: string }
 type Fact<K extends FactKind> = NonNullable<ReturnType<(typeof PARSERS)[K]>>

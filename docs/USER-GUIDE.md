@@ -114,6 +114,10 @@ With the module "Scripts served by an application", the same tab lists the
 JavaScript libraries your users really receive, their flaws and the version that
 fixes them, and the scripts loaded from another site.
 
+With a second test account ("Sign-in and monitoring" tab) and the module
+"Sessions and rights by role", the page also tells whether one account can read
+the pages reserved for the other, and whether the session is well protected.
+
 ## 4. Reading findings
 
 **Findings** gathers what all tools found, in a common format: tool, rule,
