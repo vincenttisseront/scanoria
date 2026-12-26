@@ -1,0 +1,55 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Vincent Tisseront
+#
+# Module schemathesis (T5, 1.6.16) : tests d'une API en ligne à partir de sa
+# description OpenAPI ou GraphQL. Lecture seule (GET) sauf sur une recette
+# éphémère en mode actif confirmé. La description est réécrite par l'enveloppe
+# (scan-tools/dast/api_check.py) : l'outil ne connaît que les opérations permises.
+#
+# Gravités ≤ medium : aucun verdict ne change avec le gate par défaut.
+id: schemathesis
+name: Schemathesis
+description:
+  fr: Teste l'API d'une application en ligne à partir de sa description (OpenAPI, GraphQL). En production, seules les opérations de lecture sont appelées ; en recette, le mode actif les teste toutes.
+  en: Tests the API of an online application from its description (OpenAPI, GraphQL). In production only read operations are called; on staging, active mode tests them all.
+type: scanner
+categories: [dast]
+license:
+  spdx: MIT
+  url: https://github.com/schemathesis/schemathesis/blob/master/LICENSE
+  restrictions: none
+  notes: Schemathesis, jsonschema-rs, graphql-core (MIT) ; Hypothesis et certifi (MPL-2.0) ; requests et sortedcontainers (Apache-2.0) ; Werkzeug, click, idna (BSD-3-Clause) ; image de base python 3.13-slim (PSF-2.0, Debian).
+  verified_at: "2026-12-25"
+upstream:
+  homepage: https://github.com/schemathesis/schemathesis
+  source: https://github.com/schemathesis/schemathesis
+image_pending: true
+version: "4.36.5"
+resources: { min_ram_mb: 512, min_cpu: 1, disk_mb: 250 }
+hostname: null
+requires: { modules: [git-fetch], feeds: [], appliance: ">=1.6.16" }
+conflicts: []
+needs: { sysctl: {}, postgres: false }
+options:
+  type: object
+  additionalProperties: false
+  properties: {}
+scan:
+  inputs: [repo, archive]
+  command: ["python3", "-I", "/scanoria/api_check.py", "--out=/out/api.sarif"]
+  tool: dast
+  env:
+    PYTHONDONTWRITEBYTECODE: "1"
+  timeout_s: 1800
+  network: target
+  exit_codes_ok: [0]
+outputs:
+  sarif: { path: /out/api.sarif, version: "2.1.0" }
+testbed:
+  path: testbed/
+  expect:
+    # testbed/site/openapi.json : une réponse sans la propriété promise, une opération dite protégée ouverte à tous.
+    - { rule: schemathesis/response-mismatch, category: dast, min: 1 }
+    - { rule: schemathesis/auth-not-enforced, category: dast, min: 1 }
+health: { command: ["python3", "-I", "-c", "from importlib.metadata import version; print(version('schemathesis'))"] }
+upgrade: { policy: on-demand }

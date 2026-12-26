@@ -26,7 +26,7 @@ Une application qui sert de vrais utilisateurs ne se teste pas comme une recette
 | T8 | TLS, certificats et DNS | 1.6.11 |
 | T7 | Scripts et bibliothèques réellement servis | 1.6.13 |
 | T6 | Sessions et droits par rôle, avec deux comptes de test | 1.6.15 |
-| T5 | Tests d'API à partir de leur description | à suivre |
+| T5 | Tests d'API à partir de leur description | 1.6.16 |
 | T10 | Vérification immédiate d'une nouvelle faille exploitée | à suivre |
 | T9 | Version en ligne comparée à la version validée | à suivre |
 
@@ -155,3 +155,27 @@ Limites, rappelées sur l'écran : un script chargé par un autre script pendant
 ![Droits entre deux comptes de test](captures/applications-en-ligne/droits.webp)
 
 Limites : une application qui construit ses pages dans le navigateur n'est comparée que sur les adresses demandées à la connexion. Une page d'aide liée pour un seul compte peut être signalée à tort. Seules les lectures sont comparées : une action (création, suppression) ouverte à tort n'est pas testée.
+
+## 11. T5 : tests d'API
+
+- **Module `schemathesis`** (Schemathesis 4, MIT, image construite ; `scan-tools/dast/api_check.py`) : il part de la description OpenAPI ou Swagger que l'application publie à une adresse habituelle, sinon de celle du dépôt à laquelle l'application répond. Sans description, rien n'est testé et l'écran le dit.
+- **Description réécrite** : l'outil ne reçoit que les opérations permises, sans serveur déclaré, sans schéma de sécurité et sans référence vers un autre fichier ou une autre adresse. Une opération qui en dépend est dite « non testée ».
+- **Lecture seule** : sur une application permanente, toujours ; sur une recette, tant que le mode actif n'est pas confirmé. Seuls les `GET` sont appelés, avec des valeurs conformes. Une lecture dont l'adresse, le nom ou les valeurs proposées (exemples et valeurs par défaut compris) annoncent une action (« /vider », `?action=…`) est écartée.
+- **Complet** : recette éphémère et mode actif confirmé. Écritures, valeurs interdites et opérations GraphQL comprises. Une adresse de déconnexion n'est jamais appelée, pour garder la session du compte de test.
+- **Cadence** : 150 opérations au plus en production (400 en recette), par lots de vingt, au débit donné par la garde avant chaque lot. Les sondes que l'outil envoie d'habitude hors de la description sont retirées.
+- **Compte de test** : la session de T3 est utilisée si elle existe, et passe par un fichier privé du conteneur. Les opérations dites protégées sont aussi demandées sans elle.
+
+| Résultat | Gravité |
+|---|---|
+| `schemathesis/server-error` : une requête fait échouer le serveur | moyenne |
+| `schemathesis/auth-not-enforced` : dite protégée, elle rend des données sans connexion | moyenne |
+| `schemathesis/invalid-accepted` : valeur interdite acceptée (mode complet) | basse |
+| `schemathesis/response-mismatch` : réponse différente de la description | basse |
+| `schemathesis/graphql-introspection` : schéma GraphQL lisible par tous | basse |
+| `schemathesis/undocumented-status`, `content-type`, `description-public` | information |
+
+Une opération n'est dite « testée » que si elle a rendu une vraie réponse ou une erreur serveur. « Connexion demandée », « interdit », « introuvable », « valeur refusée » et les renvois sont comptés à part. Une description absente, ou à laquelle l'application ne répond pas, ne rend pas le test non concluant : l'écran dit que l'API n'a pas été testée. L'exemple joint à un résultat ne contient que des valeurs inventées par l'outil : celles qu'il a tirées d'une réponse sont remplacées par le nom du paramètre.
+
+![Tests de l'API d'une application](captures/applications-en-ligne/api.webp)
+
+Limites : la qualité du test suit celle de la description. Un `GET` qui modifie des données sans que son nom le dise reste possible. Une réponse vide, un compteur ou un message rendus sans connexion ne sont pas signalés, car rien ne dit qu'ils devraient être refusés. Une description YAML avec des clés de fusion (`<<`) n'est pas lue. Une API gRPC ou SOAP n'est pas testée.

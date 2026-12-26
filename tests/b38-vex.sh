@@ -46,7 +46,7 @@ CDX_JSF_SHA256=8bae002c25e723db7ee1f26afde680ae1a2b1a8f6b4b4b0fd65dc3becb090aae
 S="$WORK/schemas"
 mkdir -p "$S"
 fetch() { # url fichier empreinte
-	curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o "$S/$2" "$1"
+	curl --proto '=https' --tlsv1.2 -fsSL --retry 7 --retry-max-time 300 -o "$S/$2" "$1"
 	echo "$3  $S/$2" | sha256sum --check --strict --quiet
 }
 fetch "https://raw.githubusercontent.com/openvex/spec/$OPENVEX_COMMIT/openvex_json_schema.json" openvex.json "$OPENVEX_SHA256"

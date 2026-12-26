@@ -138,6 +138,10 @@ Avec un second compte de test (onglet « Connexion et surveillance ») et le mod
 « Sessions et droits par rôle », la page dit aussi si un compte peut lire les
 pages réservées à l'autre, et si la session est bien protégée.
 
+Avec le module « Schemathesis », l'onglet « Contrôles » montre enfin quelles
+opérations de l'API ont été testées, leurs défauts, et celles qui ne l'ont pas
+été avec la raison.
+
 ## 4. Lire les résultats
 
 **Résultats** réunit ce que tous les outils ont trouvé, dans un format

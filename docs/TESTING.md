@@ -149,6 +149,11 @@ application à deux comptes : lien caché, refus, contenu propre, cookies, duré
 déconnexion en recette et jamais en production, sessions transmises par le
 runner. Console : `online-roles`, `compte-de-test` et `applications`.
 
+`tests/b76-api.sh` (sans root) : module `schemathesis` (1.6.16) : description
+réécrite, lecture seule, états par opération, GraphQL. Vrai outil avec
+`SCANORIA_SCHEMATHESIS_PYTHON=<python qui a schemathesis>` (et `RECORD=1` pour
+refaire `recorded.sarif`). Console : `online-api` et `applications`.
+
 ### Agents IA, MCP et prompt de correction (1.4.14)
 
 `tests/b69-contexte.sh` (sans root) : contexte d'un résultat relu dans les

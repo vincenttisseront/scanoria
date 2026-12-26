@@ -43,7 +43,7 @@ PY="$ROOT/src/rootfs/usr/lib/scanoria/py"
 TMP=$(mktemp -d)
 NS=scanoria-b46
 VETH=scb46h
-read -r -a MODS <<< "${B46_MODULES:-zap online-check sslyze web-scripts roles-check nuclei}"
+read -r -a MODS <<< "${B46_MODULES:-zap online-check sslyze web-scripts roles-check schemathesis nuclei}"
 # Options de construction en plus (poste de développement derrière un mandataire, par exemple) ; vide en CI.
 read -r -a BUILD_OPTS <<< "${B46_BUILD_OPTS:-}"
 
@@ -69,7 +69,7 @@ uuid() { python3 -c 'import uuid; print(uuid.uuid4())'; }
 # Schéma SARIF 2.1.0 officiel (OASIS), épinglé par commit et empreinte (comme b31-live).
 SARIF_COMMIT=1742a253eb654bf8a4ed7c60eaef7412b2c23553
 SARIF_SHA256=c3b4bb2d6093897483348925aaa73af03b3e3f4bd4ca38cef26dcb4212a2682e
-curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o "$TMP/sarif-schema.json" \
+curl --proto '=https' --tlsv1.2 -fsSL --retry 7 --retry-max-time 300 -o "$TMP/sarif-schema.json" \
 	"https://raw.githubusercontent.com/oasis-tcs/sarif-spec/$SARIF_COMMIT/sarif-2.1/schema/sarif-schema-2.1.0.json"
 echo "$SARIF_SHA256  $TMP/sarif-schema.json" | sha256sum --check --strict --quiet
 
@@ -374,7 +374,7 @@ for id in "${MODS[@]}"; do
 		[[ "$id" == online-check ]] && expect "$id : routes du code comparées" \
 			"$(jq -c '.runs[0].properties.scanoria.online.routes.code | map([.path, .online != "skipped"])' "$S")" '[["/",true],["/panier",false]]'
 		[[ "$id" == web-scripts ]] && expect "$id : relevé des scripts rendu" "$(jq -c '.runs[0].properties.scanoria.online.scripts | [.complete, .third_total >= 0]' "$S")" '[true,true]'
-		for r in $([[ "$id" == online-check || "$id" == web-scripts || "$id" == roles-check ]] || jq -r '.testbed.expect[].rule' "$TMP/$id.json"); do
+		for r in $([[ "$id" == online-check || "$id" == web-scripts || "$id" == roles-check || "$id" == schemathesis ]] || jq -r '.testbed.expect[].rule' "$TMP/$id.json"); do
 			[[ "$(jq --arg r "$r" '[.runs[].results[]? | select(.ruleId == $r)] | length' "$S")" -gt 0 ]] && ok "$id : $r trouvé" || ko "$id : $r absent"
 		done
 		echo "     $id : règles trouvées $(jq -c '[.runs[].results[]?.ruleId] | group_by(.) | map({(.[0]): length}) | add' "$S")"

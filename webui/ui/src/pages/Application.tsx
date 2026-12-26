@@ -28,6 +28,7 @@ import { scanState } from '../components/dashboard/RecentScans'
 import { ErrorAlert } from '../components/ErrorAlert'
 import { AccessBadge, OpenFindings, shownState } from '../components/online/access'
 import { AccountPanel } from '../components/online/account'
+import { ApiPanel, type ApiView } from '../components/online/api'
 import { ChangesPanel, MonitoredBadge, MonitoringPanel } from '../components/online/monitoring'
 import { RolesPanel, type RolesView } from '../components/online/roles'
 import { RoutesPanel, type RoutesView } from '../components/online/routes'
@@ -40,7 +41,7 @@ import { useSession } from '../lib/session'
 import { useLiveQuery } from '../lib/useLiveQuery'
 import { PageFrame } from '../shell/PageFrame'
 
-interface Detail { application: OnlineApplication, scans: OnlineScan[], monitoring: Monitoring | null, account: TestAccount | null, second_account: SecondAccount | null, roles: RolesView | null, routes: RoutesView | null, tls: TlsView | null, scripts: ScriptsView | null, dns: DnsView | null, ready: string[] }
+interface Detail { application: OnlineApplication, scans: OnlineScan[], monitoring: Monitoring | null, account: TestAccount | null, second_account: SecondAccount | null, roles: RolesView | null, api: ApiView | null, routes: RoutesView | null, tls: TlsView | null, scripts: ScriptsView | null, dns: DnsView | null, ready: string[] }
 
 /** Faits mesurés d'un outil ; une mesure absente n'est pas affichée. */
 function ModuleFacts({ m }: { m: ModuleAccess }) {
@@ -146,6 +147,7 @@ function Content({ detail, reload }: { detail: Detail, reload: () => Promise<voi
           <DnsPanel dns={detail.dns} />
           <ScriptsPanel scripts={detail.scripts} ready={detail.ready.includes('web-scripts')} />
           <RolesPanel roles={detail.roles} ready={detail.ready.includes('roles-check')} hasAccount={detail.account !== null} hasSecond={detail.second_account !== null} />
+          <ApiPanel data={detail.api} ready={detail.ready.includes('schemathesis')} />
           <RoutesPanel routes={detail.routes} ready={detail.ready.includes('online-check')} />
         </>
       )}

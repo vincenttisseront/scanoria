@@ -64,7 +64,7 @@ yq() { python3 -c 'import json, sys, yaml; print(json.dumps(yaml.safe_load(open(
 BRANCH_TEST_IMAGE=docker.io/mc1arke/sonarqube-with-community-branch-plugin@sha256:c92397790a5bf959df7d80825272c48a64d0e894a8461ef7a55da0b94affb7eb
 SARIF_COMMIT=1742a253eb654bf8a4ed7c60eaef7412b2c23553
 SARIF_SHA256=c3b4bb2d6093897483348925aaa73af03b3e3f4bd4ca38cef26dcb4212a2682e
-curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o "$WORK/sarif-schema.json" \
+curl --proto '=https' --tlsv1.2 -fsSL --retry 7 --retry-max-time 300 -o "$WORK/sarif-schema.json" \
 	"https://raw.githubusercontent.com/oasis-tcs/sarif-spec/$SARIF_COMMIT/sarif-2.1/schema/sarif-schema-2.1.0.json"
 echo "$SARIF_SHA256  $WORK/sarif-schema.json" | sha256sum --check --strict --quiet
 

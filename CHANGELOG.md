@@ -10,6 +10,21 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.6.16 — non publiée
+
+### Ajouté
+- **Tests d'API** (T5, série « applications en ligne »), module **Schemathesis**
+  (MIT, image construite). L'appliance cherche la description OpenAPI publiée par
+  l'application, sinon celle du dépôt, et essaie ses opérations. Elle signale les
+  erreurs serveur, les opérations dites protégées qui répondent sans connexion et
+  les réponses qui ne suivent pas la description. Gravité `medium` au plus.
+- En production, seules les lectures sont appelées, sans celles dont le nom
+  annonce une action. Les écritures et GraphQL ne sont testés que sur une recette
+  éphémère, en mode actif confirmé.
+- Panneau « Tests de l'API » sur la page d'une application : ce qui a été testé,
+  ce qui ne l'a pas été et pourquoi. Une API GraphQL dont le schéma est lisible
+  par tous est signalée.
+
 ## 1.6.15 — non publiée
 
 ### Ajouté
