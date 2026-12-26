@@ -301,7 +301,7 @@ rc, run, r = go("graphql")
 check("GraphQL en recette : opérations testées, erreur signalée sans son message", r["graphql"]["tested"] and {(i["method"], i["path"]): i["state"] for i in r["items"]} == {("Query", "panne"): "tested", ("Query", "livres"): "tested", ("Mutation", "ajoute"): "tested"}
       and ("schemathesis/server-error", "medium") in rules(run) and "SECRET" not in json.dumps(run), (r, rules(run)))
 PYEOF
-	[[ -n "${RECORD:-}" ]] && sed "s#http://$(cat "$TMP/url")#https://192.0.2.10:8443#g; s#$(cat "$TMP/url")#192.0.2.10:8443#g" "$TMP/banc.json" > "$ROOT/modules/schemathesis/tests/recorded.sarif"
+	[[ -n "${RECORD:-}" ]] && sed "s#[a-z]*://$(cat "$TMP/url")#https://192.0.2.10:8443#g; s#$(cat "$TMP/url")#192.0.2.10:8443#g" "$TMP/banc.json" > "$ROOT/modules/schemathesis/tests/recorded.sarif"
 	key='[.runs[0].results[] | [.ruleId, .properties.severity]] | sort'
 	[[ "$(jq -c "$key" "$TMP/banc.json")" == "$(jq -c "$key" "$ROOT/modules/schemathesis/tests/recorded.sarif")" ]] && ok "banc d'essai : résultats de recorded.sarif" || ko "banc d'essai : résultats de recorded.sarif"
 	[[ ! -s "$TMP/err" ]] || tail -n 15 "$TMP/err"
