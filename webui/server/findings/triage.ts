@@ -20,6 +20,8 @@ import type { ScopeFilter, ScopeInfo } from '#shared/scope'
 import { scopeClause } from './scope'
 import type { CallState, VulnerableCall } from '#shared/vulnerable-call'
 import { callClause } from './vulnerable-call'
+import type { Endpoint, ProofFilter, ProofLevel } from '#shared/proofs'
+import { proofClause, proofLevelSql, provenSql } from './proofs'
 
 /** Statut effectif : une acceptation échue redevient « nouveau » d'elle-même. */
 export const EFFECTIVE_STATUS = `CASE WHEN f.status = 'accepted' AND f.status_until < current_date THEN 'new' ELSE f.status END`
@@ -43,6 +45,8 @@ export interface FindingFilter {
   scope?: ScopeFilter
   /** 1.6.8 (Q5) : fonction vulnérable appelée, composant importé, jamais importé, sans conclusion. */
   call?: CallState
+  /** 1.6.14 (Q10) : constaté aussi sur l'application en ligne. */
+  proof?: ProofFilter
   q?: string
   /** H3 (0.5) : EPSS minimal (0 à 1), CVE du catalogue KEV. */
   epss_min?: number
@@ -90,6 +94,10 @@ export interface FindingRow {
   scope?: ScopeInfo | null
   /** 1.6.8 (Q5) : fonction vulnérable cherchée dans le code ; null : jamais regardé. */
   vulnerable_call?: VulnerableCall | null
+  /** 1.6.14 (Q10) : lien le plus sûr avec un constat en ligne encore ouvert ; null ne dit rien. */
+  proof?: ProofLevel | null
+  /** 1.6.14 : route touchée par un résultat dynamique. */
+  endpoint?: Endpoint | null
   /** 1.1.11 : vu seulement dans l'historique Git ; commit où l'outil l'a vu. */
   historical?: boolean
   origin_commit?: string | null
@@ -147,6 +155,7 @@ export function findingsWhere(f: Omit<FindingFilter, 'limit' | 'offset'>, params
   if (f.validity) clauses.push(validityClause(f.validity))
   if (f.scope) clauses.push(scopeClause(f.scope))
   if (f.call) clauses.push(callClause(f.call))
+  if (f.proof) clauses.push(proofClause(f.proof))
   if (f.malicious !== undefined) add('f.malicious = ?', f.malicious)
   if (f.epss_min !== undefined) add('round(intel.epss::numeric, 6) >= ?::numeric', f.epss_min)
   if (f.kev !== undefined) clauses.push(f.kev ? 'intel.kev' : 'NOT intel.kev')
@@ -169,7 +178,7 @@ export function findingsWhere(f: Omit<FindingFilter, 'limit' | 'offset'>, params
 
 const listColumns = (list?: ListReasons) => `f.id, f.project_id, p.slug AS project_slug, p.name AS project_name, f.fingerprint, f.tool, f.rule_id,
   f.category, f.severity, f.native_severity, f.title, f.path, f.start_line, f.vuln_ids, f.package, f.malicious,
-  f.secret_type, f.secret_state, f.secret_validity, f.scope, f.vulnerable_call, f.historical, f.origin_commit, ${EFFECTIVE_STATUS} AS status, to_char(f.status_until, 'YYYY-MM-DD') AS status_until,
+  f.secret_type, f.secret_state, f.secret_validity, f.scope, f.vulnerable_call, ${proofLevelSql()} AS proof, f.endpoint, f.historical, f.origin_commit, ${EFFECTIVE_STATUS} AS status, to_char(f.status_until, 'YYYY-MM-DD') AS status_until,
   (${IS_NEW}) AS is_new,
   ${TS('f.created_at')} AS first_seen_at, ${TS('f.updated_at')} AS updated_at,
   ${INTEL_COLUMNS}, f.correlation_key,
@@ -208,7 +217,8 @@ const CALL_POINTS = `CASE WHEN f.vulnerable_call->>'state' = 'called' AND f.vuln
 const PRIORITY = `COALESCE(fc.score, 0) * 0.075 + ${CALL_POINTS} - ${SCOPE_POINTS} + CASE WHEN ${VULN_ROW} THEN COALESCE(round(intel.epss::numeric, 6), 0) * 10 + ${exploitPointsSql('intel')} / 25.0 + ${SEV_RANK} / 10.0 ELSE ${SEV_RANK} / 10.0 END`
 
 function orderBy(): string {
-  return 'ORDER BY x.malicious DESC, x.exploited DESC, x.priority DESC, x.sev_rank DESC, x.updated_at DESC, x.id'
+  // 1.6.14 (Q10) : un défaut constaté aussi en ligne passe avant les autres ; ne pas l'être ne fait rien perdre.
+  return 'ORDER BY x.malicious DESC, x.exploited DESC, COALESCE(x.proof = \'proven\', false) DESC, x.priority DESC, x.sev_rank DESC, x.updated_at DESC, x.id'
 }
 
 export async function listFindings(db: Queryable, filter: FindingFilter): Promise<{ items: FindingRow[], total: number, tests_hidden: number, masked: MaskedCounts }> {
@@ -229,7 +239,7 @@ export async function listFindings(db: Queryable, filter: FindingFilter): Promis
   const rows = await db.query<FindingRow & { sev_rank?: number, grp_rn?: number, priority?: number }>(
     `SELECT x.* FROM (
        SELECT ${listColumns(listReasons(filter))}, ${SEV_RANK} AS sev_rank, ${PRIORITY} AS priority,
-              row_number() OVER (${group} ORDER BY f.malicious DESC, ${filter.by_package ? 'COALESCE(intel.exploited, false) DESC, ' : ''}${SEV_RANK} DESC, f.id) AS grp_rn
+              row_number() OVER (${group} ORDER BY f.malicious DESC, ${filter.by_package ? 'COALESCE(intel.exploited, false) DESC, ' : ''}${provenSql()} DESC, ${SEV_RANK} DESC, f.id) AS grp_rn
          ${from}
      ) x ${filter.grouped ? 'WHERE x.grp_rn = 1' : ''}
      ${orderBy()}

@@ -8,6 +8,7 @@ import { getPool } from '../../utils/db'
 import { apiError, requireRole } from '../../utils/http'
 import { getFinding } from '../../findings/triage'
 import { findingRuleReliability } from '../../findings/rule-reliability'
+import { findingProofs } from '../../findings/proofs'
 import { uuidParam } from '../../findings/schemas'
 
 export default defineEventHandler(async (event) => {
@@ -16,5 +17,6 @@ export default defineEventHandler(async (event) => {
   const row = id ? await getFinding(getPool(), id) : null
   if (!row) throw apiError(404, 'E_NOT_FOUND')
   // 1.5.0 (Q9) : jugements des personnes sur les autres résultats de cette règle, dans ce projet.
-  return { ...row, rule_reliability: await findingRuleReliability(getPool(), row.id) }
+  const [rule_reliability, proofs] = await Promise.all([findingRuleReliability(getPool(), row.id), findingProofs(getPool(), row.id)])
+  return { ...row, rule_reliability, proofs }
 })

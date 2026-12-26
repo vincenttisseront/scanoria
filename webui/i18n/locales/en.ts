@@ -2661,6 +2661,18 @@ export default {
       none: 'No project.',
       select: 'Filter on this project',
     },
+    proof: {
+      filter: 'Observed online',
+      all: 'All',
+      filterName: { proven: 'Proven online', probable: 'Probable online', any: 'Proven or probable online' },
+      level: { proven: 'proven online', probable: 'probable online' },
+      levelHelp: { proven: 'A test of the application observed this flaw, and the affected route leads to this code, or the application responded to the test for this CVE', probable: 'A flaw of the same kind was observed on a route related to this code' },
+      seenOnline: 'Also observed on the running application',
+      inCode: 'Code involved',
+      param: 'field {name}',
+      basis: { route: 'Same kind of flaw, on the route whose function contains this code.', import: 'Same kind of flaw, on a route whose file imports this one.', cve: 'The application responded to the test for this CVE.' },
+      effect: 'A proven finding goes to the top of the list. Severity and verdict do not change. The version online may differ from the scanned code.',
+    },
     call: {
       filter: 'Vulnerable function',
       all: 'All',
@@ -4498,6 +4510,30 @@ export default {
   // 0.7 (B): bulk triage (F4), exception approval (F5, J15),
   // CODEOWNERS owners (F6), AI-drafted exceptions (I10).
   // 1.5.0 (Q9): measured rule reliability.
+  // 1.6.14 (Q10) : preuve croisée entre le code et l'application en ligne.
+  proofs: {
+    nav: 'Cross-checked flaws',
+    title: 'Cross-checked flaws',
+    help: 'A flaw read in the code and also observed on the running application, on the same route, should be fixed first. A flaw missing from this page is not cleared: its route may not have been tested.',
+    list: 'Flaws observed online',
+    listHelp: 'Proven: the data followed in the code enters through the attacked field, on the same route. Probable: same kind of flaw on a related route.',
+    seen: 'Observed on',
+    truncated: 'List limited to the first 500 links.',
+    empty: { title: 'No code flaw observed online', help: 'The comparison runs at the end of every scan, of the code and of the application. It needs an active test: in read-only mode, no attack is sent.' },
+    projects: 'What can be proven, per project',
+    projectsHelp: 'Only flaws that an online test can observe are counted: injections, injected scripts, redirects, file paths…',
+    candidates: { one: '{count} flaw that can be checked online', other: '{count} flaws that can be checked online' },
+    proven: { one: '{count} proven', other: '{count} proven' },
+    probable: { one: '{count} probable', other: '{count} probable' },
+    blocker: {
+      'none': 'The application is tested in active mode and its routes are known.',
+      'no-application': 'No online application is declared for this project.',
+      'never-reached': 'No test has reached the application yet.',
+      'passive-only': 'The application is tested in read-only mode: no attack is sent, so nothing can be proven except a CVE.',
+      'no-routes': 'No route was found in the code: no link can be made, except for a CVE.',
+    },
+    next: { 'no-application': 'Open the project', 'never-reached': 'See the applications', 'passive-only': 'See the applications', 'no-routes': 'Open the project' },
+  },
   variants: {
     nav: 'Variants',
     title: 'Variants',

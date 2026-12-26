@@ -267,6 +267,14 @@ Chaque résultat a un statut : `nouveau`, `confirmé`, `faux positif`,
   la fois, avec un motif. Une règle proposée par l'IA depuis la fiche et
   enregistrée par un administrateur y est suivie : le jeu de règles doit faire
   partie d'un profil pour servir.
+- **Preuves croisées** (menu *Suivi*) : les défauts lus dans le code et constatés
+  aussi sur l'application en ligne. *Prouvé en ligne* : la route touchée mène à ce
+  code et la donnée y entre par le champ attaqué, ou l'application a répondu au test d'une CVE.
+  *Probable* : même nature de faille, sur une route liée. Un résultat prouvé passe
+  en tête de liste ; la gravité et le verdict ne changent pas. Un défaut sans
+  preuve n'est pas innocenté : la page dit, par projet, ce qui empêche de prouver.
+  Il faut une application déclarée, testée en **mode actif**, et une analyse du
+  code. La version en ligne peut différer du code analysé.
 - **Couverture du code** (menu *Suivi*) : ce que vos outils savent vraiment
   chercher, d'après la dernière analyse de la branche par défaut. Un langage n'est
   couvert que si un outil a des règles pour lui ; la page en donne le nombre par

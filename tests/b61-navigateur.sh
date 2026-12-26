@@ -532,6 +532,10 @@ SARIF="$TMP/aout/browser-agent.sarif"
 r() { jq -c "[.runs[0].results[] | $1]" "$SARIF" 2> /dev/null; }
 expect "agent : XSS réfléchie du formulaire prouvée par le canari (vérifiée, high)" \
 	"$(r 'select(.ruleId == "browser-agent/cwe-79" and (.message.text | test("field .q. of /recherche.*reflected"))) | [.properties.severity, .properties["scanoria/verification"]]')" '[["high","verified"]]'
+expect "preuve croisée (Q10) : route et champ notés, méthode du formulaire, jamais la valeur" \
+	"$(r 'select(.ruleId == "browser-agent/cwe-79" and (.message.text | test("reflected|stored"))) | .properties["scanoria/endpoint"] | [.method, .path, .param, .observed]' | jq -c sort)" '[["GET","/recherche","q",true],["POST","/commentaires","texte",true]]'
+expect "preuve croisée (Q10) : rien pour un constat déclaré par le modèle" \
+	"$(r 'select(.ruleId == "browser-agent/ai-report" and (.properties | has("scanoria/endpoint"))) | .ruleId')" "[]"
 expect "agent : XSS stockée des commentaires prouvée au rechargement" \
 	"$(r 'select(.ruleId == "browser-agent/cwe-79" and (.message.text | test("texte.*/commentaires.*stored"))) | .properties["scanoria/verification"]')" '["verified"]'
 expect "agent : XSS injectée par le modèle prouvée par la boîte de dialogue" \

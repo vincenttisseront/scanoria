@@ -24,9 +24,12 @@
 //   développement, d'après les verrous et les images du dépôt (scope.ts ; liste
 //   seulement : jamais quand on filtre sur la portée).
 // Jamais masqué tant qu'il est ouvert : un paquet malveillant, un secret, une
-// vulnérabilité exploitée, un résultat critique, ni un résultat qui bloque le
+// vulnérabilité exploitée, un résultat critique, un défaut constaté aussi sur
+// l'application en ligne (1.6.14, proofs.ts), ni un résultat qui bloque le
 // verdict de la dernière analyse qui l'a vu. Affichage seulement : le quality
 // gate ne lit rien d'ici.
+
+import { provenSql } from './proofs'
 
 export const MASK_REASONS = ['closed', 'to-revoke', 'annotated', 'not-applicable', 'demoted', 'already-fixed', 'awaiting-fix', 'dev-only', 'minor', 'practice'] as const
 export type MaskReason = typeof MASK_REASONS[number]
@@ -154,7 +157,7 @@ const LIST_DEFAULTS: ListReasons = { minor: true, practice: true, toRevoke: true
 
 /** Résultats ouverts jamais masqués, avec blockingSql. */
 export function neverMaskedSql(f = 'f', intel = 'intel'): string {
-  return `(${f}.malicious OR ${f}.secret_type IS NOT NULL OR ${f}.severity = 'critical' OR COALESCE(${intel}.exploited, false))`
+  return `(${f}.malicious OR ${f}.secret_type IS NOT NULL OR ${f}.severity = 'critical' OR COALESCE(${intel}.exploited, false) OR ${provenSql(f)})`
 }
 
 /**

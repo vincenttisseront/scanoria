@@ -16,6 +16,7 @@ export const REACT_ROUTES = [
   '/findings/protections',
   '/findings/coverage',
   '/findings/variants',
+  '/findings/proofs',
   '/findings/counter-review',
   '/system/about',
   '/help/glossary',

@@ -179,6 +179,7 @@ const navItems = computed<NavEntry[]>(() => {
       session.can('admin') && { label: t('triage.approvals.nav'), icon: 'i-lucide-stamp', to: '/findings/approvals', active: under('/findings/approvals'), badge: pendingBadge },
       { label: t('reliability.nav'), icon: 'i-lucide-target', to: '/findings/reliability' },
       { label: t('variants.nav'), icon: 'i-lucide-copy', to: '/findings/variants' },
+      { label: t('proofs.nav'), icon: 'i-lucide-link-2', to: '/findings/proofs' },
       { label: t('protections.nav'), icon: 'i-lucide-filter', to: '/findings/protections' },
       { label: t('codeCoverage.nav'), icon: 'i-lucide-languages', to: '/findings/coverage' },
       { label: t('components.nav'), icon: 'i-lucide-boxes', to: '/components', active: under('/components') },

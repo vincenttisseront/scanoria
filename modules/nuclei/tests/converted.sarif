@@ -10,7 +10,7 @@
    "properties": {
     "scanoria": {
      "truncated": false,
-     "wrapper": "1.1.0"
+     "wrapper": "1.2.0"
     }
    },
    "results": [
@@ -23,6 +23,12 @@
       "scanoriaDast/v1": "84acddf83fb853e8897124582c97007d"
      },
      "properties": {
+      "scanoria/endpoint": {
+       "method": null,
+       "observed": true,
+       "param": null,
+       "path": "/"
+      },
       "severity": "info",
       "url": "https://192.0.2.10:8443/"
      },
@@ -37,6 +43,12 @@
       "scanoriaDast/v1": "f93803cfa8cf5edca4493077c3b8f280"
      },
      "properties": {
+      "scanoria/endpoint": {
+       "method": null,
+       "observed": true,
+       "param": null,
+       "path": "/"
+      },
       "severity": "info",
       "url": "https://192.0.2.10:8443/"
      },
@@ -60,6 +72,12 @@
       "scanoriaDast/v1": "3d849ae5cea9a299eabf29e39c3fdc90"
      },
      "properties": {
+      "scanoria/endpoint": {
+       "method": null,
+       "observed": true,
+       "param": null,
+       "path": "/.env"
+      },
       "severity": "high",
       "url": "https://192.0.2.10:8443/.env"
      },

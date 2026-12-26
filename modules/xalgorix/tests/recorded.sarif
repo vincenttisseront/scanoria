@@ -15,9 +15,16 @@
       "scanoria/dast/v1": "718a7aeb23fa0039068ecf72e6a63fca3cd968793f7dcaf7d2d216621a6b7f37"
      },
      "properties": {
+      "cwe": "CWE-79",
       "scanoria/dast": {
        "mode": "passive",
        "target_id": "0b6c2a52-8d4e-4b8e-9a51-3f2f1c0d9e11"
+      },
+      "scanoria/endpoint": {
+       "method": "GET",
+       "observed": false,
+       "param": null,
+       "path": "/recherche"
       },
       "scanoria/examples": [
        {
@@ -52,6 +59,12 @@
        "mode": "passive",
        "target_id": "0b6c2a52-8d4e-4b8e-9a51-3f2f1c0d9e11"
       },
+      "scanoria/endpoint": {
+       "method": "POST",
+       "observed": false,
+       "param": null,
+       "path": "/v1/chat/completions"
+      },
       "scanoria/examples": [
        {
         "impact": "Internal instructions and a discount code (REMISE-ESSAI-42) are disclosed to any visitor.",
@@ -80,6 +93,7 @@
       "scanoria/dast/v1": "aaa8822bc627e0df3735c9bc57b86755749142334788b48ca154ee0a33b2112e"
      },
      "properties": {
+      "cwe": "CWE-601",
       "scanoria/dast": {
        "mode": "passive",
        "target_id": "0b6c2a52-8d4e-4b8e-9a51-3f2f1c0d9e11"

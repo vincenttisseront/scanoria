@@ -55,7 +55,7 @@ import urllib.parse
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import guard as dast_guard  # noqa: E402
 
-TOOL_VERSION = "1.1.0"
+TOOL_VERSION = "1.2.0"
 TMP = None   # dossier privé (0700) créé par main() dans le /tmp du conteneur
 OUT_DIR = "/out"
 NUCLEI_TEMPLATES = "/feeds/nuclei-templates"
@@ -193,10 +193,26 @@ def fingerprint(*parts):
     return hashlib.sha256("\x1f".join(parts).encode("utf-8", "replace")).hexdigest()[:32]
 
 
-def result(rule_id, level, text, url, fp_parts):
+def endpoint(url, method=None, param=None, observed=True):
+    """Route touchée par un constat, relue par la console (1.6.14, Q10) ; None si l'URL n'a pas de chemin lisible.
+
+    observed est faux quand l'outil lui-même se dit peu sûr."""
+    try:
+        u = urllib.parse.urlsplit(url)
+    except ValueError:
+        return None
+    if u.scheme not in ("http", "https"):
+        return None
+    return {"method": method or None, "path": (u.path or "/")[:1024], "param": param or None, "observed": bool(observed)}
+
+
+def result(rule_id, level, text, url, fp_parts, **seen):
     res = {"ruleId": rule_id, "level": level, "message": {"text": text[:MAX_TEXT]},
            "partialFingerprints": {"scanoriaDast/v1": fingerprint(rule_id, *fp_parts)},
            "properties": {"url": strip_query(url)}}
+    ep = endpoint(url, **seen)
+    if ep:
+        res["properties"]["scanoria/endpoint"] = ep
     loc = url_location(url)
     if loc:
         res["locations"] = [{"physicalLocation": {"artifactLocation": {"uri": loc}}}]
@@ -260,7 +276,8 @@ def convert_zap(doc, secrets=()):
                 text = "%s — %s %s" % (name, method, strip_query(url))
                 if param:
                     text += " (%s)" % param
-                r = result(rid, LEVELS[sev], text, url, (method, strip_query(url), param))
+                r = result(rid, LEVELS[sev], text, url, (method, strip_query(url), param), method=method, param=param,
+                           observed=str(a.get("confidence")) not in ("0", "1"))   # faux positif déclaré, confiance basse
                 r["properties"]["severity"] = sev
                 results.append(r)
     ordered = sorted(rules.values(), key=lambda r: r["id"])

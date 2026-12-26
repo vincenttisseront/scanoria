@@ -202,7 +202,7 @@ describe('mise en page principale', () => {
       'Résultats',
       'Applications en ligne',
       'Veille',
-      { Suivi: ['Exceptions à approuver', 'Fiabilité des règles', 'Variantes', 'Protections', 'Couverture du code', 'Composants', 'Rapports', 'Santé des analyses'] },
+      { Suivi: ['Exceptions à approuver', 'Fiabilité des règles', 'Variantes', 'Preuves croisées', 'Protections', 'Couverture du code', 'Composants', 'Rapports', 'Santé des analyses'] },
       { Politiques: ['Quality gates', 'Profils', 'Jeux de règles', 'Licences'] },
       '# Modules',
       'Catalogue',

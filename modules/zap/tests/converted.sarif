@@ -10,7 +10,7 @@
    "properties": {
     "scanoria": {
      "truncated": false,
-     "wrapper": "1.1.0"
+     "wrapper": "1.2.0"
     }
    },
    "results": [
@@ -23,6 +23,12 @@
       "scanoriaDast/v1": "04fc91960646afd625632d70da37c9a4"
      },
      "properties": {
+      "scanoria/endpoint": {
+       "method": "GET",
+       "observed": true,
+       "param": null,
+       "path": "/"
+      },
       "severity": "medium",
       "url": "https://192.0.2.10:8443/"
      },
@@ -46,6 +52,12 @@
       "scanoriaDast/v1": "e7b728bbb15bb46208ac86b3c9a5ef60"
      },
      "properties": {
+      "scanoria/endpoint": {
+       "method": "GET",
+       "observed": true,
+       "param": null,
+       "path": "/connexion.html"
+      },
       "severity": "medium",
       "url": "https://192.0.2.10:8443/connexion.html"
      },
@@ -69,6 +81,12 @@
       "scanoriaDast/v1": "a7d7510540b7fbc379fa938de7f8043c"
      },
      "properties": {
+      "scanoria/endpoint": {
+       "method": "GET",
+       "observed": true,
+       "param": "x-content-type-options",
+       "path": "/app.js"
+      },
       "severity": "low",
       "url": "https://192.0.2.10:8443/app.js"
      },
@@ -92,6 +110,12 @@
       "scanoriaDast/v1": "1d6719492298d73d3b859d831404c06e"
      },
      "properties": {
+      "scanoria/endpoint": {
+       "method": "GET",
+       "observed": true,
+       "param": null,
+       "path": "/robots.txt"
+      },
       "severity": "low",
       "url": "https://192.0.2.10:8443/robots.txt"
      },
