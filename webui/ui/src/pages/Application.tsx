@@ -27,6 +27,7 @@ import { accessConclusive, accessReasonText, SCAN_ID_HEADER, type ModuleAccess, 
 import type { CveCheck } from '#shared/online-cves'
 import type { VersionSource } from '#shared/online-version'
 import { scanState } from '../components/dashboard/RecentScans'
+import { ConfirmDialog } from '../components/ConfirmDialog'
 import { ErrorAlert } from '../components/ErrorAlert'
 import { AccessBadge, OpenFindings, shownState } from '../components/online/access'
 import { AccountPanel } from '../components/online/account'
@@ -256,7 +257,60 @@ function TestButton({ app, onStarted }: { app: OnlineApplication, onStarted: () 
       setBusy(false)
     }
   }
-  return <Button label={t('online.test')} variant="primary" size="sm" isLoading={busy} onClick={() => void start()} />
+  return (
+    <HStack gap={2}>
+      <Button label={t('online.test')} variant="primary" size="sm" isLoading={busy} onClick={() => void start()} />
+      <ActiveTestButton app={app} onStarted={onStarted} />
+    </HStack>
+  )
+}
+
+/**
+ * 1.6.19 : test actif (agent navigateur…) d'une application confirmée en actif, par une personne admin, après
+ * une modale qui dit ce qui part vers la cible ; avertissement en plus pour une cible permanente.
+ */
+function ActiveTestButton({ app, onStarted }: { app: OnlineApplication, onStarted: () => Promise<void> }) {
+  const { t, te } = useI18n()
+  const { api, can, errorMessage } = useSession()
+  const showToast = useToast()
+  const [open, setOpen] = useState(false)
+  const [busy, setBusy] = useState(false)
+  if (!can('admin') || app.mode !== 'active') return null
+  async function start() {
+    setBusy(true)
+    try {
+      await api(`/api/dast/targets/${encodeURIComponent(app.id)}/scans`, { method: 'POST', body: { mode: 'active' } })
+      setOpen(false)
+      showToast({ body: t('online.testActiveStarted', { name: app.name }) })
+      await onStarted()
+    }
+    catch (err) {
+      const reason = err instanceof ApiError ? err.reason : undefined
+      showToast({ type: 'error', body: reason && te(`dast.reasons.${reason}`) ? t(`dast.reasons.${reason}`) : errorMessage(err) })
+    }
+    finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <>
+      <Button label={t('online.testActive')} variant="secondary" size="sm" onClick={() => setOpen(true)} data-testid="test-active" />
+      <ConfirmDialog
+        isOpen={open}
+        onOpenChange={setOpen}
+        title={t('online.testActiveTitle', { name: app.name })}
+        body={t('online.testActiveBody', { url: app.url })}
+        confirmLabel={t('online.testActive')}
+        isDestructive
+        isLoading={busy}
+        onConfirm={() => void start()}
+      >
+        {app.kind === 'permanent' && (
+          <Banner status="error" title={t('dast.scanModal.permanentWarning', { url: app.url })} collapsible={false} data-testid="test-active-permanent" />
+        )}
+      </ConfirmDialog>
+    </>
+  )
 }
 
 export default function ApplicationPage() {

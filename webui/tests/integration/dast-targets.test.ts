@@ -366,8 +366,14 @@ describe.skipIf(!DATABASE_URL)('cibles DAST (PostgreSQL réel)', () => {
     await confirmActiveMode(db.pool, target.id, { confirm: true, url: target.url }, actor())
     expect((await call(path, 'admin', { method: 'POST', json: { project_id: project, mode: 'active' } })).status).toBe(202)
     await expect(launchDastScan(db.pool, target.id, { projectId: project, mode: 'passive' }, actor('agent'))).rejects.toMatchObject({ reason: 'not-human' })
+    // 1.6.19 : seul un module actif (agent navigateur) installé : un test passif serait accepté sans rien tester.
+    const browserOnly = async () => [{ id: 'browser-agent', name: 'Agent navigateur', ai: true, constraints: { llm_app: false, kinds: ['permanent' as const, 'ephemeral' as const], created_via: ['manual' as const, 'surface' as const, 'recette' as const], modes: ['active' as const] } }]
+    await expect(launchDastScan(db.pool, target.id, { projectId: project, mode: 'passive' }, actor(), browserOnly)).rejects.toMatchObject({ reason: 'passive-no-module' })
+    expect((await launchDastScan(db.pool, target.id, { projectId: project, mode: 'active' }, actor(), browserOnly)).number).toBeGreaterThan(0)
+    const withZap = async () => [...await browserOnly(), { id: 'zap', name: 'ZAP', ai: false, constraints: null }]
+    expect((await launchDastScan(db.pool, target.id, { projectId: project, mode: 'passive' }, actor(), withZap)).number).toBeGreaterThan(0)
     const audit = await db.pool.query<{ n: number }>(`SELECT count(*)::int AS n FROM audit_log WHERE action = 'dast.scan.request' AND outcome = 'success'`)
-    expect(audit.rows[0]!.n).toBe(2)
+    expect(audit.rows[0]!.n).toBe(4)
   })
 
   it('nouvelle résolution : demande déposée, acceptation explicite des nouvelles adresses', async () => {
