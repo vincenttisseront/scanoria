@@ -10,6 +10,7 @@
 import type { Queryable } from '../utils/db'
 import { notify, type NotifyData, type NotifyItem } from '../notify/index'
 import { accessConclusive, worstAccess, type AccessState } from '#shared/online'
+import { parseCves } from '#shared/online-cves'
 import { changesOf } from './changes'
 
 export async function monitoredTarget(db: Queryable, scanId: string): Promise<string | null> {
@@ -21,10 +22,35 @@ export async function monitoredTarget(db: Queryable, scanId: string): Promise<st
 async function accessBeforeAndNow(db: Queryable, targetId: string, scanId: string): Promise<{ now: AccessState | null, before: AccessState | null }> {
   const { rows } = await db.query<{ id: string, states: AccessState[] }>(
     `SELECT s.id::text, array_agg(a.state) AS states FROM scans s JOIN dast_access a ON a.scan_id = s.id
-      WHERE s.dast_target_id = $1 AND (s.queued_at, s.number) <= (SELECT queued_at, number FROM scans WHERE id = $2)
+      WHERE s.dast_target_id = $1 AND s.dast_cves IS NULL AND (s.queued_at, s.number) <= (SELECT queued_at, number FROM scans WHERE id = $2)
       GROUP BY s.id ORDER BY s.queued_at DESC, s.number DESC LIMIT 2`, [targetId, scanId])
   if (rows[0]?.id !== scanId) return { now: null, before: null }
   return { now: worstAccess(rows[0].states), before: rows[1] ? worstAccess(rows[1].states) : null }
+}
+
+/** 1.6.17 (T10) : application d'un contrôle ciblé ; null pour toute autre analyse. */
+export async function targetedApplication(db: Queryable, scanId: string): Promise<string | null> {
+  const { rows } = await db.query<{ id: string }>('SELECT dast_target_id::text AS id FROM scans WHERE id = $1 AND dast_cves IS NOT NULL AND dast_target_id IS NOT NULL', [scanId])
+  return rows[0]?.id ?? null
+}
+
+/** Fin d'un contrôle ciblé : un message seulement si une faille exploitée a été vue, une fois par jour au plus pour les mêmes. */
+export async function notifyExploits(db: Queryable, targetId: string, scanId: string, projectId: string, data: Pick<NotifyData, 'project' | 'scan'>): Promise<void> {
+  const target = (await db.query<{ name: string }>('SELECT name FROM dast_targets WHERE id = $1', [targetId])).rows[0]
+  const fact = (await db.query<{ data: unknown }>(`SELECT data FROM dast_facts WHERE scan_id = $1 AND kind = 'cves'`, [scanId])).rows[0]
+  const found = parseCves(fact?.data)?.items.filter(i => i.state === 'found').map(i => i.cve) ?? []
+  if (!target || !found.length) return
+  const { rows } = await db.query<{ id: string, title: string, severity: string }>(
+    `SELECT f.id::text, f.title, f.severity FROM scan_findings sf JOIN findings f ON f.id = sf.finding_id
+      WHERE sf.scan_id = $1 AND f.category = 'dast' ORDER BY f.title LIMIT 20`, [scanId])
+  await notify(db, {
+    event: 'online.changed', projectId, dedupKey: `online.exploited:${targetId}:${new Date().toISOString().slice(0, 10)}:${found.join(',')}`.slice(0, 200),
+    data: {
+      ...data, title: target.name, link: `/applications/${targetId}`,
+      items: rows.map(f => ({ kind: 'finding' as const, id: f.id, label: f.title.slice(0, 200), severity: f.severity })),
+      facts: { application: target.name, online_exploited: found.slice(0, 10).join(', ') },
+    },
+  })
 }
 
 export async function notifyMonitoring(db: Queryable, targetId: string, scanId: string, projectId: string, data: Pick<NotifyData, 'project' | 'scan'>): Promise<void> {

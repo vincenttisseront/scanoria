@@ -442,7 +442,7 @@ export async function finalizeScanFindings(db: Db, scanId: string, opts: { compl
     // sinon un téléversement rendrait « nouveaux » tous les résultats suivants.
     const prev = await q.query<{ id: string }>(
       `SELECT s.id FROM scans s, (SELECT queued_at, trigger, dast_target_id, dast_mode FROM scans WHERE id = $3) cur
-        WHERE s.project_id = $1 AND s.ref = $2 AND s.id <> $3 AND s.status = 'done' AND s.trigger NOT IN ('trial', 'local')
+        WHERE s.project_id = $1 AND s.ref = $2 AND s.id <> $3 AND s.status = 'done' AND s.trigger NOT IN ('trial', 'local') AND s.dast_cves IS NULL
           AND s.queued_at <= cur.queued_at
           AND (s.trigger = 'external') = (cur.trigger = 'external')
           -- 1.6.2 : un test d'application se compare au précédent de la même application dans le même
@@ -465,7 +465,9 @@ export async function finalizeScanFindings(db: Db, scanId: string, opts: { compl
       [scan.id, prevId],
     )
     let fixedCount = 0
-    if (opts.complete && prevId) {
+    // 1.6.17 (T10) : un contrôle ciblé n'a passé que quelques modèles, il ne corrige rien.
+    const targeted = (await q.query('SELECT 1 FROM scans WHERE id = $1 AND dast_cves IS NOT NULL', [scan.id])).rowCount
+    if (opts.complete && prevId && !targeted) {
       const fixed = await q.query(
         `UPDATE findings f SET status = 'fixed', status_until = NULL, status_by = NULL, status_at = now(), updated_at = now()
           WHERE f.project_id = $1
@@ -478,8 +480,15 @@ export async function finalizeScanFindings(db: Db, scanId: string, opts: { compl
             -- 1.6.2 : ce qu'une protection ou une page de connexion cache n'est pas corrigé (même règle que online/changes.ts).
             AND NOT EXISTS (SELECT 1 FROM dast_access a WHERE a.scan_id = $2 AND a.module_id = f.tool
                               AND (a.state <> 'reached' OR a.detail->'session'->>'during' = 'false'))
-            AND EXISTS (SELECT 1 FROM scan_findings p WHERE p.scan_id = $3 AND p.finding_id = f.id)
+            AND EXISTS (SELECT 1 FROM scan_findings p WHERE p.finding_id = f.id AND (p.scan_id = $3
+                  -- 1.6.17 (T10) : ou vu entre-temps par un contrôle ciblé de la même application.
+                  OR p.scan_id IN (SELECT c.id FROM scans c JOIN scans cur ON cur.id = $2
+                                    WHERE c.dast_cves IS NOT NULL AND c.dast_target_id = cur.dast_target_id AND c.queued_at <= cur.queued_at)))
             AND NOT EXISTS (SELECT 1 FROM scan_findings sf WHERE sf.scan_id = $2 AND sf.finding_id = f.id)
+            -- 1.6.17 (T10) : faille exploitée que ce test n'a pas pu revérifier (modèle trop risqué, retiré, application en partie cachée).
+            AND NOT EXISTS (SELECT 1 FROM dast_facts df, jsonb_array_elements(df.data->'items') i
+                             WHERE df.scan_id = $2 AND df.kind = 'cves' AND i->>'state' <> 'no-match' AND f.category = 'dast'
+                               AND (i->>'cve' = ANY (f.vuln_ids) OR substring(f.rule_id FROM 'nuclei/(.*)') IN (SELECT jsonb_array_elements_text(i->'templates'))))
             -- 1.1.26 : une branche ou une PR qui ne voit plus un résultat ne le
             -- corrige pas s'il est encore dans la dernière analyse de la branche
             -- par défaut (la ligne est partagée : il oscillerait corrigé / nouveau).

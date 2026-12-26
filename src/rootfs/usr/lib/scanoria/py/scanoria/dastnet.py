@@ -45,6 +45,7 @@ NFT_TEMPLATE = os.path.join(common.SHARE_DIR, "nftables", "scanoria-dast.nft")
 NETWORK_RE = re.compile(r"scanoria-dast-(testbed)?[0-9a-f]{2,8}-[0-9]{1,2}\Z")
 PROBE_TIMEOUT = 10
 ROUTES_MODULE = "online-check"   # seul module qui reçoit les routes du code
+CVES_MODULE = "nuclei"           # seul module qui reçoit les CVE à vérifier
 TMP_SIZE = "1g"
 
 
@@ -271,6 +272,9 @@ class Lease:
         if self.m.get("id") == ROUTES_MODULE and isinstance(self.d.get("routes"), dict):
             # 1.6.9 (T4) : routes du code, par nom comme le reste (trop longues pour l'argv).
             out["SCANORIA_DAST_ROUTES"] = json.dumps(self.d["routes"], separators=(",", ":"))
+        if self.m.get("id") == CVES_MODULE and isinstance(self.d.get("cves"), dict):
+            # 1.6.17 (T10) : CVE à haut risque de la veille, à vérifier seules ou en premier.
+            out["SCANORIA_DAST_CVES"] = json.dumps(self.d["cves"], separators=(",", ":"))
         return out
 
     def secrets(self):

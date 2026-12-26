@@ -154,6 +154,11 @@ réécrite, lecture seule, états par opération, GraphQL. Vrai outil avec
 `SCANORIA_SCHEMATHESIS_PYTHON=<python qui a schemathesis>` (et `RECORD=1` pour
 refaire `recorded.sarif`). Console : `online-api` et `applications`.
 
+`tests/b77-failles-exploitees.sh` (sans root) : failles exploitées vérifiées en
+ligne (1.6.17) : modèles choisis par CVE, six états, contrôle ciblé et test
+complet avec un faux Nuclei, liste hostile, relevé de la dernière version des
+modèles. Console : `failles-exploitees`, `dast-worker` et `applications`.
+
 ### Agents IA, MCP et prompt de correction (1.4.14)
 
 `tests/b69-contexte.sh` (sans root) : contexte d'un résultat relu dans les

@@ -36,8 +36,9 @@ export interface EnqueueScanInput {
    * 0.10 (A, contrat 49) : cible DAST visée et mode demandé, autorisés par
    * authorizeDastScan dans la même transaction. Sans ce champ, un profil qui
    * couvre la catégorie dast prend la cible active du projet, en mode passif.
+   * cves (1.6.17, T10) : contrôle ciblé, seuls les modèles Nuclei de ces CVE.
    */
-  dast?: { targetId: string, mode: DastMode } | null
+  dast?: { targetId: string, mode: DastMode, cves?: string[] } | null
   /** 1.1.40 : aucun DAST demandé au lancement (« Aucune cible »), même si le profil le couvre. */
   noDast?: boolean
 }
@@ -137,13 +138,14 @@ export async function enqueueScan(db: Db, input: EnqueueScanInput): Promise<Enqu
     let gateId = project.gate_id
     let plan: unknown = null
     let replayedDast: DastChoice = null
+    let cves = input.dast?.cves ?? null
     // Archive : la dernière téléversée du projet (projects.upload_id, migration 004).
     const projectUpload = typeof project.extra.upload_id === 'string' ? project.extra.upload_id : null
     let uploadId: string | null = project.source_kind === 'archive' ? projectUpload : null
 
     if (input.trigger === 'replay') {
-      const o = await client.query<{ commit_sha: string | null, ref: string, profile_id: string, gate_id: string, plan: unknown, upload_id: string | null, dast_target_id: string | null, dast_mode: DastMode | null }>(
-        `SELECT commit_sha, ref, profile_id, gate_id, plan, upload_id, dast_target_id::text, dast_mode FROM scans
+      const o = await client.query<{ commit_sha: string | null, ref: string, profile_id: string, gate_id: string, plan: unknown, upload_id: string | null, dast_target_id: string | null, dast_mode: DastMode | null, dast_cves: string[] | null }>(
+        `SELECT commit_sha, ref, profile_id, gate_id, plan, upload_id, dast_target_id::text, dast_mode, dast_cves FROM scans
           WHERE id = $1 AND project_id = $2 AND trigger NOT IN ('trial', 'verify', 'remediation', 'local')`,
         [input.replayOf, project.id])
       const orig = o.rows[0]
@@ -155,6 +157,7 @@ export async function enqueueScan(db: Db, input: EnqueueScanInput): Promise<Enqu
       gateId = orig.gate_id
       plan = orig.plan
       uploadId = orig.upload_id
+      cves = orig.dast_cves
       if (orig.dast_target_id) replayedDast = { targetId: orig.dast_target_id, mode: orig.dast_mode ?? 'passive' }
     }
     else {
@@ -204,16 +207,28 @@ export async function enqueueScan(db: Db, input: EnqueueScanInput): Promise<Enqu
       }
     }
 
+    // 1.6.17 (T10) : un seul contrôle ciblé à la fois par application, même demandé deux fois au même instant.
+    if (dast && cves?.length) {
+      const busy = await client.query(`SELECT 1 FROM scans WHERE dast_target_id = $1 AND dast_cves IS NOT NULL AND status IN ('queued', 'dispatched', 'running', 'ingesting')`, [dast.targetId])
+      if (busy.rowCount) throw new EnqueueScanError('E_SCAN_DAST', 'already-running')
+    }
+
     const ins = await client.query<{ id: string, number: number }>(
       `INSERT INTO scans (project_id, number, trigger, priority, ref, commit_sha, upload_id, profile_id, gate_id,
-                          plan, replay_of, requested_by, api_token_id, pull_request, incremental, dast_target_id, dast_mode)
+                          plan, replay_of, requested_by, api_token_id, pull_request, incremental, dast_target_id, dast_mode, dast_cves)
        VALUES ($1, (SELECT COALESCE(max(number), 0) + 1 FROM scans WHERE project_id = $1),
-               $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+               $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
        RETURNING id, number`,
       [project.id, input.trigger, priority, ref, commit, uploadId, profileId, gateId,
         plan === null ? null : JSON.stringify(plan), input.replayOf ?? null, input.requestedBy ?? null, input.apiTokenId ?? null,
         input.pullRequest ? JSON.stringify(input.pullRequest) : null, !!input.pullRequest && input.incremental === true,
-        dast?.targetId ?? null, dast?.mode ?? null])
+        dast?.targetId ?? null, dast?.mode ?? null, dast && cves?.length ? cves : null])
+    // 1.6.17 (T10) : failles prises par ce contrôle, dans la même transaction.
+    if (dast && cves?.length) {
+      await client.query(
+        'UPDATE dast_cve_checks SET scan_id = $3, requested_at = now(), hold = NULL WHERE target_id = $1 AND cve = ANY($2::text[])',
+        [dast.targetId, cves, ins.rows[0]!.id])
+    }
     await client.query('COMMIT')
     return { scanId: ins.rows[0]!.id, number: ins.rows[0]!.number, merged: false }
   }

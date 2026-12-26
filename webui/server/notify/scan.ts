@@ -9,7 +9,7 @@
 
 import type { Queryable } from '../utils/db'
 import { notify, type NotifyData, type NotifyItem } from './index'
-import { monitoredTarget, notifyMonitoring } from '../online/notify'
+import { monitoredTarget, notifyMonitoring, notifyExploits, targetedApplication } from '../online/notify'
 import type { FailureCause } from './render'
 import { DIAGNOSE_FAILED_STATES } from '../ai/tasks/diagnose'
 
@@ -92,7 +92,9 @@ export async function notifyScan(db: Queryable, scanId: string): Promise<void> {
       : []
     // 1.6.2 (T2) : un test de surveillance ne signale que les écarts ; une panne d'outil reste signalée.
     const monitored = await monitoredTarget(db, s.id)
-    if (monitored) {
+    // 1.6.17 (T10) : un contrôle ciblé ne signale qu'une faille vue.
+    const targeted = await targetedApplication(db, s.id)
+    if (monitored || targeted) {
       const notReached = new Set((await db.query<{ module_id: string }>(
         `SELECT module_id FROM dast_access WHERE scan_id = $1 AND state IN ('blocked', 'degraded', 'unreachable', 'login-failed')`, [scanId])).rows.map(r => r.module_id))
       failed = failed.filter(m => !notReached.has(m.module_id))
@@ -103,10 +105,14 @@ export async function notifyScan(db: Queryable, scanId: string): Promise<void> {
         ...base, event: 'scan.failed', dedupKey: `scan.failed:${s.id}`,
         data: {
           ...base.data,
-          facts: { cause: failureCause(failed, s.error), failed_modules: monitored && failed.length < 20 ? failed.length : failed[0]?.total ?? 0, error: s.error?.code ?? null, error_class: s.error?.class ?? null },
+          facts: { cause: failureCause(failed, s.error), failed_modules: (monitored || targeted) && failed.length < 20 ? failed.length : failed[0]?.total ?? 0, error: s.error?.code ?? null, error_class: s.error?.class ?? null },
           items: failed.map(m => ({ kind: 'module', label: m.module_id, detail: [m.status, m.error_class].filter(Boolean).join(' · ') })),
         },
       })
+    }
+    if (targeted) {
+      await notifyExploits(db, targeted, s.id, s.project_id, { project: projectOf(s), scan })
+      return
     }
     if (monitored) {
       await notifyMonitoring(db, monitored, s.id, s.project_id, { project: projectOf(s), scan })

@@ -71,7 +71,7 @@ qui est risqué ou irréversible (licence restrictive, désinstallation).
 | `roles-check` | scanner (DAST, 1.6.15) | dast | 1.0.0 | AGPL-3.0-or-later | cible DAST autorisée, comptes de test (navigateur du module `browser-agent`) |
 | `schemathesis` | scanner (DAST, image construite, 1.6.16) | dast | 4.36.5 | MIT | cible DAST autorisée |
 | `retire-db` | feed (1.6.13) | dast | format 5 | Apache-2.0 | — |
-| `nuclei-templates` | feed (0.10) | dast | 10.5.3 | MIT | — |
+| `nuclei-templates` | feed (0.10) | dast | 10.5.4 | MIT | — |
 | `surface-index` | scanner compagnon (0.10, I22) | sast | 1.0.0 | AGPL-3.0-or-later | — |
 | `secret-check` | scanner compagnon (1.6.3, Q6) | secrets | 1.0.0 | AGPL-3.0-or-later | — |
 | `supply-check` | scanner (1.2.3, P4) | sca | 1.0.0 | AGPL-3.0-or-later | — |

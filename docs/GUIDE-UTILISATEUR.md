@@ -142,6 +142,11 @@ Avec le module « Schemathesis », l'onglet « Contrôles » montre enfin quelle
 opérations de l'API ont été testées, leurs défauts, et celles qui ne l'ont pas
 été avec la raison.
 
+Quand la veille signale une **faille exploitée** dans un composant du projet, le
+module Nuclei la cherche aussitôt sur l'application en ligne, en lecture seule.
+Si elle y est visible, la page le montre en haut et vous êtes prévenu. « Rien
+vu » ne veut pas dire « corrigé » : seule la mise à jour du composant le fait.
+
 ## 4. Lire les résultats
 
 **Résultats** réunit ce que tous les outils ont trouvé, dans un format

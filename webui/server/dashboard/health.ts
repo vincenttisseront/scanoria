@@ -167,7 +167,7 @@ export async function lastVerdicts(db: Queryable): Promise<LastVerdict[]> {
     `SELECT DISTINCT ON (s.project_id) s.project_id::text AS project_id, s.verdict,
             to_char(s.finished_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS finished_at
        FROM scans s JOIN projects p ON p.id = s.project_id
-      WHERE p.archived_at IS NULL AND s.status = 'done' AND s.verdict IS NOT NULL
+      WHERE p.archived_at IS NULL AND s.status = 'done' AND s.verdict IS NOT NULL AND s.dast_cves IS NULL
       -- Un test d'application en ligne ne juge pas le code : il ne compte qu'à défaut d'analyse.
       ORDER BY s.project_id, (s.trigger = 'dast'), s.finished_at DESC NULLS LAST`)).rows
 }

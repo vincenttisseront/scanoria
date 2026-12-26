@@ -134,7 +134,7 @@ function Changes({ changes }: { changes: OnlineChanges }) {
 export function ChangesPanel({ targetId, scans }: { targetId: string, scans: OnlineScan[] }) {
   const { t } = useI18n()
   const fmt = useFormat()
-  const done = scans.filter(s => s.status === 'done')
+  const done = scans.filter(s => s.status === 'done' && !s.targeted)
   const [chosen, setChosen] = useState<string | null>(null)
   const current = done.find(s => s.id === chosen) ?? done[0]
   useEffect(() => setChosen(null), [targetId])

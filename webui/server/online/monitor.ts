@@ -52,7 +52,7 @@ async function dueTargets(db: Queryable, now: Date): Promise<DueRow[]> {
        JOIN projects p ON p.id = t.project_id AND p.archived_at IS NULL AND p.suspended_at IS NULL
        LEFT JOIN dast_monitoring m ON m.target_id = t.id
       CROSS JOIN LATERAL (SELECT COALESCE(m.hour_from, $2::int) AS a, COALESCE(m.hour_to, $3::int) AS z) w
-       LEFT JOIN LATERAL (SELECT max(s.queued_at) AS last FROM scans s WHERE s.dast_target_id = t.id) l ON true
+       LEFT JOIN LATERAL (SELECT max(s.queued_at) AS last FROM scans s WHERE s.dast_target_id = t.id AND s.dast_cves IS NULL) l ON true
       WHERE t.kind = 'permanent' AND t.state = 'active' AND t.addresses <> '{}' AND COALESCE(m.enabled, true) AND NOT (t.llm_app AND p.ai_opt_out)
         AND (l.last IS NULL OR l.last <= $1) AND t.id <> ALL($5::uuid[])
         AND CASE WHEN w.a = w.z THEN true WHEN w.a < w.z THEN $4::int >= w.a AND $4::int < w.z ELSE $4::int >= w.a OR $4::int < w.z END
@@ -103,7 +103,7 @@ export async function monitoringOf(db: Queryable, targetId: string, now = new Da
   const { rows } = await db.query<SettingsRow>(
     `SELECT COALESCE(m.enabled, true) AS enabled, COALESCE(m.hour_from, $2)::int AS hour_from, COALESCE(m.hour_to, $3)::int AS hour_to,
             t.kind, t.state, t.project_id::text, (t.llm_app AND COALESCE(p.ai_opt_out, false)) AS no_send,
-            (SELECT max(s.queued_at) FROM scans s WHERE s.dast_target_id = t.id) AS last
+            (SELECT max(s.queued_at) FROM scans s WHERE s.dast_target_id = t.id AND s.dast_cves IS NULL) AS last
        FROM dast_targets t LEFT JOIN dast_monitoring m ON m.target_id = t.id LEFT JOIN projects p ON p.id = t.project_id
       WHERE t.id = $1 AND t.state <> 'removed'`,
     [targetId, MONITOR_DEFAULTS.hour_from, MONITOR_DEFAULTS.hour_to])

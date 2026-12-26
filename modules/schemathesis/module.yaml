@@ -23,7 +23,7 @@ license:
 upstream:
   homepage: https://github.com/schemathesis/schemathesis
   source: https://github.com/schemathesis/schemathesis
-image_pending: true
+image: ghcr.io/vincenttisseront/scanoria-schemathesis@sha256:17dc3a714796ef700226589c241b60a1ae3306e23d53934b21724a6d15399680
 version: "4.36.5"
 resources: { min_ram_mb: 512, min_cpu: 1, disk_mb: 250 }
 hostname: null
