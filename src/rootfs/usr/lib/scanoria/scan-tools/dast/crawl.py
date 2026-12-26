@@ -24,6 +24,7 @@ import urllib.parse
 import guard
 
 MAX_PAGE = 512 << 10
+MAX_SCRIPT = 4 << 20
 MAX_LINKS = 400
 MAX_URL = 1000
 STATIC_RE = re.compile(r"(?i)\.(?:css|m?js|map|png|jpe?g|gif|svg|ico|webp|avif|woff2?|ttf|eot|otf|mp[34]|webm|pdf|zip|gz|tar|exe|dmg|docx?|xlsx?|pptx?|csv)\Z")
@@ -91,7 +92,10 @@ class _Links(html.parser.HTMLParser):
         elif tag == "form":
             self.forms.append(((a.get("method") or "get").upper(), a.get("action") or ""))
         elif tag == "script" and a.get("src"):
-            self.scripts.append(a["src"])
+            self.scripts.append((a["src"], bool(a.get("integrity"))))
+        elif tag == "link" and a.get("href") and (a.get("rel", "").lower() == "modulepreload" or
+                                                  (a.get("rel", "").lower() == "preload" and a.get("as", "").lower() == "script")):
+            self.scripts.append((a["href"], bool(a.get("integrity"))))
         elif tag == "input" and a.get("type", "").lower() == "password":
             self.password = True
         elif tag == "base" and a.get("href") and self.base is None:
@@ -153,7 +157,16 @@ class Site:
             return None
         return path + ("?" + urllib.parse.quote(u.query, safe="/%:@!$&'()*+,;=~._-?") if u.query else "")
 
-    def get(self, path, keep=False):
+    def absolute(self, src, page):
+        """Adresse complète d'un script, http ou https, ou None."""
+        try:
+            u = urllib.parse.urlsplit(urllib.parse.urljoin(self.root + page, src.strip()))
+            ok = len(src) <= MAX_URL and u.scheme in ("http", "https") and u.hostname and not u.username and not u.password
+            return urllib.parse.urlunsplit((u.scheme, u.netloc, u.path or "/", u.query, "")) if ok else None
+        except ValueError:
+            return None
+
+    def get(self, path, keep=False, limit=MAX_PAGE):
         """Page demandée, ou None quand le budget est épuisé ou le test arrêté par la garde."""
         if self.over:
             return None
@@ -164,7 +177,7 @@ class Site:
         self.left -= 1
         self.requests += 1
         t0 = self.clock()
-        status, headers, body = self.g.fetch(path, MAX_PAGE)
+        status, headers, body = self.g.fetch(path, limit)
         cls = "unreachable" if status is None else guard.classify(status, headers, body, self.root + path)
         self.watch(cls, int((self.clock() - t0) * 1000))
         if status is None:
@@ -182,7 +195,7 @@ class Site:
             here = base or path
             page.links = [x for x in (self.local(v, here) for v in p.links[:MAX_LINKS]) if x]
             page.forms = [(m, x) for m, x in ((m, self.local(v or path, here)) for m, v in p.forms[:50]) if x]
-            page.scripts = [urllib.parse.urljoin(self.root + here, s.strip()) for s in p.scripts[:100] if len(s) <= MAX_URL]
+            page.scripts = [(self.absolute(s, here), i) for s, i in p.scripts[:100]]
             page.password = p.password
             page.signin = LOGIN_TITLE_RE.search(p.heading) is not None
             page.missing = MISSING_RE.search(p.heading) is not None

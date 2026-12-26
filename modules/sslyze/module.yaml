@@ -22,7 +22,7 @@ license:
 upstream:
   homepage: https://github.com/nabla-c0d3/sslyze
   source: https://github.com/nabla-c0d3/sslyze
-image_pending: true
+image: ghcr.io/vincenttisseront/scanoria-sslyze@sha256:db7070032c3c10b28ddc0acab04fb77c4a960d27937ea1c42459d1d99f0d8478
 version: "7.0.1"
 resources: { min_ram_mb: 256, min_cpu: 1, disk_mb: 250 }
 hostname: null

@@ -1,33 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Vincent Tisseront
 //
-// T8 (1.6.11) : dernier relevé TLS et DNS d'une application en ligne, lecture DNS
+// T8 (1.6.4) : dernière lecture DNS d'une application en ligne, lecture DNS
 // demandée au helper à chaque test (une par heure au plus), alerte avant l'échéance d'un certificat.
 
 import type { Queryable } from '../utils/db'
 import { submitRequest, type Requester } from '../utils/requests'
 import { notify } from '../notify/index'
-import { daysLeft, parseDns, parseTls, type DnsReport, type TlsReport } from '#shared/online-tls'
+import { daysLeft, parseDns, parseTls, type DnsReport } from '#shared/online-tls'
 
-export const TLS_MODULE = 'sslyze'
 const SYSTEM: Requester = { userId: 0, username: 'system' }
 /** Une lecture DNS par application et par heure au plus. */
 const DNS_EVERY_MS = 3_600_000
 /** Messages envoyés à l'approche de l'échéance : un par seuil et par échéance. */
 export const CERTIFICATE_THRESHOLDS = [30, 7, 0]
-
-export type TlsView = TlsReport & { scan_id: string, scan_number: number, at: string }
-
-/** Dernier relevé TLS ; null : jamais relevé. */
-export async function lastTls(db: Queryable, targetId: string): Promise<TlsView | null> {
-  const { rows } = await db.query<{ id: string, number: number, at: Date, data: unknown }>(
-    `SELECT s.id::text, s.number, COALESCE(s.finished_at, s.queued_at) AS at, f.data
-       FROM dast_facts f JOIN scans s ON s.id = f.scan_id
-      WHERE s.dast_target_id = $1 AND f.kind = 'tls' ORDER BY s.queued_at DESC, s.number DESC LIMIT 1`, [targetId])
-  const r = rows[0]
-  const report = r ? parseTls(r.data) : null
-  return r && report ? { ...report, scan_id: r.id, scan_number: r.number, at: r.at.toISOString() } : null
-}
 
 /** Dernière lecture DNS réussie par le helper root. */
 export async function lastDns(db: Queryable, targetId: string): Promise<(DnsReport & { at: string }) | null> {

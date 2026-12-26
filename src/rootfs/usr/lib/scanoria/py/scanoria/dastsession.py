@@ -28,7 +28,7 @@ from .common import Fail
 
 IMAGE_MODULE = "browser-agent"
 # 1.6.9 (T4) : contrôles faits exprès sans être connecté.
-ANONYMOUS_MODULES = ("online-check", "sslyze")
+ANONYMOUS_MODULES = ("online-check", "sslyze", "web-scripts")
 SESSION_NAME = "session.json"
 MAX_SESSION = 64 << 10
 BUDGET_S = 180

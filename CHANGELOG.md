@@ -10,6 +10,16 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.6.13 — non publiée
+
+### Ajouté
+
+- **Scripts réellement servis** : la page d'une application montre les bibliothèques JavaScript que ses pages font charger aux utilisateurs, avec leur version, leurs failles connues et la première version corrigée. Une bibliothèque mise à jour dans le code mais restée ancienne en ligne se voit ainsi tout de suite.
+- **Scripts chargés depuis un autre site** : ils sont listés par site, avec ceux qui n'ont pas d'attribut « integrity ». L'appliance ne les demande jamais.
+- Nouveau module **« Scripts servis par une application »** (`web-scripts`) et sa base **Retire.js** (`retire-db`, Apache-2.0), utilisable hors ligne et transportée par les lots signés. Les résultats sont en gravité moyenne ou basse : avec les réglages par défaut, ils ne bloquent aucune release.
+- Un script qui n'a pas pu être lu, ou dont la bibliothèque n'est pas reconnue, est compté à part, jamais présenté comme sain.
+- Le module **SSLyze** (1.6.11) entre au catalogue : son image est publiée et épinglée par empreinte. Il peut maintenant être installé.
+
 ## 1.6.12 — non publiée
 
 ### Ajouté

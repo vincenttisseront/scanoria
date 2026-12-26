@@ -110,6 +110,10 @@ certificate expires, the accepted TLS versions and the known flaws. You are told
 30 days, then 7 days before the expiry. The "Domain name" part reports an
 address that changed or an abandoned alias.
 
+With the module "Scripts served by an application", the same tab lists the
+JavaScript libraries your users really receive, their flaws and the version that
+fixes them, and the scripts loaded from another site.
+
 ## 4. Reading findings
 
 **Findings** gathers what all tools found, in a common format: tool, rule,

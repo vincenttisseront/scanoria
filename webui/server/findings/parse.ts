@@ -8,8 +8,8 @@
 
 import { accessConclusive, parseAccess, type OnlineAccess } from '#shared/online'
 import { parseMeasuredCoverage, type MeasuredCoverage } from '#shared/code-coverage'
-import { parseRoutes, type FactKind } from '#shared/online-routes'
-import { parseTls } from '#shared/online-tls'
+import type { FactKind } from '#shared/online-routes'
+import { onlineFact } from '../online/facts'
 import { maskToken, redact } from './redact'
 import { redactForFingerprint } from './redact-v1'
 import {
@@ -290,13 +290,6 @@ function sampleOf(v: unknown): string {
 function suppressedInSource(v: unknown): boolean {
   const list = arr(v)
   return list.length > 0 && list.every(s => isObj(s) && s.kind === 'inSource' && (s.status === undefined || s.status === 'accepted'))
-}
-
-/** Relevé d'un contrôle de l'appliance : accepté du seul module qui le produit. */
-function onlineFact(moduleId: string, online: Record<string, unknown>): ParseOutput['fact'] {
-  const kind: FactKind | null = moduleId === 'online-check' ? 'routes' : moduleId === 'sslyze' ? 'tls' : null
-  const data = kind === 'routes' ? parseRoutes(online.routes) : kind === 'tls' ? parseTls(online.tls) : null
-  return kind && data ? { kind, data } : undefined
 }
 
 /** SARIF 2.1.0 → résultats. */

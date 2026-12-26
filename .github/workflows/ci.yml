@@ -955,7 +955,7 @@ jobs:
     # base nuclei-templates, banc d'essai (F12), resolve-dast-target du helper,
     # réseau « target » vers la seule cible, analyses par le vrai runner, mode
     # actif refusé sans confirmation, cible injoignable (tests/b46-live.sh).
-    name: dast-live (zap, nuclei, online-check, sslyze, réseau target, runner, b46-live)
+    name: dast-live (zap, nuclei, online-check, sslyze, web-scripts, réseau target, runner, b46-live)
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
