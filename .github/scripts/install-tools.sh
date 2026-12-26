@@ -18,7 +18,7 @@ get() { # clé
 }
 
 fetch() { # url fichier empreinte
-	curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o "$2" "$1"
+	curl --proto '=https' --tlsv1.2 -fsSL --retry 7 --retry-max-time 300 -o "$2" "$1"
 	echo "$3  $2" | sha256sum --check --strict --quiet \
 		|| { echo "install-tools: empreinte invalide pour $1" >&2; exit 1; }
 }

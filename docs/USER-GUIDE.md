@@ -118,6 +118,9 @@ With a second test account ("Sign-in and monitoring" tab) and the module
 "Sessions and rights by role", the page also tells whether one account can read
 the pages reserved for the other, and whether the session is well protected.
 
+With the "Schemathesis" module, the "Checks" tab also shows which operations of
+the API were tested, their defects, and those that were not, with the reason.
+
 ## 4. Reading findings
 
 **Findings** gathers what all tools found, in a common format: tool, rule,

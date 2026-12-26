@@ -1,0 +1,84 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "API du banc d'essai",
+    "version": "1"
+  },
+  "components": {
+    "securitySchemes": {
+      "jeton": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    }
+  },
+  "paths": {
+    "/api/etat.json": {
+      "get": {
+        "operationId": "etat",
+        "responses": {
+          "200": {
+            "description": "État",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "etat",
+                    "version"
+                  ],
+                  "properties": {
+                    "etat": {
+                      "type": "string"
+                    },
+                    "version": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/comptes.json": {
+      "get": {
+        "operationId": "comptes",
+        "security": [
+          {
+            "jeton": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Comptes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "creerCompte",
+        "security": [
+          {
+            "jeton": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Créé"
+          }
+        }
+      }
+    }
+  }
+}

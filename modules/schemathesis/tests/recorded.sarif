@@ -1,0 +1,209 @@
+{
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "Schemathesis",
+          "version": "4.36.5",
+          "informationUri": "https://github.com/schemathesis/schemathesis",
+          "rules": [
+            {
+              "id": "schemathesis/auth-not-enforced",
+              "name": "An operation described as protected answers without signing in",
+              "shortDescription": {
+                "text": "An operation described as protected answers without signing in"
+              },
+              "fullDescription": {
+                "text": "The description of the API says that this operation needs authentication, but it returned data to a request without any. Check the authentication guard of the route, or fix the description if the data is public."
+              },
+              "help": {
+                "text": "The description of the API says that this operation needs authentication, but it returned data to a request without any. Check the authentication guard of the route, or fix the description if the data is public."
+              },
+              "properties": {
+                "severity": "medium",
+                "tags": [
+                  "dast",
+                  "CWE-306"
+                ]
+              }
+            },
+            {
+              "id": "schemathesis/response-mismatch",
+              "name": "A response does not follow the description of the API",
+              "shortDescription": {
+                "text": "A response does not follow the description of the API"
+              },
+              "fullDescription": {
+                "text": "The body returned by the API does not match the described schema. Fix the response or the description: clients rely on it."
+              },
+              "help": {
+                "text": "The body returned by the API does not match the described schema. Fix the response or the description: clients rely on it."
+              },
+              "properties": {
+                "severity": "low",
+                "tags": [
+                  "dast",
+                  "CWE-1059"
+                ]
+              }
+            },
+            {
+              "id": "schemathesis/description-public",
+              "name": "The description of the API can be read without signing in",
+              "shortDescription": {
+                "text": "The description of the API can be read without signing in"
+              },
+              "fullDescription": {
+                "text": "This is expected for a public API. Otherwise, protect this address: it lists every operation and its parameters."
+              },
+              "help": {
+                "text": "This is expected for a public API. Otherwise, protect this address: it lists every operation and its parameters."
+              },
+              "properties": {
+                "severity": "info",
+                "tags": [
+                  "dast",
+                  "CWE-200"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "invocations": [
+        {
+          "executionSuccessful": true
+        }
+      ],
+      "properties": {
+        "scanoria": {
+          "wrapper": "1.1.0",
+          "truncated": false,
+          "online": {
+            "api": {
+              "source": {
+                "kind": "online",
+                "path": "/openapi.json"
+              },
+              "served": true,
+              "mode": "read-only",
+              "complete": true,
+              "total": 3,
+              "states": {
+                "tested": 2,
+                "auth": 0,
+                "refused": 0,
+                "unanswered": 0,
+                "write": 1,
+                "action": 0,
+                "unreadable": 0,
+                "ready": 0
+              },
+              "items": [
+                {
+                  "method": "GET",
+                  "path": "/api/comptes.json",
+                  "state": "tested",
+                  "failures": [
+                    "auth-not-enforced"
+                  ]
+                },
+                {
+                  "method": "GET",
+                  "path": "/api/etat.json",
+                  "state": "tested",
+                  "failures": [
+                    "response-mismatch"
+                  ]
+                },
+                {
+                  "method": "POST",
+                  "path": "/api/comptes.json",
+                  "state": "write",
+                  "failures": []
+                }
+              ],
+              "graphql": null
+            }
+          },
+          "access": {
+            "state": "reached",
+            "reason": null,
+            "pace": "recette",
+            "rate": 50,
+            "slowdowns": 0,
+            "probes": 8,
+            "refused": 0,
+            "baseline_ms": 1,
+            "during_ms": 0,
+            "last_status": 200
+          }
+        }
+      },
+      "results": [
+        {
+          "ruleId": "schemathesis/description-public",
+          "level": "note",
+          "message": {
+            "text": "The description of the API can be read without signing in: /openapi.json"
+          },
+          "partialFingerprints": {
+            "scanoriaDast/v1": "3cc3137b874933f530e0a1d4a00b7dbc"
+          },
+          "properties": {
+            "url": "https://192.0.2.10:8443/",
+            "severity": "info"
+          }
+        },
+        {
+          "ruleId": "schemathesis/response-mismatch",
+          "level": "note",
+          "message": {
+            "text": "A response does not follow the description of the API: GET /api/etat.json, answered 200, example: /api/etat.json, missing property version"
+          },
+          "partialFingerprints": {
+            "scanoriaDast/v1": "6d539dc82d45ce5b47258dff1e6722d4"
+          },
+          "properties": {
+            "url": "https://192.0.2.10:8443/api/etat.json",
+            "severity": "low"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "api/etat.json"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "schemathesis/auth-not-enforced",
+          "level": "warning",
+          "message": {
+            "text": "An operation described as protected answers without signing in: GET /api/comptes.json, answered 200"
+          },
+          "partialFingerprints": {
+            "scanoriaDast/v1": "33b99685a286732a25eaa8d8c95c5fe7"
+          },
+          "properties": {
+            "url": "https://192.0.2.10:8443/api/comptes.json",
+            "severity": "medium"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "api/comptes.json"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

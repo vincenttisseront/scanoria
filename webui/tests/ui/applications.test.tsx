@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest'
 import type { ModuleAccess, Monitoring, OnlineApplication, OnlineChanges, OnlineScan, SecondAccount, TestAccount } from '#shared/online'
 import type { OnlineRoute } from '#shared/online-routes'
 import type { RoutesView } from '../../ui/src/components/online/routes'
+import type { ApiView } from '../../ui/src/components/online/api'
 import type { RolesView } from '../../ui/src/components/online/roles'
 import type { ScriptsView } from '../../ui/src/components/online/scripts'
 import type { DnsView, TlsView } from '../../ui/src/components/online/tls'
@@ -30,9 +31,9 @@ const app = (over: Partial<OnlineApplication> = {}): OnlineApplication => ({
 })
 const WEEKLY: Monitoring = { enabled: true, hour_from: 1, hour_to: 5, reason: null, next_at: '2027-01-01T00:00:00Z' }
 const NO_CHANGE: OnlineChanges = { scan_id: 's1', introduced: [], gone: [], introduced_total: 0, gone_total: 0, compared: [{ module_id: 'nuclei', previous_scan_id: 's0', complete: true }], not_compared: [] }
-function detail(a: OnlineApplication, monitoring: Monitoring | null = WEEKLY, changes: Partial<OnlineChanges> = {}, more: OnlineScan[] = [], account: TestAccount | null = null, facts: { routes?: RoutesView | null, tls?: TlsView | null, scripts?: ScriptsView | null, roles?: RolesView | null, second_account?: SecondAccount | null, dns?: DnsView | null, ready?: string[] } = {}) {
+function detail(a: OnlineApplication, monitoring: Monitoring | null = WEEKLY, changes: Partial<OnlineChanges> = {}, more: OnlineScan[] = [], account: TestAccount | null = null, facts: { routes?: RoutesView | null, tls?: TlsView | null, scripts?: ScriptsView | null, roles?: RolesView | null, api?: ApiView | null, second_account?: SecondAccount | null, dns?: DnsView | null, ready?: string[] } = {}) {
   route('GET', `/api/applications/${ID}/changes`, () => ({ ...NO_CHANGE, ...changes }))
-  route('GET', `/api/applications/${ID}`, () => ({ application: a, scans: [...(a.last_scan ? [a.last_scan] : []), ...more], monitoring, account, routes: null, second_account: null, roles: null, tls: null, scripts: null, dns: null, ready: [], ...facts }))
+  route('GET', `/api/applications/${ID}`, () => ({ application: a, scans: [...(a.last_scan ? [a.last_scan] : []), ...more], monitoring, account, routes: null, second_account: null, roles: null, api: null, tls: null, scripts: null, dns: null, ready: [], ...facts }))
 }
 const blocked = app({ last_scan: scan([access({ state: 'blocked', reason: 'challenge', refused: 3, probes: 3, tested: 0 })], { verdict: 'inconclusive' }), findings: null, findings_scan_id: null, findings_at: null })
 
@@ -499,5 +500,52 @@ describe('sessions et droits par rôle (1.6.15, T6)', () => {
     fireEvent.click(dialog.getByRole('button', { name: 'Enregistrer' }))
     await settle()
     expect(callsTo('PUT', `/api/applications/${ID}/second-account`)[0]?.body).toEqual({ username: 'test-lecture', password: 'motdepasse', login_path: '/connexion', marker: 'Déconnexion', rights: 'lower' })
+  })
+})
+
+describe('tests d\'API (1.6.16, T5)', () => {
+  const op = (path: string, state = 'tested', failures: string[] = [], method = 'GET') => ({ method, path, state, failures })
+  const NONE = { tested: 0, auth: 0, refused: 0, unanswered: 0, ready: 0, unreadable: 0, action: 0, write: 0 }
+  const report = (over: object = {}): ApiView => ({
+    source: { kind: 'online', path: '/openapi.json' }, served: true, mode: 'read-only', complete: true, total: 0, states: NONE, items: [], graphql: null,
+    scan_id: 's1', scan_number: 12, at: '2026-12-25T08:10:00Z', ...over,
+  } as ApiView)
+  const open = async (api: ApiView | null, ready = ['schemathesis']) => {
+    detail(app(), WEEKLY, {}, [], null, { api, ready })
+    const v = await renderApp(`/applications/${ID}?tab=checks`)
+    return { v, text: () => screen.getByTestId('api').textContent }
+  }
+
+  it('défauts d\'abord, le reste à la demande, ce qui est écarté compté', async () => {
+    const { text } = await open(report({
+      total: 5, states: { ...NONE, tested: 2, auth: 1, write: 2 },
+      items: [op('/comptes', 'tested', ['auth-not-enforced']), op('/etat'), op('/prive', 'auth'), op('/comptes', 'write', [], 'POST'), op('/comptes/{id}', 'write', [], 'DELETE')],
+    }))
+    for (const w of ['2 opérations testées sur 5', '1 opération a un défaut', 'rend des données sans connexion', '1 opération demande une connexion', '2 opérations qui écrivent sont écartées', 'Lecture seule']) expect(text()).toContain(w)
+    expect(text()).not.toContain('/prive')
+    fireEvent.click(screen.getByRole('button', { name: 'Voir les 4 autres opérations' }))
+    await settle()
+    expect(text()).toContain('DELETE /comptes/{id}')
+  })
+
+  it('rien de testé : dit, jamais « aucun défaut »', async () => {
+    for (const [over, said] of [
+      [{ source: null, served: null }, 'n’ont pas été testées'],
+      [{ served: false, total: 1, states: { ...NONE, ready: 1 }, items: [op('/x', 'ready')] }, 'rien n’a été testé'],
+      [{ total: 1, states: { ...NONE, refused: 1 }, items: [op('/x', 'refused')] }, '« introuvable »'],
+    ] as const) {
+      const { v, text } = await open(report(over))
+      expect(text()).toContain(said)
+      expect(text()).not.toContain('Aucun défaut')
+      v.unmount()
+    }
+  })
+
+  it('GraphQL et module absent', async () => {
+    const { v, text } = await open(report({ graphql: { path: '/graphql', introspection: true, tested: false } }))
+    expect(text()).toContain('Schéma lisible par tous')
+    expect(text()).toContain('testées que sur une recette')
+    v.unmount()
+    expect((await open(null, [])).text()).toContain('Installez le module')
   })
 })

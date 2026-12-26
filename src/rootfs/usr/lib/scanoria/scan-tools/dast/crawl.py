@@ -45,6 +45,8 @@ ACTION_WORDS = {
 ACTION_ROOTS = ("delete", "remove", "destroy", "logout", "signout", "logoff", "disconnect", "purge", "disable", "deactivat",
                 "revoke", "subscrib", "uninstall", "approve", "reject", "checkout", "regenerate", "activate", "confirm",
                 "cancel", "supprim", "desactiv", "annul", "deconnect", "deconnex", "reinitialis", "effacer", "envoyer")
+# Verbes suivis d'un autre mot collé : « /resetpassword », « /sendmail » ; ni « /updates », ni « /sender ».
+ACTION_PREFIX_RE = re.compile(r"(?:reset|send|create|update|trigger|restart|reboot|shutdown|execute|install|unlock|restore|import|deploy|clear|flush)(?!ers\Z)[a-z]{3,}\Z")
 # Titre d'une page de connexion, y compris sans champ mot de passe (lien par courriel, connexion unique) ; titre ou
 # début de réponse qui annonce une erreur avec un code 200.
 LOGIN_TITLE_RE = re.compile(r"(?i)\b(?:log[ -]?in|sign[ -]?in|(?:se )?connecter|connexion|authentification|authentication|identifiez-vous)\b")
@@ -66,7 +68,8 @@ def words(path):
 
 def acts(path):
     """Vrai si l'adresse annonce une action : elle n'est jamais appelée."""
-    return bool(words(path) & (ACTION_WORDS | set(ACTION_ROOTS)))
+    found = words(path)
+    return bool(found & (ACTION_WORDS | set(ACTION_ROOTS))) or any(ACTION_PREFIX_RE.match(w) for w in found)
 
 
 class _Links(html.parser.HTMLParser):
