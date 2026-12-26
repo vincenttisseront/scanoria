@@ -35,6 +35,11 @@ modules:
   scorecard:
     expect:
       - { rule: scorecard/score-below-threshold, min: 1 }
+  # 1.6.18 (T9) : le module lit aussi les dossiers de fichiers publics ; le rôle
+  # Ansible « web » en porte le nom. Seul le Dockerfile y déclare un point d'entrée.
+  surface-index:
+    expect:
+      - { rule: surface-index/entrypoint, min: 1 }
   supply-check:
     expect:
       - { rule: supply-check/unpinned-base-image, min: 1 }  # ubuntu:latest
