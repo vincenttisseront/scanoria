@@ -6,7 +6,7 @@
 
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { onlineFact } from '../../server/online/facts'
+import { onlineFacts } from '../../server/online/facts'
 import { parseScripts, unreadScripts } from '../../shared/online-scripts'
 
 const recorded = JSON.parse(readFileSync(new URL('../../../modules/web-scripts/tests/recorded.sarif', import.meta.url), 'utf8')).runs[0].properties.scanoria.online
@@ -17,8 +17,8 @@ describe('relevé des scripts servis', () => {
     expect(r.libraries.map(l => [l.name, l.version, l.by, l.third_party])).toEqual([['bootstrap', '3.3.7', 'url', true], ['jquery', '1.12.4', 'content', false]])
     expect(r.libraries[1]!.vulns.flatMap(v => v.ids)).toContain('CVE-2020-11023')
     expect(r.libraries[0]!.fixed_in).toBeNull()
-    expect(onlineFact('web-scripts', recorded)).toEqual({ kind: 'scripts', data: r })
-    for (const m of ['online-check', 'sslyze', 'zap']) expect(onlineFact(m, recorded)).toBeUndefined()
+    expect(onlineFacts('web-scripts', recorded)).toEqual([{ kind: 'scripts', data: r }])
+    for (const m of ['online-check', 'sslyze', 'zap']) expect(onlineFacts(m, recorded)).toEqual([])
   })
 
   it('refusé s\'il est mal formé ou démesuré ; caractères cachés retirés', () => {

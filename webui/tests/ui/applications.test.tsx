@@ -15,6 +15,7 @@ import type { ApiView } from '../../ui/src/components/online/api'
 import type { RolesView } from '../../ui/src/components/online/roles'
 import type { ScriptsView } from '../../ui/src/components/online/scripts'
 import type { DnsView, TlsView } from '../../ui/src/components/online/tls'
+import type { VersionView } from '../../ui/src/components/online/version'
 import { apiFail, callsTo, renderApp, route, screen, settle, user } from './helpers'
 
 const ID = '6f1c2f0e-1111-4222-8333-944455556666'
@@ -32,9 +33,9 @@ const app = (over: Partial<OnlineApplication> = {}): OnlineApplication => ({
 })
 const WEEKLY: Monitoring = { enabled: true, hour_from: 1, hour_to: 5, reason: null, next_at: '2027-01-01T00:00:00Z' }
 const NO_CHANGE: OnlineChanges = { scan_id: 's1', introduced: [], gone: [], introduced_total: 0, gone_total: 0, compared: [{ module_id: 'nuclei', previous_scan_id: 's0', complete: true }], not_compared: [] }
-function detail(a: OnlineApplication, monitoring: Monitoring | null = WEEKLY, changes: Partial<OnlineChanges> = {}, more: OnlineScan[] = [], account: TestAccount | null = null, facts: { routes?: RoutesView | null, tls?: TlsView | null, scripts?: ScriptsView | null, roles?: RolesView | null, api?: ApiView | null, second_account?: SecondAccount | null, dns?: DnsView | null, cves?: CveCheck[], ready?: string[] } = {}) {
+function detail(a: OnlineApplication, monitoring: Monitoring | null = WEEKLY, changes: Partial<OnlineChanges> = {}, more: OnlineScan[] = [], account: TestAccount | null = null, facts: { routes?: RoutesView | null, tls?: TlsView | null, scripts?: ScriptsView | null, roles?: RolesView | null, api?: ApiView | null, second_account?: SecondAccount | null, dns?: DnsView | null, cves?: CveCheck[], version?: VersionView | null, version_source?: { path: string, key: string | null } | null, ready?: string[] } = {}) {
   route('GET', `/api/applications/${ID}/changes`, () => ({ ...NO_CHANGE, ...changes }))
-  route('GET', `/api/applications/${ID}`, () => ({ application: a, scans: [...(a.last_scan ? [a.last_scan] : []), ...more], monitoring, account, routes: null, second_account: null, roles: null, api: null, tls: null, scripts: null, dns: null, cves: [], ready: [], ...facts }))
+  route('GET', `/api/applications/${ID}`, () => ({ application: a, scans: [...(a.last_scan ? [a.last_scan] : []), ...more], monitoring, account, routes: null, second_account: null, roles: null, api: null, tls: null, scripts: null, dns: null, cves: [], version: null, version_source: null, ready: [], ...facts }))
 }
 const blocked = app({ last_scan: scan([access({ state: 'blocked', reason: 'challenge', refused: 3, probes: 3, tested: 0 })], { verdict: 'inconclusive' }), findings: null, findings_scan_id: null, findings_at: null })
 
@@ -236,7 +237,7 @@ describe('connexion de test (1.6.7, T3)', () => {
     expect(screen.getByTestId('access-nuclei').textContent).toContain('un second facteur est demandé')
     expect(screen.getByTestId('access-nuclei').textContent).not.toContain('vérifiée au début')
     expect(screen.queryByTestId('allow-advice')).toBeNull()
-    fireEvent.click(screen.getAllByText('Connexion et surveillance')[0]!)
+    fireEvent.click(screen.getAllByText('Réglages')[0]!)
     await settle()
     expect(screen.getByTestId('account').querySelector('dl')?.textContent).not.toContain('Identifiant')
     r.unmount()
@@ -611,5 +612,91 @@ describe('failles exploitées vérifiées en ligne (1.6.17, T10)', () => {
     await renderApp(`/applications/${ID}?tab=checks`, { user: user('operator') })
     expect(screen.getByTestId('cves').textContent).toContain('Installez le module Nuclei')
     expect(screen.queryByRole('button', { name: 'Vérifier maintenant' })).toBeNull()
+  })
+})
+
+describe('version en ligne et version validée (1.6.18, T9)', () => {
+  const V2 = { tag: 'v2.0.0', commit: 'a'.repeat(40), status: 'accepted' as const, scan_id: 'r2', at: '2026-12-20T08:00:00Z' }
+  const version = (over: Partial<VersionView> = {}): VersionView => ({
+    state: 'validated', reason: null, release: V2, latest: V2, behind: 0, by: 'announced', commit_differs: false, compared: 3, changed: [], complete: true,
+    announced: { kind: 'version', value: '2.0.0', from: 'address', where: '/version.json' }, scan_id: 's1', scan_number: 12, at: '2026-12-25T08:00:00Z', ...over,
+  })
+  const show = async (v: VersionView | null, over: Parameters<typeof detail>[5] = {}, tab = 'checks') => {
+    detail(app(), WEEKLY, {}, [], null, { ready: ['online-check'], version: v, ...over })
+    await renderApp(`/applications/${ID}?tab=${tab}`, { user: user('operator') })
+  }
+  const panel = () => screen.getByTestId('version').textContent
+
+  it('validée : la preuve est dite, sans alerte', async () => {
+    await show(version())
+    expect(panel()).toContain('Dernière version validée')
+    expect(panel()).toContain('L’adresse /version.json annonce « 2.0.0 ».')
+    expect(panel()).toContain('3 fichiers publics sur 3 sont identiques à ceux de v2.0.0.')
+    expect(screen.queryByTestId('version-banner')).toBeNull()
+    expect(within(screen.getByTestId('version')).getAllByRole('link', { name: 'v2.0.0' })[0]!.getAttribute('href')).toBe('/releases/r2')
+  })
+
+  it('modifiée : alerte dès l\'ouverture, puis les fichiers', async () => {
+    await show(version({ state: 'modified', commit_differs: true, compared: 14, changed: Array.from({ length: 12 }, (_, i) => `/js/f${i}.js`) }), {}, 'summary')
+    expect(screen.getByTestId('version-banner').textContent).toContain('Version modifiée')
+    fireEvent.click(screen.getByRole('button', { name: 'Voir la version' }))
+    await settle()
+    expect(panel()).toContain('Le commit annoncé n’est pas celui du tag')
+    expect(within(screen.getByTestId('version-changed')).getAllByRole('listitem')).toHaveLength(10)
+    fireEvent.click(screen.getByRole('button', { name: 'Voir les 2 autres fichiers' }))
+    expect(within(screen.getByTestId('version-changed')).getAllByRole('listitem')).toHaveLength(12)
+  })
+
+  it('plus ancienne ou refusée : ce qui est en ligne et ce qui est validé', async () => {
+    await show(version({ state: 'older', behind: 2, release: { ...V2, tag: 'v1.8.0', scan_id: null, at: null } }))
+    expect(panel()).toContain('v1.8.0, acceptée')
+    expect(panel()).toContain('2 releases validées')
+  })
+
+  it('refusée : alerte ; aucune version validée : dit', async () => {
+    await show(version({ state: 'refused', release: { ...V2, status: 'refused' }, latest: null }))
+    expect(screen.getByTestId('version-banner').textContent).toContain('Version non validée')
+    expect(panel()).toContain('v2.0.0, non acceptée')
+    expect(panel()).toContain('Aucune')
+  })
+
+  it.each([
+    ['no-release', 'Aucune release du projet n’est connue'], ['no-sign', 'Déclarez l’adresse'], ['no-index', 'à partir de la prochaine release'], ['unrelated', 'construits au déploiement'],
+  ] as const)('inconnue (%s) : dite, jamais « validée »', async (reason, text) => {
+    await show(version({ state: 'unknown', reason, release: null, by: null, announced: null, compared: 0, complete: false }))
+    expect(panel()).toContain('Version inconnue')
+    expect(panel()).toContain(text)
+    expect(panel()).toContain('Relevé incomplet')
+    expect(panel()).not.toContain('est la dernière release acceptée')
+  })
+
+  it('jamais relevée, module absent', async () => {
+    await show(null)
+    expect(panel()).toContain('prochain test complet')
+  })
+  it('module absent : quoi installer', async () => {
+    await show(null, { ready: [] })
+    expect(panel()).toContain('Installez le module')
+  })
+
+  it('source réglée par un opérateur ; chemin d\'un autre site refusé ; retour à la recherche automatique', async () => {
+    route('PUT', `/api/applications/${ID}/version-source`, () => ({ source: null }))
+    await show(null, { version_source: { path: '/api/about', key: 'build.version' } }, 'settings')
+    expect(screen.getByTestId('version-source').textContent).toContain('build.version')
+    fireEvent.click(screen.getByRole('button', { name: 'Modifier la source' }))
+    const dialog = within(screen.getByTestId('version-source-dialog'))
+    const save = () => dialog.getByRole('button', { name: 'Enregistrer' })
+    fireEvent.change(dialog.getByLabelText(/^Adresse/), { target: { value: '//autre.exemple.test/v' } })
+    expect(dialog.getByText('Un chemin commence par une seule barre et n’a ni espace ni paramètres.')).toBeTruthy()
+    fireEvent.change(dialog.getByLabelText(/^Adresse/), { target: { value: '/api/version' } })
+    fireEvent.change(dialog.getByLabelText(/^Clé JSON/), { target: { value: '' } })
+    fireEvent.click(save())
+    await settle()
+    expect(callsTo('PUT', `/api/applications/${ID}/version-source`)[0]!.body).toEqual({ source: { path: '/api/version', key: null } })
+    fireEvent.click(screen.getByRole('button', { name: 'Modifier la source' }))
+    fireEvent.click(dialog.getByRole('switch'))
+    fireEvent.click(save())
+    await settle()
+    expect(callsTo('PUT', `/api/applications/${ID}/version-source`)[1]!.body).toEqual({ source: null })
   })
 })

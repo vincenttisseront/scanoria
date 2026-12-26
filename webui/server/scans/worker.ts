@@ -59,6 +59,7 @@ import { loginBlocks } from '../online/account'
 import { NUCLEI, cvesToCheck } from '../online/exploits'
 import { ONLINE_CHECK, ROLES_CHECK, codeRoutes } from '../online/routes'
 import { requestDns } from '../online/tls'
+import { versionToCheck } from '../online/version'
 
 export interface WorkerPaths {
   modulesStateFile: string
@@ -482,8 +483,9 @@ export class ScanWorker {
     const logins = await loginBlocks(client, auth.target.id, modules.some(m => m.id === ROLES_CHECK), this.integrations.decryptSecret)
       .catch(() => { throw new ScanFailure(err('E_SCAN_CREDENTIAL', 'input', 'test account of the DAST target cannot be decrypted')) })
     const routes = scan.project_id && modules.some(m => m.id === ONLINE_CHECK) ? await codeRoutes(client, scan.project_id) : null
+    const version = scan.project_id && modules.some(m => m.id === ONLINE_CHECK) ? await versionToCheck(client, scan.project_id, auth.target.id) : null
     const cves = modules.some(m => m.id === NUCLEI) ? await cvesToCheck(client, auth.target.id, scan.dast_cves) : null
-    return { ...(routes ? { routes } : {}), ...(cves ? { cves } : {}), target_id: auth.target.id, url: auth.target.url, mode: auth.mode, ...(authHeader ? { auth_header: authHeader } : {}), ...logins }
+    return { ...(routes ? { routes } : {}), ...(version ? { version } : {}), ...(cves ? { cves } : {}), target_id: auth.target.id, url: auth.target.url, mode: auth.mode, ...(authHeader ? { auth_header: authHeader } : {}), ...logins }
   }
 
   private async credential(client: pg.PoolClient, credentialId: string | null, extra: Record<string, unknown>): Promise<JobCredential> {

@@ -8,6 +8,7 @@
 import { z } from 'zod'
 import { COMMIT_RE, ERROR_CLASSES } from '#shared/analysis'
 import { CVE_ID_RE, MAX_CHECK_CVES } from '#shared/online-cves'
+import { VERSION_KEY_RE, VERSION_PATH_RE } from '#shared/online-version'
 import { HTTP_METHODS } from '../surface/methods'
 import { MODULE_ID_RE, TIMESTAMP_RE, UUID_V4_RE } from '#shared/schemas'
 
@@ -142,6 +143,11 @@ export const scanJobSchema = z.strictObject({
     auth_header: z.string().min(3).max(4096).regex(/^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,64}: ?[ -~]{1,4000}$/).optional(),
     // 1.6.17 (T10) : CVE de la veille à vérifier, pour le seul module nuclei ; only : contrôle ciblé.
     cves: z.strictObject({ only: z.boolean(), items: z.array(z.string().regex(CVE_ID_RE)).min(1).max(MAX_CHECK_CVES) }).optional(),
+    // 1.6.18 (T9) : fichiers publics des releases et source déclarée de la version, pour le seul module online-check.
+    version: z.strictObject({
+      files: z.array(z.array(z.string().regex(VERSION_PATH_RE)).min(1).max(2)).max(40),
+      source: z.strictObject({ path: z.string().regex(VERSION_PATH_RE), key: z.string().max(200).regex(VERSION_KEY_RE).optional() }).optional(),
+    }).optional(),
     // 1.6.9 (T4) : routes du code, pour le seul module online-check.
     routes: z.strictObject({
       commit: z.string().regex(/^[0-9a-f]{40}$/),

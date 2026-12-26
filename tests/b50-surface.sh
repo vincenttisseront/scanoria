@@ -238,7 +238,7 @@ run_tool "$G" "$TMP/out/g.sarif" > /dev/null
 GA=$(jq -r '.runs[0].results[] | select(.ruleId == "surface-index/route") | .properties.path + "=" + (.properties.auth // "inconnu")' "$TMP/out/g.sarif" | sort | tr '\n' ' ')
 expect "gardes : décorateur, Depends, middleware, use(), @PreAuthorize, @UseGuards (méthode, classe) ; montage, /author et autre classe non gardés ; Go inconnu" "$GA" \
 	"/a=seen /admin/x=seen /admin=seen /after=seen /author/:id=not-seen /b=not-seen /go=inconnu /items=seen /login=not-seen /me=seen /me=seen /open=not-seen /p=seen /pub=not-seen /public/info=not-seen /public/y=not-seen /u/a=seen /u/b=not-seen /v/all=seen "
-expect "gardes : version de l'outil" "$(jq -r '.runs[0].tool.driver.version' "$TMP/out/g.sarif")" 1.1.0
+expect "gardes : version de l'outil" "$(jq -r '.runs[0].tool.driver.version' "$TMP/out/g.sarif")" 1.2.0
 
 # --- 3. Bornes et arguments -------------------------------------------------------------------
 B="$TMP/big"

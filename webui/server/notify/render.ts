@@ -336,6 +336,10 @@ const FACT_LABELS: Record<string, { fr: string, en: string }> = {
   online_access: { fr: 'Accès perdu', en: 'Access lost' },
   // 1.6.17 (T10) : faille exploitée visible sur l'application.
   online_exploited: { fr: 'Failles exploitées visibles en ligne', en: 'Exploited vulnerabilities visible online' },
+  // 1.6.18 (T9) : version en ligne, avec la release reconnue.
+  online_version_refused: { fr: 'Version en ligne non validée', en: 'Online version not approved' },
+  online_version_modified: { fr: 'Version en ligne modifiée par rapport à', en: 'Online version modified compared with' },
+  online_version_older: { fr: 'Version en ligne revenue à', en: 'Online version back to' },
   // 1.6.11 (T8) : échéance du certificat relevé au dernier test.
   certificate_until: { fr: 'Certificat valable jusqu\'au', en: 'Certificate valid until' },
   certificate_read: { fr: 'Certificat lu le', en: 'Certificate read on' },

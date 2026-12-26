@@ -12,6 +12,7 @@ import { notify, type NotifyData, type NotifyItem } from '../notify/index'
 import { accessConclusive, worstAccess, type AccessState } from '#shared/online'
 import { parseCves } from '#shared/online-cves'
 import { changesOf } from './changes'
+import { versionNews } from './version'
 
 export async function monitoredTarget(db: Queryable, scanId: string): Promise<string | null> {
   const { rows } = await db.query<{ target_id: string }>('SELECT target_id::text FROM dast_monitor_runs WHERE scan_id = $1', [scanId])
@@ -62,7 +63,9 @@ export async function notifyMonitoring(db: Queryable, targetId: string, scanId: 
   const news = changes.introduced.filter(f => f.severity !== 'info')
   // Liste bornée, gravités les plus hautes d'abord : au-delà, le reste compte aussi.
   const count = news.length === changes.introduced.length ? changes.introduced_total : news.length
-  if (!lost && !news.length) return
+  // 1.6.18 (T9) : la version en ligne n'est plus celle que le gate a acceptée.
+  const version = await versionNews(db, targetId, projectId, scanId)
+  if (!lost && !news.length && !version) return
   const items: NotifyItem[] = news.slice(0, 20).map(f => ({
     kind: 'finding', id: f.id, label: f.title.slice(0, 200), severity: f.severity, ...(f.path ? { detail: f.path.slice(0, 200) } : {}),
   }))
@@ -70,7 +73,7 @@ export async function notifyMonitoring(db: Queryable, targetId: string, scanId: 
     event: 'online.changed', projectId, dedupKey: `online.changed:${scanId}`,
     data: {
       ...data, title: target.name, items, link: `/applications/${targetId}`,
-      facts: { application: target.name, online_new: count, online_gone: changes.gone_total, ...(lost ? { online_access: now } : {}) },
+      facts: { application: target.name, online_new: count, online_gone: changes.gone_total, ...(lost ? { online_access: now } : {}), ...(version ? { [`online_version_${version.state}`]: version.tag } : {}) },
     },
   })
 }

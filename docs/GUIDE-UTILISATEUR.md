@@ -134,7 +134,7 @@ Avec le module « Scripts servis par une application », le même onglet liste l
 bibliothèques JavaScript que vos utilisateurs reçoivent vraiment, leurs failles
 et la version qui les corrige, ainsi que les scripts venus d'un autre site.
 
-Avec un second compte de test (onglet « Connexion et surveillance ») et le module
+Avec un second compte de test (onglet « Réglages ») et le module
 « Sessions et droits par rôle », la page dit aussi si un compte peut lire les
 pages réservées à l'autre, et si la session est bien protégée.
 
@@ -146,6 +146,12 @@ Quand la veille signale une **faille exploitée** dans un composant du projet, l
 module Nuclei la cherche aussitôt sur l'application en ligne, en lecture seule.
 Si elle y est visible, la page le montre en haut et vous êtes prévenu. « Rien
 vu » ne veut pas dire « corrigé » : seule la mise à jour du composant le fait.
+
+Le panneau **« Version en ligne et version validée »** dit si l'application qui
+tourne est la dernière release acceptée par le quality gate, une plus ancienne, une
+release refusée ou une version modifiée sur le serveur. Si l'application n'annonce
+pas sa version, déclarez dans l'onglet « Réglages » l'adresse où la lire. « Version
+inconnue » ne veut pas dire « conforme ».
 
 ## 4. Lire les résultats
 

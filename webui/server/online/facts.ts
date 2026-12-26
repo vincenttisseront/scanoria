@@ -11,19 +11,21 @@ import { parseCves } from '#shared/online-cves'
 import { parseRoles } from '#shared/online-roles'
 import { parseScripts } from '#shared/online-scripts'
 import { parseTls } from '#shared/online-tls'
+import { parseVersion } from '#shared/online-version'
 
 /** Module qui produit chaque relevé : écrit par un autre, il n'est pas gardé. */
-export const FACT_MODULE: Record<FactKind, string> = { routes: 'online-check', tls: 'sslyze', scripts: 'web-scripts', roles: 'roles-check', api: 'schemathesis', cves: 'nuclei' }
-const PARSERS = { routes: parseRoutes, tls: parseTls, scripts: parseScripts, roles: parseRoles, api: parseApi, cves: parseCves } as const
+export const FACT_MODULE: Record<FactKind, string> = { routes: 'online-check', tls: 'sslyze', scripts: 'web-scripts', roles: 'roles-check', api: 'schemathesis', cves: 'nuclei', version: 'online-check' }
+const PARSERS = { routes: parseRoutes, tls: parseTls, scripts: parseScripts, roles: parseRoles, api: parseApi, cves: parseCves, version: parseVersion } as const
 
 export interface FactSource { scan_id: string, scan_number: number, at: string }
 type Fact<K extends FactKind> = NonNullable<ReturnType<(typeof PARSERS)[K]>>
 
-/** Relevé contenu dans la sortie d'un module, revalidé. */
-export function onlineFact(moduleId: string, online: Record<string, unknown>): { kind: FactKind, data: object } | undefined {
-  const kind = (Object.keys(FACT_MODULE) as FactKind[]).find(k => FACT_MODULE[k] === moduleId)
-  const data = kind ? PARSERS[kind](online[kind]) : null
-  return kind && data ? { kind, data } : undefined
+/** Relevés contenus dans la sortie d'un module, revalidés. */
+export function onlineFacts(moduleId: string, online: Record<string, unknown>): { kind: FactKind, data: object }[] {
+  return (Object.keys(FACT_MODULE) as FactKind[]).flatMap((kind) => {
+    const data = FACT_MODULE[kind] === moduleId ? PARSERS[kind](online[kind]) : null
+    return data ? [{ kind, data }] : []
+  })
 }
 
 /** Dernier relevé de l'application ; null : le module n'a encore rien relevé. */

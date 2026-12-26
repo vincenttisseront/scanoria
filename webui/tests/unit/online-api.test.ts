@@ -6,7 +6,7 @@
 
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { onlineFact } from '../../server/online/facts'
+import { onlineFacts } from '../../server/online/facts'
 import { parseApi } from '../../shared/online-api'
 
 const recorded = JSON.parse(readFileSync(new URL('../../../modules/schemathesis/tests/recorded.sarif', import.meta.url), 'utf8')).runs[0].properties.scanoria.online
@@ -16,8 +16,8 @@ describe('relevé des tests d\'API', () => {
     const r = parseApi(recorded.api)!
     expect(r).toMatchObject({ source: { kind: 'online', path: '/openapi.json' }, served: true, mode: 'read-only', complete: true, total: 3, states: { tested: 2, write: 1 } })
     expect(r.items.find(o => o.method === 'POST')).toMatchObject({ state: 'write', failures: [] })
-    expect(onlineFact('schemathesis', recorded)).toEqual({ kind: 'api', data: r })
-    for (const m of ['online-check', 'web-scripts', 'zap']) expect(onlineFact(m, recorded)).toBeUndefined()
+    expect(onlineFacts('schemathesis', recorded)).toEqual([{ kind: 'api', data: r }])
+    for (const m of ['online-check', 'web-scripts', 'zap']) expect(onlineFacts(m, recorded)).toEqual([])
   })
 
   it('refusé s\'il est mal formé ou démesuré ; caractères cachés retirés', () => {

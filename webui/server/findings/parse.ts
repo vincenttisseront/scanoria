@@ -10,7 +10,7 @@ import type { Endpoint } from '#shared/proofs'
 import { accessConclusive, parseAccess, type OnlineAccess } from '#shared/online'
 import { parseMeasuredCoverage, type MeasuredCoverage } from '#shared/code-coverage'
 import type { FactKind } from '#shared/online-routes'
-import { onlineFact } from '../online/facts'
+import { onlineFacts } from '../online/facts'
 import { maskToken, redact } from './redact'
 import { redactForFingerprint } from './redact-v1'
 import {
@@ -157,7 +157,7 @@ export interface ParseOutput {
   /** 1.6.6 (Q2) : règles chargées par langage et défauts témoins, mesurés par l'enveloppe. */
   codeCoverage?: MeasuredCoverage
   /** 1.6.9 : relevé d'un contrôle en ligne de l'appliance (routes, TLS…), revalidé. */
-  fact?: { kind: FactKind, data: object }
+  facts?: { kind: FactKind, data: object }[]
 }
 
 type Obj = Record<string, unknown>
@@ -331,7 +331,7 @@ export function parseSarif(doc: unknown, ctx: ParseContext): ParseOutput {
   let interfile: ParseOutput['interfile']
   let access: OnlineAccess | undefined
   let codeCoverage: MeasuredCoverage | null = null
-  let fact: ParseOutput['fact']
+  let facts: NonNullable<ParseOutput['facts']> = []
   for (const run of doc.runs.slice(0, 32)) {
     if (!isObj(run)) continue
     // Troncature déclarée par l'outil lui-même (run.properties.scanoria.truncated,
@@ -347,7 +347,7 @@ export function parseSarif(doc: unknown, ctx: ParseContext): ParseOutput {
     // T1 : un test refusé ou arrêté porte sa propre raison, plus précise que « exécution en échec ».
     const reach = ctx.external ? null : parseAccess(runProps.access)
     if (reach) access = reach
-    if (!ctx.external && isObj(runProps.online)) fact = onlineFact(ctx.moduleId, runProps.online) ?? fact
+    if (!ctx.external && isObj(runProps.online)) facts = [...facts, ...onlineFacts(ctx.moduleId, runProps.online)]
     if (reach && !accessConclusive(reach.state)) issues.push({ code: `target-${reach.state}` as ParseIssue['code'], ...(reach.reason ? { detail: reach.reason } : {}) })
     else if (arr(run.invocations).some(i => isObj(i) && i.executionSuccessful === false)) failedRuns++
     const tool = isObj(run.tool) ? run.tool : {}
@@ -444,7 +444,7 @@ export function parseSarif(doc: unknown, ctx: ParseContext): ParseOutput {
   if (outside) issues.push({ code: 'path-outside', detail: `${outside}`, ...(outsideSample ? { sample: outsideSample } : {}) })
   if (invalid) issues.push({ code: 'invalid-result', detail: `${invalid}`, ...(invalidSample ? { sample: invalidSample } : {}) })
   if (failedRuns) issues.push({ code: 'tool-error', detail: `${failedRuns}` })
-  return { findings: dedupe(drafts.map(d => finish(ctx, d))), issues, ...(interfile ? { interfile } : {}), ...(access ? { access } : {}), ...(codeCoverage ? { codeCoverage } : {}), ...(fact ? { fact } : {}) }
+  return { findings: dedupe(drafts.map(d => finish(ctx, d))), issues, ...(interfile ? { interfile } : {}), ...(access ? { access } : {}), ...(codeCoverage ? { codeCoverage } : {}), ...(facts.length ? { facts } : {}) }
 }
 
 /** CycloneDX (1.4 à 1.6) : seules les vulnérabilités deviennent des résultats. */

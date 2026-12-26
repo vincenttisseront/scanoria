@@ -6,7 +6,7 @@
 
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { onlineFact } from '../../server/online/facts'
+import { onlineFacts } from '../../server/online/facts'
 import { parseAccess } from '../../shared/online'
 import { parseRoles } from '../../shared/online-roles'
 
@@ -16,8 +16,8 @@ describe('relevé des sessions et des droits', () => {
   it('relevé du banc d\'essai, accepté du seul module roles-check', () => {
     const r = parseRoles(recorded.roles)!
     expect(r).toMatchObject({ rights: 'lower', second: true, held: null, items: [{ path: '/admin/comptes.html', state: 'public', of: 'first' }] })
-    expect(onlineFact('roles-check', recorded)).toEqual({ kind: 'roles', data: r })
-    for (const m of ['online-check', 'web-scripts', 'zap']) expect(onlineFact(m, recorded)).toBeUndefined()
+    expect(onlineFacts('roles-check', recorded)).toEqual([{ kind: 'roles', data: r }])
+    for (const m of ['online-check', 'web-scripts', 'zap']) expect(onlineFacts(m, recorded)).toEqual([])
   })
 
   it('refusé s\'il est mal formé ou démesuré ; caractères cachés retirés', () => {

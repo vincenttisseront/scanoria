@@ -114,13 +114,14 @@ class _Links(html.parser.HTMLParser):
 
 
 class Page:
-    __slots__ = ("path", "status", "cls", "ctype", "links", "forms", "scripts", "password", "digest", "size", "location", "body", "signin", "missing")
+    __slots__ = ("path", "status", "cls", "ctype", "links", "forms", "scripts", "password", "digest", "size", "location", "body", "signin", "missing", "headers")
 
     def __init__(self, path, status, cls, ctype="", body=b"", location=None):
         self.path, self.status, self.cls, self.ctype, self.location = path, status, cls, ctype, location
         self.links, self.forms, self.scripts, self.password = [], [], [], False
         self.body, self.size = body, len(body)
         self.signin = self.missing = False
+        self.headers = {}
         # Page comparée sans ce qui change à chaque appel : jetons, nombres, et le chemin demandé lui-même.
         text = re.sub(rb"[A-Za-z0-9_+/=-]{16,}|\d+", b"", body.replace(path.encode(), b""))
         self.digest = hashlib.sha256(text).hexdigest() if body else ""
@@ -205,7 +206,9 @@ class Site:
             page.missing = MISSING_RE.search(p.heading) is not None
         elif body:
             page.missing = MISSING_RE.search(body[:2048].decode("utf-8", "replace")) is not None
-        if not keep:
+        if keep:
+            page.headers = h
+        else:
             page.body = b""   # des centaines de pages restent en mémoire : seul leur relevé est gardé
         return page
 
