@@ -27,7 +27,7 @@
   },
   "dependencies": {
     "@astryxdesign/core": "0.7.25",
-    "@astryxdesign/theme-neutral": "0.7.25",
+    "@astryxdesign/theme-neutral": "0.7.31",
     "@iconify-json/lucide": "1.2.166",
     "@nuxt/ui": "4.13.2",
     "@nuxtjs/i18n": "10.8.0",
