@@ -325,7 +325,7 @@ export async function withSbomPaths<T extends ParsedFinding & { severity: string
       .flatMap(c => c.paths)
     if (!paths.length) return f
     const rank = (path: string) => (closed({ path, tool: f.tool, rule_id: f.ruleId, severity: f.severity }) ? 2 : 0) + (isTestPath(path) ? 1 : 0)
-    const best = paths.reduce((a, b) => (rank(b) < rank(a) ? b : a))
+    const best = paths.reduce((a, b) => (rank(b) < rank(a) ? b : a), paths[0]!)
     return { ...f, path: best.slice(0, 1024) }
   })
 }
