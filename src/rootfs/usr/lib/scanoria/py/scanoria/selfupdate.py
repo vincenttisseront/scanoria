@@ -1322,7 +1322,7 @@ def main(argv):
     if not common.TEST_ROOT and os.geteuid() != 0:
         sys.stderr.write("scanoria-selfupdate: root required\n")
         return 2
-    os.umask(0o022)
+    os.umask(0o022)  # NOSONAR : masque usuel de root ; il retire l'écriture au groupe et aux autres
     if not argv:
         sys.stderr.write(USAGE)
         return 2

@@ -21,9 +21,9 @@ app.get('/c', (req, res) => {
 
 app.post('/e', (req, res) => {
   // ruleid: scanoria-js-taint-code
-  eval(req.body.f)
+  eval(req.body.f) // NOSONAR : faille voulue, jamais exécutée
   // ruleid: scanoria-js-taint-code
-  vm.runInNewContext(req.body.f, {})
+  vm.runInNewContext(req.body.f, {}) // NOSONAR : faille voulue, jamais exécutée
 })
 
 app.get('/q', async (req, res) => {

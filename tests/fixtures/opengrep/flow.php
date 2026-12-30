@@ -14,9 +14,9 @@ include('pages/' . $_GET['p'] . '.php');
 // ok: scanoria-php-taint-include
 include('pages/' . basename($_GET['p']) . '.php');
 // ruleid: scanoria-php-taint-code
-eval(basename($_GET['c']));
+eval(basename($_GET['c'])); // NOSONAR : faille voulue, jamais exécutée
 // ok: scanoria-php-taint-code
-eval('return 1;');
+eval('return 1;'); // NOSONAR : cas sûr de la règle, jamais exécuté
 $q = "SELECT * FROM t WHERE n = '" . $_POST['n'] . "'";
 // ruleid: scanoria-php-taint-sql
 mysqli_query($db, $q);

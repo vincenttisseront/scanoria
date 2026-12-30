@@ -10,6 +10,24 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.6.20 — non publiée
+
+### Sécurité
+
+- Console : node-forge 1.5.0, tar 8.2.2 et minimatch 11.0.25 corrigent les failles publiées fin décembre (dont GHSA-fmgx-xj44-xhxr, GHSA-9qhm-wq3j-j774 et GHSA-q6pp-gp3x-fc7h).
+- Module promptfoo : image à reconstruire avec mongoose 9.13.6 (GHSA-5cx5-32j5-vrmm) et minimatch 11.0.25 (GHSA-p9q2-3w37-w9wr). Le module sort du catalogue le temps que la nouvelle image soit épinglée ; un module déjà installé continue de fonctionner.
+
+### Corrigé
+
+- **Règles de tri par chemin sans effet sur certaines dépendances** : une faille vue par Dependency-Track, ou par une nouvelle comparaison du SBOM après la mise à jour d'une base, n'indiquait pas le fichier de verrouillage. Une règle comme `modules/*/testbed/**` ne la fermait donc jamais. Le résultat reprend maintenant le fichier de verrouillage du composant. Si la dépendance se trouve à plusieurs endroits, il prend celui qu'aucune règle n'écarte : une règle sur un banc d'essai ne cache pas la même dépendance livrée ailleurs.
+- Agentic Radar : un outil d'agent est situé dans le code qui le déclare, plus dans le premier fichier JSON qui cite son nom.
+- Règle Opengrep « mot de passe écrit en dur » : le chemin d'un fichier de secret (`/run/secrets/…`) n'est plus pris pour le secret.
+
+### Modifié
+
+- Vue « À corriger » : `cd` dans une instruction `RUN` (Trivy DS-0013) et paramètres d'un workflow lancé à la main (Checkov CKV_GHA_7) rejoignent les bonnes pratiques, masquées par défaut. Le verdict ne change pas.
+- Pod d'exemple de la politique d'admission durci (utilisateur non root, système de fichiers en lecture seule, limites, sondes, règle réseau).
+
 ## 1.6.19 — non publiée
 
 ### Corrigé

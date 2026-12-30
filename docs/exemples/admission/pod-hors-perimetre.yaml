@@ -1,16 +1,53 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 Vincent Tisseront
-# Ressource de test (kyverno test) : image hors du dépôt « validé ».
+# Ressource de test (kyverno test) : image hors du dépôt « validé ». Le Pod est
+# durci comme un vrai : seule son image le met hors du périmètre de la politique.
 apiVersion: v1
 kind: Pod
 metadata:
   name: outil-interne
-  namespace: defaut
+  namespace: outils
+  labels:
+    app: outil-interne
 spec:
+  serviceAccountName: outil-interne
   automountServiceAccountToken: false
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    runAsGroup: 10001
+    seccompProfile:
+      type: RuntimeDefault
   containers:
-    - name: outil
+    - name: outil # NOSONAR : registre fictif, à remplacer par celui de l'entreprise
       image: registre.exemple.test/outils/console@sha256:0000000000000000000000000000000000000000000000000000000000000000
+      imagePullPolicy: Always
+      ports:
+        - containerPort: 8080
+      livenessProbe:
+        tcpSocket: { port: 8080 }
+      readinessProbe:
+        tcpSocket: { port: 8080 }
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        runAsNonRoot: true
+        runAsUser: 10001
+        capabilities:
+          drop: [ALL]
+        seccompProfile:
+          type: RuntimeDefault
       resources:
         requests: { cpu: 50m, memory: 64Mi, ephemeral-storage: 64Mi }
-        limits: { memory: 64Mi, ephemeral-storage: 64Mi }
+        limits: { cpu: 100m, memory: 64Mi, ephemeral-storage: 64Mi }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: outil-interne
+  namespace: outils
+spec:
+  podSelector:
+    matchLabels:
+      app: outil-interne
+  policyTypes: [Ingress, Egress]

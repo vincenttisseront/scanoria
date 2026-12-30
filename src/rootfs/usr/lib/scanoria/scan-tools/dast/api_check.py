@@ -108,6 +108,7 @@ def parse(body):
             # Des clés de fusion en cascade grossissent sans borne pendant la lecture même.
             if any(isinstance(e, yaml.ScalarEvent) and e.value == "<<" for e in yaml.parse(body, Loader=loader)):
                 raise Unreadable("YAML merge keys")
+            # nosemgrep: scanoria-python-yaml-load -- « loader » est CSafeLoader ou SafeLoader, jamais un autre
             doc = yaml.load(body, Loader=loader)  # nosec B506  # chargeur sûr
         if not isinstance(doc, dict) or not isinstance(doc.get("paths"), dict) or not (doc.get("openapi") or doc.get("swagger")):
             raise Unreadable("not an OpenAPI description")

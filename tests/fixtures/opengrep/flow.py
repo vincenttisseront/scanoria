@@ -12,11 +12,11 @@ app = FastAPI()
 def cmd(db):
     host = request.args.get("host")
     # ruleid: scanoria-python-taint-command
-    subprocess.run("ping " + host, shell=True)
+    subprocess.run("ping " + host, shell=True)  # nosec B602  # faille voulue, jamais exécutée
     # ok: scanoria-python-taint-command
     subprocess.run(["ping", host])
     # ok: scanoria-python-taint-command
-    os.system("ping " + shlex.quote(host))
+    os.system("ping " + shlex.quote(host))  # nosec B605  # cas sûr de la règle, jamais exécuté
 
 
 def code():

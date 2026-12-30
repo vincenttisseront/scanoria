@@ -73,7 +73,8 @@ def tree_of(commit):
     work = tempfile.mkdtemp(prefix="nuclei-templates-")
     try:
         archive = os.path.join(work, "a.tar.gz")
-        with urllib.request.urlopen("https://codeload.github.com/%s/tar.gz/%s" % (REPO, commit), timeout=120) as r, open(archive, "wb") as f:
+        url = "https://codeload.github.com/%s/tar.gz/%s" % (REPO, commit)
+        with urllib.request.urlopen(url, timeout=120) as r, open(archive, "wb") as f:  # nosec B310  # https:// écrit en dur
             data = r.read(feeds.MAX_TREE_ARCHIVE + 1)
             if len(data) > feeds.MAX_TREE_ARCHIVE:
                 raise SystemExit("archive trop grosse")

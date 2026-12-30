@@ -245,7 +245,7 @@ class Judge:
                                               "Authorization": "Bearer " + self.relay.key})
         self.calls += 1
         try:
-            with urllib.request.urlopen(req, timeout=self.relay.timeout, context=self.ctx) as resp:
+            with urllib.request.urlopen(req, timeout=self.relay.timeout, context=self.ctx) as resp:  # nosec B310  # relais local, adresse posée par le runner
                 doc = json.loads(resp.read(1 << 20).decode("utf-8", "replace"))
             text = doc["choices"][0]["message"]["content"] or ""
         except Exception:   # noqa: BLE001 (relais injoignable, réponse invalide : compté, jamais deviné)

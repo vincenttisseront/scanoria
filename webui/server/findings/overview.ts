@@ -85,6 +85,7 @@ export interface ProjectTrend {
  * comme les résultats de tests : pas de fausse marche le jour où il est masqué.
  */
 export async function findingTrends(db: Queryable, days: number): Promise<{ days: string[], projects: ProjectTrend[] }> {
+  // nosemgrep: scanoria-js-sql-concat -- fragments internes, valeurs liées ($n), revu en 1.6.20
   const r = await db.query<{ project_id: string, project_name: string, day: string, open: number, severe: number }>(
     `WITH masked AS MATERIALIZED (
        -- 1.4.9 : ouverts mais masqués de « À corriger », lus une fois et non pour chaque jour

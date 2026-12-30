@@ -87,6 +87,24 @@ export function compileMatch(match: RuleMatch): (f: { path: string | null, tool:
     && (!re || (!!f.path && re.test(normalizePath(f.path))))
 }
 
+/**
+ * 1.6.20 : le résultat serait-il écarté par une règle « faux positif » active,
+ * avec ce chemin ? Mêmes règles et même ordre qu'à l'ingestion. Un composant vu
+ * à plusieurs endroits garde ainsi le chemin qu'aucune règle n'écarte.
+ */
+export async function closedByRules(db: Queryable, projectId: string): Promise<(f: { path: string | null, tool: string, rule_id: string, severity: string }) => boolean> {
+  const { rows } = await db.query<{ match: unknown, action: TriageAction }>(
+    `SELECT match, action FROM triage_rules
+      WHERE (project_id = $1 OR project_id IS NULL) AND revoked_at IS NULL AND expires_on >= current_date
+        AND action <> 'accepted'
+      ORDER BY created_at, id LIMIT 500`, [projectId])
+  const rules = rows.flatMap((r) => {
+    const m = ruleMatchSchema.safeParse(r.match)
+    return m.success ? [{ action: r.action, test: compileMatch(m.data) }] : []
+  })
+  return f => rules.find(r => r.test(f))?.action === 'false-positive'
+}
+
 interface Candidate {
   id: string
   project_id: string
