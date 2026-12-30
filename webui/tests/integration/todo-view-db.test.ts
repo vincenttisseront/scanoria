@@ -173,6 +173,8 @@ describe.skipIf(!DATABASE_URL)('vue « À corriger » (PostgreSQL réel)', () =>
     const quality = await finding(p, { tool: 'sonar-scanner', category: 'quality', severity: 'high', rule_id: 'typescript:S2871' })
     const critical = await finding(p, { tool: 'sonar-scanner', category: 'quality', severity: 'critical' })
     const health = await finding(p, { tool: 'checkov', category: 'iac', rule_id: 'CKV_DOCKER_2' })
+    const cd = await finding(p, { tool: 'trivy', category: 'iac', rule_id: 'DS-0013' })
+    const inputs = await finding(p, { tool: 'checkov', category: 'iac', rule_id: 'CKV_GHA_7' })
     const cert = await finding(p, { tool: 'checkov', category: 'iac', rule_id: 'CKV_ANSIBLE_1' })
     // Règle de qualité critique dans un test : bruit des tests ; une faille élevée y reste.
     await finding(p, { tool: 'sonar-scanner', category: 'quality', severity: 'critical', path: 'tests/a.test.ts', rule_id: 'typescript:S2699' })
@@ -185,14 +187,14 @@ describe.skipIf(!DATABASE_URL)('vue « À corriger » (PostgreSQL réel)', () =>
     await db.pool.query(`UPDATE scans SET verdict = 'failed', verdict_details = $2 WHERE id = $1`, [s.id, JSON.stringify({ reasons: [{ code: 'critical-score', severity: 'critical', count: 1, blocking: true, finding_ids: [blocking] }] })])
     const all = await listFindings(db.pool, { project_id: p, view: 'all', limit: 50, offset: 0 })
     expect(Object.fromEntries(all.items.map(i => [i.id, i.mask_reason]))).toEqual({
-      [quality]: 'practice', [critical]: null, [health]: 'practice', [cert]: null, [testFlaw]: null, [external]: null, [withCwe]: null, [blocking]: null,
+      [quality]: 'practice', [critical]: null, [health]: 'practice', [cd]: 'practice', [inputs]: 'practice', [cert]: null, [testFlaw]: null, [external]: null, [withCwe]: null, [blocking]: null,
     })
     expect(all.tests_hidden).toBe(1)
     const todo = await listFindings(db.pool, { project_id: p, view: 'todo', limit: 50, offset: 0 })
-    expect([todo.total, todo.masked.practice]).toEqual([6, 2])
+    expect([todo.total, todo.masked.practice]).toEqual([6, 4])
     expect((await listFindings(db.pool, { project_id: p, view: 'todo', category: 'quality', limit: 50, offset: 0 })).total).toBe(5)
     // Les compteurs de la synthèse gardent la qualité.
-    expect((await findingsSummary(db.pool)).find(x => x.project_id === p)!.open).toBe(8)
+    expect((await findingsSummary(db.pool)).find(x => x.project_id === p)!.open).toBe(10)
   })
 
   it('1.4.11 : avis déjà corrigé dans la version installée, seulement si un autre outil a regardé sans rien voir', async () => {

@@ -19,11 +19,12 @@ import { readModuleHints } from './manifest'
 import { normalizePath } from './normalize'
 import { parseCycloneDx, parseSarif, type ParsedFinding, type ParseIssue, type ParseOutput } from './parse'
 import { resolveSeverities } from './severity'
+import { isTestPath } from '#shared/test-paths'
 import { outputErrorReason as sharedReason } from '#shared/output-error'
 import { computeCoverage, mergeCoverageGaps, storeMeasuredCoverage, witnessGaps, type CoverageGap } from './coverage'
 import { assignCorrelationKeys } from './correlation'
 import { assignOwners, readCodeowners } from './owners'
-import { applyTriageRulesOnIngest } from './triage-rules'
+import { applyTriageRulesOnIngest, closedByRules } from './triage-rules'
 import { closeStaleFindings } from './stale-findings'
 import { recordEolFindings } from './eol'
 import { recordOutdatedFindings } from './outdated'
@@ -286,31 +287,46 @@ async function upsert(db: Queryable, scan: ScanRow, findings: (ParsedFinding & {
   return out
 }
 
+/** Nom du SBOM que le runner écrit pour une re-corrélation : ce n'est pas un fichier du dépôt. */
+const RECORRELATION_SBOM = 'sbom.cdx.json'
+
 /**
- * Re-corrélation (F3) : le SBOM relu n'a que des purl, donc aucun chemin. Un
- * résultat de dépendance sans chemin reprend le fichier de verrouillage
- * d'origine du composant (sbom_components.paths de l'analyse d'origine).
+ * Résultat de dépendance sans fichier d'origine : la re-corrélation (F3) relit un
+ * SBOM qui n'a que des purl, et Dependency-Track ne connaît que des composants. Il
+ * reprend le fichier de verrouillage du composant (sbom_components.paths de
+ * l'analyse d'origine, ou de l'analyse en cours), pour que les règles de tri par
+ * chemin (F4) s'y appliquent. Un composant présent à plusieurs endroits prend le
+ * chemin qu'aucune règle n'écarte, hors tests d'abord : une règle sur un banc
+ * d'essai ne ferme jamais la même dépendance livrée ailleurs.
  * L'empreinte d'une dépendance ne dépend pas du chemin (G19) : elle est inchangée.
  */
-export async function withSbomPaths(db: Queryable, scan: Pick<ScanRow, 'project_id' | 'sbom_source'>, findings: ParsedFinding[]): Promise<ParsedFinding[]> {
-  if (!scan.sbom_source || !findings.some(f => f.package && !f.path)) return findings
-  const r = await db.query<{ ecosystem: string, name: string, version: string | null, path: string }>(
-    `SELECT ecosystem, name, version, paths[1] AS path FROM sbom_components
-      WHERE scan_id = $1 AND project_id = $2 AND cardinality(paths) > 0
-      ORDER BY name, version, ecosystem, paths[1]`, [scan.sbom_source, scan.project_id])
-  const byPkg = new Map<string, { ecosystem: string, path: string }[]>()
+export async function withSbomPaths<T extends ParsedFinding & { severity: string }>(db: Queryable, scan: Pick<ScanRow, 'id' | 'project_id' | 'sbom_source'>, findings: T[]): Promise<T[]> {
+  const unlocated = (f: T) => !!f.package && (!f.path || (!!scan.sbom_source && f.path === RECORRELATION_SBOM))
+  const names = [...new Set(findings.filter(unlocated).map(f => f.package!.name))]
+  if (!names.length) return findings
+  const r = await db.query<{ ecosystem: string, name: string, version: string | null, paths: string[] }>(
+    `SELECT ecosystem, name, version, paths FROM sbom_components
+      WHERE scan_id = $1 AND project_id = $2 AND name = ANY($3::text[]) AND cardinality(paths) > 0
+      ORDER BY name, version, ecosystem, purl`, [scan.sbom_source ?? scan.id, scan.project_id, names])
+  const byPkg = new Map<string, { ecosystem: string, paths: string[] }[]>()
   for (const c of r.rows) {
-    const path = normalizePath(c.path)
-    if (!path || path === '/') continue
+    const paths = c.paths.map(p => normalizePath(p)).filter((p): p is string => !!p && p !== '/')
+    if (!paths.length) continue
     const key = `${c.name}\u001f${c.version ?? ''}`
-    byPkg.set(key, [...(byPkg.get(key) ?? []), { ecosystem: c.ecosystem, path }])
+    byPkg.set(key, [...(byPkg.get(key) ?? []), { ecosystem: c.ecosystem, paths }])
   }
+  if (!byPkg.size) return findings
+  const closed = await closedByRules(db, scan.project_id)
   return findings.map((f) => {
-    if (!f.package || f.path) return f
-    const cands = byPkg.get(`${f.package.name}\u001f${f.package.version ?? ''}`) ?? []
-    const eco = f.package.ecosystem
-    const hit = (eco ? cands.find(c => c.ecosystem.toLowerCase() === eco.toLowerCase()) : undefined) ?? (eco ? undefined : cands[0])
-    return hit ? { ...f, path: hit.path.slice(0, 1024) } : f
+    if (!unlocated(f)) return f
+    const eco = f.package!.ecosystem?.toLowerCase()
+    const paths = (byPkg.get(`${f.package!.name}\u001f${f.package!.version ?? ''}`) ?? [])
+      .filter(c => !eco || c.ecosystem.toLowerCase() === eco)
+      .flatMap(c => c.paths)
+    if (!paths.length) return f
+    const rank = (path: string) => (closed({ path, tool: f.tool, rule_id: f.ruleId, severity: f.severity }) ? 2 : 0) + (isTestPath(path) ? 1 : 0)
+    const best = paths.reduce((a, b) => (rank(b) < rank(a) ? b : a), paths[0]!)
+    return { ...f, path: best.slice(0, 1024) }
   })
 }
 
@@ -347,7 +363,7 @@ export async function ingestModuleOutputs(db: Db, input: IngestInput): Promise<I
     for (const f of out.facts ?? []) await recordFacts(db, scan.id, input.moduleId, f.kind, f.data)
   }
   // Deux sorties du même module peuvent décrire le même résultat : une seule ligne.
-  const unique = await withSbomPaths(db, scan, [...new Map(parsed.map(f => [f.fingerprint, f])).values()])
+  const unique = [...new Map(parsed.map(f => [f.fingerprint, f])).values()]
 
   const rows = await inTransaction(db, async (q) => {
     const severities = await resolveSeverities(q, input.moduleId, unique.map(f => f.nativeSeverity), hints.severityMap)
@@ -360,7 +376,7 @@ export async function ingestModuleOutputs(db: Db, input: IngestInput): Promise<I
       return { ...f, severity: f.severityCap && ((SEVERITY_RANK as Record<string, number>)[sev] ?? 0) > SEVERITY_RANK[f.severityCap] ? f.severityCap : sev }
     })
     if (origin === 'ai') withSeverity = await informationalUntilConfirmed(q, scan.project_id, withSeverity)
-    const res = await upsert(q, scan, withSeverity, origin)
+    const res = await upsert(q, scan, await withSbomPaths(q, scan, withSeverity), origin)
     // F16 (0.5, contrat 18) : clé de recoupement entre outils, sans toucher à l'empreinte G19.
     await assignCorrelationKeys(q, res.map(r => r.id))
     // 0.7 (B) : responsables lus dans CODEOWNERS (F6), puis règles de tri en masse (F4).

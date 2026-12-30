@@ -277,7 +277,7 @@ def _host_ports(values):
         m = re.fullmatch(r"(?:(\d{1,3}(?:\.\d{1,3}){3}):)?(\d{1,5}):\d{1,5}(?:/(?:tcp|udp))?", v)
         if not m:
             return None
-        if m.group(1) in (None, "0.0.0.0"):
+        if m.group(1) in (None, "0.0.0.0"):  # nosec B104  # texte lu dans un fichier Compose, aucune écoute
             out.add(int(m.group(2)))
     return out
 

@@ -76,7 +76,8 @@ rules:
           regex: (?i)^(password|passwd|pwd|secret|api_key|apikey|token|auth_token)$
       - metavariable-regex:
           metavariable: $VALUE
-          regex: ^.{6,}$
+          # 1.6.20 : le chemin d'un fichier qui contient le secret n'est pas le secret.
+          regex: ^(?!/run/secrets/[\w./-]+$).{6,}$
   - id: scanoria-python-requests-no-verify
     languages: [python]
     severity: WARNING

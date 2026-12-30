@@ -115,7 +115,7 @@ def analyze(src):
         sanitize_graph(graph)
         map_vulnerabilities(graph)
         raws.append({"framework": fw, "graph": graph.model_dump(mode="json")})
-    return {"tool_version": _tool_version(), "workflows": raws, "errors": errors}
+    return {"tool_version": _tool_version(), "workflows": raws, "errors": errors, "tool_classes": _tool_classes(raws)}
 
 
 def _tool_version():
@@ -179,12 +179,12 @@ def inventory(raw):
     return inv
 
 
-def _source_files(src):
+def _source_files(src, ext):
     count = 0
     for root, dirs, files in os.walk(src, followlinks=False):
         dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and not os.path.islink(os.path.join(root, d)))
         for f in sorted(files):
-            if not f.endswith((".py", ".json")):
+            if not f.endswith(ext):
                 continue
             p = os.path.join(root, f)
             try:
@@ -199,14 +199,40 @@ def _source_files(src):
             yield p
 
 
-def locate(src, names):
+def _tool_classes(raws):
+    """Classes Python des outils que l'amont renomme (« Shell (bash) » pour ShellTool), pour les situer dans le code."""
+    try:
+        from importlib import resources
+        known = json.loads(resources.files("agentic_radar.analysis.langgraph").joinpath("predefined_tools.json").read_text("utf-8"))
+        names = {t.get("name") for r in raws for t in _items(r["graph"].get("tools"))}
+        return {n: [i.rsplit(".", 1)[-1] for i in known[n]["import_list"]] for n in sorted(n for n in names if n in known)}
+    except Exception:  # table amont absente ou d'une autre forme : seul l'emplacement manque
+        return {}
+
+
+def locate_tools(raw, src, tools):
+    """Emplacement de chaque outil, cherché là où son framework le déclare : flux JSON de n8n, code Python sinon."""
+    classes = raw.get("tool_classes") if isinstance(raw.get("tool_classes"), dict) else {}
+    out = {}
+    for n8n in (False, True):
+        names = {t["name"] for fw, _, t in tools if t["name"] and (fw == "n8n") == n8n}
+        alias = {} if n8n else {n: [c for c in _items(classes.get(n)) if isinstance(c, str)][:20] for n in names}
+        found = locate(src, sorted(names | {c for cs in alias.values() for c in cs}), ".json" if n8n else ".py")
+        for n in names:
+            hit = found.get(n) or next((found[c] for c in alias.get(n, []) if c in found), None)
+            if hit:
+                out[(n8n, n)] = hit
+    return out
+
+
+def locate(src, names, ext=".py"):
     """Premier fichier et ligne où apparaît l'un des noms (identifiant ou chaîne), ou None."""
     wanted = [n for n in names if n and len(n) >= 3]
     if not wanted:
         return {}
     pats = [re.compile(r"(?<![A-Za-z0-9_])" + re.escape(n) + r"(?![A-Za-z0-9_])") for n in wanted]
     found = {}
-    for p in _source_files(src):
+    for p in _source_files(src, ext):
         try:
             with open(p, encoding="utf-8", errors="replace") as fh:
                 for i, line in enumerate(fh, 1):
@@ -224,7 +250,7 @@ def sarif(raw, src):
     inv = inventory(raw)
     rules, results = {}, []
     tools = [(w["framework"], w["name"], t) for w in inv["workflows"] for t in w["tools"] + w["mcp_servers"]]
-    where = locate(src, sorted({t["name"] for _, _, t in tools if t["name"]}))
+    where = locate_tools(raw, src, tools)
     # Descriptions des vulnérabilités, reprises des graphes bruts (table amont).
     defs = {}
     for w in _items(raw.get("workflows")):
@@ -256,7 +282,7 @@ def sarif(raw, src):
                 "partialFingerprints": {"agenticRadar/v1": hashlib.sha256(f"{fw}|{wname}|{t['name']}|{rid}".encode()).hexdigest()},
                 "properties": {"framework": fw, "workflow": wname, "tool": t["name"], "toolCategory": t["category"], "toolType": t["type"]},
             }
-            loc = where.get(t["name"])
+            loc = where.get((fw == "n8n", t["name"]))
             if loc:
                 res["locations"] = [{"physicalLocation": {
                     "artifactLocation": {"uri": quote(loc[0].replace(os.sep, "/")), "uriBaseId": "SRCROOT"},

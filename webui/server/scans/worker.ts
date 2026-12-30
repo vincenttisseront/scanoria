@@ -129,6 +129,9 @@ const DEFER_S = 30
 /** Tâche refusée par le runner avant lecture de scan_id : la correspondance se fait par l'id de tâche. */
 const UNREADABLE_SCAN_ID = '00000000-0000-4000-8000-000000000000'
 
+/** Module qui relit le SBOM produit par un autre. */
+const SBOM_READER = 'dtrack-upload'
+
 const err = (code: string, cls: ErrorClass, message: string): RunnerError => ({ code, class: cls, message: message.slice(0, 2000) })
 
 export class ScanWorker {
@@ -645,6 +648,10 @@ export class ScanWorker {
   /** Met à jour scan_modules, copie les journaux (G20), ingère les sorties (contrat 5). */
   private async recordModules(scan: ActiveRow, result: ScanResult, plan: ScanPlan | null, redact: (t: string) => string): Promise<boolean> {
     const rows = await this.pool.query<{ module_id: string, status: ScanModuleStatus }>('SELECT module_id, status FROM scan_modules WHERE scan_id = $1', [scan.id])
+    // 1.6.20 : le SBOM d'abord, Dependency-Track (qui le relit) en dernier : les composants sont en
+    // base quand un résultat sans chemin de fichier y cherche son lockfile.
+    const rank = (id: string) => id === SBOM_READER ? 2 : result.modules.find(m => m.id === id)?.outputs.cyclonedx ? 0 : 1
+    rows.rows.sort((a, b) => rank(a.module_id) - rank(b.module_id))
     let complete = result.status === 'ok'
     // 0.6 (B, contrat 25) : une analyse d'essai n'ingère rien, elle compare (G19).
     const trial = await isTrialScan(this.pool, scan.id)

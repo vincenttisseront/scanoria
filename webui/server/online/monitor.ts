@@ -64,14 +64,14 @@ async function dueTargets(db: Queryable, now: Date): Promise<DueRow[]> {
 
 /** Un passage : au plus un test lancé. */
 export async function monitorPass(db: ScheduleDb, now: Date, enqueue: EnqueueScan, modules = installedDastModules): Promise<{ enqueued: number, errors: number }> {
-  const out = { enqueued: 0, errors: 0 }
   const busy = await db.query(
     `SELECT 1 FROM dast_monitor_runs r JOIN scans s ON s.id = r.scan_id
       WHERE s.status IN ('queued', 'dispatched', 'running', 'ingesting') LIMIT 1`)
-  if (busy.rowCount) return out
+  if (busy.rowCount) return { enqueued: 0, errors: 0 }
   const due = await dueTargets(db, now)
   // Sans outil DAST en lecture seule, un test ne dirait rien.
-  if (!due.length || !(await modules()).some(m => !m.constraints)) return out
+  if (!due.length || !(await modules()).some(m => !m.constraints)) return { enqueued: 0, errors: 0 }
+  const out = { enqueued: 0, errors: 0 }
   for (const t of due) {
     let scanId: string
     try {

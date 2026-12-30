@@ -441,6 +441,7 @@ export interface SummaryRow {
 
 /** Synthèse par projet des résultats ouverts (nouveau ou confirmé). */
 export async function findingsSummary(db: Queryable): Promise<SummaryRow[]> {
+  // nosemgrep: scanoria-js-sql-concat -- fragments internes, aucune valeur extérieure, revu en 1.6.20
   const r = await db.query<SummaryRow>(
     `SELECT p.id AS project_id, p.slug AS project_slug, p.name AS project_name,
             count(f.id) FILTER (WHERE o.open)::int AS open,

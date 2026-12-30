@@ -26,12 +26,6 @@ exceptions:
     vuln: GHSA-hf59-9xwc-2g4p
     reason: "Corrigé en 4.6.4 (branche 4.x) ; seule la plage 3.x ouverte de l'avis couvre la version installée"
     until: 2027-03-15
-  # Pod volontairement non conforme : la politique Kyverno d'exemple doit le refuser
-  # (docs/exemples/admission/kyverno-test.yaml).
-  - kind: path
-    path: "docs/exemples/admission/pod-hors-perimetre.yaml"
-    reason: "Ressource de test Kyverno volontairement hors périmètre"
-    until: 2027-12-01
 ignore:
   # Dépôts témoins piégés volontairement (tests/temoins/README.md, b57-live).
   - { path: "tests/temoins/**", reason: "Dépôts témoins piégés volontairement", until: 2027-12-01 }

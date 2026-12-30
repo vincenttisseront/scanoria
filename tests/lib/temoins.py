@@ -39,6 +39,8 @@ import yaml
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 TEMOINS = os.path.join(ROOT, "tests", "temoins")
 SUFFIX = ".temoin"
+# 1.6.20 : Trivy, KICS et SonarQube lisent aussi « Dockerfile.<suffixe> » comme un Dockerfile.
+RENAMED = {"image": "Dockerfile"}
 sys.path.insert(0, os.path.join(ROOT, "src", "rootfs", "usr", "lib", "scanoria", "py"))
 sys.path.insert(0, os.path.join(ROOT, "tests", "lib"))
 
@@ -104,7 +106,8 @@ def materialize(name, dest, git=True):
     for rel in source_files(name):
         if not rel.endswith(SUFFIX):
             continue
-        out = os.path.join(dest, rel[: -len(SUFFIX)])
+        d, base_name = os.path.split(rel[: -len(SUFFIX)])
+        out = os.path.join(dest, d, RENAMED.get(base_name, base_name))
         os.makedirs(os.path.dirname(out), exist_ok=True)
         with open(os.path.join(base, rel), encoding="utf-8") as f:
             text = f.read()

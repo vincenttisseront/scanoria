@@ -15,6 +15,8 @@ import { loadConfig, setConfig } from '../../server/utils/config'
 import { closePool } from '../../server/utils/db'
 import { finalizeScanFindings, ingestModuleOutputs } from '../../server/findings/ingest'
 import { evaluateGate } from '../../server/gates/evaluate'
+import { hashPassword } from '../../server/utils/password'
+import { createTriageRule } from '../../server/findings/triage-rules'
 
 const RECORDED = join(__dirname, '../../../modules/dtrack-upload/tests/recorded.sarif')
 
@@ -83,5 +85,19 @@ describe.skipIf(!DATABASE_URL)('résultats de Dependency-Track dans les analyses
     const total = Object.values(v.counts).reduce((a, b) => a + b, 0)
     expect(total).toBe(2)
     expect(v.counts.critical).toBe(1)
+  })
+
+  it('1.6.20 : une règle par chemin ferme un résultat que Dependency-Track rend sans fichier', async () => {
+    const projectId = (await db.pool.query<{ project_id: string }>('SELECT project_id FROM scans WHERE id = $1', [scanId])).rows[0]!.project_id
+    const user = (await db.pool.query<{ id: number }>(`INSERT INTO users (username, role, password_hash) VALUES ('regles', 'admin', $1) RETURNING id::int AS id`, [await hashPassword('x-long-password-for-tests')])).rows[0]!.id
+    await db.pool.query(
+      `INSERT INTO sbom_components (scan_id, project_id, purl, ecosystem, name, version, paths)
+       VALUES ($1, $2, 'pkg:npm/minimist@1.2.5', 'npm', 'minimist', '1.2.5', '{modules/a/testbed/package-lock.json}')`, [scanId, projectId])
+    await createTriageRule(db.pool, { project_id: projectId, match: { path: 'modules/*/testbed/**' }, action: 'false-positive', reason: 'banc d\'essai', expires_on: new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10) },
+      { id: user, username: 'regles', role: 'admin' })
+    const row = async () => (await db.pool.query<{ path: string | null, status: string }>(`SELECT path, status FROM findings WHERE rule_id = 'GHSA-xvch-5gv4-984h'`)).rows[0]
+    expect((await row())!.status).toBe('new')
+    await ingest('dtrack-upload', JSON.parse(await readFile(RECORDED, 'utf8')))
+    expect(await row()).toEqual({ path: 'modules/a/testbed/package-lock.json', status: 'false-positive' })
   })
 })

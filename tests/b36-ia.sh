@@ -139,6 +139,11 @@ expect "radar : liens et fichiers énormes jamais lus" "$(pycall "$RADAR" 'print
 printf 'x = 1\nShellTool = 2\n' > "$TMP/hostile/src/vrai.py"
 expect "radar : localisation dans un fichier ordinaire" \
 	"$(pycall "$RADAR" 'print(json.dumps(m.locate(args[0], ["ShellTool"])["ShellTool"][:2]))' "$TMP/hostile/src")" '["vrai.py", 2]'
+# 1.6.20 : un outil Python cité dans un fichier JSON n'y est pas déclaré ; un flux n8n, si.
+printf '{"name": "Shell (bash)", "n": "Code Tool"}\n' > "$TMP/hostile/src/a.json"
+expect "radar : outil situé dans le code de son framework" \
+	"$(pycall "$RADAR" 'r = m.locate_tools({"tool_classes": {"Shell (bash)": ["ShellTool"]}}, args[0], [("langgraph", "w", {"name": "Shell (bash)"}), ("n8n", "w", {"name": "Code Tool"})])
+print(json.dumps(sorted(v[:2] for v in r.values())))' "$TMP/hostile/src")" '[["a.json", 1], ["vrai.py", 2]]'
 expect "radar : fichier Python avec marque d'ordre (U+FEFF) analysable" \
 	"$(pycall "$RADAR" 'import ast
 m._bom_tolerant(); m._bom_tolerant()

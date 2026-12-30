@@ -117,7 +117,11 @@ function alreadyFixedSql(f: string): string {
  * relue : une règle absente d'ici reste affichée.
  */
 export const PRACTICE_RULES: Record<string, readonly string[]> = {
-  checkov: ['CKV2_ANSIBLE_3', 'CKV_DOCKER_2'],
+  checkov: ['CKV2_ANSIBLE_3', 'CKV_DOCKER_2',
+    // 1.6.20 : lancement manuel d'un workflow avec des paramètres (exigence de provenance, pas une faille).
+    'CKV_GHA_7'],
+  // 1.6.20 : « cd » au lieu de WORKDIR dans une instruction RUN, question de style.
+  trivy: ['DS-0013'],
   kics: ['965a08d7-ef86-4f14-8792-4a3b2098937e', 'e36d8880-3f78-4546-b9a1-12f0745ca0d5', 'bc2908f3-f73c-40a9-8793-c1b7d5544f79',
     // 1.4.19 : healthcheck absent ou désactivé d'un service Compose, version d'un paquet apk non figée.
     '698ed579-b239-4f8f-a388-baa4bcb13ef8', 'd3499f6d-1651-41bb-a9a7-de925fea487b'],
