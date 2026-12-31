@@ -9,7 +9,7 @@ import { defineEventHandler, setResponseStatus } from 'h3'
 import { getPool } from '../../utils/db'
 import { clientAddress, readValidated, requireRole } from '../../utils/http'
 import { createFromBody } from '../../projects/create'
-import { publicProject } from '../../projects/service'
+import { publicProjectLive } from '../../projects/service'
 import { projectCreateSchema } from '../../projects/schemas'
 
 export default defineEventHandler(async (event) => {
@@ -18,5 +18,5 @@ export default defineEventHandler(async (event) => {
   const actor = { type: 'user' as const, userId: auth.user.id, username: auth.user.username, ip: clientAddress(event) }
   const project = await createFromBody(getPool(), body, actor)
   setResponseStatus(event, 201)
-  return { project: publicProject(project) }
+  return { project: await publicProjectLive(project) }
 })

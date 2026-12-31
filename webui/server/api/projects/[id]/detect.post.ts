@@ -8,7 +8,7 @@ import { getPool } from '../../../utils/db'
 import { writeAudit } from '../../../utils/audit'
 import { clientAddress, requireRole } from '../../../utils/http'
 import { requireProject } from '../../../projects/guards'
-import { publicProject, refreshDetection } from '../../../projects/service'
+import { publicProjectLive, refreshDetection } from '../../../projects/service'
 
 export default defineEventHandler(async (event) => {
   const auth = requireRole(event, 'operator')
@@ -21,5 +21,5 @@ export default defineEventHandler(async (event) => {
     action: 'project.detect', outcome: error ? 'failure' : 'success', targetType: 'project', targetId: project.id,
     details: { slug: project.slug, error },
   })
-  return { project: publicProject(updated) }
+  return { project: await publicProjectLive(updated) }
 })

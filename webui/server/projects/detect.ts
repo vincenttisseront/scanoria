@@ -392,3 +392,12 @@ export function suggestModules(d: Raw, catalog: CatalogModuleLite[], installed: 
   const gaps = d.categories.filter(c => !covered.has(c))
   return { ...d, modules, coverage_gaps: gaps }
 }
+
+/**
+ * Modules proposés d'une détection enregistrée, recalculés avec le catalogue et
+ * l'état actuels. Une détection ancienne ou incomplète est rendue telle quelle.
+ */
+export function refreshModules(d: Detection, catalog: CatalogModuleLite[], installed: InstalledLite[]): Detection {
+  const lists = [d.languages, d.package_managers, d.containers, d.ci, d.categories]
+  return lists.every(Array.isArray) ? suggestModules(d, catalog, installed) : d
+}

@@ -9,7 +9,7 @@ import { getPool } from '../../../utils/db'
 import { writeAudit } from '../../../utils/audit'
 import { clientAddress, readValidated, requireRole } from '../../../utils/http'
 import { requireProject } from '../../../projects/guards'
-import { publicProject, setArchived } from '../../../projects/service'
+import { publicProjectLive, setArchived } from '../../../projects/service'
 import { archiveSchema } from '../../../projects/schemas'
 
 export default defineEventHandler(async (event) => {
@@ -23,5 +23,5 @@ export default defineEventHandler(async (event) => {
     action: body.archived ? 'project.archive' : 'project.unarchive', outcome: 'success', targetType: 'project', targetId: project.id,
     details: { slug: project.slug },
   })
-  return { project: publicProject(updated) }
+  return { project: await publicProjectLive(updated) }
 })

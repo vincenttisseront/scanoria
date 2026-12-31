@@ -14,6 +14,7 @@ import ProjectsPage from '~/pages/projects/index.vue'
 import NewProjectPage from '~/pages/projects/new.vue'
 import ProjectPage from '~/pages/projects/[id].vue'
 import ForgesPage from '~/pages/projects/forges.vue'
+import InstallPlanModal from '~/components/InstallPlanModal.vue'
 import type { Forge, Project, ProjectDetection } from '~/composables/useProjects'
 
 const { toastAdd, navigate } = vi.hoisted(() => ({ toastAdd: vi.fn(), navigate: vi.fn() }))
@@ -33,6 +34,9 @@ afterEach(() => {
 
 const ID = '11111111-1111-4111-8111-111111111111'
 const FORGE_ID = '22222222-2222-4222-8222-222222222222'
+
+/** Même détection, relue une fois les modules proposés installés. */
+const allInstalled = (): ProjectDetection => ({ ...DETECTION, modules: DETECTION.modules!.map(m => ({ ...m, installed: true, enabled: true })) })
 
 const DETECTION: ProjectDetection = {
   version: 1, analyzed_at: '2026-11-24T10:00:00Z', ref: 'main', commit: 'a'.repeat(40), truncated: true, files: 12,
@@ -152,6 +156,37 @@ describe('assistant d’ajout', () => {
     expect(navigate).toHaveBeenCalledWith(`/projects/${ID}`)
   })
 
+  it('après une installation, l’aperçu est relu ; une erreur est affichée', async () => {
+    setUser('admin')
+    let answer: () => unknown = () => ({ repo: {}, branches: ['main'], detection: DETECTION })
+    route('GET', '/api/forges', () => ({ items: [forge()] }))
+    route('GET', `/api/forges/${FORGE_ID}/repos`, () => ({
+      items: [{ full_name: 'equipe/app', description: null, private: true, archived: false, empty: false, default_branch: 'main', project_id: null }],
+    }))
+    route('POST', '/api/projects/preview', () => answer())
+    const w = await mountIn(NewProjectPage)
+    await settle()
+    await click(button('Choisir'))
+    expect(bodyText()).toContain('non installé')
+    let release = () => {}
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    answer = () => gate.then(() => ({ repo: {}, branches: ['main'], detection: allInstalled() }))
+    w.findComponent(InstallPlanModal).vm.$emit('done', 'ok')
+    await settle()
+    expect(document.body.querySelector('[data-detection-refreshing]')).not.toBeNull()
+    release()
+    await settle()
+    expect(document.body.querySelector('[data-detection-refreshing]')).toBeNull()
+    expect(callsTo('POST', '/api/projects/preview')).toHaveLength(2)
+    expect(bodyText()).not.toContain('non installé')
+    answer = () => apiFail(502, 'E_FORGE_AUTH')
+    w.findComponent(InstallPlanModal).vm.$emit('done', 'ok')
+    await settle()
+    expect(bodyText()).toContain('La forge refuse l’accès')
+  })
+
   it('URL SSH : clés d’hôte relevées, confirmation exigée ; erreur traduite', async () => {
     setUser('operator')
     route('GET', '/api/forges', () => ({ items: [] }))
@@ -254,6 +289,28 @@ describe('détail d’un projet', () => {
     expect(callsTo('POST', `/api/projects/${ID}/archive`)[0]!.body).toEqual({ archived: true })
     expect(bodyText()).toContain('Projet archivé le')
     expect(bodyText()).toContain('Réactiver')
+  })
+
+  it('après une installation, les modules proposés sont relus sans perdre la saisie en cours', async () => {
+    setUser('admin')
+    let answer: () => unknown = () => detail()
+    route('GET', `/api/projects/${ID}`, () => answer())
+    const w = await mountIn(ProjectPage, { route: `/projects/${ID}` })
+    await settle()
+    expect(bodyText()).toContain('Installer les 2 modules manquants')
+    const vm = w.vm as unknown as { form: { branches: string } }
+    vm.form.branches = 'main, en-cours'
+    answer = () => detail(project({ detection: allInstalled() }))
+    const modal = () => w.findAllComponents(InstallPlanModal)[0]!
+    modal().vm.$emit('done', 'ok')
+    await settle()
+    expect(bodyText()).not.toContain('non installé')
+    expect(bodyText()).not.toContain('modules manquants')
+    expect(vm.form.branches).toBe('main, en-cours')
+    answer = () => apiFail(500, 'E_INTERNAL')
+    modal().vm.$emit('done', 'ok')
+    await settle()
+    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ color: 'error' }))
   })
 
   it('suppression : modale de la console, slug à saisir, redirection ; archive et SSH affichés', async () => {

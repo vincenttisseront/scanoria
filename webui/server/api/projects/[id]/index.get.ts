@@ -8,7 +8,7 @@ import { defineEventHandler, getRouterParam } from 'h3'
 import { getPool } from '../../../utils/db'
 import { requireRole } from '../../../utils/http'
 import { requireProject } from '../../../projects/guards'
-import { publicProject } from '../../../projects/service'
+import { publicProjectLive } from '../../../projects/service'
 import { currentDailySlot, dailySlotMinute } from '../../../projects/schedule'
 
 export default defineEventHandler(async (event) => {
@@ -22,7 +22,7 @@ export default defineEventHandler(async (event) => {
   ])
   const minute = dailySlotMinute(project.id)
   return {
-    project: publicProject(project),
+    project: await publicProjectLive(project),
     choices: { profiles: profiles.rows, gates: gates.rows },
     schedule: {
       daily_time_utc: `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`,
