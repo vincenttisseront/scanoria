@@ -183,8 +183,11 @@ les IA, avec la partie « lecture » du projet du même nom (MIT, huit fichiers 
 tels quels dans `scan-tools/watermarks-remover/vendor`, réseau coupé). Règles, toutes
 **low** : `invisible-unicode` (espace sans chasse, étiquettes Unicode, contrôles de
 direction, trait d'union conditionnel), `ai-metadata` (EXIF, XMP, PNG, propriétés
-Office, balise `generator` qui nomment une IA) et `c2pa` (manifeste Content
-Credentials). **Rien n'est modifié ni retiré** : les sources sont en lecture seule.
+Office, balise `generator` qui nomment une IA), `c2pa` (manifeste Content
+Credentials) et `synthid` : filigrane SynthID **déclaré** (nommé
+dans les métadonnées, ou action de filigrane d'un manifeste OpenAI) ou **probable**
+(manifeste Google d'un média généré, mention « Made with Google AI »). Les
+signatures ne sont pas vérifiées. **Rien n'est modifié ni retiré** : les sources sont en lecture seule.
 La catégorie `lint` le fait tourner avec les profils `rapide`, `complet` et
 `release` ; ses résultats ne bloquent jamais un verdict, mais un échec de l'outil le
 rend non concluant, comme pour tout module du profil (G13). Il voit aussi les images et les médias,
@@ -192,7 +195,9 @@ que les autres modules de cette catégorie ne lisent pas. Pour limiter le bruit 
 insécables, usage privé (polices d'icônes), direction dans les fichiers de
 traduction, réglage `model:` et en-têtes des fichiers d'agents, XMP sans mention
 d'IA ne sont pas signalés. Limites : un filigrane statistique (choix des mots) ou
-inscrit dans les pixels (SynthID) n'est pas vu ; les archives contenues dans un
+inscrit dans les pixels ou le son (SynthID lui-même) n'est pas lu : seuls les
+services de Google et d'OpenAI le peuvent, et le détecteur libre reverse-SynthID est
+écarté (licence non commerciale) ; un média sans métadonnées n'est jamais dit sans filigrane ; les archives contenues dans un
 document et les dossiers de dépendances ou de construction ne sont pas lus ; 16 Mio par fichier, 2 Mio pour un
 texte, 10 s par fichier et 7 minutes en tout, ce qui n'est pas lu étant compté dans l'invocation SARIF.
 Il peut relever les mêmes caractères que `cicd-check`, qui les juge, lui, du point

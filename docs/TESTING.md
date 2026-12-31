@@ -168,7 +168,7 @@ réponses et demandes hostiles. Console : `online-version`, `version-en-ligne` e
 
 `tests/b79-marques-ia.sh` (sans root) : `watermarks-remover`, sources amont
 intactes, banc d'essai identique à `recorded.sarif`, sources jamais modifiées,
-faux positifs évités, tri rapide équivalent à l'amont, cas hostiles (liens, gros
+faux positifs évités, SynthID annoncé ou non, tri rapide équivalent à l'amont, cas hostiles (liens, gros
 fichiers, archive piégée, fichier trop long, nom non UTF-8). Tests console :
 `sast-modules` (jamais bloquant), `projects-detect` (proposé pour tout dépôt).
 

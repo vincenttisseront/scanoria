@@ -13,6 +13,13 @@ vendor/) sur chaque fichier de /src et écrit un SARIF 2.1.0 dans /out :
                                         produit le fichier (EXIF, XMP, PNG,
                                         propriétés Office, balise generator) : low
   watermarks-remover/c2pa               manifeste C2PA (Content Credentials) : low
+  watermarks-remover/synthid            filigrane SynthID annoncé par les métadonnées
+                                        d'une image, d'un son ou d'une vidéo : low
+
+SynthID est inscrit dans les pixels ou le son : seuls les services de Google et
+d'OpenAI savent le lire, et l'appliance ne leur envoie rien. Cet outil lit donc ce
+que le fichier DÉCLARE (« declared »), ou ce que son origine laisse attendre
+(« probable »). Un média sans métadonnées n'est jamais dit sans filigrane.
 
 RIEN N'EST MODIFIÉ : les sources sont montées en lecture seule et aucune
 fonction de nettoyage de l'amont n'est appelée. Une marque n'est pas une
@@ -83,6 +90,11 @@ RULES = [
      "Decide whether this metadata should be published. " + CLEAN_HINT),
     ("c2pa", "C2PA manifest (Content Credentials) in a file",
      "The manifest states where the file comes from. Keep it if you want this traceability. " + CLEAN_HINT),
+    ("synthid", "SynthID watermark announced by the metadata of a media file",
+     "SynthID is written in the pixels or the sound, not in the metadata: removing the metadata does not remove it. "
+     "This tool reads what the file declares, not the watermark itself, and signatures are not verified. "
+     "To confirm, a person can use the verification service of Google or OpenAI. "
+     "A media file without metadata may still carry the watermark."),
 ]
 
 IGNORED_KINDS = {"space", "private_use"}
@@ -94,7 +106,14 @@ AGENT_RE = re.compile(r"((^|/)\.(claude|cursor|continue|roo|kiro|windsurf|cliner
                       r"|((^|/)skill\.md\Z)|(\.(prompt|instructions|chatmode|agent)\.md\Z)", re.I)
 C2PA_RE = re.compile(r"c2pa|jumb|content.?credential", re.I)
 # Structure générique, sans aucune mention d'IA (toute image d'Inkscape ou d'Adobe la porte).
-GENERIC_RE = re.compile(r"(\AXMP/RDF-like content in SVG|XMP uuid box)\Z")
+GENERIC_RE = re.compile(r"(?:(?:\AXMP/RDF-like content in SVG)|(?:XMP uuid box))\Z")
+MEDIA_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".avif", ".heic", ".heif", ".gif", ".tif", ".tiff",
+              ".mp4", ".m4v", ".mov", ".webm", ".mp3", ".m4a", ".wav", ".flac", ".ogg"}
+# Seuls Google (tous ses médias générés) et OpenAI (action « watermarked ») posent SynthID : la même
+# action chez un autre éditeur désigne un autre filigrane. Google signe aussi des photos d'appareils,
+# d'où l'exigence d'une source déclarée générée.
+GOOGLE_RE = re.compile(rb"Google (LLC|Media Processing Services|C2PA)")
+GENERATED_RE = re.compile(rb"[tT]rainedAlgorithmicMedia")
 SETTING_RE = re.compile(r"\Afrontmatter key: (model|llm)\Z")
 
 
@@ -171,6 +190,23 @@ def container_results(rel, item):
     return out
 
 
+def synthid_result(raw):
+    """Résultat « synthid » d'un média, d'après ce que ses métadonnées déclarent, ou None."""
+    c2pa = b"c2pa" in raw
+    if b"SynthID" in raw:
+        level, why = "declared", "the metadata names SynthID"
+    elif c2pa and b"c2pa.watermarked" in raw and b"OpenAI" in raw:
+        level, why = "declared", "the OpenAI C2PA manifest records a watermarking action"
+    elif c2pa and GOOGLE_RE.search(raw) and GENERATED_RE.search(raw):
+        level, why = "probable", "the Google C2PA manifest says the media is AI-generated"
+    elif b"Made with Google AI" in raw:
+        level, why = "probable", "the credit line says the media was made with Google AI"
+    else:
+        return None
+    return ("synthid", 1, "SynthID watermark %s: %s. The watermark itself was not read." % (level, why),
+            {"evidence": level})
+
+
 def decode(raw):
     """Texte d'un fichier (UTF-8, ou UTF-16 et UTF-32 avec BOM) ; None pour un binaire."""
     # UTF-32 d'abord : son BOM petit-boutiste commence comme celui d'UTF-16.
@@ -214,6 +250,9 @@ def scan(rel, full):
         item = audit_lib.scan_file(Path(full))
         if item["kind"] not in ("text", "unknown"):
             out.extend(container_results(rel, item))
+    synthid = synthid_result(raw) if ext in MEDIA_EXTS else None
+    if synthid:
+        out.append(synthid)
     return out
 
 

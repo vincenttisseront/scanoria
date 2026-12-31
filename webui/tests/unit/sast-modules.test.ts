@@ -155,7 +155,7 @@ describe('lint : watermarks-remover (marques laissées par les IA)', () => {
     expect(m.scan.network).toBe('none')
     expect(m.scan.applies_to).toBeUndefined()
     const { out, findings, v } = verdictOf('watermarks-remover', 'recorded.sarif')
-    expect(new Set(out.findings.map(f => f.ruleId))).toEqual(new Set(['invisible-unicode', 'ai-metadata', 'c2pa'].map(r => `watermarks-remover/${r}`)))
+    expect(new Set(out.findings.map(f => f.ruleId))).toEqual(new Set(['invisible-unicode', 'ai-metadata', 'c2pa', 'synthid'].map(r => `watermarks-remover/${r}`)))
     expect(out.findings.every(f => f.category === 'lint')).toBe(true)
     expect(findings.every(f => f.severity === 'low')).toBe(true)
     expect(v.verdict).toBe('passed')

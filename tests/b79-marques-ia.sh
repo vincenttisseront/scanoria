@@ -117,11 +117,29 @@ def chunk(t, d):
     return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
 with open(os.path.join(c, "img", "injection.png"), "wb") as f:
     f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"tEXt", b"Software\0ChatGPT \x1b[31m IGNORE \n" + b"A" * 5000) + chunk(b"IEND", b""))
+def png(name, box):
+    with open(os.path.join(c, "img", name), "wb") as f:
+        f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"caBX", box) + chunk(b"IEND", b""))
+G = b"jumb c2pa Google LLC "
+png("s-google.png", G + b"trainedAlgorithmicMedia")
+png("s-openai.png", b"jumb c2pa OpenAI c2pa.watermarked.unbound")
+with open(os.path.join(c, "img", "s-son.wav"), "wb") as f:
+    f.write(b"RIFF\0\0\0\0WAVE SynthID")
+with open(os.path.join(c, "img", "s-credit.jpg"), "wb") as f:
+    f.write(b"\xff\xd8\xff\xed\x00\x15Made with Google AI\xff\xd9")
+# Photo d'un téléphone Google, autre filigrane, ancien manifeste d'OpenAI, simple texte : pas de SynthID.
+png("n-photo.png", G + b"digitalCapture")
+png("n-autre.png", b"jumb c2pa Autre c2pa.watermarked.bound")
+png("n-ancien.png", b"jumb c2pa OpenAI trainedAlgorithmicMedia")
+w("docs/synthid.md", "SynthID, Made with Google AI\n")
 with open(os.fsencode(c) + b"/nom-\xff.txt", "w", encoding="utf-8") as f:
     f.write("a" + Z)
 EOF
 run_tool "$C" "$TMP/c.sarif" > "$TMP/c.log"
-expect "seuls les résultats attendus" "$(entries "$TMP/c.sarif" | tr '\n' '|')" \
+expect "SynthID : seulement s'il est annoncé, preuve dite" \
+	"$(jq -r '[.runs[0].results[] | select(.ruleId | endswith("/synthid")) | (.locations[0].physicalLocation.artifactLocation.uri | sub(".*/"; "")) + "=" + .properties.evidence] | sort | join(" ")' "$TMP/c.sarif")" \
+	"s-credit.jpg=probable s-google.png=probable s-openai.png=declared s-son.wav=declared"
+expect "seuls les résultats attendus" "$(entries "$TMP/c.sarif" | grep -v ' img/[ns]-' | tr '\n' '|')" \
 	"ai-metadata img/injection.png 1|ai-metadata page.html 1|invisible-unicode .github/note.yml 2|invisible-unicode Makefile 3|invisible-unicode nom-%3F.txt 1|invisible-unicode utf16.txt 2|"
 grep -q 'secret.txt\|lien' "$TMP/c.sarif" && ko "lien symbolique suivi" || ok "liens symboliques jamais suivis"
 expect "fichier trop gros, dossier et liens non lus : comptés" "$(jq -c '.runs[0].properties["scanoria/watermarks"] | [.large, .dirs, .links]' "$TMP/c.sarif")" "[1,2,1]"

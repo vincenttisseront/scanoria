@@ -11,4 +11,5 @@ Fichiers inertes, écrits pour ce banc d'essai :
 - `docs/article.md` : en-tête qui nomme une IA ;
 - `images/genere.png` : métadonnée PNG qui nomme une IA ;
 - `images/manifeste.png` : bloc C2PA factice ;
+- `images/synthid.png` : manifeste C2PA factice qui annonce un filigrane SynthID ;
 - `src/sain.py` et `images/saine.png` : aucun résultat attendu.

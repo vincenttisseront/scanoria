@@ -2,7 +2,8 @@
 # Copyright (C) 2026 Vincent Tisseront
 #
 # Module watermarks-remover (1.6.22) : marques laissées par les IA dans un dépôt
-# (caractères invisibles, métadonnées qui nomment une IA, manifestes C2PA).
+# (caractères invisibles, métadonnées qui nomment une IA, manifestes C2PA, filigrane
+# SynthID annoncé par les métadonnées).
 #
 # Amont : guillaumemeyer/watermarks-remover 0.7.0 (MIT, relevé le 2026-12-31).
 # Seule sa partie « lecture » sert : huit fichiers Python livrés tels quels avec
@@ -16,8 +17,8 @@
 id: watermarks-remover
 name: Marques d'IA (watermarks-remover)
 description:
-  fr: Relève, sans rien modifier, les marques laissées par les IA dans les fichiers (caractères invisibles, métadonnées d'images et de documents, manifestes C2PA).
-  en: Lists, without changing anything, the marks AI tools leave in files (invisible characters, image and document metadata, C2PA manifests).
+  fr: Relève, sans rien modifier, les marques laissées par les IA dans les fichiers (caractères invisibles, métadonnées d'images et de documents, manifestes C2PA, filigrane SynthID annoncé).
+  en: Lists, without changing anything, the marks AI tools leave in files (invisible characters, image and document metadata, C2PA manifests, announced SynthID watermark).
 type: scanner
 categories: [lint]
 license:
@@ -59,5 +60,6 @@ testbed:
     # En-tête Markdown et métadonnée PNG qui nomment une IA.
     - { rule: watermarks-remover/ai-metadata, min: 2 }
     - { rule: watermarks-remover/c2pa, min: 1 }
+    - { rule: watermarks-remover/synthid, min: 1 }
 health: { command: ["python3", "--version"] }
 upgrade: { policy: on-demand }
