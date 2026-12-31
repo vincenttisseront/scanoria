@@ -77,14 +77,17 @@
       "tar": "8.2.2"
     },
     "readdir-glob": {
-      "minimatch": "11.0.25"
+      "minimatch": "11.0.26"
     },
     "js-beautify": {
-      "glob": "14.0.6",
       "editorconfig": "4.0.1"
     },
     "linkedom": {
       "htmlparser2": "12.0.0"
+    },
+    "glob": {
+      ".": "15.0.14",
+      "minimatch": "11.0.26"
     }
   }
 }

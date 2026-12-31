@@ -12,6 +12,11 @@ jamais reconstruits : une version rejetée est remplacée par la suivante.
 
 ## 1.6.21 — non publiée
 
+### Sécurité
+
+- Console : glob 15.0.14 (GHSA-ph72-6qx5-m2gq, GHSA-w4g8-mp59-hhc3), js-yaml 4.3.3 (GHSA-2xrw-5p2q-h55j) et ws 8.23.4 (GHSA-25qv-j4h4-x525) corrigent les failles publiées fin décembre. ws ne sert qu'au développement.
+- Module promptfoo : image à reconstruire avec glob 15.0.14 et ws 8.23.4. Le module sort du catalogue le temps que la nouvelle image soit épinglée ; un module déjà installé continue de fonctionner.
+
 ### Corrigé
 
 - **Modules proposés « non installés » alors qu'ils le sont** : la page d'un projet montrait l'état des modules du jour de la détection. Un module installé depuis restait proposé, puis la boîte d'installation répondait « déjà installé » et « Installer (0) ». Un module retiré restait affiché comme installé. La liste suit maintenant l'état actuel de l'appliance, sans relancer la détection, et un module ajouté depuis au catalogue y apparaît s'il est utile au dépôt.
