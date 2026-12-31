@@ -343,7 +343,8 @@ export function moduleRelevance(m: CatalogModuleLite, d: Raw): ModuleReason | nu
   const hasWorkflows = d.ci.some(c => c.kind === 'github-actions' || c.kind === 'forgejo-actions')
   switch (m.id) {
     case 'gitleaks':
-    case 'trufflehog': return 'always'
+    case 'trufflehog':
+    case 'watermarks-remover': return 'always'
     case 'shellcheck': return d.shell_scripts ? 'shell' : null
     case 'actionlint':
     case 'zizmor': return hasWorkflows ? 'workflows' : null

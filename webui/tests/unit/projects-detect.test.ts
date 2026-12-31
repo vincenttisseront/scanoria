@@ -175,6 +175,10 @@ describe('détection F1', () => {
     expect(moduleRelevance(supply, await detectRepository(input({ '.github/workflows/ci.yml': '' }).value))).toBe('workflows')
     expect(moduleRelevance(supply, await detectRepository(input({ 'README.md': '' }).value))).toBeNull()
 
+    // 1.6.22 : watermarks-remover proposé pour tout dépôt, même sans code.
+    const marks = { id: 'watermarks-remover', name: 'watermarks-remover', type: 'scanner', categories: ['lint'] }
+    expect(moduleRelevance(marks, await detectRepository(input({ 'README.md': '' }).value))).toBe('always')
+
     // 1.2.12 (P5) : poutine dès qu'un pipeline GitHub, Forgejo ou GitLab est vu (pas Jenkins).
     const poutine = { id: 'poutine', name: 'poutine', type: 'scanner', categories: ['ci'] }
     expect(moduleRelevance(poutine, await detectRepository(input({ '.gitlab-ci.yml': '' }).value))).toBe('workflows')

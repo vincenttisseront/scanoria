@@ -78,6 +78,7 @@ qui est risqué ou irréversible (licence restrictive, désinstallation).
 | `poutine` | scanner (image construite, 1.2.12, P5) | ci | 1.1.6 | Apache-2.0 | — |
 | `cicd-check` | scanner (1.2.12, P5) | ci | 1.0.0 | AGPL-3.0-or-later | — |
 | `agent-check` | scanner (1.4.14) | sast | 1.0.0 | AGPL-3.0-or-later | — |
+| `watermarks-remover` | scanner (1.6.22) | lint | 0.7.0 | MIT | — |
 
 `surface-index` est un **compagnon informatif** : son outil (bibliothèque
 standard Python, `scan-tools/surface-index`) relève statiquement routes HTTP,
@@ -176,6 +177,26 @@ poste ; les configurations YAML (Continue, Goose, Aider) et le contenu des
 scripts appelés par un hook ne sont pas lus, ni les dossiers de dépendances ou de
 construction (`node_modules`, `vendor`, `build`…). Un fichier illisible est signalé
 dans l'invocation SARIF.
+
+`watermarks-remover` (1.6.22) cherche dans **tout dépôt** les marques laissées par
+les IA, avec la partie « lecture » du projet du même nom (MIT, huit fichiers livrés
+tels quels dans `scan-tools/watermarks-remover/vendor`, réseau coupé). Règles, toutes
+**low** : `invisible-unicode` (espace sans chasse, étiquettes Unicode, contrôles de
+direction, trait d'union conditionnel), `ai-metadata` (EXIF, XMP, PNG, propriétés
+Office, balise `generator` qui nomment une IA) et `c2pa` (manifeste Content
+Credentials). **Rien n'est modifié ni retiré** : les sources sont en lecture seule.
+La catégorie `lint` le fait tourner avec les profils `rapide`, `complet` et
+`release` ; ses résultats ne bloquent jamais un verdict, mais un échec de l'outil le
+rend non concluant, comme pour tout module du profil (G13). Il voit aussi les images et les médias,
+que les autres modules de cette catégorie ne lisent pas. Pour limiter le bruit : espaces
+insécables, usage privé (polices d'icônes), direction dans les fichiers de
+traduction, réglage `model:` et en-têtes des fichiers d'agents, XMP sans mention
+d'IA ne sont pas signalés. Limites : un filigrane statistique (choix des mots) ou
+inscrit dans les pixels (SynthID) n'est pas vu ; les archives contenues dans un
+document et les dossiers de dépendances ou de construction ne sont pas lus ; 16 Mio par fichier, 2 Mio pour un
+texte, 10 s par fichier et 7 minutes en tout, ce qui n'est pas lu étant compté dans l'invocation SARIF.
+Il peut relever les mêmes caractères que `cicd-check`, qui les juge, lui, du point
+de vue de la sécurité (`medium` dans un fichier d'agent).
 
 `git-fetch` est un **module système** (catégorie `system`) : il n'analyse rien,
 n'entre dans aucun profil, et `scanoria-runner` l'utilise pour cloner les dépôts
