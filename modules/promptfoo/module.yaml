@@ -45,7 +45,7 @@ upstream:
 # Reconstruite le 2026-12-22 : hono 4.13.27 (GHSA-fchq-xxfc-3c5m) et minimatch 11.0.10 (GHSA-3924-r96c-gp9w).
 # Reconstruite le 2026-12-30 : mongoose 9.13.6 (GHSA-5cx5-32j5-vrmm) et minimatch 11.0.25 (GHSA-p9q2-3w37-w9wr).
 # Reconstruite le 2026-12-31 : glob 15.0.14 (GHSA-ph72-6qx5-m2gq, GHSA-w4g8-mp59-hhc3), ws 8.23.4 (GHSA-25qv-j4h4-x525) et minimatch 11.0.26.
-image_pending: true
+image: ghcr.io/vincenttisseront/scanoria-promptfoo@sha256:bb6f2482ccdcf23fb95f7c8b50926c03f4135b98019017fbde249944fc55e47f
 version: "0.126.0+scanoria.4"
 resources: { min_ram_mb: 1536, min_cpu: 1, disk_mb: 2000 }
 hostname: null
