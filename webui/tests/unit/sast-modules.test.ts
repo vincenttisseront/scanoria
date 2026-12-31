@@ -32,7 +32,7 @@ const converted = (id: string, file = 'converted.sarif') => JSON.parse(readFileS
 
 const NEW = ['opengrep', 'semgrep', 'checkov', 'kics', 'bandit', 'zizmor', 'scorecard']
 
-function verdictOf(id: string, file = 'converted.sarif') {
+function verdictOf(id: string, file = 'converted.sarif', rules: Record<string, unknown> = {}) {
   const m = manifest(id)
   const out = parseSarif(converted(id, file), { moduleId: id, moduleCategories: m.categories })
   const findings: GateFinding[] = out.findings.map(f => ({
@@ -40,7 +40,7 @@ function verdictOf(id: string, file = 'converted.sarif') {
     path: f.path, vuln_ids: [], package_name: null, malicious: false, secret_type: null, status: 'new', status_until: null, is_new: true,
   }))
   return { out, findings, v: computeVerdict({
-    gateId: randomUUID(), rules: GateRules.parse({}), modules: [{ module_id: id, status: 'ok' }], findings, exceptions: [],
+    gateId: randomUUID(), rules: GateRules.parse(rules), modules: [{ module_id: id, status: 'ok' }], findings, exceptions: [],
     coverage: null, today: '2026-11-25', evaluatedAt: '2026-11-25T10:00:00Z',
   }) }
 }
@@ -144,5 +144,22 @@ describe('sast : agent-check (réglages d’agents et MCP)', () => {
     expect(out.findings.every(f => f.category === 'sast')).toBe(true)
     expect(findings.every(f => f.severity === 'medium' || f.severity === 'low')).toBe(true)
     expect(v.verdict).toBe('passed')
+  })
+})
+
+// 1.6.22 : watermarks-remover, catégorie lint : lancé par les profils rapide, complet et release, jamais bloquant.
+describe('lint : watermarks-remover (marques laissées par les IA)', () => {
+  it('sans réseau, tout dépôt, gravité low, ne bloque pas même avec les seuils les plus stricts', () => {
+    const m = manifest('watermarks-remover')
+    expect(m.categories).toEqual(['lint'])
+    expect(m.scan.network).toBe('none')
+    expect(m.scan.applies_to).toBeUndefined()
+    const { out, findings, v } = verdictOf('watermarks-remover', 'recorded.sarif')
+    expect(new Set(out.findings.map(f => f.ruleId))).toEqual(new Set(['invisible-unicode', 'ai-metadata', 'c2pa', 'synthid'].map(r => `watermarks-remover/${r}`)))
+    expect(out.findings.every(f => f.category === 'lint')).toBe(true)
+    expect(findings.every(f => f.severity === 'low')).toBe(true)
+    expect(v.verdict).toBe('passed')
+    const strict = verdictOf('watermarks-remover', 'recorded.sarif', { sast_block_from: 'low', iac_block_from: 'low', vuln_block_from: 'low' })
+    expect(strict.v.verdict).toBe('passed')
   })
 })

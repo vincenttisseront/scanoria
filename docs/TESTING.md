@@ -164,6 +164,14 @@ publics d'un dépôt et leur empreinte Git, version annoncée, adresse déclaré
 réponses et demandes hostiles. Console : `online-version`, `version-en-ligne` et
 `applications`.
 
+### Marques laissées par les IA (1.6.22)
+
+`tests/b79-marques-ia.sh` (sans root) : `watermarks-remover`, sources amont
+intactes, banc d'essai identique à `recorded.sarif`, sources jamais modifiées,
+faux positifs évités, SynthID annoncé ou non, tri rapide équivalent à l'amont, cas hostiles (liens, gros
+fichiers, archive piégée, fichier trop long, nom non UTF-8). Tests console :
+`sast-modules` (jamais bloquant), `projects-detect` (proposé pour tout dépôt).
+
 ### Agents IA, MCP et prompt de correction (1.4.14)
 
 `tests/b69-contexte.sh` (sans root) : contexte d'un résultat relu dans les

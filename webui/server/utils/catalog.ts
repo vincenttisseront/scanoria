@@ -370,4 +370,6 @@ export const RECOMMENDED_IDS = ['gitleaks', 'osv-scanner', 'trivy', 'syft', 'gry
   // 1.3.3 (W5, W3) : CERT-FR actif par défaut (décision D3), NVD complet incrémental sans clé (D2).
   'cert-fr', 'nvd-cpe',
   // 1.3.4 (W6) : avis CSAF et VEX des éditeurs, liste de confiance du BSI.
-  'csaf'] as const
+  'csaf',
+  // 1.6.22 : marques laissées par les IA, cherchées dans tout dépôt, résultats jamais bloquants.
+  'watermarks-remover'] as const

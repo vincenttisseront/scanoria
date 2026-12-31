@@ -316,6 +316,9 @@ check("exclusion : rien d'un chemin non masqué n'est compté", ex.get("**/node_
 check("exclusion : secrets et SAST voient tout l'arbre", workspace.sees_full_tree({"categories": ["sca", "secrets"]})
       and workspace.sees_full_tree({"categories": ["quality", "sast"]}) and not workspace.sees_full_tree({"categories": ["sca"]})
       and workspace.sees_full_tree({}))
+check("exclusion : watermarks-remover voit les images, pas les autres modules lint",
+      workspace.sees_full_tree({"id": "watermarks-remover", "categories": ["lint"]})
+      and not workspace.sees_full_tree({"id": "shellcheck", "categories": ["lint"]}))
 mounts = workspace.mask_mounts(sys.argv[2], masks)
 check("exclusion : masques en lecture seule sous /src", all(t.startswith("/src/") and mo == "ro" for _, t, mo in mounts)
       and os.listdir(sys.argv[2] + "/mask-dir") == [] and os.path.getsize(sys.argv[2] + "/mask-file") == 0)

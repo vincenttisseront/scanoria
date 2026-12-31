@@ -10,6 +10,15 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.6.22 — non publiée
+
+### Ajouté
+
+- **Marques laissées par les IA (module watermarks-remover)** : chaque analyse de dépôt relève les caractères invisibles, les métadonnées qui nomment une IA (images, vidéos, documents Office, PDF, HTML, Markdown) et les manifestes C2PA. Le module utilise le projet libre watermarks-remover 0.7.0 (MIT), hors ligne. Il ne modifie jamais le dépôt, et ses résultats ne bloquent jamais un verdict.
+- Il fait partie de la sélection conseillée et de tous les packs, et il est proposé pour chaque projet. Sur une appliance déjà en service, il reste à l'installer une fois depuis le Catalogue ; il tourne ensuite sur tous les dépôts avec les profils rapide, complet et release.
+- **Filigrane SynthID (module watermarks-remover)** : une image, un son ou une vidéo dont les métadonnées annoncent un filigrane SynthID (Google, OpenAI) est signalé, avec le niveau de preuve : déclaré ou probable. Toujours hors ligne, sans rien modifier et sans effet sur le verdict.
+- Limite : le filigrane inscrit dans les pixels ou le son n'est pas lu, car seuls les services de Google et d'OpenAI savent le faire. Un média sans métadonnées n'est donc jamais déclaré sans filigrane.
+
 ## 1.6.21 — non publiée
 
 ### Sécurité

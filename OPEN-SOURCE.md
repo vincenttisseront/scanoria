@@ -124,6 +124,14 @@ installé.
 | ModelScan (Protect AI) | 0.8.8 | Apache-2.0 ; `modelscan/tools/` (picklescan) : MIT |
 | tomlkit | 0.13.3 | MIT |
 
+Le module `watermarks-remover` (1.6.22) utilise huit fichiers Python du projet du
+même nom, livrés **non modifiés** sous
+`/usr/lib/scanoria/scan-tools/watermarks-remover/vendor/` avec leur texte de licence.
+
+| Composant | Version | Licence |
+|---|---|---|
+| watermarks-remover (Guillaume Meyer et contributeurs) | 0.7.0 | MIT |
+
 De même, le module `vulnhuntr` (0.7, K3) n'a ni image ni paquet publiés par
 Protect AI : son paquet Python est livré **non modifié** sous
 `/usr/lib/scanoria/scan-tools/vulnhuntr/vendor/`, avec son texte de licence,

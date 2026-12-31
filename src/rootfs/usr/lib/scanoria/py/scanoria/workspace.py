@@ -122,6 +122,9 @@ def _is_vendor_deps(path):
 # l'intégrateur, 0.6) : une exclusion décidée par le contenu du dépôt ne doit
 # jamais cacher de code ni de secret à ces analyses (G13).
 FULL_TREE_CATEGORIES = frozenset(("secrets", "sast"))
+# 1.6.22 : ce module cherche les métadonnées des images et des médias ; masqués, il
+# rendrait « rien trouvé » sans les avoir lus.
+FULL_TREE_MODULES = frozenset(("watermarks-remover",))
 # Masques posés par analyse (montages imbriqués) ; au-delà, le reste est analysé.
 MAX_MASKS = 200
 SAFE_REL_RE = re.compile(r"[A-Za-z0-9._@+-]+(/[A-Za-z0-9._@+-]+)*\Z")
@@ -163,6 +166,8 @@ def common_exclusions(root):
 
 
 def sees_full_tree(manifest):
+    if isinstance(manifest, dict) and manifest.get("id") in FULL_TREE_MODULES:
+        return True
     cats = manifest.get("categories") if isinstance(manifest, dict) else None
     return not isinstance(cats, list) or bool(FULL_TREE_CATEGORIES & set(cats))
 

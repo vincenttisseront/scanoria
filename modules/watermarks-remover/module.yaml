@@ -1,0 +1,65 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Vincent Tisseront
+#
+# Module watermarks-remover (1.6.22) : marques laissées par les IA dans un dépôt
+# (caractères invisibles, métadonnées qui nomment une IA, manifestes C2PA, filigrane
+# SynthID annoncé par les métadonnées).
+#
+# Amont : guillaumemeyer/watermarks-remover 0.7.0 (MIT, relevé le 2026-12-31).
+# Seule sa partie « lecture » sert : huit fichiers Python livrés tels quels avec
+# l'appliance (scan-tools/watermarks-remover/vendor/, SHA256SUMS), lancés par le
+# python3 de l'image officielle python, la même que cicd-check. L'image de
+# l'amont n'est pas utilisée : c'est un service web qui réécrit les fichiers.
+#
+# RIEN N'EST RETIRÉ du dépôt analysé (sources en lecture seule). Catégorie lint :
+# lancé par les profils rapide, complet et release, famille « other » du quality
+# gate, dont les résultats ne bloquent jamais. Aucun applies_to : tout dépôt est concerné.
+id: watermarks-remover
+name: Marques d'IA (watermarks-remover)
+description:
+  fr: Relève, sans rien modifier, les marques laissées par les IA dans les fichiers (caractères invisibles, métadonnées d'images et de documents, manifestes C2PA, filigrane SynthID annoncé).
+  en: Lists, without changing anything, the marks AI tools leave in files (invisible characters, image and document metadata, C2PA manifests, announced SynthID watermark).
+type: scanner
+categories: [lint]
+license:
+  spdx: MIT
+  url: https://github.com/guillaumemeyer/watermarks-remover/blob/v0.7.0/LICENSE
+  restrictions: none
+  verified_at: "2026-12-31"
+  notes: watermarks-remover (MIT) livré tel quel avec l'appliance ; image d'exécution python (PSF-2.0).
+upstream:
+  homepage: https://github.com/guillaumemeyer/watermarks-remover
+  source: https://github.com/guillaumemeyer/watermarks-remover/tree/v0.7.0
+image: docker.io/library/python@sha256:7249d5587b78209a006dc4a3b5340678f84ea729239193aa559962cd8c1fce50
+version: "0.7.0"
+resources: { min_ram_mb: 512, min_cpu: 1, disk_mb: 200 }
+hostname: null
+requires: { modules: [git-fetch], feeds: [], appliance: ">=1.6.22" }
+conflicts: []
+needs: { sysctl: {}, postgres: false }
+options:
+  type: object
+  additionalProperties: false
+  properties: {}
+scan:
+  inputs: [repo, archive]
+  command: ["python3", "-I", "/scanoria/watermarks_scan.py", "/src", "/out/watermarks.sarif"]
+  tool: watermarks-remover
+  env:
+    PYTHONDONTWRITEBYTECODE: "1"
+  timeout_s: 600
+  network: none
+  exit_codes_ok: [0]
+outputs:
+  sarif: { path: /out/watermarks.sarif, version: "2.1.0" }
+testbed:
+  path: testbed/
+  expect:
+    # Espace sans chasse et trait d'union conditionnel.
+    - { rule: watermarks-remover/invisible-unicode, min: 1 }
+    # En-tête Markdown et métadonnée PNG qui nomment une IA.
+    - { rule: watermarks-remover/ai-metadata, min: 2 }
+    - { rule: watermarks-remover/c2pa, min: 1 }
+    - { rule: watermarks-remover/synthid, min: 1 }
+health: { command: ["python3", "--version"] }
+upgrade: { policy: on-demand }
