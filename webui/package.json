@@ -34,7 +34,7 @@
     "@stylexjs/stylex": "0.19.2",
     "h3": "1.15.11",
     "ldapts": "9.3.6",
-    "lucide-react": "1.91.0",
+    "lucide-react": "1.94.0",
     "nodemailer": "10.6.7",
     "nuxt": "4.7.1",
     "pdf-lib": "1.17.1",
