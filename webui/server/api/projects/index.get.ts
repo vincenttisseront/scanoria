@@ -6,7 +6,7 @@
 import { defineEventHandler } from 'h3'
 import { getPool } from '../../utils/db'
 import { queryValidated, requireRole } from '../../utils/http'
-import { listProjects, publicProject } from '../../projects/service'
+import { listProjects, publicProjects } from '../../projects/service'
 import { listQuerySchema } from '../../projects/schemas'
 
 export default defineEventHandler(async (event) => {
@@ -14,5 +14,5 @@ export default defineEventHandler(async (event) => {
   const q = queryValidated(event, listQuerySchema)
   const archived = q.archived === '1' || q.archived === 'true'
   const items = await listProjects(getPool(), { archived, forgeId: q.forge_id })
-  return { items: items.map(publicProject) }
+  return { items: await publicProjects(items) }
 })

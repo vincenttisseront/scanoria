@@ -132,6 +132,20 @@ async function pick(r: ForgeRepo) {
   }
 }
 
+/** Après une installation : aperçu relu en place (la boîte de dialogue reste ouverte sur son bilan). */
+async function reloadPreview() {
+  const repo = selected.value
+  if (!repo) return
+  try {
+    const fresh = await api<NonNullable<typeof preview.value>>('/api/projects/preview', { method: 'POST', body: { forge_id: forgeId.value!, repo: repo.full_name } })
+    if (selected.value === repo && preview.value) preview.value = fresh
+  }
+  catch (err) {
+    error.value = message(err)
+    errorObj.value = err
+  }
+}
+
 // --- URL Git libre ---
 const git = reactive({ url: '', auth: 'none' as 'none' | 'token' | 'ssh-key', token: '', username: '', privateKey: '', branch: '' })
 const isSsh = computed(() => /^(ssh:\/\/|[A-Za-z0-9._-]+@[^:/]+:)/.test(git.url.trim()))
@@ -422,6 +436,7 @@ async function addArchive() {
           v-else
           :detection="preview!.detection"
           :can-install="session.can('admin')"
+          @installed="reloadPreview"
         />
         <template #footer>
           <div class="flex flex-wrap items-center justify-end gap-4">

@@ -12,6 +12,8 @@ installé sans confirmation.
 import type { ProjectDetection } from '~/composables/useProjects'
 
 const props = defineProps<{ detection: ProjectDetection | null, canInstall?: boolean }>()
+/** Installation terminée : la page relit l'état des modules proposés. */
+const emit = defineEmits<{ installed: [] }>()
 const { t } = useI18n()
 const fmt = useFormat()
 const { label } = useProjects()
@@ -192,6 +194,7 @@ function install(ids: string[]) {
       v-model:open="installOpen"
       :title="t('projects.detection.installTitle')"
       :request="installRequest"
+      @done="emit('installed')"
     />
   </div>
 </template>

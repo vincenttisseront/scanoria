@@ -10,6 +10,13 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.6.21 — non publiée
+
+### Corrigé
+
+- **Modules proposés « non installés » alors qu'ils le sont** : la page d'un projet montrait l'état des modules du jour de la détection. Un module installé depuis restait proposé, puis la boîte d'installation répondait « déjà installé » et « Installer (0) ». Un module retiré restait affiché comme installé. La liste suit maintenant l'état actuel de l'appliance, sans relancer la détection, et un module ajouté depuis au catalogue y apparaît s'il est utile au dépôt.
+- La liste se met à jour dès la fin d'une installation lancée depuis la page d'un projet ou l'assistant d'ajout, sans perdre les réglages en cours de saisie.
+
 ## 1.6.20 — non publiée
 
 ### Sécurité

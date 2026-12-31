@@ -13,7 +13,7 @@ import { readCatalogIndex, readModulesState, latestModules } from '../utils/cata
 import { decryptSecret, deleteSecret } from '../utils/secrets'
 import { ForgeError } from '../forges/http'
 import { forgeClient, getForge, openForge, type ForgeClient } from '../forges'
-import { detectRepository, suggestModules, DETECTION_VERSION, type CatalogModuleLite, type Detection, type InstalledLite } from './detect'
+import { detectRepository, refreshModules, suggestModules, DETECTION_VERSION, type CatalogModuleLite, type Detection, type InstalledLite } from './detect'
 import { fullNameFromPath, parseGitUrl } from './git-url'
 import { trimBoth, trimEnd } from '../utils/text'
 
@@ -96,6 +96,24 @@ export async function getProject(db: Queryable, id: string): Promise<ProjectRow 
 export function publicProject(p: ProjectRow) {
   const { credential_id: _credentialId, ...rest } = p
   return { ...rest, has_credential: !!p.credential_id }
+}
+
+/**
+ * Projets tels que l'API les renvoie. La détection est enregistrée à un moment
+ * donné, mais les modules s'installent et se retirent ensuite : la liste des
+ * modules proposés est recalculée avec l'état actuel, le même que celui du plan
+ * d'installation. État ou catalogue illisible : la liste enregistrée est gardée.
+ */
+export async function publicProjects(projects: ProjectRow[]): Promise<ReturnType<typeof publicProject>[]> {
+  const live = projects.some(p => p.detection) ? await loadCatalogLite() : null
+  return projects.map(p => publicProject(
+    live?.available && p.detection && !('error' in p.detection)
+      ? { ...p, detection: refreshModules(p.detection, live.catalog, live.installed) }
+      : p))
+}
+
+export async function publicProjectLive(p: ProjectRow): Promise<ReturnType<typeof publicProject>> {
+  return (await publicProjects([p]))[0]!
 }
 
 export function slugify(name: string): string {
@@ -279,10 +297,11 @@ export function githubFullName(repoUrl: string): string | null {
   }
 }
 
-export async function loadCatalogLite(): Promise<{ catalog: CatalogModuleLite[], installed: InstalledLite[] }> {
+export async function loadCatalogLite(): Promise<{ available: boolean, catalog: CatalogModuleLite[], installed: InstalledLite[] }> {
   const cfg = getConfig()
   const [index, state] = await Promise.all([readCatalogIndex(cfg.catalogIndexFile), readModulesState(cfg.modulesStateFile)])
   return {
+    available: index !== null && state.available,
     catalog: [...latestModules(index).values()].map(m => ({
       id: m.id, name: m.name, type: m.type, categories: m.categories, license: { restrictions: m.license.restrictions },
     })),
