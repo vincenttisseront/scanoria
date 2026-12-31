@@ -11,7 +11,7 @@ installé sans confirmation.
 <script setup lang="ts">
 import type { ProjectDetection } from '~/composables/useProjects'
 
-const props = defineProps<{ detection: ProjectDetection | null, canInstall?: boolean }>()
+const props = defineProps<{ detection: ProjectDetection | null, canInstall?: boolean, refreshing?: boolean }>()
 /** Installation terminée : la page relit l'état des modules proposés. */
 const emit = defineEmits<{ installed: [] }>()
 const { t } = useI18n()
@@ -145,6 +145,18 @@ function install(ids: string[]) {
         <h3 class="text-sm font-semibold">
           {{ t('projects.detection.modules') }}
         </h3>
+        <p
+          v-if="refreshing"
+          class="flex items-center gap-2 text-sm text-muted"
+          role="status"
+          data-detection-refreshing
+        >
+          <UIcon
+            name="i-lucide-loader-circle"
+            class="size-4 animate-spin"
+          />
+          {{ t('projects.new.detecting') }}
+        </p>
         <ul class="space-y-1 text-sm">
           <li
             v-for="m in installed"

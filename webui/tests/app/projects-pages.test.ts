@@ -168,9 +168,17 @@ describe('assistant d’ajout', () => {
     await settle()
     await click(button('Choisir'))
     expect(bodyText()).toContain('non installé')
-    answer = () => ({ repo: {}, branches: ['main'], detection: allInstalled() })
+    let release = () => {}
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    answer = () => gate.then(() => ({ repo: {}, branches: ['main'], detection: allInstalled() }))
     w.findComponent(InstallPlanModal).vm.$emit('done', 'ok')
     await settle()
+    expect(document.body.querySelector('[data-detection-refreshing]')).not.toBeNull()
+    release()
+    await settle()
+    expect(document.body.querySelector('[data-detection-refreshing]')).toBeNull()
     expect(callsTo('POST', '/api/projects/preview')).toHaveLength(2)
     expect(bodyText()).not.toContain('non installé')
     answer = () => apiFail(502, 'E_FORGE_AUTH')

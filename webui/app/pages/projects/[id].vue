@@ -129,13 +129,18 @@ async function redetect() {
 }
 
 /** Après une installation : modules proposés relus, sans toucher aux réglages en cours de saisie. */
+const reloading = ref(false)
 async function reloadDetection() {
+  reloading.value = true
   try {
     const { project: fresh } = await api<Detail>(`/api/projects/${id.value}`)
     if (detail.value) detail.value = { ...detail.value, project: { ...detail.value.project, detection: fresh.detection } }
   }
   catch (err) {
     toast.add({ title: message(err), color: 'error' })
+  }
+  finally {
+    reloading.value = false
   }
 }
 
@@ -333,6 +338,7 @@ async function remove() {
           v-else
           :detection="project.detection"
           :can-install="session.can('admin')"
+          :refreshing="reloading"
           @installed="reloadDetection"
         />
       </UCard>

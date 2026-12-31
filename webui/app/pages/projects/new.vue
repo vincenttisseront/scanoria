@@ -133,9 +133,11 @@ async function pick(r: ForgeRepo) {
 }
 
 /** Après une installation : aperçu relu en place (la boîte de dialogue reste ouverte sur son bilan). */
+const reloading = ref(false)
 async function reloadPreview() {
   const repo = selected.value
   if (!repo) return
+  reloading.value = true
   try {
     const fresh = await api<NonNullable<typeof preview.value>>('/api/projects/preview', { method: 'POST', body: { forge_id: forgeId.value!, repo: repo.full_name } })
     if (selected.value === repo && preview.value) preview.value = fresh
@@ -143,6 +145,9 @@ async function reloadPreview() {
   catch (err) {
     error.value = message(err)
     errorObj.value = err
+  }
+  finally {
+    reloading.value = false
   }
 }
 
@@ -436,6 +441,7 @@ async function addArchive() {
           v-else
           :detection="preview!.detection"
           :can-install="session.can('admin')"
+          :refreshing="reloading"
           @installed="reloadPreview"
         />
         <template #footer>
