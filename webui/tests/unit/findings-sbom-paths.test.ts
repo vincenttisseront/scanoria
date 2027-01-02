@@ -34,17 +34,19 @@ describe('withSbomPaths (re-corrélation)', () => {
       { ecosystem: 'PyPI', name: 'ws', version: '8.17.0', paths: ['py/requirements.txt'] },
       { ecosystem: 'npm', name: 'ws', version: '8.17.0', paths: ['webui/package-lock.json'] },
     ])
-    const out = await withSbomPaths(db, { id: 'scan', project_id: 'p', sbom_source: 's' }, [finding({}), finding({ path: 'a/b.lock' }), finding({ package: null })])
-    expect(out.map(f => f.path)).toEqual(['webui/package-lock.json', 'a/b.lock', ''])
+    const out = await withSbomPaths(db, { id: 'scan', project_id: 'p', sbom_source: 's' }, [finding({}), finding({ path: 'Node.js' }), finding({ package: null })])
+    // 1.6.23 : « Node.js » est ce que Trivy écrit à la place d'un fichier quand il lit un SBOM.
+    expect(out.map(f => f.path)).toEqual(['webui/package-lock.json', 'webui/package-lock.json', ''])
     expect(out[0]!.fingerprint).toBe('f'.repeat(64))
     expect(calls).toEqual([['s', 'p', ['ws']], ['p']])
   })
 
-  it('version différente : rien ne change ; résultat déjà situé : aucune requête', async () => {
+  it('version différente : aucun fichier inventé ; analyse ordinaire, résultat déjà situé : aucune requête', async () => {
     const { db, calls } = fakeDb([{ ecosystem: 'npm', name: 'ws', version: '7.0.0', paths: ['x/package-lock.json'] }])
     expect((await withSbomPaths(db, { id: 'scan', project_id: 'p', sbom_source: 's' }, [finding({})]))[0]!.path).toBe('')
+    expect((await withSbomPaths(db, { id: 'scan', project_id: 'p', sbom_source: 's' }, [finding({ path: 'Node.js' })]))[0]!.path).toBeNull()
     calls.length = 0
-    expect((await withSbomPaths(db, { id: 'scan', project_id: 'p', sbom_source: 's' }, [finding({ path: 'a.lock' })]))[0]!.path).toBe('a.lock')
+    expect((await withSbomPaths(db, { id: 'scan', project_id: 'p', sbom_source: null }, [finding({ path: 'a.lock' })]))[0]!.path).toBe('a.lock')
     expect(calls).toEqual([])
   })
 

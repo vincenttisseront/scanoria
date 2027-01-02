@@ -287,9 +287,6 @@ async function upsert(db: Queryable, scan: ScanRow, findings: (ParsedFinding & {
   return out
 }
 
-/** Nom du SBOM que le runner écrit pour une re-corrélation : ce n'est pas un fichier du dépôt. */
-const RECORRELATION_SBOM = 'sbom.cdx.json'
-
 /**
  * Résultat de dépendance sans fichier d'origine : la re-corrélation (F3) relit un
  * SBOM qui n'a que des purl, et Dependency-Track ne connaît que des composants. Il
@@ -298,12 +295,16 @@ const RECORRELATION_SBOM = 'sbom.cdx.json'
  * chemin (F4) s'y appliquent. Un composant présent à plusieurs endroits prend le
  * chemin qu'aucune règle n'écarte, hors tests d'abord : une règle sur un banc
  * d'essai ne ferme jamais la même dépendance livrée ailleurs.
+ * 1.6.23 : pendant une re-corrélation, le chemin écrit par l'outil n'est jamais un
+ * fichier du dépôt (OSV-Scanner : « sbom.cdx.json », Trivy : « Node.js » ou vide) :
+ * il est toujours remplacé, ou retiré si le composant n'a pas de fichier connu.
  * L'empreinte d'une dépendance ne dépend pas du chemin (G19) : elle est inchangée.
  */
 export async function withSbomPaths<T extends ParsedFinding & { severity: string }>(db: Queryable, scan: Pick<ScanRow, 'id' | 'project_id' | 'sbom_source'>, findings: T[]): Promise<T[]> {
-  const unlocated = (f: T) => !!f.package && (!f.path || (!!scan.sbom_source && f.path === RECORRELATION_SBOM))
+  const unlocated = (f: T) => !!f.package && (!f.path || !!scan.sbom_source)
   const names = [...new Set(findings.filter(unlocated).map(f => f.package!.name))]
   if (!names.length) return findings
+  const withoutFile = (f: T) => (f.path ? { ...f, path: null } : f)
   const r = await db.query<{ ecosystem: string, name: string, version: string | null, paths: string[] }>(
     `SELECT ecosystem, name, version, paths FROM sbom_components
       WHERE scan_id = $1 AND project_id = $2 AND name = ANY($3::text[]) AND cardinality(paths) > 0
@@ -315,7 +316,7 @@ export async function withSbomPaths<T extends ParsedFinding & { severity: string
     const key = `${c.name}\u001f${c.version ?? ''}`
     byPkg.set(key, [...(byPkg.get(key) ?? []), { ecosystem: c.ecosystem, paths }])
   }
-  if (!byPkg.size) return findings
+  if (!byPkg.size) return findings.map(f => (unlocated(f) ? withoutFile(f) : f))
   const closed = await closedByRules(db, scan.project_id)
   return findings.map((f) => {
     if (!unlocated(f)) return f
@@ -323,7 +324,7 @@ export async function withSbomPaths<T extends ParsedFinding & { severity: string
     const paths = (byPkg.get(`${f.package!.name}\u001f${f.package!.version ?? ''}`) ?? [])
       .filter(c => !eco || c.ecosystem.toLowerCase() === eco)
       .flatMap(c => c.paths)
-    if (!paths.length) return f
+    if (!paths.length) return withoutFile(f)
     const rank = (path: string) => (closed({ path, tool: f.tool, rule_id: f.ruleId, severity: f.severity }) ? 2 : 0) + (isTestPath(path) ? 1 : 0)
     const best = paths.reduce((a, b) => (rank(b) < rank(a) ? b : a), paths[0]!)
     return { ...f, path: best.slice(0, 1024) }

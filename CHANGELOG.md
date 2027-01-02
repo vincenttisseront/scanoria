@@ -10,6 +10,13 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.6.23 — non publiée
+
+### Corrigé
+
+- **Règles de tri par chemin et Trivy** : quand une base de vulnérabilités est mise à jour, l'appliance recompare les composants déjà relevés. Trivy donnait alors un nom de famille de paquets (« Node.js ») à la place du fichier, et une règle comme `modules/*/testbed/**` ne s'appliquait pas : la faille restait « Nouveau ». Le résultat reprend maintenant le fichier de verrouillage du composant, pour tous les outils. Une dépendance présente aussi hors du chemin de la règle reste signalée.
+- Un résultat déjà ouvert pour cette raison est trié à la prochaine recomparaison ou fermé à la prochaine analyse complète.
+
 ## 1.6.22 — non publiée
 
 ### Ajouté

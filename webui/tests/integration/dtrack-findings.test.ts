@@ -100,4 +100,43 @@ describe.skipIf(!DATABASE_URL)('résultats de Dependency-Track dans les analyses
     await ingest('dtrack-upload', JSON.parse(await readFile(RECORDED, 'utf8')))
     expect(await row()).toEqual({ path: 'modules/a/testbed/package-lock.json', status: 'false-positive' })
   })
+
+  it('1.6.23 : une règle par chemin ferme un résultat que Trivy rend pendant une re-corrélation', async () => {
+    const source = scanId
+    const projectId = (await db.pool.query<{ project_id: string }>('SELECT project_id FROM scans WHERE id = $1', [source])).rows[0]!.project_id
+    const recorrelation = (await db.pool.query<{ id: string }>(
+      `INSERT INTO scans (project_id, number, trigger, priority, ref, profile_id, gate_id, status, job_id, started_at, sbom_source)
+       SELECT project_id, 2, 'recorrelate', priority, 'sbom:main', profile_id, gate_id, 'ingesting', gen_random_uuid(), now(), id FROM scans WHERE id = $1
+       RETURNING id`, [source])).rows[0]!.id
+    await db.pool.query(`INSERT INTO scan_modules (scan_id, module_id, module_version, status) VALUES ($1, 'trivy', '0.76.2', 'ok')`, [recorrelation])
+    // Sortie réelle de « trivy sbom » 0.76.2 : le chemin est un type de paquets (ou vide), jamais un fichier.
+    const result = (name: string, version: string, cve: string, uri: string) => ({
+      ruleId: cve, level: 'error',
+      message: { text: `Package: ${name}\nInstalled Version: ${version}\nVulnerability ${cve}\nSeverity: CRITICAL\nFixed Version: 9.9.9\nLink: [${cve}](https://avd.aquasec.com/nvd/${cve.toLowerCase()})` },
+      locations: [{ physicalLocation: { artifactLocation: { uri, uriBaseId: 'ROOTPATH' }, region: { startLine: 1, startColumn: 1, endLine: 1, endColumn: 1 } } }],
+    })
+    await db.pool.query(
+      `INSERT INTO sbom_components (scan_id, project_id, purl, ecosystem, name, version, paths)
+       VALUES ($1, $2, 'pkg:npm/livre@1.0.0', 'npm', 'livre', '1.0.0', '{modules/a/testbed/package-lock.json,webui/package-lock.json}')`, [source, projectId])
+    scanId = recorrelation
+    try {
+      await ingest('trivy', { version: '2.1.0', runs: [{ tool: { driver: { name: 'Trivy', rules: [] } }, results: [
+        result('minimist', '1.2.5', 'CVE-2021-44906', 'Node.js'),
+        result('livre', '1.0.0', 'CVE-2026-0002', 'Node.js'),
+        result('inconnu', '1.0.0', 'CVE-2026-0003', ''),
+        result('sans-fichier', '1.0.0', 'CVE-2026-0004', 'Node.js'),
+      ] }] })
+    }
+    finally {
+      scanId = source
+    }
+    const rows = (await db.pool.query<{ rule_id: string, path: string | null, status: string }>(`SELECT rule_id, NULLIF(path, '') AS path, status FROM findings WHERE tool = 'trivy' ORDER BY rule_id`)).rows
+    expect(rows).toEqual([
+      { rule_id: 'CVE-2021-44906', path: 'modules/a/testbed/package-lock.json', status: 'false-positive' },
+      // Aussi livrée ailleurs : la règle du banc d'essai ne la ferme jamais.
+      { rule_id: 'CVE-2026-0002', path: 'webui/package-lock.json', status: 'new' },
+      { rule_id: 'CVE-2026-0003', path: null, status: 'new' },
+      { rule_id: 'CVE-2026-0004', path: null, status: 'new' },
+    ])
+  })
 })
