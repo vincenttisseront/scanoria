@@ -219,7 +219,8 @@ def locate_tools(raw, src, tools):
         alias = {} if n8n else {n: [c for c in _items(classes.get(n)) if isinstance(c, str)][:20] for n in names}
         found = locate(src, sorted(names | {c for cs in alias.values() for c in cs}), ".json" if n8n else ".py")
         for n in names:
-            hit = found.get(n) or next((found[c] for c in alias.get(n, []) if c in found), None)
+            # La classe d'abord : le nom affiché par l'amont n'est pas dans le code, sauf dans un texte qui en parle.
+            hit = next((found[c] for c in alias.get(n, []) if c in found), None) or found.get(n)
             if hit:
                 out[(n8n, n)] = hit
     return out

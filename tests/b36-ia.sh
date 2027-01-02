@@ -144,6 +144,11 @@ printf '{"name": "Shell (bash)", "n": "Code Tool"}\n' > "$TMP/hostile/src/a.json
 expect "radar : outil situé dans le code de son framework" \
 	"$(pycall "$RADAR" 'r = m.locate_tools({"tool_classes": {"Shell (bash)": ["ShellTool"]}}, args[0], [("langgraph", "w", {"name": "Shell (bash)"}), ("n8n", "w", {"name": "Code Tool"})])
 print(json.dumps(sorted(v[:2] for v in r.values())))' "$TMP/hostile/src")" '[["a.json", 1], ["vrai.py", 2]]'
+# Le nom affiché par l'amont, cité dans un commentaire, ne passe pas avant la classe qui déclare l'outil.
+printf '# équivalent de « Shell (bash) »\n' > "$TMP/hostile/src/autre.py"
+expect "radar : classe de l'outil préférée à un texte qui cite son nom" \
+	"$(pycall "$RADAR" 'r = m.locate_tools({"tool_classes": {"Shell (bash)": ["ShellTool"]}}, args[0], [("langgraph", "w", {"name": "Shell (bash)"})])
+print(json.dumps([v[:2] for v in r.values()]))' "$TMP/hostile/src")" '[["vrai.py", 2]]'
 expect "radar : fichier Python avec marque d'ordre (U+FEFF) analysable" \
 	"$(pycall "$RADAR" 'import ast
 m._bom_tolerant(); m._bom_tolerant()

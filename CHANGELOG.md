@@ -10,6 +10,12 @@ version sert aussi de notes de version dans la console (`release.json`,
 champ `notes_md`). Les numéros suivent le versionnage sémantique et ne sont
 jamais reconstruits : une version rejetée est remplacée par la suivante.
 
+## 1.6.24 — non publiée
+
+### Corrigé
+
+- **Agentic Radar** : une alerte sur un outil d'agent est maintenant située là où sa classe est utilisée. Avant, un simple commentaire qui citait le nom affiché de l'outil (« Shell (bash) » pour `ShellTool`) était désigné à sa place. L'alerte change d'emplacement à la prochaine analyse, et les règles de tri par chemin s'appliquent au bon fichier.
+
 ## 1.6.23 — non publiée
 
 ### Corrigé
