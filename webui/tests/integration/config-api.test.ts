@@ -18,6 +18,8 @@ import { parse, stringify } from 'yaml'
 import { GateRules } from '#shared/analysis'
 
 const NOW = new Date('2026-11-25T08:00:00Z')
+/** Date de fin encore valable quel que soit le jour où les tests tournent. */
+const inThirtyDays = () => new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10)
 
 describe.skipIf(!DATABASE_URL)('configuration en code (PostgreSQL réel)', () => {
   let h: Harness
@@ -235,7 +237,7 @@ describe.skipIf(!DATABASE_URL)('configuration en code (PostgreSQL réel)', () =>
       cfg.profiles.push({ slug: 'avec-regles', level: 'enterprise', parent: null, categories: ['secrets'], include_modules: [], exclude_modules: [], description: 'Import', locks: {}, rulesets: [{ slug: 'regles-maison', version: null }] })
       cfg.severity_maps.push({ module: 'trivy', native: 'UNKNOWN', severity: 'low' })
       cfg.projects.push({ slug: 'nouveau-depot', name: 'Nouveau dépôt', source_kind: 'git', repo_url: 'https://forge.exemple.test/equipe/depot.git', default_branch: 'main', profiles: { default: 'avec-regles', pr: 'rapide' }, gate: 'strict' })
-      cfg.triage_rules.push({ project: 'nouveau-depot', match: { path: 'tests/**' }, action: 'false-positive', reason: 'Jeux d\'essai', expires_on: '2027-01-15' })
+      cfg.triage_rules.push({ project: 'nouveau-depot', match: { path: 'tests/**' }, action: 'false-positive', reason: 'Jeux d\'essai', expires_on: inThirtyDays() })
       // Un projet existant change de gate ; un profil existant change de description.
       cfg.projects.find((p: { slug: string }) => p.slug === 'depot-config').gate = 'strict'
       cfg.profiles.find((p: { slug: string }) => p.slug === 'equipe').description = 'Équipe'
@@ -276,7 +278,7 @@ describe.skipIf(!DATABASE_URL)('configuration en code (PostgreSQL réel)', () =>
       cfg.projects.push({ slug: 'sans-url', name: 'Sans URL', source_kind: 'git', profiles: { default: 'inconnu' }, gate: 'inconnu' })
       cfg.projects.find((p: { slug: string }) => p.slug === 'depot-config').source_kind = 'git'
       cfg.triage_rules.push({ project: 'absent', match: {}, action: 'accepted', reason: 'Motif', expires_on: '2020-01-01' })
-      cfg.triage_rules.push({ project: 'absent', match: {}, action: 'accepted', reason: 'Motif', expires_on: '2027-01-01' })
+      cfg.triage_rules.push({ project: 'absent', match: {}, action: 'accepted', reason: 'Motif', expires_on: inThirtyDays() })
       const p = await h.call('/api/config/import/preview', { method: 'POST', client: admin, json: { yaml: stringify(cfg) } })
       expect(p.status, JSON.stringify(p.data)).toBe(200)
       const paths = (p.data.issues as { path: string }[]).map(i => i.path)
